@@ -27,6 +27,7 @@ import {
   isVisible,
   isNonRendered,
 } from './visibility.js';
+import { attachElementGeometry, type GeometryAsk } from './geometry.js';
 import { dialogCovering, isIgnored, isReticleOverlay, isWordsIgnored } from './dom-ignore.js';
 import { hitTestOccluder } from './occlusion.js';
 import { declaredTestids } from '@/registry/capabilities.js';
@@ -364,6 +365,7 @@ export function matchQuery(
   wholePhrase = true,
   diagnose: boolean = true,
   fullText = false,
+  geometry?: GeometryAsk,
   /** Ask for the proof that a ref scope and every match are outside each virtualized list (#2298). */
   proveOutsideVirtualized = false,
 ): MatchResult {
@@ -413,9 +415,15 @@ export function matchQuery(
       base.states.push(ElementState.PAINTED);
     }
     if (attrs === undefined || 0 === attrs.length) {
-      return base;
+      return attachElementGeometry(base, el, geometry, visMemo, findCandidates);
     }
-    return { ...base, ...projectAttrs(el, attrs) };
+    return attachElementGeometry(
+      { ...base, ...projectAttrs(el, attrs) },
+      el,
+      geometry,
+      visMemo,
+      findCandidates,
+    );
   });
   const covered = dialogCovering(filtered);
   const unreadable = wantedTextOf(query) === undefined ? undefined : unreadableMatch(described);
