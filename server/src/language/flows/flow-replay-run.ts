@@ -77,6 +77,8 @@ import {
   routeClaimsWhereTheTabIs,
   startPathMismatchHint,
   withStartPageWait,
+  applyStartPathHint,
+  applyArrivalHints,
 } from './flow-start-path.js';
 import { startPageLoadingProbe } from './start-page-loading.js';
 import { requestSender, type OpenPage } from './steps/page-steps.js';
@@ -789,6 +791,7 @@ async function replayOnce(
     arrival.resetCost === undefined;
   const staleTarget = staleTargetResult(name, steps, { startControlRequired });
   if (staleTarget !== undefined) {
+    await applyArrivalHints(staleTarget, startPathHint, loaded.value, live);
     return withStartPageWait(staleTarget, arrival);
   }
   const driftSteps = steps.filter((s) => s.drift !== undefined).length;
@@ -887,7 +890,7 @@ async function replayOnce(
   if (status !== ReplayStatus.OK) {
     result.decision = buildDecision(result, loaded.value, intentSaid, invokedFlows);
   }
-  applyStartPathHint(result, startPathHint);
+  await applyArrivalHints(result, startPathHint, loaded.value, live);
   if (deviation !== undefined) {
     result.deviation = deviation;
   }
@@ -973,15 +976,6 @@ async function computeReplayDeviation(
   } catch {
     return undefined;
   }
-}
-
-/** Fold a start-page-mismatch hint onto a non-passing replay's decision (the actionable next move). */
-function applyStartPathHint(result: FlowReplayResult, hint: string | undefined): void {
-  if (hint === undefined || result.decision === undefined) {
-    return;
-  }
-  result.decision.suggestedFix = hint;
-  result.decision.nextAction = hint;
 }
 
 /**
