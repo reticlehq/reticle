@@ -86,15 +86,33 @@ import { fileURLToPath } from 'node:url';
  * this number flat, and that is the laundering this guard exists to catch.
  */
 /*
- * 46 -> 47 for `write-identity.ts`, and it is a SPLIT like `write-answer.ts`.
+ * 46 -> 49 where two lines of work met, and every step is a SPLIT like `write-answer.ts`
+ * above. Main recorded 47 and this branch recorded 48 on their own trees; the merged tree
+ * measured 48, and the pagination split below takes it to 49.
  *
- * `contradiction-evidence.ts` sat at the 1000-line cap when the review of #2387 asked for doc
- * comments back that the cap had squeezed out. Rule 6 says split, so the write-identity cluster
- * moved out whole. It imports `NEXT_ACTION_FIELD`, `REQUEST_SHAPE_FIELD`, `asString` and
- * `ReticleEvent`, which the file it left already imported, so the symbol ceiling does not move —
- * and the first two leave that file's import list with the cluster, so its own count drops.
+ * Main took 46 -> 47 for `write-identity.ts`. `contradiction-evidence.ts` sat at the
+ * 1000-line cap when the review of #2387 asked for doc comments back that the cap had
+ * squeezed out. Rule 6 says split, so the write-identity cluster moved out whole. It imports
+ * `NEXT_ACTION_FIELD`, `REQUEST_SHAPE_FIELD`, `asString` and `ReticleEvent`, which the file
+ * it left already imported, so the symbol ceiling does not move — and the first two leave
+ * that file's import list with the cluster, so its own count drops.
+ *
+ * This branch took 46 -> 48 for the two halves of the #1521 write identity.
+ * `contradiction-evidence.ts` crossed the 1000-line cap again when the body SHAPE fingerprint
+ * joined the write identity, so `WriteIdentity` and `identityOf` moved out whole to
+ * `disagreement/write-identity.ts`. `contradictions.ts` crossed the same cap when the
+ * indistinguishable-pair rule landed, so that rule moved out whole to
+ * `indistinguishable-writes.ts`. Each new file borrows only names the file it left already
+ * borrowed, so the symbol ceiling below moves only for the one new wire name the change
+ * itself added. Routing either through its old home to keep this number flat is the
+ * laundering this guard exists to catch.
+ *
+ * One more for `stalled-pagination.ts`, split out of `contradictions.ts` in the same merge:
+ * that file crossed the 1000-line cap when the two lines met, and the pagination rule moved
+ * out whole. It borrows `EventType`, `ContradictionKind` and `ReticleEvent`, all already
+ * borrowed, so the symbol ceiling does not move.
  */
-const MAX_FILES_IMPORTING_CORE = 47;
+const MAX_FILES_IMPORTING_CORE = 49;
 /**
  * Raised by one, deliberately, and this is the argument for it.
  *
@@ -217,7 +235,23 @@ const MAX_FILES_IMPORTING_CORE = 47;
  * `describePropertyAssertion` formats a property assertion for claims and wait phrases.
  * Sharing it avoids duplicating the property wording logic between core and engine.
  */
-const MAX_DISTINCT_SYMBOLS = 76;
+/*
+ * 76 -> 78 for the body SHAPE fingerprint (#1521), the same case as `REQUEST_SHAPE_FIELD` and
+ * `NEXT_ACTION_FIELD` above. This branch counted the step 74 -> 75 and main recorded 76 by
+ * the two steps above; measured on the merged tree the count is 78, because `INSIDE_FIELD`
+ * crossed with the wait-target work above beside `describePropertyAssertion`, and the shape
+ * field's name is new on both lines.
+ *
+ * The page now sends two discriminators for a request body: the salted hash that says what the
+ * body WAS, and the shape fingerprint that says what it LOOKED like. The pair is what lets the
+ * engine report two sends it could not tell apart instead of calling them the same write or a
+ * clean pass. The shape field's name crosses the wire, so it lives in core as
+ * `REQUEST_BODY_SHAPE_FIELD` and the engine borrows it; inlining the string in `identityOf`
+ * would keep this number flat by breaking the rule the number exists to protect. It joins
+ * `REQUEST_SHAPE_FIELD` in the same `identityOf`, so the file count above moves only by the
+ * split, not by this name.
+ */
+const MAX_DISTINCT_SYMBOLS = 78;
 
 /*
  * `node:path`'s dirname, not a hand-rolled one.
