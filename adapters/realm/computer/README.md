@@ -23,7 +23,7 @@ It runs on macOS (AX), Windows (UI Automation) and Linux (AT-SPI, on X11). The s
 The realm acts in the background, so the pointer of the person does not move. Two things on the screen say what the realm does:
 
 - **A pointer of the realm's own.** An arrow, as a mouse has, in the colour of Reticle. It goes to the element the realm acts on, and a ring spreads from its tip when the realm acts: a light ring for an action, a red one for an action that was refused. A click goes through it.
-- **The HUD, as in a browser.** The same parts in the same places, with the same colours and mark. At rest it is one circle at the bottom right, with the mark and a ring in the colour of the state: blue while the realm acts, amber while it waits or is paused, red after a refusal. A press opens it: the mark and the name, a row with the dot of the state, the action that runs and the two buttons, the last actions with what each one did, and a toolbar. **Pause** stops the realm: no action is done until the person presses the button again, and the agent is told why. **Stop** ends it: the realm does no more actions and leaves the application, as Ctrl-C on the command does.
+- **The HUD, as in a browser (macOS only).** The same parts in the same places, with the same colours and mark. At rest it is one circle at the bottom right, with the mark and a ring in the colour of the state: blue while the realm acts, amber while it waits or is paused, red after a refusal. A press opens it: the mark and the name, a row with the dot of the state, the action that runs and the two buttons, the last actions with what each one did, and a toolbar. **Pause** stops the realm: no action is done until the person presses the button again, and the agent is told why. **Stop** ends it: the realm does no more actions and leaves the application, as Ctrl-C on the command does.
 - **A glow round the window the realm works in**, as the glow at the edge of a page in a browser: blue while an action runs, red when it was refused. It goes away a moment after the action.
 
 The realm does not read its own window and does not act on it, so an agent cannot press the button of the person.
@@ -45,7 +45,7 @@ The window never takes the keyboard, and the person can move it. Give `--no-hud`
 Three steps. The application needs no project and no set-up of its own.
 
 1. See what is open: `reticle-computer --list` prints `{"apps":[{"name","process"}]}`.
-2. Join one, and leave the command running: `reticle-computer --app "<name>"`. It waits for the Reticle daemon when there is none yet, and then prints one line of JSON: `{"joined":true,"sessionId":"…","needsSessionId":true,"next":[…]}`. `next` says what to call. Add `--open` to start an application that is not open; it starts behind the application in front. When the person works in a full-screen Space, that window is on another Space and cannot be read: the answer then has `readable: false` and `why`, which says how to bring the application to the front.
+2. Join one, and leave the command running: `reticle-computer --app "<name>"`. It waits for the Reticle daemon when there is none yet, and then prints one line of JSON: `{"joined":true,"sessionId":"…","needsSessionId":true,"next":[…]}`. `next` says what to call. Add `--open` to start an application that is not open; it starts behind the application in front. `--open` works on macOS only. When the person works in a full-screen Space, that window is on another Space and cannot be read: the answer then has `readable: false` and `why`, which says how to bring the application to the front.
 3. Use the tools you have for a web page. `reticle_look { action: "page" }` gives the window. `reticle_act_and_wait { ref, action, until }` acts and proves the consequence.
 
 Give the `sessionId` of that line on each call; `next` shows the calls with it. You set no switch for an Electron application: the command sets it. When an action is refused, the refusal says what to do: for a double-click, a hover, a drag or the menu bar, it says to send the action again with `args: { foreground: true }`.
@@ -72,7 +72,11 @@ An application that is not listed is refused, and nothing starts. The refusal te
 
 ## Use it
 
-Give the terminal Accessibility permission: System Settings, Privacy & Security, Accessibility.
+Give the realm the permission it needs on your system:
+
+- **macOS:** give the terminal Accessibility permission: System Settings, Privacy & Security, Accessibility. `reticle_screenshot` also needs Screen Recording.
+- **Windows:** no permission and no install. The helper is a PowerShell script.
+- **Linux:** install `python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 xdotool` (Debian and Ubuntu). The real pointer and real keys need an X11 session.
 
 Start the Reticle daemon, then join a running application to it:
 
@@ -82,7 +86,7 @@ reticle-computer --app Notes --watch ~/Documents/out
 
 The command waits for the daemon for 30 seconds when it is not there yet.
 
-The command needs the Xcode command-line tools the first time, because it compiles its helper. It stays open until you stop it.
+The command stays open until you stop it. The npm package holds the macOS helpers already built. Only a source checkout compiles them with `swiftc`, from the Xcode command-line tools, the first time. In 3.11.1 and earlier, an installed package can also try to compile them; install the Xcode command-line tools there.
 
 Give the name you see in the Dock, or the name of the process: `--app "Visual Studio Code"` and `--app Code` are the same application. When no application has that name, the command names the ones that are near it, or the ones that are open.
 
@@ -92,7 +96,7 @@ When it does not work, ask it why:
 reticle-computer --app Notes --doctor
 ```
 
-It checks the permission, the helper, the application and its windows, and the daemon. For each one that is wrong it says what to do.
+It checks the permission, the helper, the application and its windows, and the daemon. For each one that is wrong it says what to do. `--doctor` works on macOS only.
 
 The application is now a Reticle session. The tools an agent already has for a web page work on it:
 
@@ -144,7 +148,7 @@ The realm works in the background: it does not take the pointer or the keyboard 
 For those, give `args.foreground: true` on the action. The realm then brings the application to the front, moves the real pointer to the element and does the gesture as a person does. After it, the pointer and the application that was in front are put back. A `hover` and a `focus` leave things as they are, because what they are for is gone when the pointer or the application goes away.
 
 - `click` with `foreground: true` is a real click. With `button: "right"` too, it is a real right-click.
-- `drag` needs `args.to`: `{ ref }` for the middle of another element, or `{ x, y }` on the screen.
+- `drag` needs an end: `args.toRef` for the middle of another element, `args.toPoint: { x, y }` in the pixels of the last picture, or `args.to: { x, y }` as fractions of the element's box. It starts at `args.point` or `args.at`, or at the middle of the element.
 - `type` and `press` with `foreground: true` send real keys. A panel that the system draws for the application, such as the save panel, takes `fill` and `click` in the background, and takes a key only as a real key. A real key goes to whatever application has the keyboard, so the realm sends one only when the system says that the joined application has it. When it has not, no key is sent and the action is refused: use `focus` first.
 - `focus` brings the application to the front and gives the element the keyboard. After it, the menu bar is on the screen and can be read and pressed.
 
@@ -156,16 +160,13 @@ A `scroll` moves the scroll bar of the scroll area that holds the element, and s
 
 ### An application that gives no elements
 
-A canvas, a game and some custom controls give nothing to read. For those:
+A canvas, a game, a remote desktop and some custom controls draw their own window and give nothing to read. For those:
 
-1. `reticle_screenshot` takes a picture of the application's own window. It is the window alone, also when another window is over it. The terminal needs the Screen Recording permission for it.
-2. `click`, `dblclick` or `hover` on the window, with `args: { foreground: true, at: { x, y } }`, acts at that point of the picture, in the pixels of the picture.
+1. `reticle_screenshot` takes a picture of the application's own window. It is the window alone, also when another window is over it. On macOS the terminal needs the Screen Recording permission for it.
+2. On macOS the picture comes with `texts`: each word in the picture, with its box `[x, y, width, height]` in the pixels of the picture. Apple Vision reads them on the machine; nothing leaves it. The answer counts the words it left out in `textsCut`.
+3. `click`, `dblclick` or `hover` on the window, with `args: { foreground: true, point: { x, y } }`, acts at that point of the picture, in the pixels of the picture. To click a word, give the middle of its box. `args.at` is not a pixel: it is a fraction of the element's box, from 0 to 1.
 
 A picture proves little by itself. Name a file, a setting or the clipboard in `until` where the action has such an effect.
-
-## An application with no elements
-
-A canvas, a game or a remote desktop draws its own window and gives no elements. On macOS a picture of it (`reticle_screenshot`) comes with `texts`: each word in the picture, with its box `[x, y, width, height]` in the pixels of the picture. Apple Vision reads them on the machine; nothing leaves it. Click a word with `args.point` at the middle of its box. The answer counts the words it left out in `textsCut`.
 
 ## A desktop of its own for the agent
 
