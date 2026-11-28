@@ -48,6 +48,7 @@ overrides:
   zod@<4.6.6: 4.6.6
   minimatch@>=7.0.0 <11.0.1: 11.0.1
   '@verdaccio/core>minimatch': 10.2.6
+  typedoc>minimatch: 10.2.6
 
 importers:
 
@@ -12688,7 +12689,7 @@ snapshots:
       '@gerrit0/mini-shiki': 3.23.0
       lunr: 2.3.9
       markdown-it: 14.3.3
-      minimatch: 11.0.1
+      minimatch: 10.2.6
       typescript: 5.9.3
       yaml: 2.9.1
 

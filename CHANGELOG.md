@@ -4,6 +4,22 @@ All notable changes to the **`@reticlehq/*`** packages are documented here (each
 
 ## [Unreleased]
 
+## [3.11.1] — 2026-11-28
+
+### Added
+
+- **`@reticlehq/server` — an agent opens a realm as a session, and closes what it opened.** `reticle_open_realm { realm: "computer", app, launch? }` joins a desktop application (it runs `reticle-computer` of this release), and `{ realm: "browser", match }` joins a tab of the person's browser, as `reticle_attach_tab` does. Both answer with the `sessionId`. `reticle_close_realm { sessionId }` ends a session that the same agent opened, and refuses any other. When the agent leaves, every realm it opened is closed after a 30-second grace. Reach both with `reticle_run`. A tool call does not show the approval prompt that an agent shows before a terminal command, so an agent can open only an application that the person listed in `~/.reticle/computer.json` (`{ "open": ["Mail"] }`). Closes [#2557](https://github.com/reticlehq/reticle/issues/2557).
+
+### Fixed
+
+- **The computer realm starts on a Mac from the npm package.** In 3.11.0 the package held `reticle-ax` and `reticle-hud` without the execute bit, because pnpm keeps that bit only for `bin` files. The realm could not start its helper (`EACCES`). Now `reticle-computer` gives each program the bit before it starts it.
+
+### Security
+
+- **`@reticlehq/server` — `reticle open` opens only a web address.** The launcher of each system (`start` on Windows, `open` on macOS, `xdg-open` on Linux) also runs a program or opens a file when it is given one. An address that does not start with `http://` or `https://` is now refused, with the reason, and nothing is started.
+- **`@reticlehq/computer` — the Linux sandbox image is pinned.** `reticle-computer --sandbox linux` builds from `ubuntu:24.04` pinned by its digest, and installs Node from nodejs.org after a check of its SHA-256. Before, it ran a setup script from the network.
+- **Dependencies:** `next` 15.5.29 and `minimatch` 11.0.1, for four moderate advisories (GHSA-7qx7-33qx-rqx2, GHSA-f3mh-rxg3-f5g2, GHSA-pc58-hwjq-p385, GHSA-g3hv-75wg-m249). Neither is in a published package: `next` is a peer dependency, and `minimatch` comes from tooling.
+
 ## [3.11.0] — 2026-11-28
 
 ### Added
