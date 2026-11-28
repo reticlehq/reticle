@@ -327,15 +327,6 @@ export const linkedCloudPort =
   async (root?: string): Promise<CloudConfig | null> =>
     (await resolveProjectCloud(fs, root ?? reticleRoot, homeDir, env)).config;
 
-/**
- * The API key a tab's own project resolves to, so a credential is only ever used for its own tabs.
- * A tab whose project cannot be resolved has no key.
- */
-export const sessionApiKeyPort =
-  (fs: FileSystemPort, homeDir: string, env: NodeJS.ProcessEnv, rootOf: (id: string) => string) =>
-  async (sessionId: string): Promise<string | undefined> =>
-    (await sessionCloudPort(fs, homeDir, env, rootOf)(sessionId))?.apiKey;
-
 /** The platform and key a tab's own project resolves to, or undefined when it is not linked. */
 export const sessionCloudPort =
   (fs: FileSystemPort, homeDir: string, env: NodeJS.ProcessEnv, rootOf: (id: string) => string) =>

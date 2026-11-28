@@ -24,7 +24,6 @@ import { DRIVE_HEADER } from '../platform-config.js';
 
 export { DRIVE_HEADER };
 
-export const SERVER_DRIVER_NAME = 'server';
 const RUNS_PATH = '/v1/harness/runs';
 const TURN_TIMEOUT_MS = 110_000;
 /** How long the run's spend is waited for once the drive ended. Its absence costs one number. */
