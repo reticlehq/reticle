@@ -40,6 +40,7 @@ import {
   chromiumInstallCommand,
   bundledPlaywrightVersion,
 } from '@/command/cli/doctor/browser/chromium-hint.js';
+import { VERSION_SKEW_OPENING } from '@/command/version/version-skew.js';
 
 /** Marks where an over-long message had its middle removed. Named so tests assert it by value. */
 const ELISION = '… [elided] …';
@@ -86,6 +87,7 @@ function literally(phrase: string): RegExp {
  * the agent precisely what to do.
  */
 const SELF_RECOVERING: readonly { readonly match: RegExp; readonly reason: RefusalReason }[] = [
+  { match: literally(VERSION_SKEW_OPENING), reason: RefusalReason.UNSUPPORTED },
   { match: /cannot drive native input/i, reason: RefusalReason.UNSUPPORTED },
   // The unknown-session refusal now lists the live ids inline. Appending "call reticle_sessions for
   // the current ids" to a message that just named them contradicts the shorter path it offers, and
