@@ -2704,11 +2704,6 @@
       "count": 1
     }
   },
-  "src/surface/mcp/server-instructions.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
   "src/surface/mcp/stream-loss-replies.test.ts": {
     "curly": {
       "count": 1
@@ -2717,11 +2712,6 @@
   "src/surface/mcp/surface-coherence.test.ts": {
     "curly": {
       "count": 4
-    }
-  },
-  "src/surface/mcp/surface-vocabulary.ts": {
-    "curly": {
-      "count": 3
     }
   },
   "src/surface/mcp/toolless-session-recovery.test.ts": {

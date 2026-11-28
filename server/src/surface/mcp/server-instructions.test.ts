@@ -257,10 +257,23 @@ describe('buildServerInstructions', () => {
 // wrote a script or gave up at a file panel, a system dialog or a native application. In both
 // states: a new user, or one who verifies only a desktop app, has no web app connected.
 describe('the page is not the edge', () => {
-  it('names the computer realm in both states', () => {
+  // The briefing then named only the command a person types, so no agent opened a desktop app
+  // itself: the computer realm had no session in the field. It names the call the agent makes.
+  it('tells the agent to open a desktop app itself, for any task, in both states', () => {
     for (const previouslyConnected of [true, false]) {
-      expect(buildServerInstructions({ previouslyConnected })).toContain('@reticlehq/computer');
+      const text = buildServerInstructions({ previouslyConnected });
+      expect(text).toContain('"reticle_open_realm", args: { realm: "computer", app }');
+      expect(text).toMatch(/Any task, not only checks/);
+      expect(text).not.toContain('reticle-computer --app');
     }
+  });
+
+  it('names the command instead, on a surface that cannot reach the call', () => {
+    const text = buildServerInstructions({
+      previouslyConnected: true,
+      advertised: ['reticle_look'],
+    });
+    expect(text).toContain('@reticlehq/computer reticle-computer --app');
   });
 });
 

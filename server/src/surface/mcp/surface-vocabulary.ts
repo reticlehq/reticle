@@ -47,6 +47,8 @@ export interface SurfaceVocabulary {
   explore: string;
   /** Open the running app with Reticle's own reader and no file changed, or empty. */
   zeroInstall: string;
+  /** Open a desktop app as a session, direct or through `reticle_run`, or empty. */
+  openRealm: string;
 }
 
 /** `reticle_look { action: "find" }` when the family is merged, `reticle_query` when it is not. */
@@ -56,8 +58,12 @@ function callOf(
   parent: string,
   action: string,
 ): string {
-  if (advertised.has(direct)) return direct;
-  if (advertised.has(parent)) return `${parent} {action:"${action}"}`;
+  if (advertised.has(direct)) {
+    return direct;
+  }
+  if (advertised.has(parent)) {
+    return `${parent} {action:"${action}"}`;
+  }
   // Neither is advertised. Say nothing rather than name a tool the agent cannot call — an empty
   // slot costs a capability the agent has to discover; a wrong name costs the whole product.
   return '';
@@ -69,9 +75,24 @@ const ZERO_INSTALL_ARGS = `{ action: "acquire", url: "<URL>" }`;
 
 /** The zero-install lease, direct where it is advertised, through `reticle_run` where that is. */
 function zeroInstallCall(advertised: ReadonlySet<string>): string {
-  if (advertised.has(ReticleTool.LEASE)) return `${ReticleTool.LEASE} ${ZERO_INSTALL_ARGS}`;
+  if (advertised.has(ReticleTool.LEASE)) {
+    return `${ReticleTool.LEASE} ${ZERO_INSTALL_ARGS}`;
+  }
   if (advertised.has(ReticleTool.RUN)) {
     return `${ReticleTool.RUN}({ tool: "${ReticleTool.LEASE}", args: ${ZERO_INSTALL_ARGS} })`;
+  }
+  return '';
+}
+
+const OPEN_REALM_ARGS = `{ realm: "computer", app }`;
+
+/** Open a realm, direct where it is advertised, through `reticle_run` where that is. */
+function openRealmCall(advertised: ReadonlySet<string>): string {
+  if (advertised.has(ReticleTool.OPEN_REALM)) {
+    return `${ReticleTool.OPEN_REALM} ${OPEN_REALM_ARGS}`;
+  }
+  if (advertised.has(ReticleTool.RUN)) {
+    return `${ReticleTool.RUN}({ tool: "${ReticleTool.OPEN_REALM}", args: ${OPEN_REALM_ARGS} })`;
   }
   return '';
 }
@@ -124,5 +145,6 @@ export function surfaceVocabulary(advertisedNames: readonly string[]): SurfaceVo
     heal: advertised.has(ReticleTool.FLOW_HEAL) ? ReticleTool.FLOW_HEAL : '',
     explore: call(ReticleTool.VERIFY_EXPLORE, ReticleTool.VERIFY, 'explore'),
     zeroInstall: zeroInstallCall(advertised),
+    openRealm: openRealmCall(advertised),
   };
 }
