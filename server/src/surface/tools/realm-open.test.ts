@@ -70,7 +70,7 @@ describe('open and close a realm', () => {
   ): RealmIo => ({
     spawn,
     computerCommand: () => ({ cmd: 'reticle-computer', args: [] }),
-    ownerSettings: () => settings ?? undefined,
+    openList: () => settings ?? undefined,
   });
 
   it('opens a desktop application as a session, and answers with its sessionId', async () => {
@@ -181,7 +181,8 @@ describe('open and close a realm', () => {
   });
 
   // A tool call is not a terminal command, so the agent's own approval prompt does not ask the
-  // person first. Opening an app is allowed only for an app the person listed in ~/.reticle/computer.json.
+  // person first. Opening an app is allowed only for an app the person listed in
+  // ~/.reticle/computer-open.json.
   it('refuses an app the person did not list, and starts nothing', async () => {
     const killed: string[] = [];
     let spawned = 0;
@@ -197,11 +198,12 @@ describe('open and close a realm', () => {
         io(spawn, settings),
       );
       expect(answer).toMatchObject({ ok: false });
-      expect(String(answer['error'])).toContain('computer.json');
       // The person had to edit the file by hand, so no agent opened the computer realm: the agent
-      // asks, and with a yes it adds this one app itself, through its own approval prompt.
+      // asks, and with a yes it adds this one app itself, through its own approval prompt. The list
+      // has a file of its own: computer.json holds the person's limits, and the agent never writes it.
+      expect(String(answer['error'])).toContain('computer-open.json');
       expect(String(answer['error'])).toContain('If they agree, add "Terminal" to the "open" list');
-      expect(String(answer['error'])).toContain('Change nothing else in the file');
+      expect(String(answer['error'])).toContain('Never change ~/.reticle/computer.json');
     }
     expect(spawned).toBe(0);
   });
