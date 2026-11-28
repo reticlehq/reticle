@@ -62,13 +62,13 @@ reticle_run({ tool: 'reticle_close_realm', args: { sessionId: 'cu-mail-…' } })
 
 `realm: "browser"` with `match` joins a tab of the person's browser, as `reticle_attach_tab` does.
 
-A tool call does not show the approval prompt that an agent shows before a terminal command. So an agent can open only an application that the person listed in `~/.reticle/computer.json`:
+A tool call does not show the approval prompt that an agent shows before a terminal command. So an agent can open only an application that the person listed in `~/.reticle/computer-open.json`:
 
 ```json
 { "open": ["Mail", "Notes"] }
 ```
 
-An application that is not listed is refused, and nothing starts. `close` ends only a session that the same agent opened. When the agent leaves, every realm it opened is closed after 30 seconds, unless the agent comes back first. The other limits in the file, and **Stop**, still apply.
+An application that is not listed is refused, and nothing starts. The refusal tells the agent to ask you. If you agree, the agent adds that one application to the list, through its own approval prompt for a file change. The list has a file of its own, so the agent never writes `computer.json`, which holds your limits. `close` ends only a session that the same agent opened. When the agent leaves, every realm it opened is closed after 30 seconds, unless the agent comes back first. The other limits in the file, and **Stop**, still apply.
 
 ## Use it
 

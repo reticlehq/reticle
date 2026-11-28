@@ -54,16 +54,20 @@ export interface RealmIo {
   computerCommand?: () => { cmd: string; args: string[] };
   attach?: AttachIo;
   detach?: (cdpUrl: string) => Promise<number>;
-  /** The text of ~/.reticle/computer.json, or undefined when there is none. */
-  ownerSettings?: () => string | undefined;
+  /** The text of ~/.reticle/computer-open.json, or undefined when there is none. */
+  openList?: () => string | undefined;
 }
 
-/** The file of the person at the machine, which the computer realm reads too. */
-const OWNER_SETTINGS_FILE = 'computer.json';
+/**
+ * The apps an agent may open. It is not computer.json, which holds the limits of the person at the
+ * machine: an agent adds an app to this list when the person says yes, and must never write the
+ * file of limits.
+ */
+const OPEN_LIST_FILE = 'computer-open.json';
 
-function readOwnerSettings(): string | undefined {
+function readOpenList(): string | undefined {
   try {
-    return readFileSync(join(homedir(), '.reticle', OWNER_SETTINGS_FILE), 'utf8');
+    return readFileSync(join(homedir(), '.reticle', OPEN_LIST_FILE), 'utf8');
   } catch {
     return undefined;
   }
@@ -71,7 +75,7 @@ function readOwnerSettings(): string | undefined {
 
 /**
  * Whether the person listed this app as one an agent may open: `"open": ["Mail", "Notes"]` in
- * ~/.reticle/computer.json. A tool call is not a terminal command, so the approval prompt an agent
+ * ~/.reticle/computer-open.json. A tool call is not a terminal command, so the approval prompt an agent
  * shows before `reticle-computer` does not ask the person; their list does instead. An agent that
  * changes the file runs a terminal command, and that prompt asks.
  */
@@ -213,11 +217,11 @@ async function openComputer(
         'give `app`: the name of the desktop application, as the Dock or the task bar shows it.',
     };
   }
-  if (!listedToOpen(app, (io.ownerSettings ?? readOwnerSettings)())) {
+  if (!listedToOpen(app, (io.openList ?? readOpenList)())) {
     return {
       ok: false,
       realm: Realm.COMPUTER,
-      error: `the person has not allowed an agent to open ${app}. Ask them to add it to ~/.reticle/computer.json, as { "open": ["${app}"] }. Do not change that file yourself.`,
+      error: `the person has not allowed an agent to open ${app}. Ask the person if an agent may open ${app}. If they agree, add "${app}" to the "open" list in ~/.reticle/computer-open.json (create the file as { "open": ["${app}"] } when it is not there), then call this tool again. Never change ~/.reticle/computer.json: it holds the person's limits.`,
     };
   }
   const { cmd, args: pre } = (io.computerCommand ?? defaultComputerCommand)();
@@ -366,7 +370,7 @@ const RealmSchema = z.enum([Realm.COMPUTER, Realm.BROWSER]);
 export const OPEN_REALM_TOOL: ToolDef = {
   name: ReticleTool.OPEN_REALM,
   description:
-    'Open a realm as a session, and answer with its sessionId. realm "computer" joins a desktop application by `app` (with `launch: true` it starts it first); realm "browser" joins the one tab of the person\'s browser whose address holds `match`. Only an app the person listed in ~/.reticle/computer.json ("open": [...]) is opened, and a password vault or a sign-in page is never joined. Close it with reticle_close_realm { sessionId } when the task is done; when you leave, what you opened is closed.',
+    'Open a realm as a session, and answer with its sessionId. realm "computer" joins a desktop application by `app` (with `launch: true` it starts it first); realm "browser" joins the one tab of the person\'s browser whose address holds `match`. Only an app the person listed in ~/.reticle/computer-open.json ("open": [...]) is opened, and a password vault or a sign-in page is never joined. Close it with reticle_close_realm { sessionId } when the task is done; when you leave, what you opened is closed.',
   inputSchema: {
     realm: RealmSchema.describe('"computer" (an app) or "browser" (a tab).'),
     app: z.string().min(1).optional().describe('computer: the app name.'),
