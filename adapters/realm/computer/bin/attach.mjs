@@ -13,7 +13,7 @@
 //
 // The terminal needs Accessibility permission. The command stays open until you stop it.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,7 @@ import {
   electronWarning,
   helperLaunch,
   makeRunnable,
+  mustBuild,
   isElectron,
   joinedAnswer,
   macHud,
@@ -98,14 +99,14 @@ const findApp = (app) => {
   return pickApp(app, listed);
 };
 /**
- * The helper, built when it is not there or when its source is newer. A helper from before an
- * update would answer in the old way, and nothing would say so.
+ * The helper, built when it is not there, or in a checkout when its source is newer (mustBuild).
+ * A helper from before an update would answer in the old way, and nothing would say so.
  * The published package holds both programs, built by `prepack` (native/mac/build-release.mjs),
  * so a person needs no Swift compiler. In a checkout they are built on first use.
  */
 const hudProgram = `${native}build/reticle-hud`;
 const buildOne = (program, from, stdio) => {
-  if (existsSync(program) && statSync(program).mtimeMs >= statSync(from).mtimeMs) {
+  if (!mustBuild(program, from)) {
     return makeRunnable(program);
   }
   mkdirSync(`${native}build`, { recursive: true });

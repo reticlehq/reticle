@@ -4,7 +4,7 @@
  * shape, so the same driver (`MacDriver`) and the same reader work on both. Linux runs
  * `reticle-atspi.py` in Python, which reads AT-SPI, the accessibility bus of the Linux desktop.
  */
-import { accessSync, chmodSync, constants } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface HelperLaunch {
@@ -62,4 +62,22 @@ export function makeRunnable(file: string): boolean {
   } catch {
     return false;
   }
+}
+
+const INSTALLED = /[\\/]node_modules[\\/]/;
+
+/**
+ * True when a Mac program must be built from its Swift source. In a checkout, a program older than
+ * its source is built again: a program from before an update would answer in the old way. In an
+ * installed package the source does not change, and npm writes each file with the time it wrote
+ * it, so the shipped program can look older than its source. There the shipped program is used.
+ */
+export function mustBuild(program: string, source: string): boolean {
+  if (!existsSync(program)) {
+    return true;
+  }
+  if (INSTALLED.test(program)) {
+    return false;
+  }
+  return statSync(program).mtimeMs < statSync(source).mtimeMs;
 }
