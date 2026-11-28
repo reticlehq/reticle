@@ -1,0 +1,45 @@
+---
+title: '@reticlehq/computer'
+description: The Reticle realm for a desktop application. It reads the application through the accessibility tree of the operating system, acts on it, and reports what each action changed.
+icon: desktop
+---
+
+`@reticlehq/computer` joins a desktop application to the Reticle daemon as a session, with no SDK in the application. It runs on macOS (AX), Windows (UI Automation) and Linux (AT-SPI, on X11).
+
+**Apache 2.0. Depends on [`@reticlehq/core`](/packages/core), [`@reticlehq/terminal`](/packages/terminal), [`open-verification`](/packages/open-verification), `ws` and `zod`. Bin: `reticle-computer`.**
+
+## Run it
+
+```bash
+npx -p @reticlehq/computer reticle-computer --app "TextEdit"
+```
+
+The package holds the macOS helpers `reticle-ax` and `reticle-hud` already built. Only a source checkout compiles them with `swiftc`. In 3.11.1 and earlier, an installed package can also try to compile them; see [Troubleshooting](/troubleshooting#the-computer-realm). [The computer realm](/computer) has every flag, the permissions for each system, and the limits.
+
+An agent can also open the realm with `reticle_open_realm`. See [Open and close a realm](/tools/realms).
+
+## Exports
+
+The package root is the part of the realm that needs no operating system, plus the driver and the peer that `reticle-computer` uses.
+
+| Export | What it is |
+| --- | --- |
+| `ComputerRealm` | The realm class: describe, act, and the effect of each action. |
+| `connectPeer` | Join the realm to the bridge as a peer, so the agent tools work on the application. |
+| `MacDriver`, `servingHelper` | The driver that talks to the helper of the system: the Swift helper on macOS, the PowerShell script on Windows, the Python script on Linux. |
+| `helperLaunch`, `makeRunnable`, `mustBuild`, `WINDOWS_HELPER_SCRIPT` | How to start the helper on each system, and whether a source checkout must build it. |
+| `UiRole`, `place`, `AxNodeSchema`, `fromAx` | The element shape that every reader gives. |
+| `RefTable`, `writeLines` | The tree text that an agent reads: `- button "Save" (ref=e5)`. |
+| `ChangeKind`, `EffectKind`, `changeLine`, `effectOf` | What an action changed. |
+| `CU_SURFACE`, `CuChannel`, `CuSummary` | The channels the realm reports on. |
+| `ActKind`, `ActRefusal`, `Delivery`, `PIXELS_CHANGED_SIGNAL` | The kinds of action, the reasons for a refusal, and whether an action needs a person to be able to reach the element. |
+| `PeerCommands`, `PEER_ACTIONS`, `PEER_COMMANDS`, `HUMAN_DONE` | The commands and actions the peer serves, and the message the agent gets when the person presses **Done** in the HUD. |
+| `FILE_SIGNAL_PREFIX`, `DISK_WROTE_SIGNAL`, `SETTINGS_CHANGED_SIGNAL`, `CLIPBOARD_CHANGED_SIGNAL` | The names of the evidence signals. |
+| `attachPlan`, `withOwnerLimits`, `OWNER_SETTINGS_FILE`, `STOPPED_FILE` | The flags of `reticle-computer`, and the person's limits in `~/.reticle/computer.json` and `~/.reticle/computer.stopped`. |
+| `pickApp`, `isElectron`, `electronWarning`, `joinedAnswer` | Find the application, detect Electron, and the line printed after the join. |
+| `doctorReport` | The checks of `--doctor`. |
+| `macHud`, `HudEffect` | The HUD on macOS. |
+
+## Do you install it?
+
+No. Run the bin with `npx`, or let the agent open it. Add it as a dependency only to build on the realm.

@@ -19,7 +19,7 @@ A **realm** is one kind of environment that Reticle can read and drive ([adapter
 | **Browser** | A web page, from an SDK inside it: DOM, network, state, console, source lines | shipped |
 | **Electron, Tauri** | A desktop app built on a webview, and the IPC boundary between its halves | shipped |
 | **Computer** | Any desktop application on macOS, Windows and Linux, through the accessibility tree of the operating system. No SDK | shipped in 3.11 |
-| **CLI** | A command-line program: what it prints, its exit code, and what it does to the filesystem | a package (`@reticlehq/cli-realm`) in 3.11; a session for the agent tools next |
+| **Terminal** | A command-line program: what it prints, its exit code, and what it does to the filesystem | a package (`@reticlehq/terminal`, bin `reticle-terminal`) in 3.11; a session for the agent tools next |
 | **Backend** | A server, from the inside: the requests it takes, its logs, its queries, the jobs it starts | planned |
 | **More** | Databases, queues, cloud consoles, mobile | explored as the realms above grow |
 
@@ -57,7 +57,7 @@ SSO/SAML, SCIM, RBAC, audit logs, and verify-before-merge policy gates are plann
 
 **Being explored, and deliberately not promised.** The ask is real and repeated: React Native, Flutter, native iOS and Android. The honest framing is that this is a second product line rather than a platform flag, and the roadmap should say so before anyone builds against it.
 
-Reticle's whole mechanism is a dev-only SDK **inside** the running app reading the DOM, JS-side network, and the React fiber tree. How much of that survives varies enormously:
+The browser realm's mechanism is a dev-only SDK **inside** the running app. It reads the DOM, JS-side network, and the React fiber tree. The computer realm reads a desktop application from outside, with no SDK, and gives no `file:line`. For a mobile platform, how much of the SDK mechanism survives varies enormously:
 
 | Platform | What exists to read | Honest position |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ Reticle's whole mechanism is a dev-only SDK **inside** the running app reading t
 Two things have to be settled before any of it is scheduled, and they are the actual work:
 
 1. **The wire contract is DOM-shaped.** `@reticlehq/core` speaks `dom.added`, `dom.removed`, `dom.attr`. A Dart or Swift SDK cannot speak that as written, so the reusable asset is the contract only if it grows a platform-neutral node-tree abstraction first. That may be a breaking change rather than an addition.
-2. **In-process action dispatch.** Reticle acts from inside the app. If a platform can only be driven by an external runner, then "support" there means something different from what it means on web, and saying so up front is cheaper than discovering it after an SDK exists.
+2. **In-process action dispatch.** The browser realm acts from inside the app. If a platform can only be driven by an external runner, then "support" there means something different from what it means on web, and saying so up front is cheaper than discovering it after an SDK exists.
 
 Until both are answered, treat this section as a direction rather than a commitment. The platform research, including the parts that contradict the first draft of this table, is on [#325](https://github.com/reticlehq/reticle/issues/325).
 

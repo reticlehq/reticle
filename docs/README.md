@@ -44,6 +44,7 @@ Everything here is published to [docs.reticle.sh](https://docs.reticle.sh) by `d
 | [tools/sessions.mdx](tools/sessions.mdx) | `reticle_session { action: "list" }`: the health fields that decide if driving works |
 | [tools/tools-and-run.mdx](tools/tools-and-run.mdx) | `reticle_tools` / `reticle_run`, reaching the tools that are not advertised |
 | [tools/session-and-feedback.mdx](tools/session-and-feedback.mdx) | `reticle_session` / `reticle_session { action: "feedback" }`, the human boundary |
+| [tools/realms.mdx](tools/realms.mdx) | `reticle_open_realm`, `reticle_close_realm` and `reticle_attach_tab`: open a desktop app or a tab of your browser as a session |
 | [packages.mdx](packages.mdx) | every library at a glance: what it does, why it exists, when you need it |
 | [packages/](packages/) | one page per published package, with its real exported API and dependencies |
 | [autodrive.md](autodrive.md) | letting Reticle drive the app itself, and keeping the flows it records |
@@ -57,6 +58,7 @@ Everything here is published to [docs.reticle.sh](https://docs.reticle.sh) by `d
 | [platform-integration.md](platform-integration.md) | Vite, Next, Remix, Astro, plain HTML |
 | [http-transport.md](http-transport.md) | driving the tools over plain HTTP/SSE, for clients that cannot reload MCP |
 | [desktop.mdx](desktop.mdx) | Electron and Tauri in full: setup, IPC, screenshots, headless, troubleshooting |
+| [computer.mdx](computer.mdx) | the computer realm: any desktop app on macOS, Windows or Linux, with no SDK |
 | [frameworks.mdx](frameworks.mdx) | what is supported, what is wired-but-unverified, and the wiring |
 | [state-management.mdx](state-management.mdx) | zustand, Redux, and eight adapters |
 | [instrumentation.mdx](instrumentation.mdx) | stores, signals, testids, and how verdicts get stronger |

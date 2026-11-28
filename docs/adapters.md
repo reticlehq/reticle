@@ -12,7 +12,7 @@ There are three kinds, and they answer three different questions.
 | --- | --- | --- |
 | **framework** | given an element on the page, which component is it and which file is that written in? | `@reticlehq/react` |
 | **build** | how does the SDK get into the page, and how does an element learn which file it came from? | `@reticlehq/vite-plugin` |
-| **realm** | how do we watch this kind of app's own traffic and take its picture? | `@reticlehq/electron` |
+| **realm** | how do we watch this kind of app's own traffic and take its picture? | `@reticlehq/electron`, `@reticlehq/computer`, `@reticlehq/terminal` |
 
 You almost certainly want the first one. It is one of two kinds you can write today without a change to Reticle itself (the other is a lint rule, see the end of this page). It is the kind that makes a failing check say `src/CartRow.tsx:42` instead of "something on the page".
 
@@ -69,7 +69,7 @@ Honest about where things stand: **build and realm adapters are not yet somethin
 
 A **build adapter** is a plugin for your build tool. It does two things: make sure `connect()` runs in the page, and stamp each element with the file it came from. `@reticlehq/vite-plugin` is the one to read. Adding another today means a change to Reticle's own installer, because the installer has to know which projects need which plugin.
 
-A **realm adapter** teaches Reticle about a kind of app that is not a browser tab: an Electron window, a Tauri window. It supplies the shell's own message traffic and a way to photograph the window. `@reticlehq/electron` is the one to read. What a realm _is_ now lives in one table (`core/src/realm/registry.ts`), so the facts are in one place; what a realm _does_ is still code inside Reticle.
+A **realm adapter** teaches Reticle about a kind of app that is not a browser tab: an Electron window, a Tauri window, any desktop application (`@reticlehq/computer`), a command-line program (`@reticlehq/terminal`). It supplies the shell's own message traffic and a way to photograph the window. `@reticlehq/electron` is the one to read. What a realm _is_ now lives in one table (`core/src/realm/registry.ts`), so the facts are in one place; what a realm _does_ is still code inside Reticle.
 
 If you want to write either, open an issue and say what you are building. The interfaces exist; what is missing is the door.
 

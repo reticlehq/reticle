@@ -26,7 +26,9 @@ Everything else is built on top of that. A **framework adapter** (React, Vue, Sv
 | --- | --- |
 | [`browser/`](browser) | A web page. Published as `@reticlehq/browser`. |
 | [`electron/`](electron) | An Electron app's main process, where the window lives and messages cross between halves. |
-| [`computer/`](computer) | A desktop application, read through the operating system's accessibility tree. Nothing is installed in it. |
+| [`computer/`](computer) | A desktop application, read through the operating system's accessibility tree. Nothing is installed in it. Published as `@reticlehq/computer`. |
+| [`terminal/`](terminal) | A command-line program: what it prints, its exit code, and what it does to the filesystem. Published as `@reticlehq/terminal`. |
+| [`tauri/`](tauri) | A Tauri app: screenshots and headless mode from the Rust side. Published as the `reticle-tauri` crate. |
 
 ## The feedback loop belongs to the realm
 
@@ -46,7 +48,7 @@ You can attach to that loop from your own code. Anything your app emits into the
 
 ## Writing your own realm
 
-Follow the shape of `dom/`:
+Follow the shape of `browser/`:
 
 1. **Publish the four verbs.** Describe, act, watch, photograph. If your environment cannot do one of them, say so out loud rather than faking it — a realm that pretends to have taken a picture is worse than one that admits it cannot.
 2. **Send the same events everyone else sends.** The names and shapes live in `@reticlehq/core`. Nothing downstream should be able to tell which realm an event came from.

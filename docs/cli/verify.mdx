@@ -28,6 +28,8 @@ It uses the same runner and the same verdict as the MCP and HTTP paths, so a pla
 | `--explore` / `--persona "<who does what>"` | boolean / string | off | No saved flows yet? The Harness drives the app and records them. `--persona` implies `--explore`. Needs a linked project (`reticle connect`, or `RETICLE_API_KEY` in CI). It runs at any instrumentation score |
 | `--against <reference-url>` | string | unset | Compare the URL with a reference build, for example a pull request preview with production. See [Compare two builds](#compare-two-builds). Cannot be combined with `--expect`, `--expect-file`, `--explore` or `--persona` |
 | `--confirm-dangerous` | boolean | off | Let this run press the controls the replay guard holds as destructive, such as a "Place order" or "Delete" button in a saved flow. Without it such a step is refused, so a checkout flow cannot pass. It covers this run only and is never saved into a flow. |
+| `--require-start-control` | boolean | off | Fail a flow when the control of its first step is missing from the start page. Without it, that miss makes the flow unverifiable, not failed. It counts only when replay loaded the start page itself and was not redirected |
+| `--sweep` | boolean | off | Keep judging after a step whose consequence failed, so every step gets a verdict. Steps after the failed one never raise the score |
 
 On Windows PowerShell, write the predicate to a file and pass `--expect-file` so the JSON never goes through shell quoting:
 

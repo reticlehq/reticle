@@ -347,6 +347,10 @@ This is one of three knobs for **CI-stable visual regression**. Set them togethe
 
 ---
 
+### `reticle_open_realm` / `reticle_close_realm` / `reticle_attach_tab`: other realms
+
+Reach them with `reticle_run`. `reticle_open_realm { realm: "computer", app, launch? }` joins a desktop application, and `{ realm: "browser", match }` joins a tab of the person's own Chromium browser. Both answer with a `sessionId`. An agent opens only an application listed in `~/.reticle/computer-open.json`; for any other, it asks the person first. `reticle_close_realm { sessionId }` ends a session that the same agent opened. `reticle_attach_tab { match, cdpUrl? }` joins a tab directly; the browser must run with `--remote-debugging-port`. See [Open and close a realm](tools/realms.mdx) and [the computer realm](computer.mdx).
+
 ## 4. The predicate DSL
 
 A **predicate** declares what should be true. `reticle_assert` / `reticle_assert { action: "wait" }` evaluate it against the live DOM and the event buffer. This section shows the common kinds. [Predicates](/predicates) is the full reference, including `settled`, `compare`, and `count` on `net` and `signal` (exact; `count: 0` means never).

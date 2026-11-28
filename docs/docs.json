@@ -2,7 +2,7 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
   "name": "Reticle",
-  "description": "Reticle is the proof layer for AI agents: it verifies a running web app from the inside, without screenshots, and returns a verdict with evidence.",
+  "description": "Reticle is the proof layer for AI agents: it verifies a running web app from the inside, reads any desktop app through the accessibility tree, and returns a verdict with evidence.",
   "colors": {
     "primary": "#ff9d86",
     "light": "#ffbcac",
@@ -113,7 +113,8 @@
                   "tools/assert",
                   "tools/sessions",
                   "tools/tools-and-run",
-                  "tools/session-and-feedback"
+                  "tools/session-and-feedback",
+                  "tools/realms"
                 ]
               },
               {
@@ -168,7 +169,10 @@
                   "packages/test",
                   "packages/eslint-plugin",
                   "packages/electron",
-                  "packages/tauri"
+                  "packages/tauri",
+                  "packages/computer",
+                  "packages/terminal",
+                  "packages/init"
                 ]
               },
               {
@@ -187,6 +191,10 @@
               {
                 "group": "Electron and Tauri",
                 "pages": ["desktop"]
+              },
+              {
+                "group": "Any desktop app",
+                "pages": ["computer"]
               }
             ]
           },
@@ -485,7 +493,7 @@
   },
   "markdown": {
     "instructions": [
-      "Reticle is a verification layer for AI coding agents. Its SDK runs in development builds, and in staging or production only through the signed activate loader (see /production-mode). It reads program truth (network, state, console, routing, animations, framework state) from inside a running web app and returns a deterministic verdict with evidence. It is not a screenshot tool and not a browser automation library.",
+      "Reticle is a verification layer for AI coding agents. Its SDK runs in development builds, and in staging or production only through the signed activate loader (see /production-mode). It reads program truth (network, state, console, routing, animations, framework state) from inside a running web app and returns a deterministic verdict with evidence. It is not a screenshot tool and not a browser automation library. For a desktop application, the computer realm (`@reticlehq/computer`) reads the app through the accessibility tree of the operating system on macOS, Windows and Linux (X11), with no SDK; an agent can use it for a check or for any other task in the app.",
       "Verdicts come from `reticle_act_and_wait`, `reticle_assert`, `reticle_act { steps }` when a step declares `expect`, and `reticle_verify` (`change`/`flows`). Everything else moves or reads the app and proves nothing. Only `verified: \"yes\"` is a pass: `unknown` means Reticle could not tell, and `no-fault` means nothing was declared to prove. A drive that ends without a verdict has no result, however many tools it used. Never weaken a check to make it pass.",
       "Package names are scoped `@reticlehq/*`. Run every CLI command as `npx @reticlehq/server <command>`, for example `npx @reticlehq/server init`. `reticle` is a bin name that `@reticlehq/server` installs once it is on your PATH, NOT a package on npm: `npx reticle` fetches an unrelated package published by somebody else, so never run that. The complete tool surface is on the `/usage` page; `/agent-cheatsheet` is the one-screen version."
     ]
@@ -495,7 +503,7 @@
       "og:site_name": "Reticle Docs",
       "og:type": "website",
       "og:title": "Reticle Docs: verification for AI coding agents",
-      "og:description": "Reticle verifies a running web app from the inside and returns a verdict with evidence, not a screenshot. Install it, instrument it, and read the full tool reference.",
+      "og:description": "Reticle verifies a running web app from the inside, joins any desktop app through the accessibility tree, and returns a verdict with evidence, not a screenshot. Install it, instrument it, and read the full tool reference.",
       "og:url": "https://docs.reticle.sh",
       "og:image": "https://docs.reticle.sh/images/og.png",
       "og:image:alt": "Reticle: your agent says it works. Reticle checks.",

@@ -1,17 +1,19 @@
 ---
 title: What is Reticle?
 sidebarTitle: What is Reticle
-description: Reticle is a verification layer for AI coding agents. It runs a dev-only SDK inside your running web app so an agent can prove a change works, instead of guessing. What it is, where it fits beside other tools, and what it needs.
+description: Reticle is a verification layer for AI coding agents. It runs a dev-only SDK inside your running web app, and reads any desktop app through the accessibility tree, so an agent can prove a change works instead of guessing. What it is, where it fits beside other tools, and what it needs.
 icon: circle-question
 ---
 
 **Reticle is a verification layer for AI coding agents.** It embeds a dev-only SDK inside your running web application and exposes what that application is actually doing, its DOM, network calls, routing, console, and framework state, as structured tools an agent can call over MCP. The agent names the consequence it expects, performs an action, and gets back a verdict: pass, fail, or an honest "couldn't tell", with the evidence and the `file:line` to open.
 
+For a desktop application there is no SDK. The [computer realm](/computer) reads a desktop application on macOS, Windows or Linux (X11) through the accessibility tree of the operating system, and the same tools work on it. An agent can use it to prove a change, and also to do any other task in a desktop app: fill a form, export a file, carry a value from one app to another.
+
 It exists because an agent that writes code cannot otherwise tell whether that code works. Reading the diff proves nothing. Unit tests do not run the application. A screenshot shows a page that renders perfectly over a failed request.
 
 ## How it works, in three parts
 
-1. **An SDK inside the app.** Dev-only by default, stripped from production builds, added by a build plugin. It instruments the DOM, network, routing, console, animations, and your state library.
+1. **An SDK inside the app** (web apps). Dev-only by default, stripped from production builds, added by a build plugin. It instruments the DOM, network, routing, console, animations, and your state library.
 2. **A local bridge.** The SDK connects over a WebSocket to a daemon on your machine, bound to `127.0.0.1`. The daemon never manages your dev server; it attaches to the app that is running. On first setup, `npx @reticlehq/server init` starts the dev server with your project's own dev script and opens the app.
 3. **An MCP server.** The daemon exposes the app to your agent as tools. `reticle_look` to look, `reticle_act_and_wait` to act and prove in one call, `reticle_observe` to read what the app did, `reticle_assert` to check.
 
@@ -39,12 +41,12 @@ Reticle sits next to several familiar categories, and it works alongside each of
 
 ## What Reticle needs
 
-- **A web application you can run**, with a dev build. `init` starts its dev server for you.
-- **A build step it can hook**, or two lines added by hand. [Frameworks](/frameworks) lists what is proven for each.
+- **A web application you can run**, with a dev build. `init` starts its dev server for you. A desktop app needs only the computer realm and the permission of your system.
+- **For a web app, a build step it can hook**, or two lines added by hand. [Frameworks](/frameworks) lists what is proven for each.
 - **An agent that speaks MCP.** Claude Code, Cursor, Codex, Copilot, Windsurf, OpenCode and others.
 - **Node 20.11 or newer.**
 
-Electron and Tauri desktop applications are supported, including the IPC boundary a browser-based tool cannot observe at all.
+Electron and Tauri desktop applications are supported, including the IPC boundary a browser-based tool cannot observe at all. Any other desktop application is read from outside by the [computer realm](/computer), with no SDK and no `file:line`.
 
 ## How it compares
 
