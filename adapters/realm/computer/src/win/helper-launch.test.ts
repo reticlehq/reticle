@@ -34,13 +34,17 @@ describe('the helper for each operating system', () => {
 // The package on npm held reticle-ax and reticle-hud with mode 0644: pnpm keeps the execute bit only for
 // `bin` files. On a Mac the realm could not start its helper (EACCES).
 describe('a Mac program from the package', () => {
-  it('can run after makeRunnable, when the package lost its execute bit', () => {
-    const file = join(mkdtempSync(join(tmpdir(), 'reticle-run-')), 'reticle-ax');
-    writeFileSync(file, '#!/bin/sh\n');
-    chmodSync(file, 0o644);
-    expect(makeRunnable(file)).toBe(true);
-    expect(statSync(file).mode & 0o111).toBe(0o111);
-  });
+  // Windows has no execute bit, and the Mac programs never run there.
+  it.skipIf('win32' === process.platform)(
+    'can run after makeRunnable, when the package lost its execute bit',
+    () => {
+      const file = join(mkdtempSync(join(tmpdir(), 'reticle-run-')), 'reticle-ax');
+      writeFileSync(file, '#!/bin/sh\n');
+      chmodSync(file, 0o644);
+      expect(makeRunnable(file)).toBe(true);
+      expect(statSync(file).mode & 0o111).toBe(0o111);
+    },
+  );
 
   it('is not runnable when the file is not there', () => {
     expect(makeRunnable(join(tmpdir(), 'reticle-no-such-program'))).toBe(false);
