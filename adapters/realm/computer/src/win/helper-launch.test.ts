@@ -1,10 +1,10 @@
-import { chmodSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { helperLaunch, makeRunnable } from './helper-launch.js';
+import { helperLaunch, makeRunnable, mustBuild } from './helper-launch.js';
 
 // The realm ran only on macOS: every path to the helper was the Swift program.
 describe('the helper for each operating system', () => {
@@ -48,5 +48,42 @@ describe('a Mac program from the package', () => {
 
   it('is not runnable when the file is not there', () => {
     expect(makeRunnable(join(tmpdir(), 'reticle-no-such-program'))).toBe(false);
+  });
+});
+
+// npm writes each file with the time it wrote it. The shipped reticle-ax looked older than its
+// source by a few milliseconds, so the realm built it again with swiftc: 5 seconds on each new
+// install, and on a Mac with no Swift compiler the realm did not start at all.
+describe('when a Mac program is built from its source', () => {
+  const pair = (where: string, programAge: number) => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'reticle-build-')), where);
+    mkdirSync(join(dir, 'build'), { recursive: true });
+    const source = join(dir, 'reticle-ax.swift');
+    const program = join(dir, 'build', 'reticle-ax');
+    writeFileSync(source, '');
+    writeFileSync(program, '');
+    const now = Date.now() / 1000;
+    utimesSync(source, now, now);
+    utimesSync(program, now - programAge, now - programAge);
+    return { program, source };
+  };
+
+  it('uses the shipped program of an installed package, also when it looks older than its source', () => {
+    const { program, source } = pair(
+      join('node_modules', '@reticlehq', 'computer', 'native', 'mac'),
+      1,
+    );
+    expect(mustBuild(program, source)).toBe(false);
+  });
+
+  it('builds again in a checkout when the source is newer than the program', () => {
+    const { program, source } = pair(join('adapters', 'realm', 'computer', 'native', 'mac'), 1);
+    expect(mustBuild(program, source)).toBe(true);
+  });
+
+  it('builds when the program is not there', () => {
+    expect(mustBuild(join(tmpdir(), 'reticle-no-such-program'), join(tmpdir(), 'x.swift'))).toBe(
+      true,
+    );
   });
 });
