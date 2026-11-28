@@ -406,10 +406,12 @@ Solid appears in dependency detection but has no wiring, no adapter and no gate.
 </Accordion>
 
 <Accordion title="My framework is not listed at all. Will it work?">
-  Probably, with one line. `@reticlehq/browser` is the framework-neutral sensor: call
-  `reticle.connect()` behind a dev guard anywhere your app boots, and you get DOM, network, console
-  and routing. What you lose is component identity and, unless a build plugin stamps your source,
-  the `file:line` pointer. If it does not register a session, that is a bug worth reporting.
+  Probably, with a few lines. `@reticlehq/browser` is the framework-neutral sensor. Call
+  `reticle.connect()` with the pairing token behind a dev guard where your app boots, and you get
+  DOM, network, console and routing. The bridge refuses a connect with no token. See [the browser
+  package](/packages/browser) for the snippet. What you lose is component identity and, unless a
+  build plugin stamps your source, the `file:line` pointer. If it does not register a session, that
+  is a bug worth reporting.
 </Accordion>
 
   <Accordion title="What does 'wired, unverified' actually mean for me?">
