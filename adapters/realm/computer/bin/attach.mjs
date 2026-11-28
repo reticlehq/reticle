@@ -29,6 +29,7 @@ import {
   doctorReport,
   electronWarning,
   helperLaunch,
+  makeRunnable,
   isElectron,
   joinedAnswer,
   macHud,
@@ -104,7 +105,9 @@ const findApp = (app) => {
  */
 const hudProgram = `${native}build/reticle-hud`;
 const buildOne = (program, from, stdio) => {
-  if (existsSync(program) && statSync(program).mtimeMs >= statSync(from).mtimeMs) return true;
+  if (existsSync(program) && statSync(program).mtimeMs >= statSync(from).mtimeMs) {
+    return makeRunnable(program);
+  }
   mkdirSync(`${native}build`, { recursive: true });
   try {
     execFileSync('swiftc', ['-O', from, '-o', program], { stdio });
