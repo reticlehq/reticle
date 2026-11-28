@@ -1,0 +1,101 @@
+name: PostHog Agent Feedback Triage
+
+# Queries PostHog for `feedback_submitted` / `agent_feedback` events and opens deduplicated
+# GitHub issues. Skips cleanly with exit 0 when POSTHOG_API_KEY is not configured.
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      lookback_hours:
+        description: Hours to look back in PostHog (1-720)
+        type: string
+        default: '24'
+      dry_run:
+        description: Log planned issues without creating them
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: posthog-agent-feedback-triage
+  cancel-in-progress: false
+
+jobs:
+  triage-feedback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: posthog-triage
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check PostHog configuration
+        id: config
+        env:
+          POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
+        run: |
+          if [ -z "$POSTHOG_API_KEY" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::POSTHOG_API_KEY is not configured. Skipping PostHog agent_feedback triage cleanly."
+            {
+              echo "### PostHog Feedback Triage Skipped"
+              echo "Set \`POSTHOG_API_KEY\` in the \`posthog-triage\` environment or repository secrets to enable automated ingestion."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.config.outputs.configured == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Query PostHog and file deduplicated issues
+        if: steps.config.outputs.configured == 'true'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
+          POSTHOG_PROJECT_ID: ${{ secrets.POSTHOG_PROJECT_ID || vars.POSTHOG_PROJECT_ID || '@current' }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST || 'https://us.posthog.com' }}
+          LOOKBACK_HOURS: ${{ inputs.lookback_hours || '24' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        with:
+          script: |
+            const path = require('node:path');
+            const { pathToFileURL } = require('node:url');
+            const mod = await import(
+              pathToFileURL(path.join(process.env.GITHUB_WORKSPACE, '.github/scripts/posthog-feedback-triage.mjs')).href
+            );
+            const result = await mod.runPosthogFeedbackTriage({
+              github,
+              context,
+              apiKey: process.env.POSTHOG_API_KEY,
+              projectId: process.env.POSTHOG_PROJECT_ID,
+              host: process.env.POSTHOG_HOST,
+              lookbackHours: process.env.LOOKBACK_HOURS,
+              dryRun: process.env.DRY_RUN === 'true',
+            });
+            if (result.warning) {
+              core.warning(result.warning);
+            }
+            const lines = [
+              `- Dry run: ${result.dryRun}`,
+              `- Total HogQL rows: ${result.totalRows}`,
+              `- Eligible agent rows: ${result.eligibleRows}`,
+              `- Created issues: ${result.created.length}`,
+              `- Skipped duplicates: ${result.skippedDuplicates}`,
+              `- Circuit breaker hit: ${result.cappedByCircuitBreaker}`,
+              `- Fork fallback dedup scan: ${Boolean(result.usedFallbackScan)}`,
+            ];
+            if (result.missingLabels.length > 0) {
+              lines.push(`- Missing desired repo labels (skipped safely): ${result.missingLabels.join(', ')}`);
+            }
+            if (result.created.length > 0) {
+              lines.push('', '#### Issues', ...result.created.map((i) => `- ${i.number ? `#${i.number}` : '[dry-run]'} ${i.title} (${i.labels.join(', ')})`));
+            }
+            await core.summary
+              .addHeading('PostHog Agent Feedback Triage Summary')
+              .addRaw(lines.join('\n'))
+              .write();
