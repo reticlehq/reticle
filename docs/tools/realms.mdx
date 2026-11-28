@@ -1,0 +1,100 @@
+---
+title: Open and close a realm
+description: reticle_open_realm, reticle_close_realm and reticle_attach_tab let an agent join a desktop application or a tab of the person's own browser as a session, and end it after.
+icon: window-restore
+---
+
+A task can cross realms. A change is made in a page, and its mail opens in a desktop application. These tools let an agent open the realm where the next step is, and close it after. Use them for a check, and also for any other task in a desktop application or in a tab of the person's browser.
+
+All three are in the cold tail. Reach them through `reticle_run`:
+
+```js
+reticle_run({ tool: 'reticle_open_realm', args: { realm: 'computer', app: 'TextEdit' } });
+```
+
+## `reticle_open_realm`
+
+Opens a realm as a session and answers with its `sessionId`. Give that `sessionId` on every later call to that session.
+
+| Argument | Realm | Meaning |
+| --- | --- | --- |
+| `realm` | both | `"computer"` for a desktop application, `"browser"` for a tab of the person's browser. |
+| `app` | computer | The name of the application, as the Dock or the task bar shows it. |
+| `launch` | computer | `true` starts the application first, when it is not open. Starting works on macOS only. |
+| `match` | browser | Part of the address of the one tab to join. |
+
+```js
+reticle_run({
+  tool: 'reticle_open_realm',
+  args: { realm: 'computer', app: 'TextEdit', launch: true },
+});
+// → { ok: true, realm: "computer", sessionId: "cu-TextEdit-4242", app: "TextEdit", next: "..." }
+
+reticle_run({ tool: 'reticle_open_realm', args: { realm: 'browser', match: 'mail.example.com' } });
+// → { ok: true, realm: "browser", sessionId: "..." }
+```
+
+`realm: "computer"` runs `reticle-computer` of the same release as the daemon, through `npx`. The first open can take some time while `npx` downloads the package. Set `RETICLE_COMPUTER_BIN` to run a `reticle-computer` of your own. See [the computer realm](/computer).
+
+`realm: "browser"` does what `reticle_attach_tab` does, at `RETICLE_CDP_URL` or `http://127.0.0.1:9222`.
+
+### The allow list
+
+A tool call does not show the approval prompt that an agent shows before a terminal command. So an agent can open only an application that the person listed in `~/.reticle/computer-open.json`:
+
+```json
+{ "open": ["TextEdit", "Mail"] }
+```
+
+The names do not depend on case. When the application is not on the list, nothing starts, and the refusal tells the agent what to do:
+
+1. Ask the person if an agent may open that application.
+2. If the person agrees, add the name to the `open` list, or make the file with `{ "open": ["<name>"] }`. The agent's own approval prompt for a file change then asks the person again.
+3. Call `reticle_open_realm` again.
+
+An agent never changes `~/.reticle/computer.json`. That file holds the person's limits, such as `backgroundOnly`. **Stop** in the HUD and `~/.reticle/computer.stopped` still apply to a realm that an agent opened.
+
+A password vault (Bitwarden, 1Password, LastPass, Dashlane, Keeper) and a sign-in page are never joined.
+
+## `reticle_close_realm`
+
+```js
+reticle_run({ tool: 'reticle_close_realm', args: { sessionId: 'cu-TextEdit-4242' } });
+// → { ok: true, closed: "cu-TextEdit-4242", realm: "computer" }
+```
+
+- A desktop application leaves Reticle. The application keeps running.
+- A tab gets its page security back when no other tab that the agent opened over that browser is left.
+- `close` ends only a session that the same agent opened with `reticle_open_realm`. Any other session is refused. To end a session for good, use `reticle_session { action: "end" }`.
+- When the agent leaves, every realm it opened closes after 30 seconds, unless the agent comes back first.
+
+## `reticle_attach_tab`
+
+Joins a tab that is open in the person's own Chromium browser, as a session: their mail, a cloud console, a tool that they are signed in to.
+
+| Argument | Meaning |
+| --- | --- |
+| `match` | Part of the address of the one tab to join. |
+| `cdpUrl` | The debugging address of the browser. Default: `RETICLE_CDP_URL`, else `http://127.0.0.1:9222`. |
+| `detach` | `true` puts the page security back and closes the connection. Give it at the end of the task. |
+
+The browser must run with `--remote-debugging-port`, for example:
+
+```bash
+google-chrome --remote-debugging-port=9222
+```
+
+The tab reloads once. Its page security is set aside for this connection only. A password vault or a sign-in page is never joined.
+
+## Carry a value from one realm to another
+
+`reticle_session { action: "board", carry }` reads the value of an element in one session, fills it into an element of another session, and reads it back. `arrived` says whether the target shows the value.
+
+```js
+reticle_session({
+  action: 'board',
+  key: 'order-number',
+  carry: { from: { sessionId: 'cu-Mail-4242', ref: 'e12' }, to: { sessionId: 's1', ref: 'e7' } },
+});
+// → { ok: true, carried: "A-1093", arrived: true, ... }
+```

@@ -5,7 +5,7 @@ description: Every Reticle package. What it does, why it exists, when you actual
 icon: cubes
 ---
 
-Reticle is fourteen packages (thirteen on npm, one Rust crate), and most people install two. This page exists so you can tell which two, and so that the ones you skip stop looking mysterious.
+Reticle is a set of npm packages and one Rust crate, and most people install two. This page exists so you can tell which two, and so that the ones you skip stop looking mysterious.
 
 <Note>
   Everything ships together at one version: whatever `npm view @reticlehq/core version` says, every
@@ -30,6 +30,9 @@ It was versioned independently until 2.12.0, and that turned out to mean _stuck_
   </Card>
   <Card title="Electron or Tauri" icon="display">
     The web packages, plus `@reticlehq/electron` or the `reticle-tauri` crate.
+  </Card>
+  <Card title="Any desktop app, with no SDK" icon="desktop" href="/computer">
+    Nothing in the project. Run `@reticlehq/computer` with `npx`, or let the agent open it.
   </Card>
 </CardGroup>
 
@@ -103,7 +106,7 @@ echo reticle.local.js >> .gitignore
 
 **Why it exists:** agents speak MCP; browsers speak WebSocket; somebody has to be fluent in both and own the `.reticle/` directory where flows, baselines and runs are stored.
 
-**Depends on:** `@modelcontextprotocol/sdk`, `@reticlehq/browser`, `@reticlehq/core`, `@reticlehq/engine`, `@reticlehq/init`, `open-verification`, `ws`, `zod`, `zod-to-json-schema`. **Peer:** `playwright`.
+**Depends on:** `@modelcontextprotocol/sdk`, `@reticlehq/browser`, `@reticlehq/core`, `@reticlehq/engine`, `@reticlehq/init`, `open-verification`, `ws`, `zod`. **Peer:** `playwright`.
 
 **Do you install it?** Not into your project. Your agent launches it:
 
@@ -252,12 +255,12 @@ A lint rule makes the signal layer self-enforcing, which is the only way a conve
 **Why it exists:** many applications have no SDK and no web page to put one in: a native Mac app, a browser's own window, a Windows tool. This package joins such an application to Reticle as a session. It reads the accessibility tree, acts on one element at a time, and reports what each action changed. It refuses a click that a person could not make, and it says when the windows are on another Space.
 
 ```bash
-npx @reticlehq/computer --app Notes
+npx -p @reticlehq/computer reticle-computer --app Notes
 ```
 
 macOS has the deepest support. Windows (UI Automation) and Linux (AT-SPI) have helpers too. The application needs no change.
 
-**Depends on:** `@reticlehq/core`, `@reticlehq/terminal` (for the files an action writes).
+**Depends on:** `@reticlehq/core`, `@reticlehq/terminal` (for the files an action writes), `open-verification`, `ws`, `zod`. See [the computer realm](/computer).
 
 ---
 
@@ -279,7 +282,7 @@ npx -p @reticlehq/terminal reticle-terminal --expect "dist/index.js is written" 
 
 ## reticle-tauri
 
-**The Rust crate**, on crates.io. Versioned in lockstep with the npm packages, so `3.8` here and `3.8` there mean the same release.
+**The Rust crate**, on crates.io. Versioned in lockstep with the npm packages, so `3.11` here and `3.11` there mean the same release.
 
 **Why it exists:** Tauri IPC observation needs nothing on the Rust side; an `invoke('load_todos')` already reaches Reticle as `ipc://load_todos`. You only need this crate for screenshots and headless mode.
 

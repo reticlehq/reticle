@@ -32,6 +32,27 @@ So: **drive staging.** Not because the risk is large, but because it is real and
 
 Network bodies are **not** captured by default, with one exception: the response body of a failed request (HTTP 400 and up, at most 4 KB) is kept, because it says why the request failed. `captureErrorBodies: false` turns that off too. When you turn body capture on (`captureNetworkBodies: true`, or `VITE_RETICLE_CAPTURE_BODIES=1`), redaction runs **before each body is kept**. Built-in rules mask keys such as `password`, `apiKey` and `authorization`, selected token keys, and high-confidence secret shapes such as JWTs and `sk_live_…` keys. Other credential values can remain under names or in formats those rules do not recognize; add app-specific field names with `redact.keys` and use staging. Page content that reaches a verdict is the element text and attributes the assertion needed, not a copy of the DOM.
 
+## The computer realm
+
+The [computer realm](computer.mdx) reads one desktop application from outside. It reads only the application it joined, and the folders that you name with `--watch`:
+
+- **The accessibility tree** of that application: the role, name, value and place of each element on the screen. The application's own words are in it, so the tree can hold real content.
+- **The settings** of that application (macOS). A setting that an action changed is reported with its key and its old and new values. An application in a sandbox keeps its settings where the realm cannot read them.
+- **The bytes that the application wrote to disk.** The operating system keeps the count. The realm reads the count, not the files.
+- **That the clipboard changed.** The realm never reads what is on the clipboard.
+- **A picture of the window**, only when an agent calls `reticle_screenshot`. On macOS the words in the picture are read on the machine with Apple Vision. Nothing leaves the machine for that.
+- Of another application, only the name and role of an element that covers the target.
+
+Files under `~/.reticle`:
+
+| File | Who writes it | What it holds |
+| --- | --- | --- |
+| `computer.json` | you | Your limits: `backgroundOnly` and `hud`. Reticle only reads it. |
+| `computer-open.json` | you, or an agent after you say yes | The applications that an agent may open with `reticle_open_realm`. Reticle only reads it. |
+| `computer.stopped` | `reticle-computer`, after **Stop** in the HUD | The time of the stop. No application is joined until you remove it. |
+
+What the realm reads goes into runs and episodes like any other session, under the same rules as above.
+
 ## What leaves, only if you ask
 
 `reticle connect` signs this machine in and binds one repo to one cloud project. Until that has happened, or `RETICLE_API_KEY` is set in the environment, `reticle sync` has nothing to talk to and the sync path is a no-op. The code calls this the no-phone-home default. A key in the environment is how CI syncs with no login and no link, and it goes to the hosted service unless `RETICLE_CLOUD_URL` names another host.

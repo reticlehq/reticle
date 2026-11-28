@@ -289,6 +289,24 @@ Some clients read their MCP tool list once, at startup, and never again. Cursor 
 
 `GET /mcp/sse` opens the session. The first SSE frame is an `endpoint` event whose data is the path to POST to, including the session id. POST JSON-RPC there. The POST answers `202` with an empty body, and the result comes back on the SSE stream. The handshake and a working client are in [HTTP transport](/http-transport).
 
+## The computer realm
+
+For a desktop application joined with `reticle-computer` or `reticle_open_realm`. On macOS, run `reticle-computer --app <name> --doctor` first: it checks each item below and says what to do. See [the computer realm](/computer).
+
+**The terminal has no Accessibility permission (macOS).** Open System Settings, Privacy & Security, Accessibility, and switch on the terminal that runs the command. Start the terminal again. `reticle_screenshot` also needs Screen Recording.
+
+**The screen is locked.** A locked macOS screen gives no window of any application. The realm says so. Unlock the screen and read again.
+
+**The application has no window.** The window is on another Space, or behind a full-screen app. The join answer then has `readable: false` and `why`. Bring the application to the front, or move its window to the Space that you look at.
+
+**A press in an Electron app or a Chromium browser does nothing.** Electron answers "done" to a press and does nothing until its accessibility switch is on. `reticle-computer` sets the switch and waits until the tree changes. Do not give `--no-electron-switch`. A command killed with `kill -9` cannot set the switch back, so close the application to reset it.
+
+**A step on Linux is refused for the real pointer.** A Wayland session takes no input from a program. The realm still reads and acts through the accessibility interface (press, fill). For a drag, a hover or a point of a picture, log in to an X11 session, or use `reticle-computer --sandbox linux`.
+
+**`EACCES` when the helper starts (3.11.0 on macOS).** The npm package held `reticle-ax` and `reticle-hud` without the execute bit. Update to 3.11.1 or later, which sets the bit before it starts them.
+
+**The realm calls `swiftc`, or fails with no Swift compiler (3.11.1 and earlier on macOS).** An installed package took its shipped helper for an old one and built it again. This is fixed in the next release, which uses the shipped helper. Until then, install the Xcode command-line tools (`xcode-select --install`).
+
 ## Restarting things
 
 ```bash
