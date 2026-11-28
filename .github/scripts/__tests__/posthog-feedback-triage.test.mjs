@@ -540,6 +540,26 @@ describe('runPosthogFeedbackTriage end-to-end', () => {
     expect(issue.body).not.toContain('hidden@example.com');
   });
 
+  it('escapes backslashes before pipes in metadata table cells', () => {
+    const normalized = normalizeFeedbackEvent({
+      uuid: 'u-escape',
+      event: 'agent_feedback',
+      timestamp: '2026-11-28T00:00:00Z',
+      properties: {
+        kind: 'bug',
+        text: 'Table escape check',
+        tool_name: 'a\\|b',
+      },
+    });
+    const issue = formatFeedbackIssue(normalized, {
+      uuid: 'u-escape',
+      timestamp: '2026-11-28T00:00:00Z',
+      contentHash: computeContentHash(normalized),
+      sanitizedProperties: {},
+    });
+    expect(issue.body).toContain('| Tool | a\\\\\\|b |');
+  });
+
   it('preserves canonical label casing and maps rating/docs/framework/platform labels', () => {
     const labelMap = new Map([
       ['agent-reported', 'agent-reported'],
