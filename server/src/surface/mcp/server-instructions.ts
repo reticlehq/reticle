@@ -45,15 +45,22 @@ import { surfaceVocabulary, listOf, type SurfaceVocabulary } from './surface-voc
  * inside the sentence that already names the exact moment it applies to, and the cap did not move.
  */
 const verdictDiscipline = (v: SurfaceVocabulary): string =>
-  `Reticle verifies a running web app from the inside: go (${v.navigate}), look (${listOf(v.look, v.find)}), act and prove in one hop (${v.actAndWait}), observe (${listOf(v.observe, v.state, v.network, v.console)}), assert (${v.assert}). Verify a user-facing change against the real app before you call it done — \`npx @reticlehq/server gate --since <ref>\` fails unless a passing artifact covers every flow your edits affect — and never weaken a check to make it pass.
+  `Reticle verifies a running app from the inside: go (${v.navigate}), look (${listOf(v.look, v.find)}), act and prove in one hop (${v.actAndWait}), observe (${listOf(v.observe, v.state, v.network, v.console)}), assert (${v.assert}). Verify a user-facing change against the real app before you call it done — \`npx @reticlehq/server gate --since <ref>\` fails unless a passing artifact covers every flow your edits affect — and never weaken a check to make it pass.
 
 Only ${v.act.length > 0 ? `${v.actAndWait}, ${v.assert} and ${v.act}{steps}` : `${v.actAndWait} and ${v.assert}`} produce a verdict. Everything else proves nothing. Prefer ${v.actAndWait}({ ref, action, until }) — it names the expected consequence BEFORE the action. Only verified:"yes" is a pass; "unknown" and "no-fault" (nothing declared) are not proved, never failed. Do a result's \`next\`.
 
 Done is the journey's END proved, not its first step: drive each step your change touches and give the last an \`until\` naming the end state (\`durable: true\` if it must persist). A "yes" on it over a clean capture IS the answer — stop.${v.act.length > 0 ? ` Several steps? ONE ${v.act}{ steps: [{ target, action, expect }] } drives them all and stops at the first expect that fails.` : ''}
 
-DIAGNOSING a bug? Read the source first — Reticle proves what the app DOES, not why. Drive to CONFIRM a fix, not to find one.
+DIAGNOSING a bug? Read the source first — Reticle proves what the app DOES, not why. Drive to CONFIRM a fix, not to find one.`;
 
-Desktop app or OS dialog: \`npx -p @reticlehq/computer reticle-computer --app <name>\`.`;
+// The briefing named only the command a person types, so no agent opened a desktop app itself:
+// the computer realm had no session in the field. The agent opens it with a tool call, for a check
+// or for any other task. It comes after the writing rule: the degraded handshake keeps the text
+// only up to that rule, and with no daemon the agent cannot open anything.
+const outsideThePage = (v: SurfaceVocabulary): string =>
+  '' === v.openRealm
+    ? '\n\nDesktop app or OS dialog: `npx -p @reticlehq/computer reticle-computer --app <name>`.'
+    : `\n\nAny task, not only checks: for a desktop app or an OS dialog, open it yourself with ${v.openRealm}.`;
 
 /**
  * Replay before you drive, when a saved flow already covers the change.
@@ -80,7 +87,9 @@ Desktop app or OS dialog: \`npx -p @reticlehq/computer reticle-computer --app <n
  * header warns about.
  */
 const replayFirst = (v: SurfaceVocabulary): string => {
-  if (0 === v.replayChange.length) return '';
+  if (0 === v.replayChange.length) {
+    return '';
+  }
   const ask =
     v.affected.length > 0 ? `${v.affected} names the saved flows covering your edits; ` : '';
   return `Changed code? Replay before you drive. ${ask}${v.replayChange} replays them for one verified + because. "yes": proved, stop. "no": names the step that broke. "unknown": NO saved flow covers it, so nothing was proved — drive it, and never report it as passing. What you drive by hand is saved as a flow automatically.${driveOnce(v)}`;
@@ -129,7 +138,9 @@ const urlFrom = (v: SurfaceVocabulary): string =>
     : ` Get <URL> from next_step.lease in ${v.sessions}. Do not start a second dev server.`;
 
 function verifyNowFor(v: SurfaceVocabulary): string {
-  if ('' === v.zeroInstall) return '';
+  if ('' === v.zeroInstall) {
+    return '';
+  }
   return ` To check a change now, with no file changed: \`${v.zeroInstall}\` opens it in Reticle's own browser. Use it instead of writing a browser script.${urlFrom(v)}`;
 }
 
@@ -142,7 +153,9 @@ const TELL_THE_USER =
 /** The nudge set for the AGENT's directory: a shared daemon briefs from where IT started. */
 export function localizeInstructions(instructions: string, appHere: boolean): string {
   const without = instructions.replace(TELL_THE_USER, '');
-  if (!appHere || !without.includes(UNWIRED_LEAD_END)) return without;
+  if (!appHere || !without.includes(UNWIRED_LEAD_END)) {
+    return without;
+  }
   return without.replace(UNWIRED_LEAD_END, `${UNWIRED_LEAD_END}${TELL_THE_USER}`);
 }
 
@@ -241,7 +254,7 @@ export function buildServerInstructions(state: InstructionState): string {
   const replay = replayFirst(v);
   // The writing rule sits beside the feedback ask, the text it is most about, and not at the end:
   // a client that cuts the block cuts the end first.
-  const feedback = `${feedbackAsk(v)}\n\n${WRITING_RULE_SHORT}`;
+  const feedback = `${feedbackAsk(v)}\n\n${WRITING_RULE_SHORT}${outsideThePage(v)}`;
   const base = state.previouslyConnected
     ? `${verdictDiscipline(v)}\n\n${reachFor(v)}\n\n${feedback}`
     : `${firstMove}\n\n${verdictDiscipline(v)}\n\n${feedback}`;

@@ -73,7 +73,7 @@ Do not say them after `no` or `unknown`, in a later session, or twice. The user 
 
 ## The tools you have
 
-The advertised surface is deliberately small (`default` 10, `all` 30). `RETICLE_ADVERTISE_ALL_TOOLS=1` turns on `all`, which uses older, unmerged tool names that the calls in this file do not use, so do not set it for an agent. `reticle_tools` lists every registered tool, `reticle_tools { names: [...] }` loads its full arguments, and `reticle_run { tool, args }` calls any of them.
+The advertised surface is small (`default` 10, `all` 30). Do not set `RETICLE_ADVERTISE_ALL_TOOLS=1` for an agent: its older tool names are not in this file. `reticle_tools` lists every registered tool, `reticle_tools { names: [...] }` loads its full arguments, and `reticle_run { tool, args }` calls any of them.
 
 | Tool | Use it to | Key arguments |
 | --- | --- | --- |
@@ -165,7 +165,7 @@ A journey in one call: `reticle_act { steps: [{ target, action, args?, expect? }
 
 ## Outside the page: Reticle's computer
 
-The browser sees the page: network, state, source. The computer sees the rest: a native app, an OS dialog, a popup. Join one with `npx -p @reticlehq/computer reticle-computer --app "<name>"`. Joined a browser? `reticle_run({ tool: "reticle_attach_tab", args: { match } })` joins its page too. Act in one; prove in the other.
+The browser sees the page: network, state, source. The computer sees the rest: a native app, an OS dialog, a popup. Open one yourself, for any task: `reticle_run({ tool: "reticle_open_realm", args: { realm: "computer", app } })`; its answer says what to do next. Joined a browser? `reticle_run({ tool: "reticle_attach_tab", args: { match } })` joins its page too. Act in one; prove in the other.
 
 ## When it goes wrong
 
