@@ -4,6 +4,7 @@
  * shape, so the same driver (`MacDriver`) and the same reader work on both. Linux runs
  * `reticle-atspi.py` in Python, which reads AT-SPI, the accessibility bus of the Linux desktop.
  */
+import { accessSync, chmodSync, constants } from 'node:fs';
 import { join } from 'node:path';
 
 export interface HelperLaunch {
@@ -40,4 +41,25 @@ export function helperLaunch(platform: string, nativeDir: string): HelperLaunch 
     return { file: PYTHON, prefix: [join(nativeDir, 'linux', LINUX_HELPER_SCRIPT)] };
   }
   return undefined;
+}
+
+/**
+ * Gives a program the execute bit when it has none, and says if it can run. The published package
+ * loses the bit: pnpm keeps it only for the files in `bin`. False when the file is not there, or
+ * when this user cannot change it.
+ */
+export function makeRunnable(file: string): boolean {
+  try {
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    // Not runnable yet: give it the bit below.
+  }
+  try {
+    chmodSync(file, 0o755);
+    accessSync(file, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
