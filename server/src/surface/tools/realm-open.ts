@@ -217,7 +217,7 @@ async function openComputer(
     return {
       ok: false,
       realm: Realm.COMPUTER,
-      error: `the person has not allowed an agent to open ${app}. Ask them to add it to ~/.reticle/computer.json, as { "open": ["${app}"] }. Do not change that file yourself.`,
+      error: `the person has not allowed an agent to open ${app}. Ask the person if an agent may open ${app}. If they agree, add "${app}" to the "open" list in ~/.reticle/computer.json (create the file as { "open": ["${app}"] } when it is not there), then call this tool again. Change nothing else in the file: it holds the person's limits.`,
     };
   }
   const { cmd, args: pre } = (io.computerCommand ?? defaultComputerCommand)();

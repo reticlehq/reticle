@@ -198,6 +198,10 @@ describe('open and close a realm', () => {
       );
       expect(answer).toMatchObject({ ok: false });
       expect(String(answer['error'])).toContain('computer.json');
+      // The person had to edit the file by hand, so no agent opened the computer realm: the agent
+      // asks, and with a yes it adds this one app itself, through its own approval prompt.
+      expect(String(answer['error'])).toContain('If they agree, add "Terminal" to the "open" list');
+      expect(String(answer['error'])).toContain('Change nothing else in the file');
     }
     expect(spawned).toBe(0);
   });

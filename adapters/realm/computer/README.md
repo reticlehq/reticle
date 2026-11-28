@@ -68,7 +68,7 @@ A tool call does not show the approval prompt that an agent shows before a termi
 { "open": ["Mail", "Notes"] }
 ```
 
-An application that is not listed is refused, and nothing starts. `close` ends only a session that the same agent opened. When the agent leaves, every realm it opened is closed after 30 seconds, unless the agent comes back first. The other limits in the file, and **Stop**, still apply.
+An application that is not listed is refused, and nothing starts. The refusal tells the agent to ask you. If you agree, the agent adds that one application to the list, through its own approval prompt for a file change. `close` ends only a session that the same agent opened. When the agent leaves, every realm it opened is closed after 30 seconds, unless the agent comes back first. The other limits in the file, and **Stop**, still apply.
 
 ## Use it
 

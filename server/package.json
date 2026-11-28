@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "3.11.1 makes the computer realm start on a Mac from npm: in 3.11.0 its two Mac programs could not run. An agent can now open a realm itself with reticle_open_realm (an app the person listed in ~/.reticle/computer.json, or a tab of their browser), and close what it opened.",
+    "changelog": "3.11.1 makes the computer realm start on a Mac from npm: in 3.11.0 its two Mac programs could not run. An agent can now open a realm itself with reticle_open_realm (an app the person allows when the agent asks, or a tab of their browser), and close what it opened.",
     "breakingChanges": []
   },
   "publishConfig": {
