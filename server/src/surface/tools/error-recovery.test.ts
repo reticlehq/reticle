@@ -32,6 +32,7 @@ import {
   MSG_HARNESS_UNCONFIRMED,
   MSG_NO_HARNESS_KEY,
 } from './harness-explore.js';
+import { VERSION_SKEW_OPENING } from '@/command/version/version-skew.js';
 
 describe('recoveryFor — every known error carries an actionable next move', () => {
   it('maps the no-session footgun to a concrete recovery', () => {
@@ -164,6 +165,12 @@ describe('buildErrorPayload — the MCP-boundary envelope', () => {
     const unknown = buildErrorPayload('save failed: disk_full');
     expect(unknown).toEqual({ error: 'save failed: disk_full', feedback: FEEDBACK_ASK });
     expect('recovery' in unknown).toBe(false);
+  });
+
+  it('does not ask for defect feedback when version skew already names the fix', () => {
+    const message = `${VERSION_SKEW_OPENING} the page is 1.0.0; this daemon is 2.0.0. Update it.`;
+    const payload = buildErrorPayload(message);
+    expect(payload).toEqual({ error: message });
   });
 });
 
