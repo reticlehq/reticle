@@ -101,6 +101,9 @@ export const SKEW_CONVERGE =
   "To put every piece on one version, update the CLI and the app SDK (`reticle update` in the app's " +
   'folder does both), then restart the MCP host.';
 
+/** Stable opening shared with the MCP error classifier. */
+export const VERSION_SKEW_OPENING = 'version skew:';
+
 /** The fix for two builds of one version. */
 const SAME_VERSION_FIX =
   'Both say the same version, so one of them is an older build of it: run `reticle serve --restart`, then ' +
@@ -148,7 +151,7 @@ export function describeSkew(given: PeerIdentity, self: SelfIdentity): string | 
         ? 'though it is the older of the two — so this daemon dropped a name it still uses'
         : 'so it was built against a newer contract than this one';
     return (
-      `version skew: ${versionPhrase(peer, self)}, and ${peer.what} speaks names this daemon does ` +
+      `${VERSION_SKEW_OPENING} ${versionPhrase(peer, self)}, and ${peer.what} speaks names this daemon does ` +
       `not know (${unknown.join(', ')}) — ${why}. ` +
       `Tools will behave in ways neither side reports. ${peer.fix}${converge}`
     );
@@ -156,7 +159,7 @@ export function describeSkew(given: PeerIdentity, self: SelfIdentity): string | 
   if (peer.contract === undefined) {
     if (peer.version === undefined || peer.version === self.version) return undefined;
     return (
-      `version skew: ${versionPhrase(peer, self)}, and it is too old to report which wire contract ` +
+      `${VERSION_SKEW_OPENING} ${versionPhrase(peer, self)}, and it is too old to report which wire contract ` +
       `it speaks. They connect anyway and then disagree about behaviour, which usually surfaces as ` +
       `a bare -32000 with nothing naming a version. ${peer.fix}${converge}`
     );
@@ -175,7 +178,7 @@ export function describeSkew(given: PeerIdentity, self: SelfIdentity): string | 
    * have been told their tools were misbehaving, about a change that breaks nothing.
    */
   return (
-    `version skew: ${versionPhrase(peer, self)}, and they were built against different wire ` +
+    `${VERSION_SKEW_OPENING} ${versionPhrase(peer, self)}, and they were built against different wire ` +
     `contracts (${peer.contract} vs ${self.contract}). ${peer.what} is too old to say WHICH names ` +
     `it speaks, so this cannot tell an added name — which breaks nothing — from a renamed one, ` +
     `which breaks the call that uses it. Update it and the question goes away. ${peer.fix}${converge}`
