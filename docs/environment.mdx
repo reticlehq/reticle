@@ -20,6 +20,17 @@ Reticle works with none of these set. Each one changes a single behaviour, and m
 | `RETICLE_NO_VERSION_MATCH` | CLI | `1` turns off version matching: when the project's SDK is a different major version from the CLI you ran, the CLI normally hands the command to the matching server version. |
 | `RETICLE_DEV` | `@reticlehq/next` | Instrument even when `NODE_ENV` says production, for `NODE_ENV=production next dev`. |
 
+## Computer realm
+
+| Variable | Read by | What it does |
+| --- | --- | --- |
+| `RETICLE_HOST` | `reticle-computer` | The daemon to join, for a daemon on another machine. Same as `--host`. |
+| `RETICLE_PORT` | `reticle-computer` | The port of the daemon to join. Same as `--port`. |
+| `RETICLE_TOKEN` | `reticle-computer` | The pairing token. Set it for a daemon on another machine. With none set, the command reads the pairing token file. |
+| `RETICLE_PAIRING_TOKEN_DIR` | `reticle-computer` | Where to read the pairing token. Defaults to `~/.reticle`. |
+| `RETICLE_COMPUTER_BIN` | daemon | The `reticle-computer` command that `reticle_open_realm { realm: "computer" }` runs, in place of `npx -p @reticlehq/computer@<this version> reticle-computer`. For a local build or a machine with no network. |
+| `RETICLE_AX_QUIET_MS` | macOS helper | How long a caller of the realm class waits with no change before it calls an action finished. Default `500`. |
+
 ## Daemon lifetime
 
 | Variable | Read by | What it does |
@@ -33,7 +44,7 @@ Reticle works with none of these set. Each one changes a single behaviour, and m
 
 | Variable | Read by | What it does |
 | --- | --- | --- |
-| `RETICLE_CDP_URL` | daemon | Attach to a browser that is already running, over CDP, instead of launching one. |
+| `RETICLE_CDP_URL` | daemon | Attach to a browser that is already running, over CDP, instead of launching one. It is also the default debugging address for `reticle_attach_tab` and `reticle_open_realm { realm: "browser" }`. With none set, they use `http://127.0.0.1:9222`. |
 | `RETICLE_CHROMIUM_PATH` | daemon, `drive`, `verify`, `doctor` | The Chromium executable to launch, for a machine where Playwright's own build is missing and cannot be installed and there is no Chrome or Edge in the usual place. When set, nothing else is tried: no Playwright build, no Chrome or Edge, no install. A path that does not exist, is not a file, or is not executable is refused with a message naming it and saying which. `doctor` reports on this path instead of the bundled build. |
 | `RETICLE_MAX_CONTEXTS` | daemon | The most leased headless browser contexts the pool runs at once. |
 | `RETICLE_MAX_MESSAGES_PER_SECOND` | daemon | Events per second a page may send before the bridge starts sampling them. It never disconnects. Raise it for a legitimately busy app, such as a streaming dashboard. |

@@ -1,6 +1,7 @@
 # Reticle — full context for LLMs
 
-> Reticle is the **proof layer for AI agents** — it verifies a running web app from the inside, without screenshots. It is a
+> Reticle is the **proof layer for AI agents** — it verifies web apps, desktop apps and command-line programs,
+> without screenshots. For a web app it is a
 > dev-only SDK plus a local MCP server / CLI that reads **program truth** (network, state, console,
 > routing, animations, framework state, React source mapping) from *inside* the live app and returns a
 > deterministic, un-hallucinatable **verdict with evidence** — "did the code actually work?" — and, on
@@ -132,6 +133,23 @@ but not gated. Anything else works via a manual `connect()` call. The driven bro
 renderer **and main-process IPC**; the `reticle-tauri` crate (crates.io) observes the Tauri webview **and its IPC**.
 Both do window capture, and both are driven headless every release — a real Electron main process and
 a **packaged** Tauri binary. Observing the IPC boundary is something a browser-only tool cannot do at all.
+
+**Any other desktop application, with no SDK.** `@reticlehq/computer` (bin `reticle-computer`) joins
+an application as a Reticle session and reads it through the accessibility tree of the operating
+system: AX on macOS, UI Automation on Windows, AT-SPI on Linux (X11). The same tools work on it:
+`reticle_look`, `reticle_act_and_wait`, `reticle_assert`. Each action reports what it changed: the
+elements, the files written, the settings, the clipboard (never its content) and the pixels. Run it
+with `npx -p @reticlehq/computer reticle-computer --app "Notes"`, or let the agent open it with
+`reticle_run({ tool: "reticle_open_realm", args: { realm: "computer", app: "Notes" } })`. An agent
+opens only an application that the person listed in `~/.reticle/computer-open.json`, and asks the
+person for any other. `reticle_close_realm` ends what the agent opened. `reticle_attach_tab` joins a
+tab of the person's own Chromium browser (started with `--remote-debugging-port`). It never joins a
+password vault or a sign-in page. An agent can use the computer realm to prove a change, and also for
+any other task in a desktop app. On macOS a HUD shows each action, with Pause and Stop, and
+`~/.reticle/computer.json` holds the person's limits.
+
+**Command-line programs.** `@reticlehq/terminal` (bin `reticle-terminal`) runs a program and gives a
+verdict on a claim about its output, exit code and file changes.
 
 **Operating systems:** macOS, Linux and Windows are all supported and all first-class; CI runs a
 dedicated `windows` job.
@@ -265,8 +283,9 @@ not lie, with proof attached. In the 88-bug head-to-head that is 1 false green a
 ## Licensing
 
 - **Every npm package is Apache-2.0**: the SDK (`browser`, `core`, `react`, `babel-plugin`, `next`,
-  `vite-plugin`, `eslint-plugin`) and the server, CLI and MCP (`server`, `init`, `test`). Safe to ship
-  inside apps.
+  `vite-plugin`, `eslint-plugin`), the server, CLI and MCP (`server`, `init`, `test`), the realms
+  (`electron`, `computer`, `terminal`), and `engine` and `open-verification`. The `reticle-tauri`
+  crate is MIT. Safe to ship inside apps.
 - **License keys are offline.** Keys are signed with Ed25519 and verified locally (`reticle status`);
   license checks **never phone home**. The core verification engine stays free.
 
@@ -310,7 +329,10 @@ not lie, with proof attached. In the 88-bug head-to-head that is 1 false green a
 package that re-exports the others) ·
 `@reticlehq/browser` (SDK) · `@reticlehq/server` (bridge + MCP + `reticle` CLI) · `@reticlehq/react` ·
 `@reticlehq/babel-plugin` · `@reticlehq/next` · `@reticlehq/vite-plugin` · `@reticlehq/eslint-plugin` ·
-`@reticlehq/test` · `@reticlehq/electron` (desktop) · `reticle-tauri` (Rust crate on crates.io, desktop — versioned independently of the npm packages).
+`@reticlehq/test` · `@reticlehq/electron` (desktop) · `@reticlehq/computer` (any desktop app, no SDK) ·
+`@reticlehq/terminal` (command-line programs) · `@reticlehq/engine` (the rules that decide a verdict) ·
+`@reticlehq/init` (`reticle init`) · `open-verification` (the specification) ·
+`reticle-tauri` (Rust crate on crates.io, desktop).
 
 ## Links
 

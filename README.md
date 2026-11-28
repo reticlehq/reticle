@@ -343,12 +343,13 @@ Your agent then uses the tools it has for a page: `reticle_look`, `reticle_act_a
 - **Safe on your own computer.** Actions go to the application in the background, so you keep your pointer and keyboard. An agent asks for the real pointer on one action only, and `~/.reticle/computer.json` can forbid it. On macOS, a HUD shows each action, with **Pause** and **Stop**.
 - **Applications with no elements.** On macOS, a screenshot gives the words in the picture with their boxes, so a canvas, a game or a remote desktop can be driven by those points.
 - **A desktop of its own.** `reticle-computer --sandbox linux --app <name> --open "<command>"` starts the application in a container with its own screen.
+- **The agent opens it itself.** `reticle_run({ tool: "reticle_open_realm", args: { realm: "computer", app: "TextEdit" } })` joins an application, and `reticle_close_realm` ends it. An agent opens only an application that you listed in `~/.reticle/computer-open.json` (`{ "open": ["TextEdit"] }`). For any other, it asks you first. Use it for a check, or for any other task in a desktop app.
 
 ### The browser and the computer, together
 
 **The browser and the computer work together.** Act in one, prove it in the other:
 
-- `reticle_attach_tab` joins a tab in your own Chromium browser as a session. It never joins a password vault or a sign-in page.
+- `reticle_attach_tab` joins a tab in your own Chromium browser as a session. Start the browser with `--remote-debugging-port` (default `127.0.0.1:9222`, or `RETICLE_CDP_URL`). It never joins a password vault or a sign-in page.
 - `reticle_session { action: "board", carry }` reads a value in one session (a desktop app), fills it into another (a page), and proves that it arrived.
 - When an action continues in a popup that the page cannot enter, the verdict says how to follow it on the computer.
 
@@ -629,7 +630,10 @@ Use `reticle <command>` after install, or `npx @reticlehq/server <command>` anyw
 | **Verifying** | `reticle verify <url>` | Runs your saved flows again. It exits 0 only when every one passes. `--explore --persona "a new user who signs up"` makes Reticle drive the app itself and save what it finds. `--expect '<check>'` gives one verdict |
 |  | `reticle gate --since HEAD~1` | For CI: fails unless every saved flow your changes touch has a passing run |
 |  | `reticle gate --list` | Lists which saved flows your changes touch |
+|  | `reticle compare <reference-url> <candidate-url>` | Drives two builds the same way and lists what users would see change |
 |  | `reticle report` | What the last session claimed, and what actually held |
+|  | `reticle grade <snapshot\|judge\|tables\|suggest>` | Grades a finished run from snapshots of the app's stored data |
+|  | `reticle context --compact` | After a compaction: what was proved, what failed, and what is still owed |
 | **Dashboard** _(optional)_ | `reticle connect --project "My App"` | Signs in, links this folder to a project on app.reticle.sh and sends your local history. Wires the app first if needed |
 |  | `reticle sync` | Syncs now. `--watch` keeps syncing |
 |  | `reticle status` | Whether Reticle is running, who you are signed in as, and which project this folder is linked to |
@@ -639,6 +643,9 @@ Use `reticle <command>` after install, or `npx @reticlehq/server <command>` anyw
 | **Keeping it current** | `reticle update` / `reticle update --rollback` | Installs the latest version, or goes back to the previous one |
 |  | `reticle telemetry disable` | Turns off anonymous usage counts |
 |  | `reticle feedback "message"` | Tells us what worked and what did not. It prints exactly what it sends |
+|  | `reticle hook install` / `reticle hook uninstall` | Adds or removes the hook that saves each prompt to `.reticle/` |
+| **Other realms** | `npx -p @reticlehq/computer reticle-computer --app <name>` | Joins a desktop application as a session. See [the computer realm](docs/computer.mdx) |
+|  | `npx -p @reticlehq/terminal reticle-terminal --expect "<claim>" --path <file> -- <command>` | Runs a command-line program and gives a verdict on its output, exit code and files |
 
 ---
 

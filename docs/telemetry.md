@@ -161,7 +161,7 @@ Alongside the report, a feedback event carries context about the environment it 
 | Field | Example | Why |
 | --- | --- | --- |
 | `stack` / `stackMajor` | `next` / `15` | Which frameworks a bug actually affects. Major version only |
-| `runtime` | `web`, `electron`, `tauri` | Desktop bugs look nothing like browser bugs |
+| `runtime` | `web`, `electron`, `tauri`, `computer`, `other` | Desktop bugs look nothing like browser bugs. `computer` is an application read through the operating system. `other` is a realm that a host registered; its name is never sent |
 | `engine` | `blink`, `gecko`, `webkit` | Coarse bucket, never the user-agent string |
 | `driver` | `cdp`, `sdk` | Whether Reticle drove the page or observed your own browser |
 | `client` / `clientVersion` | `claude-code` / `1.0.0` | The MCP client's own name and version from its handshake |
