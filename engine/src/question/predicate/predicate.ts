@@ -44,6 +44,7 @@ const ANIMATION_RUNTIME = {
   endEventType: EventType.ANIM_END,
   animationsCommand: ReticleCommand.ANIMATIONS,
   targetArg: 'target',
+  attributeEventType: EventType.DOM_ATTR,
 } as const;
 
 /**
