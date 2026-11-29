@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { dragElement } from './actions-dom.js';
 
 /**
@@ -21,52 +21,71 @@ describe('dragElement starts the HTML5 drag from the draggable element', () => {
     (globalThis as { DragEvent?: unknown }).DragEvent = original;
   });
 
+  let starts: string[] = [];
+  const record = (e: Event): void => {
+    starts.push((e.target as HTMLElement).id);
+  };
+
   beforeEach(() => {
     document.body.innerHTML = '';
+    starts = [];
+    document.addEventListener('dragstart', record);
   });
 
-  const wire = (): { starts: string[]; dropped: () => number } => {
-    const starts: string[] = [];
+  afterEach(() => {
+    document.removeEventListener('dragstart', record);
+    // jsdom has no elementFromPoint of its own; the stub goes, so the next file starts clean.
+    Reflect.deleteProperty(document, 'elementFromPoint');
+  });
+
+  const byId = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
+
+  /** What is under the pointer where the drag starts. */
+  const under = (id: string): void => {
+    document.elementFromPoint = () => byId(id);
+  };
+
+  it('fires dragstart on a draggable child under the pointer', async () => {
+    document.body.innerHTML =
+      '<ul><li id="row"><div id="handle" draggable="true">x</div></li></ul><div id="dest">d</div>';
+    under('handle');
     let drops = 0;
-    document.addEventListener('dragstart', (e) => starts.push((e.target as HTMLElement).id));
-    document.getElementById('dest')?.addEventListener('drop', (e) => {
+    byId('dest').addEventListener('drop', (e) => {
       drops += 1;
       e.preventDefault();
     });
-    return { starts, dropped: () => drops };
-  };
-
-  it('fires dragstart on a draggable child of the named element', async () => {
-    document.body.innerHTML =
-      '<ul><li id="row"><div id="handle" draggable="true">x</div></li></ul><div id="dest">d</div>';
-    const { starts, dropped } = wire();
-    const row = document.getElementById('row') as HTMLElement;
-    const dest = document.getElementById('dest') as HTMLElement;
-    await dragElement(row, dest, undefined);
+    await dragElement(byId('row'), document.getElementById('dest'), undefined);
     expect(starts).toEqual(['handle']);
-    expect(dropped()).toBe(1);
+    expect(drops).toBe(1);
   });
 
   it('still fires dragstart on the element itself when it is draggable', async () => {
     document.body.innerHTML = '<div id="src" draggable="true">s</div><div id="dest">d</div>';
-    const { starts } = wire();
-    await dragElement(
-      document.getElementById('src') as HTMLElement,
-      document.getElementById('dest') as HTMLElement,
-      undefined,
-    );
+    await dragElement(byId('src'), document.getElementById('dest'), undefined);
     expect(starts).toEqual(['src']);
   });
 
-  it('leaves the source alone when the wrapper has several draggable children', async () => {
+  it('picks the draggable child under the pointer among several', async () => {
     document.body.innerHTML =
-      '<ul id="row"><li draggable="true" id="a">a</li><li draggable="true" id="b">b</li></ul><div id="dest">d</div>';
-    const { starts } = wire();
-    await dragElement(
-      document.getElementById('row') as HTMLElement,
-      document.getElementById('dest') as HTMLElement,
-      undefined,
-    );
+      '<ul id="row"><li draggable="true" id="a">a</li><li draggable="true" id="b"><span id="label">b</span></li></ul><div id="dest">d</div>';
+    under('label');
+    await dragElement(byId('row'), document.getElementById('dest'), undefined);
+    expect(starts).toEqual(['b']);
+  });
+
+  it('starts on the draggable parent when the named element is a child of it', async () => {
+    document.body.innerHTML =
+      '<div id="card" draggable="true"><span id="title">t</span></div><div id="dest">d</div>';
+    under('title');
+    await dragElement(byId('title'), document.getElementById('dest'), undefined);
+    expect(starts).toEqual(['card']);
+  });
+
+  it('leaves the source alone when the pointer is not over a draggable child', async () => {
+    document.body.innerHTML =
+      '<div id="row"><span id="label">l</span><div draggable="true" id="handle">h</div></div><div id="dest">d</div>';
+    under('label');
+    await dragElement(byId('row'), document.getElementById('dest'), undefined);
     expect(starts).toEqual(['row']);
   });
 });
