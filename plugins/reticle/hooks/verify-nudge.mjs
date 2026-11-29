@@ -44,10 +44,15 @@ function readJson(path) {
   }
 }
 
-const withoutComments = (text) =>
-  String(text ?? '')
-    .replace(COMMENT, '')
-    .replace(/\s+/g, '');
+/** The text with no comment and no white space. One pass can leave a comment; this repeats. */
+function withoutComments(text) {
+  let rest = String(text ?? '');
+  for (let before = ''; before !== rest;) {
+    before = rest;
+    rest = rest.replace(COMMENT, '');
+  }
+  return rest.replace(/\s+/g, '');
+}
 
 /** An edit of a UI source file that changes more than a comment. */
 function changesUi(call) {

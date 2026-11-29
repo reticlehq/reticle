@@ -104,6 +104,11 @@ describe('the plugin Stop hook', () => {
     expect(runHook({ calls: [comment] })).toBe('');
     const jsxComment = edit('/app/src/App.tsx', '<main>', '<main>\n  {/* the counter */}');
     expect(runHook({ calls: [jsxComment] })).toBe('');
+    const html = edit('/app/src/App.vue', '<main>', '<main>\n  <!-- the counter -->');
+    expect(runHook({ calls: [html] })).toBe('');
+    // One pass removes the inner comment and leaves an outer one. The hook removes until none is left.
+    const nested = edit('/app/src/App.vue', '<main>', '<main>\n  <!<!-- a -->-- b -->');
+    expect(runHook({ calls: [nested] })).toBe('');
   });
 
   it('never asks two times in one stop, or two times in one session', () => {
