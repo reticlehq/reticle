@@ -8,7 +8,7 @@
  * the send.
  */
 
-import { ActionType, ReticleCommand, asRecord, asString } from '@reticlehq/core';
+import { ActionType, PasteArgsSchema, ReticleCommand, asRecord, asString } from '@reticlehq/core';
 import type { Session } from '@/portal/session/session.js';
 import type { ToolDeps } from './tool-kit.js';
 import { rewriteUploadArgs, tryRealInput, HOVER_NEEDS_POINTER_MSG } from './real-input-attempt.js';
@@ -34,6 +34,7 @@ export async function actCommand(
   realTried = false, // the caller (reticle_act) already tried real input: do not press twice
 ): Promise<import('@reticlehq/core').CommandResult> {
   const actArgs = normalizeTypeSpelling(rawActArgs);
+  assertPasteArgs(actArgs);
   const rewritten = await rewriteUploadArgs(
     { fs: deps.fs, reticleRoot: sessionRoot(deps, session.id) },
     'string' === typeof actArgs['action'] ? actArgs['action'] : '',
@@ -62,4 +63,19 @@ export async function actCommand(
   const bridgeArgs: Record<string, unknown> = { ...actArgs, args: rewritten };
   // What the acted element shows (test id, source) is noted in `Session.command`, Harness acts too.
   return session.command(command, bridgeArgs, timeoutMs);
+}
+
+/**
+ * Refuse a malformed `paste` here, before the page receives it, with the reason the schema gives
+ * (#2285). The page checks the args too. A page with an older SDK does not know the action, so its
+ * answer names the action, not the argument that is wrong.
+ */
+function assertPasteArgs(actArgs: Record<string, unknown>): void {
+  if (ActionType.PASTE !== actArgs['action']) {
+    return;
+  }
+  const parsed = PasteArgsSchema.safeParse(asRecord(actArgs['args']));
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues[0]?.message ?? parsed.error.message);
+  }
 }

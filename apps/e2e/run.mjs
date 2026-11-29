@@ -57,6 +57,9 @@ const ORDER = [
   // The other half of insertText: the unit tests drive a mock DOM, so only a real ProseMirror editor
   // can show that the library's OWN document took the text rather than only its textContent.
   'insert-text-rich-editor-test',
+  // The other half of paste: jsdom has no ClipboardEvent or DataTransfer, so only a real browser can
+  // show a grid reading tab-separated text from a real ClipboardEvent's clipboardData (#2285).
+  'paste-grid-test',
   'status-honesty-test',
   'drive-launch-test',
   // The other half of `press`: a document key through the REAL keyboard, asserting focus actually
@@ -243,7 +246,8 @@ if (specs.length === 0) {
 // 2026-12-02: 64, with screen-redaction-test (recording v1 blurs private data in a real browser).
 // 2026-12-02: 65, with ask-card-test (the 4.0 HUD: ask card, pointer tip, takeover, in a real browser).
 // 2026-12-02: 66, with lease-recording-test (a recorded lease: blurred frames, across a reload).
-const EXPECTED_SPECS = desktop ? 3 : 66;
+// 2026-12-03: 67, with paste-grid-test (#2285: a paste into a grid, in a real browser).
+const EXPECTED_SPECS = desktop ? 3 : 67;
 // The WHOLE battery is counted, not this shard's slice of it: a shard is a third of the list by
 // design, and the question here is whether the list itself shrank.
 if (listed.length !== EXPECTED_SPECS) {

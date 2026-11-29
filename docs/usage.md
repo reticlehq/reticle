@@ -148,9 +148,9 @@ Perform one action / several in order.
 | `targetMatched` | the ref still resolved to a connected element |
 | `visible` | element was visible at the start of the action |
 | `enabled` | element was not disabled / aria-disabled at the start |
-| `defaultPrevented` | a handler called `preventDefault()` on the primary cancelable event. Only meaningful for `click`/`dblclick`/`hover`/`fill`/`type`/`insertText`/`clear`/`press`/`upload`/`drag`; always `false` for non-cancelable events (`focus`/`blur`/`select`/`check`/`uncheck`/`submit`/`scrollIntoView`). For `insertText`, `true` with `valueChanged: true` means an editor that owns its input took the text: that is success, not a refusal |
+| `defaultPrevented` | a handler called `preventDefault()` on the primary cancelable event. Only meaningful for `click`/`dblclick`/`hover`/`fill`/`type`/`insertText`/`paste`/`clear`/`press`/`upload`/`drag`; always `false` for non-cancelable events (`focus`/`blur`/`select`/`check`/`uncheck`/`submit`/`scrollIntoView`). For `insertText`, `true` with `valueChanged: true` means an editor that owns its input took the text: that is success, not a refusal. For `paste`, `true` means the app's paste handler took the data |
 | `focusMoved` | `"<prevRef>-><newRef>"` if `document.activeElement` changed, else `null` (body counts as `null`) |
-| `valueChanged` | `fill`/`type`/`clear`, and `insertText`: the field value (or the editor's text) before !== after; otherwise `false` |
+| `valueChanged` | `fill`/`type`/`clear`, `insertText` and `paste`: the field value (or the editor's text) before !== after; otherwise `false` |
 | `domMutatedWithin` | count of MutationObserver records seen in the window |
 | `occluded` | `click`/`dblclick` only: the click point hit-tested to a _foreign_ element (an overlay is on top). Synthetic dispatch still delivered the event, but **a real user could not click it**, so treat the target as visually blocked. `false` when not click-like or not hit-testable |
 | `occludedBy` | the ref of the element actually on top at the click point when `occluded`, else `null` |
@@ -428,6 +428,7 @@ A `state` assertion is graded as a **consequence** (a wrong element or stale ren
 | `fill` | `{ value }` | sets value via React-safe native setter + `input`/`change` |
 | `type` | `{ text }` | appends to current value |
 | `insertText` | `{ text }` | inserts plain text into a contenteditable/Tiptap/ProseMirror editor through the browser editing pipeline: it announces `beforeinput` first, then lets the browser insert, so the editor's own model updates. `fill` and `type` refuse these surfaces. It refuses an EditContext editor (Monaco, CodeMirror 6), where a scripted update fires no `textupdate` for the model, and it refuses when the native command exists and fails, rather than writing the DOM while the editor's model stays stale |
+| `paste` | `{ text, type? }` | sends a cancelable `paste` event whose `clipboardData` holds `text` under `type` (default `text/plain`), for example tab-separated text into a spreadsheet grid. The event goes to the focused element when that element is inside the target. Otherwise the target is focused first, as a person clicks a cell before they paste. A synthetic event runs no default action, so when no handler cancels a `text/plain` paste, Reticle inserts the text at the caret of a text field or a contenteditable, as the browser does. A readonly field gets the event and no insert. A disabled field is refused. On a target that is not a field or an editor, `valueChanged` is always `false`: read `defaultPrevented` and the verdict instead |
 | `clear` | n/a | empties an input |
 | `select` | `{ value }` | `<select>` option |
 | `check` / `uncheck` | n/a | checkbox/radio |

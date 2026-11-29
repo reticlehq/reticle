@@ -70,7 +70,9 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // +1: insert-text.ts, the `insertText` action's whole path behind a dynamic import. The rich-text
   // edit is most of that action's code, and a page that never inserts text should not download it.
   // +1: upload-input.ts, the upload resolution split out of actions.ts at the max-lines cap (#1633).
-  'adapters/realm/browser/src/actions': 13,
+  // +1: paste.ts, the `paste` action's whole path behind a dynamic import, for the same reason as
+  // insert-text.ts: a page that never pastes should not download it (#2285).
+  'adapters/realm/browser/src/actions': 14,
   // 21 with trusted-html.ts: Reticle's page UI writes HTML through it, so a page that requires
   // Trusted Types (Slack) still mounts the UI. Beside the other DOM helpers it is a sibling of.
   // +1: screen-redaction.ts, the blur a recorded run puts on private elements; it reads the DOM
@@ -168,7 +170,11 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // 18 with `navigate-history.ts`: the Back/Forward direction and the `history` command's refusals,
   // kept out of `constants.ts` for the same cap. The SDK reads it on first load, so it has no zod
   // (#1844).
-  'core/src/wire/constants': 18,
+  // 19 with `action-type.ts`: `ActionType`, moved out of `constants.ts` at its 1000-line cap when
+  // `paste` was added. `constants.ts` re-exports it, so no import changed (#2285).
+  // 20 with `paste.ts`: the `paste` arguments and refusals. The SDK reads them, so they have no zod.
+  // `PasteArgsSchema` in `wire/messages.ts` is the zod side, for the server (#2285).
+  'core/src/wire/constants': 20,
   // 16 since `snapshot-tree.ts`. The snapshot tree is a format the BROWSER writes and several
   // things on the Node side read back, and its parser was living beside the MCP tool handlers — so
   // every other reader imported from the tool surface to parse a string the tool surface does not

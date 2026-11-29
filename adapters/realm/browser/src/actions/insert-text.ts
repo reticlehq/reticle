@@ -49,7 +49,7 @@ export function typeIntoNonField(el: ActionTarget, text: unknown): boolean {
 }
 
 /** True when the surface keeps its text in an EditContext object instead of the DOM. */
-function hasEditContext(el: Element): boolean {
+export function hasEditContext(el: Element): boolean {
   if (!('editContext' in el)) {
     return false;
   }

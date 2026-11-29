@@ -31,6 +31,8 @@ import { join } from 'node:path';
 
 const PACKAGE_ROOT = join(__dirname, '..');
 const DIST_ENTRY = join(PACKAGE_ROOT, 'dist', 'index.js');
+/** How esbuild names `DIST_ENTRY` in its metafile: with forward slashes on every platform. */
+const ENTRY_SUFFIX = 'dist/index.js';
 
 /**
  * Measured 2026-09-10, after the panel was made something a page fetches when it wants it.
@@ -628,7 +630,11 @@ function firstLoad(): {
     metafile: true,
   }).metafile;
   const chunks = meta.outputs as Record<string, Chunk>;
-  const entry = Object.keys(chunks).find((name) => chunks[name]?.entryPoint !== undefined) ?? '';
+  // By name, not the first chunk with an entry point: esbuild gives each dynamically imported file one
+  // too, and their order changes. `paste.js` (#2285) put `tour.js` first, so this measured the tour.
+  const entry =
+    Object.keys(chunks).find((name) => true === chunks[name]?.entryPoint?.endsWith(ENTRY_SUFFIX)) ??
+    '';
 
   // Only the imports that happen on the way in. A dynamic import is by definition not one of those.
   const onTheWayIn = new Set<string>();
