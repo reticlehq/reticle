@@ -141,6 +141,7 @@ export {
   NavigateHistory,
   NavigateHistoryRefusal,
 } from './wire/constants/navigate-history.js';
+export { DEFAULT_PASTE_TYPE, PasteArg, PasteRefusal } from './wire/constants/paste.js';
 export { ResponseBodyReason } from './wire/constants/response-body-reason.js';
 export { RETICLE_OVERLAY_SELECTOR } from './wire/constants/reticle-chrome.js';
 export {
