@@ -20,6 +20,7 @@ import {
   openedBeforeDeparture,
   pickDocumentSuccessor,
   type SessionIdentity,
+  LEASE_ID_PREFIX,
 } from './session-successor.js';
 import {
   SESSION_DISCONNECTED_REASON,
@@ -180,9 +181,6 @@ export interface ClosureRecord {
  * Bounded so a long-lived daemon cannot accumulate one record per tab forever.
  */
 const MAX_TOMBSTONES = 32;
-
-/** How a leased tab's id begins (`lease-tools.ts` mints them). */
-const LEASE_ID_PREFIX = 'lease-';
 
 export class SessionManager {
   readonly #sessions = new Map<string, Session>();
