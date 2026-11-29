@@ -9,8 +9,10 @@
 //   below-fold (#2317, control): a fixed bar covers a button until it is scrolled. The click passes.
 //   typed-secret (#2430, fixed in 3.10.10): a password typed key by key is not in the flow file.
 //   typed-name (control): a name typed the same way is in the flow file.
-//   guessed-tab (#2426, fixed in 3.10.9): with two tabs, a check that names no tab is refused.
-//   named-tab (control): the same check that names its tab is graded yes.
+//
+// Not here: the guessed tab (#2426). The resolver picks a tab by itself only when one heartbeat is
+// clearly fresher, and two tabs of this harness heartbeat together, so the release before the fix
+// refused too. A case that cannot fail measures nothing. It stays a unit test (verdict-guessed-tab).
 //
 // Writes bench/raw/field-verdicts.json. The gate fails when any case is wrong.
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -67,28 +69,6 @@ async function clickUntil(a, testid, text) {
     refused: true === r.isError || body.verified === undefined,
     detail: String(body.because ?? body.error ?? r.text ?? '').slice(0, 240),
   };
-}
-
-/**
- * One assert on the tab `sessionId` names. `undefined` sends the call with no tab named: the
- * adapter adds its own tab to every call, and an explicit `undefined` takes that away.
- */
-async function assertOn(a, predicate, sessionId) {
-  try {
-    const r = await a.c.callTool('reticle_assert', { predicate, sessionId, timeout_ms: 4000 });
-    const body = parse(r.text);
-    return {
-      verified: String(body.verified ?? 'unknown'),
-      refused: true === r.isError || body.verified === undefined,
-      detail: String(body.because ?? body.error ?? r.text ?? '').slice(0, 240),
-    };
-  } catch (error) {
-    return {
-      verified: 'refused',
-      refused: true,
-      detail: String(error?.message ?? error).slice(0, 240),
-    };
-  }
 }
 
 async function typeInto(a, testid, text) {
@@ -165,38 +145,6 @@ try {
     observed: { recorded },
     correct: recorded && file.includes(NAME),
   });
-
-  // guessed-tab: a second tab of the app. A verdict that names no tab must refuse: Reticle cannot
-  // know which tab the agent meant (#2426). Control: the same check that names its tab is graded.
-  const lease = parse(
-    (await a.c.callTool('reticle_lease', { action: 'acquire', url: URL }, 90000)).text,
-  );
-  const second = String(lease.sessionId ?? '');
-  const tabs =
-    parse((await a.c.callTool('reticle_sessions', { sessionId: undefined })).text).sessions ?? [];
-  const two = '' !== second && second !== a.sessionId && 2 <= tabs.length;
-  const check = { kind: 'text', contains: 'Field Verdicts' };
-  const unnamed = await assertOn(a, check, undefined);
-  cases.push({
-    class: 'guessed-tab',
-    kind: 'real',
-    issue: 2426,
-    expected: 'with two tabs connected, a check that names no tab is refused',
-    observed: { ...unnamed, tabs: tabs.length },
-    correct: two && unnamed.refused,
-  });
-  const named = await assertOn(a, check, a.sessionId);
-  cases.push({
-    class: 'guessed-tab',
-    kind: 'control',
-    issue: 2426,
-    expected: 'with two tabs connected, a check that names its tab is graded yes',
-    observed: { ...named, tabs: tabs.length },
-    correct: two && 'yes' === named.verified,
-  });
-  if ('' !== second) {
-    await a.c.callTool('reticle_lease', { action: 'release', sessionId: second });
-  }
 } finally {
   await a.stop();
 }
