@@ -9,13 +9,18 @@
 //   below-fold (#2317, control): a fixed bar covers a button until it is scrolled. The click passes.
 //   typed-secret (#2430, fixed in 3.10.10): a password typed key by key is not in the flow file.
 //   typed-name (control): a name typed the same way is in the flow file.
+//   blocked-write (#2437, fixed in 3.10.11): a drive whose write failed at the network level is not
+//     auto-saved as a flow when the session ends. Its replay would send the write for real.
+//   sent-write (control): a drive whose write went through is auto-saved.
 //
 // Not here: the guessed tab (#2426). The resolver picks a tab by itself only when one heartbeat is
 // clearly fresher, and two tabs of this harness heartbeat together, so the release before the fix
 // refused too. A case that cannot fail measures nothing. It stays a unit test (verdict-guessed-tab).
 //
 // Writes bench/raw/field-verdicts.json. The gate fails when any case is wrong.
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { ReticleAdapter } from './adapters.mjs';
 
 const BASE = process.env.BENCH_URL ?? 'http://localhost:4312/';
@@ -26,6 +31,11 @@ const TYPED = 'fictional-bench-password';
 const NAME = 'Ada Field';
 const FLOW = 'field-verdicts-typed';
 const ACT_TIMEOUT_MS = 6000;
+/** Where a session saves its drives: the daemon's folder, or the folder of an origin no project claims. */
+const FLOW_ROOTS = [
+  join(process.env.BENCH_RETICLE_CWD ?? process.cwd(), '.reticle'),
+  join(homedir(), '.reticle', 'unmatched'),
+];
 
 const parse = (text) => {
   try {
@@ -69,6 +79,51 @@ async function clickUntil(a, testid, text) {
     refused: true === r.isError || body.verified === undefined,
     detail: String(body.because ?? body.error ?? r.text ?? '').slice(0, 240),
   };
+}
+
+/** Every flow file under the folders a session saves drives in. */
+function flowFiles() {
+  const out = [];
+  const walk = (dir, depth) => {
+    if (depth > 4 || !existsSync(dir)) {
+      return;
+    }
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) {
+        walk(path, depth + 1);
+      } else if (name.endsWith('.json') && path.includes(`${join('', 'flows')}`)) {
+        out.push(path);
+      }
+    }
+  };
+  FLOW_ROOTS.forEach((root) => walk(root, 0));
+  return out;
+}
+
+/**
+ * Drive one write in a session of its own, end the session, and say whether the end of the session
+ * saved a flow that clicks `testid`. Its own session, because a blocked write keeps its whole
+ * journey out of the save, and the control must not be dropped with it.
+ */
+async function driveWriteAndEnd(testid, text) {
+  const before = new Set(flowFiles());
+  const b = new ReticleAdapter(URL);
+  await b.start();
+  let click;
+  try {
+    await b.login();
+    await b.clickTestid('nav-field-verdicts');
+    await b._waitForTestid(testid);
+    click = await clickUntil(b, testid, text);
+  } finally {
+    await b.stop();
+  }
+  const fresh = flowFiles().filter((path) => !before.has(path));
+  const saved = fresh.filter((path) => readFileSync(path, 'utf8').includes(testid));
+  // Leave nothing behind: the next run must not find this run's flows.
+  fresh.forEach((path) => rmSync(path, { force: true }));
+  return { click, autoSaved: saved.length };
 }
 
 async function typeInto(a, testid, text) {
@@ -148,6 +203,25 @@ try {
 } finally {
   await a.stop();
 }
+
+const blocked = await driveWriteAndEnd('fv-save-blocked', 'Draft not saved');
+cases.push({
+  class: 'blocked-write',
+  kind: 'real',
+  issue: 2437,
+  expected: 'a drive whose write failed at the network level is not auto-saved as a flow',
+  observed: blocked,
+  correct: 'yes' === blocked.click.verified && 0 === blocked.autoSaved,
+});
+const sent = await driveWriteAndEnd('fv-save-sent', 'Draft sent');
+cases.push({
+  class: 'blocked-write',
+  kind: 'control',
+  issue: 2437,
+  expected: 'a drive whose write went through is auto-saved as a flow',
+  observed: sent,
+  correct: 'yes' === sent.click.verified && 0 < sent.autoSaved,
+});
 
 const byClass = {};
 for (const c of cases) {
