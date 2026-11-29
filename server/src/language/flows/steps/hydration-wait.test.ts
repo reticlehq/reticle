@@ -530,6 +530,36 @@ describe('flow replay on a page that is not hydrated yet', { timeout: REPLAY_TIM
     expect(result.unverifiable?.reason).toContain('Step 1');
   });
 
+  // #2536, case 2c of the e2e spec: the page that a navigate step opened said `pending`, then the
+  // last read before the bound timed out. The wait said `stillPending: false`, the click that
+  // started on the pending page was judged as a real failure, and the replay was a false `drift`.
+  it('is unverifiable when a navigated page said pending and then did not answer at the bound', async () => {
+    const start = new SlowPage({ state: HydrationState.DONE });
+    const next = new SlowPage({
+      busyFromRead: 2,
+      hydratesAfterAct: 1,
+      url: 'http://localhost:15999/next',
+    });
+    start.navigatesTo = next;
+    const journey: FlowFile = {
+      ...flow,
+      steps: [
+        {
+          tool: FlowStepTool.NAVIGATE,
+          anchor: { kind: AnchorKind.TESTID, value: '/next' },
+          navigate: '/next',
+        },
+        clickStep,
+      ],
+    };
+
+    const result = await replayOn(start, journey, racingClock());
+
+    expect(result.steps[1]?.ok).toBe(false);
+    expect(result.hydrationWait?.stillPending).toBe(true);
+    expect(result.status).toBe(ReplayStatus.UNVERIFIABLE);
+  });
+
   it('is unverifiable when a later step on the start page started while it was pending', async () => {
     const page = new SlowPage({ hydratesAfterAct: 2 });
     const twoClicks: FlowFile = {
