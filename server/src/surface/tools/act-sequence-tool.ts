@@ -19,7 +19,7 @@ import {
   wroteSince,
 } from '@/language/flows/replay.js';
 import { DEFAULT_SEQUENCE_STEP_TIMEOUT_MS } from '@/language/flows/flow-step-runners.js';
-import { sequenceStepArgs } from './act/act-preflight.js';
+import { assertSequenceSteps, dispatchAct, sequenceStepArgs } from './act/act-preflight.js';
 import {
   REPLAY_PROGRAM_VERSION,
   ReticleCommand,
@@ -44,10 +44,10 @@ import {
   describeStepResult,
   runStepWithStaleRetry,
 } from './act/act-sequence-retry.js';
-import { assertSequenceSteps } from './act/act-preflight.js';
 import { EnvelopeKey, type ToolDef, sessionIdShape } from './tool-kit.js';
 import { takeStepShot } from '@/features/visual/step-shots.js';
 import { actCommand } from './act-command.js';
+import { awaitDocumentSuccessor } from '@/portal/session/session-successor.js';
 import {
   PredicateSchema,
   waitForPredicate,
@@ -71,7 +71,12 @@ import { gradeOfPredicate } from './assert/assert-grade.js';
 import { describeWaitTarget } from '@reticlehq/engine/evidence/unsettled.js';
 import { sourceOf } from './tools-helpers.js';
 import { confirmedByDeclaration } from './act/act-danger.js';
-import { diagnoseTimeout, unreachableTargetNote } from './act/act-observation.js';
+import {
+  diagnoseTimeout,
+  followLostObservation,
+  NAVIGATION_FOLLOW_GRACE_MS,
+  unreachableTargetNote,
+} from './act/act-observation.js';
 
 /**
  * The step's effect record, best-effort.
@@ -282,7 +287,8 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
     ...pausedOutputShape,
   },
   handler: async (deps, args) => {
-    const session = deps.sessions.resolve(sessionIdFromArgs(args));
+    // `let`: a step that loads a new document moves the rest of the journey to that document.
+    let session = deps.sessions.resolve(sessionIdFromArgs(args));
     const paused = pausedShortCircuit(session);
     if (paused !== undefined) {
       return paused;
@@ -335,6 +341,9 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
           // stale empty ref — the caller went looking for a re-render instead of a missing locator.
           // Set by the resolve below, so the step row names a hidden match the step acted on.
           let hidden: { hiddenTarget?: string } = {};
+          // Set when the page unloaded before it answered this step's action: the action caused a
+          // full page load. The write is not sent again (see dispatchAct); the journey follows.
+          let documentLeft = false;
           const outcome = await runStepWithStaleRetry(
             async () => {
               const resolved = await resolveActTarget(session, step, perStepTimeout);
@@ -344,38 +353,58 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
               hidden = hiddenTargetField(resolved);
               // In burst mode every step carries a zero settle budget, so step N+1 is dispatched
               // while step N is still in flight. That overlap IS the test — see `burst` above.
-              return actCommand(
-                deps,
-                session,
-                ReticleCommand.ACT,
-                {
-                  ref: resolved.ref,
-                  action: step['action'],
-                  // `sequenceStepArgs` reads a step's arguments flat OR nested — keep it, it is the
-                  // fix for `{ ref, action: "fill", value }` silently losing `value`. Burst only
-                  // LAYERS on top: return as soon as the dispatch is in, because the gap below, not
-                  // the settle, is what paces the sequence. Leaving the default settle here would
-                  // race rAF and return early anyway — a budget is a CEILING, not a floor, which is
-                  // why an earlier attempt to pace with `settleMs` alone produced a 12ms step and
-                  // no race at all.
-                  // A step that names its dangerous control and declares its consequence is
-                  // confirmed by that declaration, as act_and_wait is — see confirmedByDeclaration.
-                  args: ((stepArgs) =>
-                    burstGapMs === undefined ? stepArgs : { ...stepArgs, settleMs: 0 })(
-                    confirmedByDeclaration(
-                      sequenceStepArgs(step),
-                      step['target'],
-                      step['expect'] !== undefined,
+              const sent = await dispatchAct(() =>
+                actCommand(
+                  deps,
+                  session,
+                  ReticleCommand.ACT,
+                  {
+                    ref: resolved.ref,
+                    action: step['action'],
+                    // `sequenceStepArgs` reads a step's arguments flat OR nested — keep it, it is the
+                    // fix for `{ ref, action: "fill", value }` silently losing `value`. Burst only
+                    // LAYERS on top: return as soon as the dispatch is in, because the gap below, not
+                    // the settle, is what paces the sequence. Leaving the default settle here would
+                    // race rAF and return early anyway — a budget is a CEILING, not a floor, which is
+                    // why an earlier attempt to pace with `settleMs` alone produced a 12ms step and
+                    // no race at all.
+                    // A step that names its dangerous control and declares its consequence is
+                    // confirmed by that declaration, as act_and_wait is — see confirmedByDeclaration.
+                    args: ((stepArgs) =>
+                      burstGapMs === undefined ? stepArgs : { ...stepArgs, settleMs: 0 })(
+                      confirmedByDeclaration(
+                        sequenceStepArgs(step),
+                        step['target'],
+                        step['expect'] !== undefined,
+                      ),
                     ),
-                  ),
-                },
-                perStepTimeout,
+                  },
+                  perStepTimeout,
+                ),
               );
+              if (null === sent) {
+                documentLeft = true;
+                return { ok: true, result: { dispatched: true } };
+              }
+              return sent;
             },
             session,
             since,
             perStepTimeout,
           );
+          // The journey goes on in the document the action loaded, as act_and_wait's does.
+          let cursor = stepSince;
+          if (documentLeft) {
+            const next = await awaitDocumentSuccessor(
+              deps.sessions,
+              session,
+              NAVIGATION_FOLLOW_GRACE_MS,
+            );
+            if (null !== next) {
+              session = next;
+              cursor = 0;
+            }
+          }
           // Hold the gap BEFORE the next dispatch, measured from this step's own start so the
           // pacing is the interval between ACTIONS, not the interval plus however long this step
           // happened to take. The last step needs no gap: nothing follows it to race.
@@ -449,7 +478,24 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
             });
             await pushStep(described);
           } else {
-            const verdict = await waitForPredicate(session, parsed.data, perStepTimeout, stepSince);
+            const predicateStarted = session.elapsed();
+            const waited = await waitForPredicate(session, parsed.data, perStepTimeout, cursor);
+            // A step whose action loads a new document (a link or a form on a server-rendered
+            // app) lost its observation with the old page. act_and_wait follows the page's
+            // successor and asks there; the steps graded the departed page "unknown" and stopped.
+            // The same follow, so the step is graded where the app went, and the next step runs there.
+            const followed = await followLostObservation({
+              sessions: deps.sessions,
+              session,
+              verdict: waited,
+              timeout: perStepTimeout,
+              predicateStarted,
+              since: cursor,
+              failedFollowGraceMs: NAVIGATION_FOLLOW_GRACE_MS,
+              reevaluate: (next, budget) => waitForPredicate(next, parsed.data, budget, 0),
+            });
+            session = followed.session;
+            const verdict = followed.verdict;
             // Described over the window the verdict was taken in, not the dispatch window before it:
             // a step that waited 1.5s for its declared 200 reported that request "still in flight"
             // beside `held: true`, a contradiction about a moment the verdict was not taken at.
