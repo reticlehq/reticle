@@ -15,8 +15,8 @@
  * the lease and the init command instead. On Windows the lookup reads the listener's command line
  * (see `findListenerCwd`), so a dev server run from the project's `node_modules` counts.
  */
-import { realpathSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
 import { DEV_SERVER_PORTS } from '@/command/cli/ports/resolve/cli-port.js';
 import { callingClientDirectory } from '@/hooks/client-directory.js';
 import { detectDevCommandInProject, initCommandIn } from './dev-server/dev-command.js';
@@ -94,13 +94,31 @@ async function projectAppUrlIn(
   return 1 === own.length ? own[0] : undefined;
 }
 
-/** The caller's running app, for a lease that names no url. */
+/**
+ * A file that only a project folder holds. A home folder or a folder of many repos holds none, and
+ * "the one dev server inside" it is whichever app on the machine happens to run.
+ */
+const PROJECT_MARKERS = ['package.json', '.reticle.json', '.git', 'index.html'];
+
+const isProjectFolder = (dir: string): boolean =>
+  PROJECT_MARKERS.some((name) => existsSync(join(dir, name)));
+
+/**
+ * The caller's running app, for a lease that names no url.
+ *
+ * `root` is the folder that the caller named, and it wins over the folder that the caller runs in.
+ * An agent named its own app as `root`, the url was picked from its working folder, and Reticle
+ * opened another app on the machine. A folder that is not a project names no app at all.
+ */
 export function projectAppUrlFinder(
   io: Pick<FirstCallIo, 'project' | 'serving' | 'servingDirectory'>,
-): () => Promise<string | undefined> {
-  return async () => {
-    const dir = io.project();
-    return dir === undefined ? undefined : projectAppUrlIn(io, dir);
+): (root?: string) => Promise<string | undefined> {
+  return async (root) => {
+    const dir = root ?? io.project();
+    if (dir === undefined || !isProjectFolder(dir)) {
+      return undefined;
+    }
+    return projectAppUrlIn(io, dir);
   };
 }
 
@@ -172,7 +190,7 @@ export function agentWiring(
 ): {
   firstRun: FirstRunWiring;
   openUnwiredApp: () => Promise<FirstCallOpened | undefined>;
-  projectAppUrl: () => Promise<string | undefined>;
+  projectAppUrl: (root?: string) => Promise<string | undefined>;
   firstSessionOffer: (attachId: string) => string | undefined;
 } {
   const firstRun = firstRunWiring();
