@@ -145,6 +145,8 @@ const REFUSAL_OF: Readonly<Record<ActRefusal, RefusalReason>> = {
   [ActRefusal.NO_REAL_INPUT]: RefusalReason.UNAVAILABLE,
   [ActRefusal.PERSON_ACTIVE]: RefusalReason.GUARDED,
   [ActRefusal.NO_KEYBOARD]: RefusalReason.GUARDED,
+  [ActRefusal.BAD_VALUE]: RefusalReason.MALFORMED,
+  [ActRefusal.NO_WINDOW]: RefusalReason.UNAVAILABLE,
 };
 
 const TARGET_PARAMETERS = {

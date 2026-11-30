@@ -1661,6 +1661,19 @@ describe('PeerCommands', () => {
       expect(answer.reason).toContain('Screen Recording');
     });
 
+    // Under Claude Cowork macOS asks the permission for `node`. "The terminal" sent the person to
+    // look for a program that was not there.
+    it('names the program that macOS asks Screen Recording permission for', async () => {
+      const { commands } = picturing({
+        ok: false,
+        reason: 'no-screen-recording-permission',
+        responsible: '/usr/local/bin/node',
+      });
+      const answer = (await commands.answer(ReticleCommand.CAPTURE, {})) as { reason: string };
+      expect(answer.reason).toContain('Screen Recording');
+      expect(answer.reason).toContain('switch on node (/usr/local/bin/node)');
+    });
+
     it('clicks at a point of the picture: its pixels become a point on the screen', async () => {
       const { commands, clickAt, asked } = picturing(shot);
       await commands.answer(ReticleCommand.CAPTURE, {});

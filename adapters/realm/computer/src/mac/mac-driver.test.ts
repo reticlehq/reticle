@@ -139,6 +139,29 @@ describe('MacDriver', () => {
     expect(calls).toHaveLength(2);
   });
 
+  // The helper refused a window action with `bad-value` or `no-window`. Neither was in ActRefusal,
+  // so the answer fell through to the schema of a done action, and the agent got a raw zod error
+  // ("delivered: expected boolean, received undefined") in place of the refusal.
+  it.each([
+    ['bad-value', ActRefusal.BAD_VALUE],
+    ['no-window', ActRefusal.NO_WINDOW],
+  ])('passes the helper refusal %s on', async (sent, expected) => {
+    const { driver } = driverAnswering({ refused: sent, detail: 'the helper says why' });
+    const target = place((await driver.read()).root)[2];
+    expect(target).toBeDefined();
+    if (target === undefined) {
+      return;
+    }
+    const outcome = await driver.act({
+      target,
+      kind: ActKind.PRESS,
+      delivery: Delivery.USER_PATH,
+      budgetMs: 500,
+      watch: [],
+    });
+    expect(outcome.refused).toBe(expected);
+  });
+
   it('fails loudly when the helper has no permission', async () => {
     const driver = new MacDriver({
       helper: 'reticle-ax',
@@ -147,6 +170,38 @@ describe('MacDriver', () => {
       run: () => Promise.resolve(JSON.stringify({ error: 'not-trusted' })),
     });
     await expect(driver.read()).rejects.toThrow(/Accessibility/);
+  });
+
+  // Claude Cowork starts the MCP server through a helper that gives up its claim, so macOS asks
+  // Accessibility permission for `node`, not for a terminal. The error said "Allow the terminal",
+  // and a person in Cowork has no terminal to allow: every read failed.
+  it('names the program that macOS asks permission for', async () => {
+    const driver = new MacDriver({
+      helper: 'reticle-ax',
+      app: 'fixture',
+      pid: 7,
+      run: () =>
+        Promise.resolve(
+          JSON.stringify({ error: 'not-trusted', responsible: '/usr/local/bin/node' }),
+        ),
+    });
+    await expect(driver.read()).rejects.toThrow(/switch on node \(\/usr\/local\/bin\/node\)/);
+  });
+
+  it('names the application, not its binary, when an app bundle is responsible', async () => {
+    const driver = new MacDriver({
+      helper: 'reticle-ax',
+      app: 'fixture',
+      pid: 7,
+      run: () =>
+        Promise.resolve(
+          JSON.stringify({
+            error: 'not-trusted',
+            responsible: '/Applications/Visual Studio Code.app/Contents/MacOS/Code',
+          }),
+        ),
+    });
+    await expect(driver.read()).rejects.toThrow(/switch on Visual Studio Code\b/);
   });
 
   it('says that the application is not running, when the helper finds no process', async () => {

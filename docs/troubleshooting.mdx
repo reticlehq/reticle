@@ -293,7 +293,9 @@ Some clients read their MCP tool list once, at startup, and never again. Cursor 
 
 For a desktop application joined with `reticle-computer` or `reticle_open_realm`. On macOS, run `reticle-computer --app <name> --doctor` first: it checks each item below and says what to do. See [the computer realm](/computer).
 
-**The terminal has no Accessibility permission (macOS).** Open System Settings, Privacy & Security, Accessibility, and switch on the terminal that runs the command. Start the terminal again. `reticle_screenshot` also needs Screen Recording.
+**No Accessibility permission (macOS).** macOS gives the permission to the program that started Reticle, and the error names that program. In a terminal, it is the terminal. In Claude Cowork and Claude Desktop, it is `node` (for example `/usr/local/bin/node`): Claude starts the MCP server with it. Open System Settings, Privacy & Security, Accessibility, and switch on the program that the error names. If it is not in the list, add it with **+**. `reticle_screenshot` also needs Screen Recording for the same program.
+
+**Claude Cowork: run nothing in the shell.** Cowork runs shell commands in a Linux virtual machine. A `reticle-computer` started there sees no Mac application, and it cannot reach the daemon. Open the application with `reticle_open_realm` instead: the MCP server runs on the Mac.
 
 **The screen is locked.** A locked macOS screen gives no window of any application. The realm says so. Unlock the screen and read again.
 
