@@ -19,6 +19,9 @@ import { SERVER_VERSION } from '@/command/version/identity/server-version.js';
 import { log } from '@/log.js';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { RETICLE_DEFAULT_PORT } from '@reticlehq/core';
+import { fetchStatus } from '@/command/daemon/binding/daemon-status-probe.js';
 import { reticleDepsOf, sdkSyncCommand } from '@/command/update/sdk-sync.js';
 import { installedSdkVersion, readTextFile } from '@/command/cli/launch/sdk-version-match.js';
 
@@ -134,6 +137,68 @@ function refreshProjectRules(cwd: string, version: string): void {
   }
 }
 
+export const OldDaemon = {
+  NONE: 'none',
+  CURRENT: 'current',
+  STOPPED: 'stopped',
+  /** Agents use it now, so it was left running, and the person was told how to restart it. */
+  IN_USE: 'in-use',
+  FAILED: 'failed',
+} as const;
+export type OldDaemon = (typeof OldDaemon)[keyof typeof OldDaemon];
+
+interface OldDaemonIo {
+  status: () => Promise<unknown>;
+  /** Runs `reticle stop` with the binary on disk, which the install has just replaced. */
+  stop: () => boolean;
+}
+
+const defaultOldDaemonIo: OldDaemonIo = {
+  status: () => fetchStatus(RETICLE_DEFAULT_PORT),
+  stop: () =>
+    0 === spawnSync(process.execPath, [process.argv[1] ?? '', 'stop'], { stdio: 'inherit' }).status,
+};
+
+/**
+ * Deal with a daemon that runs an older version than `target`.
+ *
+ * `reticle update` installed the new CLI and exited for Claude Code to restart it. Run in a
+ * terminal, nothing touched the daemon: `reticle doctor` then showed the same PID on the old
+ * version with a different wire contract.
+ *
+ * With no agent connected, the old daemon is stopped, and the next agent call starts the new one in
+ * its own mode (a restart from here would always start it headless). With an agent connected, it is
+ * left running, so no agent loses its link in the middle of a task, and the person is told the one
+ * command that finishes the update. A newer daemon is never taken down.
+ */
+export async function settleOldDaemon(
+  target: string,
+  io: OldDaemonIo = defaultOldDaemonIo,
+): Promise<OldDaemon> {
+  const status = await io.status();
+  if ('object' !== typeof status || null === status) {
+    return OldDaemon.NONE;
+  }
+  const { version: running, mcpPeers } = status as { version?: unknown; mcpPeers?: unknown };
+  if ('string' !== typeof running || !isNewerVersion(target, running)) {
+    return OldDaemon.CURRENT;
+  }
+  if (Array.isArray(mcpPeers) && 0 < mcpPeers.length) {
+    say(
+      `The Reticle daemon still runs ${running}, and agents use it now. When they are done, run \`reticle serve --restart\` to start ${target}.`,
+    );
+    return OldDaemon.IN_USE;
+  }
+  if (io.stop()) {
+    say(`Stopped the Reticle daemon on ${running}. The next agent call starts ${target}.`);
+    return OldDaemon.STOPPED;
+  }
+  say(
+    `Could not stop the daemon on ${running}. Run \`reticle serve --restart\` to start ${target}.`,
+  );
+  return OldDaemon.FAILED;
+}
+
 /** `reticle update` — install the latest server version, sync the app's SDK, and restart. */
 export async function handleUpdate(cwd: string = process.cwd()): Promise<void> {
   try {
@@ -154,6 +219,8 @@ export async function handleUpdate(cwd: string = process.cwd()): Promise<void> {
       // Only UP. A CLI that could not reach the registry also lands here, and an older one must
       // never pin a newer app back to itself.
       else if (isNewerVersion(SERVER_VERSION, installed)) syncProjectSdk(SERVER_VERSION, cwd);
+      // The CLI is current, and the daemon can still be the old one (#2475).
+      await settleOldDaemon(SERVER_VERSION);
       log('reticle_update', {
         ok: false,
         message: 'already on the latest version',
@@ -171,7 +238,7 @@ export async function handleUpdate(cwd: string = process.cwd()): Promise<void> {
     // fails the daemon is still the older one, which is the direction the HELLO check names clearly
     // and a re-run fixes; the reverse would leave a new daemon talking to an old page.
     syncProjectSdk(target, cwd);
-    await applyUpdate(target); // calls process.exit; Claude Code restarts
+    await applyUpdate(target, () => settleOldDaemon(target)); // calls process.exit
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     log('reticle_update_failed', {
