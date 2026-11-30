@@ -260,6 +260,34 @@ describe('buildPlan — MCP (global, per detected agent)', () => {
     expect(step(plan, CURSOR_STEP).write?.content).toContain(JSON.stringify(launcher));
   });
 
+  // Agent feedback: "Reticle MCP startup timed out during a local isolated qualification run." With
+  // an empty npm cache, `npx @reticlehq/server@<v> mcp` downloads the server before it can answer:
+  // 8 s measured on a fast line, against 1 s warm, and a client stops waiting at about 10 s. Init
+  // runs the same package spec once, so the first start of the agent finds it in the cache.
+  it('warms the npx copy of the server once, when a registration uses npx', () => {
+    const plan = buildPlan(input({ claudeCli: true, mcpExists: false }));
+    const warm = plan.steps.filter((s) => s.title === StepTitle.MCP_WARM);
+    expect(warm).toHaveLength(1);
+    expect(warm[0]?.status).toBe(StepStatus.APPLY);
+    expect(warm[0]?.exec?.command).toBe('npx');
+    expect(warm[0]?.exec?.args).toEqual([
+      '-y',
+      `@reticlehq/server@${RETICLE_VERSION}`,
+      '--version',
+    ]);
+  });
+
+  it('warms nothing for an installed launcher, or when nothing is registered', () => {
+    const launcher = '/usr/local/lib/node_modules/@reticlehq/server/bin/reticle.js';
+    const installed = buildPlan(
+      input({ claudeCli: true, mcpExists: false, mcpLauncher: launcher }),
+    );
+    const already = buildPlan(input({ claudeCli: true, mcpExists: true }));
+    for (const plan of [installed, already]) {
+      expect(plan.steps.some((s) => s.title === StepTitle.MCP_WARM)).toBe(false);
+    }
+  });
+
   it('Claude step is ALREADY (idempotent) when reticle is already registered', () => {
     const s = step(buildPlan(input({ claudeCli: true, mcpExists: true })), CLAUDE_STEP);
     expect(s.status).toBe(StepStatus.ALREADY);
