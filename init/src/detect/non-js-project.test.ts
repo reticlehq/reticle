@@ -39,6 +39,23 @@ describe('ecosystem detection', () => {
     expect(detectNonJsEcosystem(withFiles('composer.json'))).toBe('PHP');
   });
 
+  // Agent feedback: `reticle init` stopped on an ASP.NET Core MVC app with "No package.json found
+  // here", though the plain-page path (the script tag) needs no package.json, and the agent wired
+  // the snippet by hand. A .NET project names itself by a file whose name is its own.
+  it('recognises a .NET project by its project file, its solution or its startup files', () => {
+    expect(detectNonJsEcosystem(withFiles(), ['Shop.csproj'])).toBe('.NET');
+    expect(detectNonJsEcosystem(withFiles(), ['Shop.sln'])).toBe('.NET');
+    expect(detectNonJsEcosystem(withFiles(), ['Shop.fsproj'])).toBe('.NET');
+    expect(detectNonJsEcosystem(withFiles('Program.cs'))).toBe('.NET');
+    expect(detectNonJsEcosystem(withFiles('appsettings.json'))).toBe('.NET');
+  });
+
+  it('gives a .NET project the script-tag way in, not the wrong-directory answer', () => {
+    const answer = noPackageJsonAnswer(withFiles(), ['Shop.csproj', 'Program.cs']);
+    expect(answer.kind).toBe(NoPackageJsonCase.NON_JS);
+    expect(answer.message).toContain('.NET');
+  });
+
   it('says nothing when nothing says', () => {
     expect(detectNonJsEcosystem(withFiles('README.md'))).toBeUndefined();
   });
