@@ -40,6 +40,7 @@ interface Launcher {
   SERVER_DIR: string;
   INSTALL_TIMEOUT_MS: number;
   pinnedVersion: () => string;
+  dataDirOf: (env: Record<string, string | undefined>, home: string) => string;
   localEntry: (dataDir: string, version: string) => string;
   serverCommand: (input: {
     dataDir: string | undefined;
@@ -151,6 +152,20 @@ describe('the plugin MCP command', () => {
     });
     expect(mod.serverCommand({ dataDir: undefined, version: '9.9.9', platform: 'darwin' })).toEqual(
       { kind: 'npx', file: 'npx', args: ['-y', '@reticlehq/server@9.9.9', 'mcp'], shell: false },
+    );
+  });
+
+  // Claude Cowork starts the plugin with no CLAUDE_PLUGIN_DATA (read from the live process). The
+  // launcher then kept no local copy, and every start ran npx and downloaded the whole server
+  // while the client waited. Without the variable, the copy goes in ~/.reticle.
+  it('keeps its local copy in ~/.reticle when the client gives no data folder', async () => {
+    const mod = await launcher();
+    expect(mod.dataDirOf({ CLAUDE_PLUGIN_DATA: '/data/reticle' }, '/home/me')).toBe(
+      '/data/reticle',
+    );
+    expect(mod.dataDirOf({}, '/home/me')).toBe(join('/home/me', '.reticle', 'plugin-data'));
+    expect(mod.dataDirOf({ CLAUDE_PLUGIN_DATA: '' }, '/home/me')).toBe(
+      join('/home/me', '.reticle', 'plugin-data'),
     );
   });
 
