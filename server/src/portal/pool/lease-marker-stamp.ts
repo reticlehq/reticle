@@ -18,31 +18,42 @@ interface W {
 }
 
 /**
- * Init script restoring the marker a server redirect dropped, so the SDK registers under the lease id.
- * It runs only in pages of the lease's own browser context, so a person's tab at the same URL never
- * carries the marker and is never adopted. It writes only in the top frame, only on the lease's own
- * target origin (never an identity provider's or any third party's URL), and the pool installs it
- * only when the navigated URL's marker matches this lease's id. Must stay self-contained: Playwright
- * serialises the function source into the page.
+ * Init script preserving the lease id across redirects and full navigations, so the SDK registers
+ * under the lease id. It runs only in pages of the lease's own browser context, so a person's tab
+ * at the same URL never carries the marker and is never adopted. It writes only in the top frame,
+ * only on the lease's own target origin (never an identity provider's or any third party's URL),
+ * and the pool installs it only when the navigated URL's marker matches this lease's id. Must stay
+ * self-contained: Playwright serialises the function source into the page.
  *
- * It also writes the lease id to the tab session store before page scripts run. An SPA that calls
- * `history.replaceState` on load drops the URL marker before `connect()`, and the SDK then reads
- * the id from that store (#2026). A value the tab holds already stays: a reload holds the lease id,
- * and a different value is one the SDK stored for an explicit `connect({ session })`.
+ * It writes the lease id to the tab session store before page scripts run (#2026). A value the tab
+ * holds already stays: a reload holds the lease id, and a different value is one the SDK stored
+ * for an explicit `connect({ session })`. When the store already holds a non-empty id or the write
+ * succeeds, the URL stays untouched so an SSR page hydrates against the URL the server rendered
+ * (#2299). Only when storage is blocked does it fall back to `history.replaceState`.
  */
 export function stampLeaseMarker(arg: LeaseMarkerArg): void {
   const win = (globalThis as unknown as { window?: W }).window;
-  if (win === undefined || win.top !== win || win.location.origin !== arg.targetOrigin) return;
+  if (win === undefined || win.top !== win || win.location.origin !== arg.targetOrigin) {
+    return;
+  }
+  let stored = false;
   try {
-    if (null === win.sessionStorage.getItem(arg.sessionStorageKey)) {
+    const current = win.sessionStorage.getItem(arg.sessionStorageKey);
+    if (null === current || 0 === current.length) {
       win.sessionStorage.setItem(arg.sessionStorageKey, arg.session);
     }
+    stored = true;
   } catch {
     // A page with storage blocked still gets the URL marker below.
   }
+  if (stored) {
+    return;
+  }
   try {
     const url = new URL(win.location.href);
-    if (url.searchParams.has(arg.sessionParam)) return;
+    if (url.searchParams.has(arg.sessionParam)) {
+      return;
+    }
     url.searchParams.set(arg.sessionParam, arg.session);
     if (arg.project !== undefined && !url.searchParams.has(arg.projectParam)) {
       url.searchParams.set(arg.projectParam, arg.project);
@@ -59,7 +70,9 @@ export async function installLeaseMarker(
   targetOrigin: string | undefined,
   project: string | undefined,
 ): Promise<void> {
-  if (page.addInitScript === undefined || targetOrigin === undefined) return;
+  if (page.addInitScript === undefined || targetOrigin === undefined) {
+    return;
+  }
   await page.addInitScript(stampLeaseMarker, {
     session: leaseId,
     project,
