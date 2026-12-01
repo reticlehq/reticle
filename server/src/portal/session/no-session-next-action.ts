@@ -306,20 +306,35 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
     // The departed session's own url first: it is where this project's app demonstrably was, while
     // a lone port from the scan may belong to anybody.
     const known = reopenableUrl(facts.lastKnownUrl);
+    // The port the project's own dev script pins ranks next: it is this project's claim about where
+    // the app lives, while the scan is machine-wide. When nothing listens on the pinned port, the
+    // lone listener is another project's server, so it must not become the command (#1687).
+    const pinnedPort = known === undefined ? facts.dev?.port : undefined;
+    if (pinnedPort !== undefined && !listening.includes(pinnedPort)) {
+      return {
+        action: NoSessionAction.REOPEN_APP,
+        reason:
+          'a session was connected to this daemon earlier, so the wiring is correct — but the ' +
+          `dev server is not running: this project's dev script pins :${String(pinnedPort)} and ` +
+          'nothing listens on that port. A page on another port is not this project. Start the ' +
+          'dev server, then reopen the app.',
+      };
+    }
+    const fallback = pinnedPort ?? only;
     const bound =
       known !== undefined
         ? ` It was last on ${known.url}; reopen that — do not start a second stack.`
         : 0 === listening.length
           ? ''
-          : only === undefined
+          : fallback === undefined
             ? ` Something is serving a page on ${listening.map((p) => `:${String(p)}`).join(', ')}; it may not be this app — open the URL the human names rather than starting a second stack.`
-            : ` Something is serving a page on :${String(only)}; it may not be this app — just open ${LOCALHOST}:${String(only)} rather than starting a second stack.`;
+            : ` Something is serving a page on :${String(fallback)}; it may not be this app — just open ${LOCALHOST}:${String(fallback)} rather than starting a second stack.`;
     const target =
       known !== undefined
         ? { command: `${OPEN_COMMAND} ${known.url}`, port: known.port }
-        : only === undefined
+        : fallback === undefined
           ? {}
-          : { command: `${OPEN_COMMAND} ${LOCALHOST}:${String(only)}`, port: only };
+          : { command: `${OPEN_COMMAND} ${LOCALHOST}:${String(fallback)}`, port: fallback };
     // Where the tab was seen heading, when the SDK reported it fresh — the next action must
     // tell the same story as the diagnosis (#1256).
     const departedTo = facts.departedTo;
@@ -541,7 +556,24 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
     };
   }
 
-  if (only === undefined) {
+  // The port the project's own dev script pins outranks the scan, which is machine-wide (#1687):
+  // with `next dev -p 3001` and nothing on :3001, a lone :8080 belongs to another project, and
+  // naming it opened the wrong app. A pinned port that is not listening is also positive evidence
+  // that the dev server is not running, so no URL may be offered at all.
+  const pinnedPort = facts.dev?.port;
+  if (pinnedPort !== undefined && !facts.listening.includes(pinnedPort)) {
+    return {
+      action: NoSessionAction.OPEN_APP,
+      reason:
+        `this project is wired and its dev script pins :${String(pinnedPort)}, but nothing listens ` +
+        `on that port, so the dev server is not running. ${ports} ` +
+        `${1 === facts.listening.length ? 'is' : 'are'} listening, and no listener can be ` +
+        'attributed to this project, so there is no URL to open. Start the dev server, then call ' +
+        'reticle_session { action: "list" } again.',
+    };
+  }
+  const target = pinnedPort ?? only;
+  if (target === undefined) {
     return {
       action: NoSessionAction.OPEN_APP,
       reason:
@@ -564,8 +596,8 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
   const neverConnected = true !== facts.previouslyConnected;
   return {
     action: NoSessionAction.OPEN_APP,
-    command: `${OPEN_COMMAND} ${LOCALHOST}:${String(only)}`,
-    port: only,
+    command: `${OPEN_COMMAND} ${LOCALHOST}:${String(target)}`,
+    port: target,
     reason: neverConnected
       ? 'this project is wired and something is listening on that port (it may not be this app), but no app has ever connected to ' +
         'this daemon — Reticle only ever sees a page a browser has LOADED, and nothing has loaded ' +

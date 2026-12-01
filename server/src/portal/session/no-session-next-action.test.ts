@@ -667,3 +667,91 @@ describe('every offer of init asks the user first', () => {
     expect(next.reason).toContain(ASK);
   });
 });
+
+/**
+ * The port the project's own dev script pins outranks a machine-wide scan.
+ *
+ * Field report (#1687): the dev script is `next dev -p 3001`, nothing listens on :3001, and an
+ * unrelated server answers on :8080. The wired branch handed back `reticle open localhost:8080`, so
+ * an agent that followed the answer opened another project's app. The same shape reached the
+ * reopen branch when no url from the departed session was known.
+ */
+describe('a pinned dev-script port outranks a lone unrelated listener', () => {
+  const PINNED = { command: 'next dev -p 3001', script: 'dev', port: 3001 } as const;
+
+  it('pinned port not listening: no command and no port for the other listener', () => {
+    const next = nextActionFor({
+      everConnected: false,
+      initialized: true,
+      listening: [8080],
+      dev: PINNED,
+    });
+    expect(next.action).toBe(NoSessionAction.OPEN_APP);
+    expect(next.command).toBeUndefined();
+    expect(next.port).toBeUndefined();
+    expect(next.reason).toContain('3001');
+    expect(next.reason).toMatch(/not running/i);
+    expect(renderNextAction(next)).not.toMatch(/run `/);
+  });
+
+  it('pinned port listening among others: opens the pinned port', () => {
+    const next = nextActionFor({
+      everConnected: false,
+      initialized: true,
+      listening: [8080, 3001],
+      dev: PINNED,
+    });
+    expect(next.action).toBe(NoSessionAction.OPEN_APP);
+    expect(next.command).toBe('npx @reticlehq/server open http://localhost:3001');
+    expect(next.port).toBe(3001);
+  });
+
+  it('pinned port is the only listener: opens it, as before', () => {
+    const next = nextActionFor({
+      everConnected: false,
+      initialized: true,
+      listening: [3001],
+      dev: PINNED,
+    });
+    expect(next.command).toBe('npx @reticlehq/server open http://localhost:3001');
+    expect(next.port).toBe(3001);
+  });
+
+  it('reopen branch: pinned port not listening, so nothing is reopened on the other port', () => {
+    const next = nextActionFor({
+      everConnected: true,
+      initialized: true,
+      listening: [8080],
+      dev: PINNED,
+    });
+    expect(next.action).toBe(NoSessionAction.REOPEN_APP);
+    expect(next.command).toBeUndefined();
+    expect(next.port).toBeUndefined();
+    expect(next.reason).toContain('3001');
+    expect(next.reason).toMatch(/not running/i);
+  });
+
+  it('reopen branch: pinned port listening among others: reopens the pinned port', () => {
+    const next = nextActionFor({
+      everConnected: true,
+      initialized: true,
+      listening: [8080, 3001],
+      dev: PINNED,
+    });
+    expect(next.action).toBe(NoSessionAction.REOPEN_APP);
+    expect(next.command).toBe('npx @reticlehq/server open http://localhost:3001');
+    expect(next.port).toBe(3001);
+  });
+
+  it('a known departed url still wins over the pinned port', () => {
+    const next = nextActionFor({
+      everConnected: true,
+      initialized: true,
+      listening: [8080, 3001, 3100],
+      dev: PINNED,
+      lastKnownUrl: 'http://localhost:3100/counter',
+    });
+    expect(next.command).toBe('npx @reticlehq/server open http://localhost:3100/counter');
+    expect(next.port).toBe(3100);
+  });
+});
