@@ -1,7 +1,7 @@
 import { HumanControlKind } from '@reticlehq/core';
 import { isSyntheticInput } from '@/actions/synthetic/synthetic-input.js';
 import { nativeNow } from '@/timers/native/native-timers.js';
-import type { PointerTip } from './pointer-tip.js';
+import { TipTone, type PointerTip } from './pointer-tip.js';
 
 /**
  * The takeover card: the person uses the page while the agent drives, and the HUD asks once.
@@ -49,6 +49,8 @@ const Tone = { ASK: 'ask', YOU: 'you' } as const;
 type Tone = (typeof Tone)[keyof typeof Tone];
 
 const PERSON_INPUT = ['pointerdown', 'keydown'] as const;
+/** The tip tones that mean an agent is driving. Paused and ended runs are not taken over. */
+const DRIVING: ReadonlySet<string> = new Set([TipTone.ACT, TipTone.OK, TipTone.FAIL, TipTone.WORK]);
 const CARD = { WIDTH: 340, HEIGHT: 130, GAP: 16 } as const;
 
 /** Where the card goes: just past the person's cursor, kept inside the window. */
@@ -171,7 +173,7 @@ export class TakeoverCard {
       return;
     }
     const tip = this.#options.tip.now();
-    if (tip === undefined || now < this.#quietUntil) {
+    if (tip === undefined || !DRIVING.has(tip.tone) || now < this.#quietUntil) {
       return;
     }
     this.#askedAt = now;

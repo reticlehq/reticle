@@ -275,7 +275,7 @@ export class Presenter {
   /** Drive the panel's live-control visual state (server-push / agent path; never emits). */
   setState(state: SessionState, text?: string, tone?: PresenterTone): void {
     this.#panel.setState(state, text, tone);
-    this.#tip.follow(state);
+    this.#tip.follow(state, tone);
   }
   /** Re-scope the replay-flow chips to the current page (called by the SDK on route change). */
   refilterFlows() {
@@ -731,6 +731,7 @@ export class Presenter {
     // by this point it is not a pause — the session has ended.
     this.setState(SessionState.ENDED, `${ACT_STRIP.STOPPED_PREFIX}${humanDuration(idleMs)} quiet`);
     this.#paintActStrip(ACT_STRIP.STOPPED, false);
+    this.#tip.clear(); // the run went quiet; nobody ended it, so the tip does not say "Run ended"
     if (this.#heartbeatTimer !== undefined) {
       nativeClearTimeout(this.#heartbeatTimer);
       this.#heartbeatTimer = undefined;

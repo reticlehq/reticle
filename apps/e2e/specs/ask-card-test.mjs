@@ -124,6 +124,29 @@ await sleep(300);
 chk('after a yield, no tip says the agent works', (await p.locator('[data-reticle-tip][data-tone]').count()) === 0);
 chk('and a person\'s click brings no card', (await takeover.count()) === 0);
 
+// 7. A pause says the agent waits; a resume says it works again; the agent's end says the run ended.
+// The same server path a press of Pause in the HUD takes: the session state, pushed to the page.
+const live = server.bridge.sessions.get('next-smoke');
+const closeAgain = (await T('reticle_query', { by: 'text', value: 'Close' })).elements.find((e) => /Close/.test(e.name ?? ''));
+if (closeAgain !== undefined) {
+  await T('reticle_act', { ref: closeAgain.ref, action: 'click' }); // step 6 left the reply modal open
+}
+await T('reticle_act', { ref: addTask?.ref, action: 'click' });
+const tipNow = () => p.evaluate(() => { const el = document.querySelector('[data-reticle-tip]'); return { tone: el?.getAttribute('data-tone'), text: el?.textContent }; });
+live.setState('paused');
+await sleep(300);
+const paused = await tipNow();
+chk('a pause says the agent waits', 'paused' === paused.tone && /Paused\. The agent waits\./.test(paused.text ?? ''), JSON.stringify(paused));
+live.setState('active');
+await sleep(300);
+chk('a resume says the agent works again', 'work' === (await tipNow()).tone, JSON.stringify(await tipNow()));
+await T('reticle_session', { action: 'end' });
+await sleep(300);
+const done = await tipNow();
+chk('the agent\'s end says the run ended', 'done' === done.tone && /Run ended/.test(done.text ?? ''), JSON.stringify(done));
+await sleep(1800);
+chk('and then the tip leaves', null === (await tipNow()).tone);
+
 console.log(`\n${fail === 0 ? '✅ ASK CARD VERIFIED' : '❌ FAILED'} (${pass} passed, ${fail} failed)`);
 await b.close();
 await server.close();

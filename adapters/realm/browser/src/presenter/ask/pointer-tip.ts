@@ -1,4 +1,4 @@
-import { NARRATION_WHY, SessionState } from '@reticlehq/core';
+import { NARRATION_WHY, SessionState, type PresenterTone } from '@reticlehq/core';
 import { nativeClearTimeout, nativeNow, nativeSetTimeout } from '@/timers/native/native-timers.js';
 
 /**
@@ -22,6 +22,10 @@ export const TipTone = {
   OK: 'ok',
   FAIL: 'fail',
   WORK: 'work',
+  /** The person pressed Pause: the agent waits (design: "paused"). */
+  PAUSED: 'paused',
+  /** The agent ended the run (design: "done"). Fades. */
+  DONE: 'done',
 } as const;
 export type TipTone = (typeof TipTone)[keyof typeof TipTone];
 
@@ -36,6 +40,8 @@ export const TIP_TIMING = {
   WAITING_FADE_MS: 90_000,
   /** How often the working line counts up. */
   TICK_MS: 1000,
+  /** The design's "Run ended · fades in 1.5 s". */
+  DONE_MS: 1500,
 } as const;
 export type TipTiming = Partial<Record<keyof typeof TIP_TIMING, number>>;
 
@@ -49,8 +55,17 @@ function since(ms: number): string {
 const WORDS = {
   WORKING: 'Agent working',
   workingFor: (ms: number) => `Agent working · ${since(ms)}`,
+  PAUSED: 'Paused. The agent waits.',
+  DONE: 'Run ended',
 } as const;
-const GLYPH: Record<TipTone, string> = { act: '', ok: '✓', fail: '✗', work: '' };
+const GLYPH: Record<TipTone, string> = {
+  act: '',
+  ok: '✓',
+  fail: '✗',
+  work: '',
+  paused: '❚❚',
+  done: '◉',
+};
 
 export const TIP_CSS = `
 [data-reticle-overlay] [${TIP_ATTR}]{position:absolute;left:22px;top:24px;display:none;align-items:center;gap:6px;max-width:340px;padding:6px 10px;border-radius:var(--reticle-hud-radius-md);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid var(--reticle-hud-border-strong);box-shadow:0 6px 18px rgba(0,0,0,.4);font:500 13px/18px 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
@@ -64,6 +79,9 @@ export const TIP_CSS = `
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="fail"]{border-color:#ff6f5e}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="fail"] .reticle-tip-glyph{color:#ff6f5e}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="work"]{color:var(--reticle-hud-text-muted)}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="paused"]{border-color:var(--reticle-hud-brand)}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="paused"] .reticle-tip-glyph{color:var(--reticle-hud-brand)}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="done"] .reticle-tip-glyph{color:var(--reticle-hud-text-muted)}
 @media (prefers-reduced-motion:no-preference){[data-reticle-overlay] [${TIP_ATTR}]{transition:opacity .18s ease}}
 `;
 
@@ -150,13 +168,34 @@ export class PointerTip {
   }
 
   /**
-   * The session changed state. A yield, an end or a pause means the agent does not work now, so
-   * the tip leaves: "Agent working" must not stay up for its fade after the agent handed back.
+   * The session changed state (design: paused, done). A pause says the agent waits until a resume.
+   * An end the agent asked for says "Run ended" for a moment. A yield or an end the daemon made
+   * leaves at once: "Agent working" must not stay up after the agent handed back.
    */
-  follow(state: SessionState): void {
-    if (SessionState.ACTIVE !== state) {
-      this.clear();
+  follow(state: SessionState, tone?: PresenterTone): void {
+    const showing = this.now();
+    if (SessionState.ACTIVE === state) {
+      if (TipTone.PAUSED === showing?.tone) {
+        this.#working();
+      }
+      return;
     }
+    if (showing === undefined) {
+      return;
+    }
+    if (SessionState.PAUSED === state) {
+      this.#cancel();
+      this.#paint(TipTone.PAUSED, WORDS.PAUSED);
+      return;
+    }
+    // An end the agent asked for has no tone. A yield, or an end the daemon made, carries one: the
+    // agent can come back, so the tip leaves without saying the run ended.
+    if (tone !== undefined) {
+      this.clear();
+      return;
+    }
+    this.#paint(TipTone.DONE, WORDS.DONE);
+    this.#after(this.#timing.DONE_MS, () => this.clear());
   }
 
   /** The run ended or the person took over: the tip leaves. */
