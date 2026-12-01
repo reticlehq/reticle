@@ -1,0 +1,5 @@
+### Fixed
+
+- **A text check can prove a no-break space.** Every check folded a no-break space into a plain space, so a check for `10 kg` written with U+00A0 also passed on a page with a plain space. A no-break space that a check names is now kept. A check with plain spaces still passes on no-break text. The rule is in the page's SDK, so update the page's `@reticlehq` packages.
+- **No dev command for the wrong app.** In a workspace with two web apps, the no-session answer told the agent to start the first one, which was not always its own. It now names every app and asks which one to start.
+- **Pointers and overlays no longer stay after the task.** A desktop app that an agent opened stayed joined when the agent's connection stayed open, as Claude Cowork keeps it across tasks. Its pointer and overlay stayed on the screen, and a second open of the same app added a second pointer. Now a second open reuses the app that is already open, and an opened app closes after the session's idle window with no agent call.
