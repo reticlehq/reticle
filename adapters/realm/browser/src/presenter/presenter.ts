@@ -1,6 +1,5 @@
 import { type HarnessDrive, type PresenterTone } from '@reticlehq/core';
 import {
-  ActionType,
   HudCorner,
   HudVisibility,
   HUD_RELOAD_TO_RESTORE,
@@ -17,6 +16,7 @@ import { actionVerb } from './chrome/presenter-verbs.js';
 import { nativeSetTimeout, nativeClearTimeout, nativeNow } from '@/timers/native/native-timers.js';
 import {
   LOG_KIND,
+  LOG_RESULT,
   CHIP_LABEL,
   LOG_ACTOR,
   DATA_RETICLE_LOG,
@@ -77,7 +77,7 @@ import {
   moveCursor,
   pointerHtml,
   ringAround,
-  spawnRipple,
+  rippleIfClick,
   pace,
 } from './chrome/presenter-effects.js';
 import { GlowController } from './presenter-glow.js';
@@ -112,6 +112,9 @@ import {
   type RememberedRow,
 } from './chrome/log-memory.js';
 import { trustedHtml } from '../dom/trusted-html.js';
+import { fillSecret } from '@/actions/value-input.js';
+import { ASK_CSS, AskCard } from './ask/ask-card.js';
+import { PointerTip, TIP_CSS } from './ask/pointer-tip.js';
 
 /** How long the copy button shows it worked. */
 const COPIED_FLASH_MS = 1600;
@@ -179,6 +182,11 @@ export class Presenter {
   /** Steps of the Harness run driving now, so the header says the Harness is testing. */
   #harnessSteps: number | undefined;
   #plan = new PlanBoard();
+  #tip = new PointerTip();
+  #ask = new AskCard({
+    emit: (intent) => this.#onControl?.(intent),
+    fillSecret: (ref, value) => fillSecret((r) => refs.resolve(r), ref, value),
+  });
   /** The rows on screen, as they are kept across a reload. */
   #remembered: RememberedRow[] = [];
   /** now of the first row, the baseline for the +elapsed timestamps. */
@@ -283,6 +291,9 @@ export class Presenter {
     const a = command.args;
     if (command.name === ReticleCommand.FLOWS) return void this.#panel.setFlows(a['flows']);
     if (command.name === ReticleCommand.FLOW_PROGRESS) return void this.#panel.setFlowProgress(a);
+    if (command.name === ReticleCommand.ASK) {
+      return void this.#ask.show(a);
+    }
     if (command.name === ReticleCommand.PLAN) {
       const view = parsePlanView(a);
       if (view !== undefined) this.#plan.paint(view);
@@ -334,7 +345,7 @@ export class Presenter {
     if (this.#root !== undefined || 'undefined' === typeof document) return;
     const style = document.createElement('style');
     style.setAttribute('data-reticle-overlay', '');
-    style.textContent = PRESENTER_CSS;
+    style.textContent = PRESENTER_CSS + ASK_CSS + TIP_CSS;
     document.head.appendChild(style);
     const root = document.createElement('div');
     root.setAttribute('data-reticle-overlay', '');
@@ -371,6 +382,8 @@ export class Presenter {
     // The panel queries its refs, binds listeners, and paints the initial active state.
     this.#panel.mount(root, this.#glow);
     this.#plan.mount(root);
+    this.#ask.mount(root, this.#cursor);
+    this.#tip.mount(this.#cursor);
     if (this.#onHudUse !== undefined) {
       this.#hudTelemetryTeardown = installHudTelemetry(document, root, this.#onHudUse);
     }
@@ -548,6 +561,7 @@ export class Presenter {
   sessionEnd() {
     if (!this.#sessionActive) return;
     this.#sessionActive = false;
+    this.#tip.clear();
     if (this.#heartbeatTimer !== undefined) {
       nativeClearTimeout(this.#heartbeatTimer);
       this.#heartbeatTimer = undefined;
@@ -910,6 +924,7 @@ export class Presenter {
     return {
       result: (r: LogResult) => {
         handle.result(r);
+        this.#tip.result(LOG_RESULT.PASS === r);
         entry.result = r;
         kept.result = r;
         rememberLog(this.#remembered);
@@ -969,6 +984,7 @@ export class Presenter {
   async beforeAct(refId: string, action: string, label: string): Promise<void> {
     const el = refs.resolve(refId);
     this.status(`${actionVerb(action)} ${label}`);
+    this.#tip.act(`${actionVerb(action)} ${label}`);
     if (!(el instanceof HTMLElement)) {
       await pace(this.#paceMs);
       return;
@@ -979,11 +995,6 @@ export class Presenter {
     moveCursor(this.#cursor, cx, cy);
     ringAround(this.#ring, rect);
     await pace(this.#paceMs);
-    if (
-      ActionType.CLICK === action ||
-      ActionType.DBLCLICK === action ||
-      ActionType.SUBMIT === action
-    )
-      spawnRipple(this.#root, cx, cy);
+    rippleIfClick(this.#root, action, cx, cy);
   }
 }

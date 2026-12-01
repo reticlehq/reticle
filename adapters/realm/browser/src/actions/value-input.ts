@@ -1,5 +1,11 @@
 import { captureValueSetter } from '@/patching/capture-method.js';
-import { type ActionTarget, isHtmlElement, isTextArea, valuePrototypeOf } from '@/dom/realm.js';
+import {
+  type ActionTarget,
+  isHtmlElement,
+  isInput,
+  isTextArea,
+  valuePrototypeOf,
+} from '@/dom/realm.js';
 
 /**
  * Writing a value into a field, and the two preconditions that make it honest.
@@ -137,4 +143,24 @@ export function assertEditable(el: HTMLInputElement | HTMLTextAreaElement, actio
       `cannot ${action} a readonly <${el.tagName.toLowerCase()}> — a user could not edit it, so forcing the value would put the app in a state nobody can reach`,
     );
   }
+}
+
+/**
+ * Fill a field by ref with a value the person typed on an ask card, inside the page only.
+ *
+ * The secret path of an agent's ask: the value goes from the card straight into the field and never
+ * reaches the bridge or the agent. False when the ref names no editable input or textarea, so the
+ * card can tell the agent "typed", not "filled".
+ */
+export function fillSecret(
+  resolve: (ref: string) => Element | null,
+  ref: string,
+  value: string,
+): boolean {
+  const el = resolve(ref);
+  if (!(isInput(el) || isTextArea(el)) || el.disabled || el.readOnly) {
+    return false;
+  }
+  setNativeValue(el, value);
+  return true;
 }

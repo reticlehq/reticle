@@ -533,12 +533,7 @@ export class Reticle {
         // The panel calls this when the human pauses, resumes, ends, or sends a message. We emit a
         // HUMAN_CONTROL event over the existing transport; #emit stamps `t` from the elapsed clock.
         panelOptions.onControl = (intent: ControlIntent) =>
-          this.#emit(
-            EventType.HUMAN_CONTROL,
-            intent.text !== undefined
-              ? { kind: intent.kind, text: intent.text }
-              : { kind: intent.kind },
-          );
+          this.#emit(EventType.HUMAN_CONTROL, { ...intent });
         // How the person uses the HUD, as control names. Taken off the wire by the daemon before the
         // event buffer, so it is telemetry and never evidence.
         panelOptions.onHudUse = (use) => this.#emit(EventType.HUD_USED, { ...use });
@@ -910,6 +905,7 @@ export class Reticle {
       command.name === ReticleCommand.FLOWS ||
       command.name === ReticleCommand.FLOW_PROGRESS ||
       command.name === ReticleCommand.PLAN ||
+      command.name === ReticleCommand.ASK ||
       command.name === ReticleCommand.IMPACT
     ) {
       if (this.#presenter === undefined) {

@@ -123,6 +123,17 @@ export const AskKind = {
 } as const;
 export type AskKind = (typeof AskKind)[keyof typeof AskKind];
 
+/**
+ * How a secret ask was answered, sent as the ANSWER's `text` (a secret's value never travels).
+ * FILLED: the person typed it on the card and the page filled the field. TYPED: they typed it into
+ * the app themselves.
+ */
+export const SecretAnswer = {
+  FILLED: 'filled',
+  TYPED: 'typed',
+} as const;
+export type SecretAnswer = (typeof SecretAnswer)[keyof typeof SecretAnswer];
+
 /** Bounds of an ask: what a card at the pointer can show, and a person can answer with one key. */
 export const ASK_LIMITS = {
   MAX_QUESTION_LENGTH: 300,

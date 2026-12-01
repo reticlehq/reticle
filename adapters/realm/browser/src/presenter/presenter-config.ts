@@ -281,5 +281,11 @@ export const Z_HUD_TOOLTIP = 100;
 export interface ControlIntent {
   kind: HumanControlKind;
   text?: string;
+  /** ANSWER: the ask this answers, and the answer (text or chosen labels), or skipped. */
+  askId?: string;
+  value?: string | string[];
+  skipped?: boolean;
+  /** HANDBACK: what the person changed while they had the controls. */
+  changes?: string[];
 }
 export type ControlHandler = (intent: ControlIntent) => void;
