@@ -525,7 +525,7 @@ The failure side is a set difference: `daemon_started` minus `app_instrumented`,
 | `stack` | string, optional | The framework that `init` found. |
 | `mcpRegistered` | boolean, optional | The MCP registration step worked. |
 | `confirmation` | `InitConfirmation`, optional | What `init` saw after it wrote files: `connected`, `no_daemon`, `no_session`, `no_page`, or `dev_server_not_started` (the files are written, and the machine kept the dev server from starting: `stop` is `port_busy` or `split_loopback`; `ok` is `true`, because the project is wired). |
-| `stop` | `InitStop`, optional | The step where runtime `init` stopped. With `reason` `app_connection`, or with `confirmation` `dev_server_not_started` (before 3.10.1, `reason` `dev_server`). |
+| `stop` | `InitStop`, optional | The step where runtime `init` stopped. With `reason` `app_connection`, or with `confirmation` `dev_server_not_started` (before 3.10.1, `reason` `dev_server`). With `ok` true, `manual_snippet` marks a project with no package.json: `init` wrote its config and left the page snippet for a person to paste. Before this value, that run was `ok` false with `reason` `no_package_json`, so compare across that release with `manual_snippet` split out. |
 
 ```json
 {

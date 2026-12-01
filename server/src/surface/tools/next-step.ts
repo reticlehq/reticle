@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { keyRefusalAtLastSync } from '@/memory/project/sync-status.js';
 import { join } from 'node:path';
-import { ReticleDir, ReticleEnv } from '@reticlehq/core';
+import { ReticleDir, ReticleEnv, ReticleTool } from '@reticlehq/core';
 import { DRIVE_RECORD_SUFFIX } from '@/memory/project/dir/reticle-dir.js';
 import { callingAttachId } from '@/hooks/coding-agents.js';
 import { INIT_COMMAND, wiringConsent } from '@/portal/session/no-session-next-action.js';
@@ -18,6 +18,9 @@ import { INIT_COMMAND, wiringConsent } from '@/portal/session/no-session-next-ac
  * The daemon syncs runs itself, whichever agent drove them; nothing here asks an agent to push.
  * It only says when the sync needs a person (a refusal, a failure, a project never connected).
  */
+
+/** The calls that open and close a desktop app or a tab: no project wiring applies to them. */
+const REALM_TOOLS: ReadonlySet<string> = new Set([ReticleTool.OPEN_REALM, ReticleTool.CLOSE_REALM]);
 
 /** How long a declared request counts as "the current task". Matches the run store's window. */
 const REQUEST_FRESH_MS = 6 * 60 * 60 * 1000;
@@ -174,6 +177,8 @@ export interface NextStepInput {
   tool: string;
   /** Where this app's evidence goes when no project claims it, and the folders that compete for it. */
   unmatched?: { root: string; contenders: readonly string[]; serving?: string } | undefined;
+  /** The call is on a desktop app (an `app://` session), which no `init` can wire. */
+  desktop?: boolean;
   /** Whether this result carries a verdict. */
   verdict: boolean;
   root: string | undefined;
@@ -219,7 +224,10 @@ export function nextStep(input: NextStepInput): string | undefined {
 
   // Before anything else, once per folder: everything else said here assumes the work is landing
   // in the project.
-  const unmatched = input.unmatched;
+  // Not for a desktop app or a realm call: the fix it names (`init`, a dev-only SDK, a build config)
+  // is for a web app, and a new user's agent was sent to wire one for TextEdit.
+  const unmatched =
+    true === input.desktop || REALM_TOOLS.has(input.tool) ? undefined : input.unmatched;
   if (unmatched !== undefined && unmatched.root !== state.unmatchedTold) {
     state.unmatchedTold = unmatched.root;
     return NextText.UNMATCHED(unmatched.root, unmatched.contenders, unmatched.serving);

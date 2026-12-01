@@ -14,6 +14,8 @@ import { ArtifactRootReason } from '@/memory/project/artifact-root.js';
 import { agentNudge, takePlatformMoment } from './platform-moment.js';
 import { RESULT_FIELD, trackVerdict } from './reticle-result.js';
 import { endsRun, noteToolResult, runReportField } from './run-report.js';
+import { closeOpenedBy } from './realm-open.js';
+import { isDesktopUrl } from './agent/session-realms.js';
 import { runLedger } from '@/judgement/runs/run-ledger.js';
 import { readAppNotes } from './agent/app-notes.js';
 import { forTheAgent } from './agent/for-the-agent.js';
@@ -48,7 +50,13 @@ import {
   noteVerdictProduced,
 } from '@/telemetry/onboarding-firsts.js';
 import { DiscoveryInvite, isPlainRecord as isPlainObject } from '@reticlehq/core';
-import { SESSION_ID_ARG, sessionIdFromArgs, spentRefFromArgs } from './tools-helpers.js';
+import {
+  SESSION_ID_ARG,
+  namedSessionId,
+  sessionIdFromArgs,
+  sessionUrlOf,
+  spentRefFromArgs,
+} from './tools-helpers.js';
 import {
   ACTION_TOOLS,
   CDP_TOOLS,
@@ -289,6 +297,10 @@ export async function runTool<Ext>(
       // tab removes it, and an unreadable project lost an unlinked user's cloud line.
       const endedIn =
         agentCall && ends ? safeRoot(() => sessionRoot(deps, sessionIdFromArgs(args))) : undefined;
+      // The session a call names as the one it ends (a released lease, a yield of one tab), read
+      // while it still exists: its report holds that session's checks only. A lease the app's own
+      // SDK adopted answers under another id, so the id is resolved, not copied.
+      const endedSession = agentCall && ends ? namedSessionId(deps, args) : undefined;
       // `reticle_run` is counted once, as the tool it reached; never another agent's call (rule 8).
       const owner = currentDrivenBy() === undefined && ReticleTool.RUN !== tool.name;
       const { raw, hint } = await inRepeatStreak(
@@ -316,12 +328,25 @@ export async function runTool<Ext>(
       const notesAfter = root === undefined ? [] : readAppNotes(root);
       runLedger.memoryWritten(notesAfter.filter((note) => !notesBefore.includes(note)).length);
       runLedger.memoryRead(notesBefore);
+      // The task is done: the desktop apps this agent opened leave, with their pointer and HUD.
+      // They stayed on the screen after a yield, and closed only when the agent disconnected,
+      // which Claude Cowork never does. The next task opens them again.
+      if (ends) {
+        await closeOpenedBy(deps.attachId);
+      }
       if (!ends || null === answer || 'object' !== typeof answer) {
         return answer;
       }
       return {
         ...answer,
-        ...runReportField(runLedger, endedIn ?? root, process.env, deps.now(), deps.attachId),
+        ...runReportField(
+          runLedger,
+          endedIn ?? root,
+          process.env,
+          deps.now(),
+          deps.attachId,
+          endedSession,
+        ),
       };
     }),
   );
@@ -712,6 +737,7 @@ async function dispatchTool<Ext>(
       ? nextStep({
           tool: tool.name,
           unmatched: unmatchedRootOf(deps, rawSessionId),
+          desktop: isDesktopUrl(sessionUrlOf(deps, rawSessionId)),
           verdict: 'verified' in raw,
           root: safeRoot(() => sessionRoot(deps, rawSessionId)),
           // A partial deps (tests, the demo) may carry no clock; the line is advice, never a reason to fail.

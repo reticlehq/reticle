@@ -88,6 +88,8 @@ function listedToOpen(app: string, settingsText: string | undefined): boolean {
 interface Opened {
   readonly sessionId: string;
   readonly realm: Realm;
+  /** The application, for a computer realm: a second open of it reuses this one. */
+  readonly app?: string;
   readonly owner: string | undefined;
   readonly close: () => Promise<void>;
 }
@@ -224,6 +226,24 @@ async function openComputer(
       error: `the person has not allowed an agent to open ${app}. Ask the person if an agent may open ${app}. If they agree, add "${app}" to the "open" list in ~/.reticle/computer-open.json (create the file as { "open": ["${app}"] } when it is not there), then call this tool again. Never change ~/.reticle/computer.json: it holds the person's limits.`,
     };
   }
+  // A second open of the same app started a second process, with a second HUD and a second pointer
+  // on the screen. The live one is reused: it is the same app, and its session already answers.
+  const live = [...opened.values()].find(
+    (o) =>
+      o.realm === Realm.COMPUTER &&
+      o.app?.toLowerCase() === app.toLowerCase() &&
+      deps.sessions.get(o.sessionId) !== undefined,
+  );
+  if (live !== undefined) {
+    return {
+      ok: true,
+      realm: Realm.COMPUTER,
+      sessionId: live.sessionId,
+      app,
+      reused: true,
+      next: `${app} is already open as session "${live.sessionId}". Give that sessionId to every call on it.`,
+    };
+  }
   const { cmd, args: pre } = (io.computerCommand ?? defaultComputerCommand)();
   const child = (io.spawn ?? defaultSpawn)(cmd, [
     ...pre,
@@ -239,9 +259,11 @@ async function openComputer(
   opened.set(joined.sessionId, {
     sessionId: joined.sessionId,
     realm: Realm.COMPUTER,
+    app,
     owner: deps.attachId,
     close: () => stopProcess(child),
   });
+  watchIdle(deps.sessions);
   return {
     ok: true,
     realm: Realm.COMPUTER,
@@ -343,6 +365,50 @@ export async function closeOpenedBy(owner: string | undefined): Promise<string[]
   }
   await Promise.all(mine.map((o) => o.close()));
   return mine.map((o) => o.sessionId);
+}
+
+/** How often the opened realms are checked for an agent that stopped using them. */
+const IDLE_CHECK_MS = 60_000;
+let idleWatch: NodeJS.Timeout | undefined;
+
+interface IdleSessions {
+  get(id: string): { agentIdleMs(): number; idleEndMs(): number } | undefined;
+}
+
+/**
+ * Close every opened realm whose session no agent has used for the session's idle window.
+ *
+ * The close on the agent's leave needs the agent's connection to close. Claude Cowork keeps the
+ * plugin's MCP connection open across tasks, so it never closed, and every app that an agent
+ * opened stayed joined: its pointer and its overlay stayed on the screen after the task was done.
+ * The idle window is the one the reaper ends a session with (`idleEndMs`). A session that is not
+ * connected at this moment is left alone: its process joins again after a socket close.
+ */
+export async function closeIdleRealms(sessions: IdleSessions): Promise<string[]> {
+  const idle = [...opened.values()].filter((o) => {
+    const session = sessions.get(o.sessionId);
+    return session !== undefined && session.agentIdleMs() > session.idleEndMs();
+  });
+  for (const entry of idle) {
+    opened.delete(entry.sessionId);
+  }
+  await Promise.all(idle.map((o) => o.close()));
+  if (0 === opened.size && idleWatch !== undefined) {
+    clearInterval(idleWatch);
+    idleWatch = undefined;
+  }
+  return idle.map((o) => o.sessionId);
+}
+
+/** One check for the whole daemon, from the first open until nothing opened is left. */
+function watchIdle(sessions: IdleSessions): void {
+  if (idleWatch !== undefined) {
+    return;
+  }
+  idleWatch = setInterval(() => {
+    void closeIdleRealms(sessions);
+  }, IDLE_CHECK_MS);
+  idleWatch.unref();
 }
 
 /** The agent left: close what it opened after the grace, unless it comes back first. */

@@ -170,13 +170,15 @@ export function runReportField(
   env: Record<string, string | undefined>,
   now: number,
   owner?: string,
+  /** The session the call ends, when it names one: the report holds its checks only. */
+  sessionId?: string,
 ): Partial<
   Record<typeof RUN_REPORT_FIELD, { report: RunReport; markdown: string; instruction: string }>
 > {
   if (ledger.isEmpty(owner)) {
     return {};
   }
-  const taken = ledger.take(now, owner);
+  const taken = ledger.take(now, owner, sessionId);
   const silenced = env[UPGRADE_HINT_SILENCE_ENV] !== undefined;
   const linked = root === undefined || linkedToPlatform(root, env);
   const report: RunReport = silenced || linked ? taken : { ...taken, cloud: CLOUD_VALUE_LINE };

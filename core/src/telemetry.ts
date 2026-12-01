@@ -806,6 +806,11 @@ export const InitStop = {
   NO_SESSION: 'no_session',
   /** A desktop app never dialled the daemon. */
   DESKTOP_NO_SESSION: 'desktop_no_session',
+  /**
+   * With `ok` true: a project with no package.json. `init` wrote its config, and the page snippet
+   * is left for a person to paste. Kept apart so a funnel can tell it from a wired app.
+   */
+  MANUAL_SNIPPET: 'manual_snippet',
 } as const;
 export type InitStop = (typeof InitStop)[keyof typeof InitStop];
 
@@ -826,7 +831,10 @@ export const InitOutcomeSchema = z.object({
    * only in an interactive terminal. Absence alone is not evidence of a failed connection.
    */
   confirmation: z.nativeEnum(InitConfirmation).optional(),
-  /** Only with `reason` `dev_server` or `app_connection`: the step it stopped at. */
+  /**
+   * The step it stopped at: with `reason` `dev_server` or `app_connection`, or with `ok` true and
+   * `manual_snippet` when the snippet is left for a person.
+   */
   stop: z.nativeEnum(InitStop).optional(),
 });
 export type InitOutcome = z.infer<typeof InitOutcomeSchema>;

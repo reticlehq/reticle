@@ -3,7 +3,16 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 
 import type { ToolDeps } from './tool-kit.js';
-import { closeOpenedBy, closeRealm, openRealm, type RealmIo } from './realm-open.js';
+import {
+  closeIdleRealms,
+  closeOpenedBy,
+  closeRealm,
+  openRealm,
+  type RealmIo,
+} from './realm-open.js';
+import { runTool } from './invoke-tool.js';
+import { ReticleTool } from '@reticlehq/core';
+import type { ToolDef } from './tool-kit.js';
 
 // An agent could not open the realm where the next proof lives: the computer realm started only
 // when the agent ran `reticle-computer` by hand, and nothing closed what it opened (#2557).
@@ -224,5 +233,83 @@ describe('open and close a realm', () => {
     const deps = fakeDeps('agent-a', []);
     expect(await openRealm(deps, { realm: 'terminal' })).toMatchObject({ ok: false });
     expect(await openRealm(deps, { realm: 'computer' })).toMatchObject({ ok: false });
+  });
+
+  // Reported: "multiple synthetic mouse pointers and the overlay don't disappear when the task is
+  // done, they are always there." Seen on the machine: two `reticle-computer --app Dia` processes,
+  // each with its own HUD, both started by the daemon, both left running. Claude Cowork keeps the
+  // plugin's MCP connection open across tasks, so the close on the agent's leave never fired, and a
+  // second open of the same app started a second process.
+  it('reuses the live realm of an app that is already open, and starts no second pointer', async () => {
+    const spawned: string[] = [];
+    const killed: string[] = [];
+    const base = fakeComputer(joined('cu-maps-1'), killed);
+    const spawn: NonNullable<RealmIo['spawn']> = (cmd, args) => {
+      spawned.push(args.join(' '));
+      return base(cmd, args);
+    };
+    const sessions: FakeSession[] = [{ id: 'cu-maps-1', url: 'app://Maps/' }];
+    const deps = fakeDeps('agent-a', sessions);
+    await openRealm(deps, { realm: 'computer', app: 'Maps' }, io(spawn));
+    const again = await openRealm(deps, { realm: 'computer', app: 'maps' }, io(spawn));
+    expect(again).toMatchObject({ ok: true, sessionId: 'cu-maps-1', reused: true });
+    expect(spawned).toHaveLength(1);
+    await closeOpenedBy('agent-a');
+  });
+
+  it('closes a realm whose session no agent has used for the idle window', async () => {
+    const killed: string[] = [];
+    const idle = {
+      id: 'cu-notes-1',
+      url: 'app://Notes/',
+      agentIdleMs: () => 0,
+      idleEndMs: () => 1,
+    };
+    const deps = fakeDeps('agent-a', [idle]);
+    await openRealm(
+      deps,
+      { realm: 'computer', app: 'Notes' },
+      io(fakeComputer(joined('cu-notes-1'), killed)),
+    );
+    expect(await closeIdleRealms(deps.sessions)).toEqual([]);
+    idle.agentIdleMs = () => 5;
+    expect(await closeIdleRealms(deps.sessions)).toEqual(['cu-notes-1']);
+    expect(killed).toHaveLength(1);
+  });
+
+  // Asked for: the pointer and the overlay "should arrive and close when the task is done". Seen
+  // in a simulation of a new user: after the agent yielded (its turn was done), the HUD stayed on
+  // the screen, and it closed only 35 s after the agent disconnected. Claude Cowork never
+  // disconnects. The call that ends the agent's run (yield, end) is the sign that the task is done.
+  it("closes what the agent opened when the agent's run ends", async () => {
+    const killed: string[] = [];
+    const sessions: FakeSession[] = [{ id: 'cu-edit-1', url: 'app://TextEdit/' }];
+    const deps = {
+      ...fakeDeps('agent-y', sessions),
+      reticleRoot: '/tmp/reticle-realm-yield/.reticle',
+      now: () => 0,
+    } as unknown as ToolDeps;
+    await openRealm(
+      deps,
+      { realm: 'computer', app: 'Notes' },
+      io(fakeComputer(joined('cu-edit-1'), killed)),
+    );
+    const yieldTool: ToolDef = {
+      name: ReticleTool.YIELD,
+      description: '',
+      inputSchema: {},
+      handler: () => Promise.resolve({ yielded: true }),
+    };
+    await runTool(yieldTool, deps, { mode: 'waiting' });
+    expect(killed).toHaveLength(1);
+    // Opened again on the next task: a new realm, so the pointer comes back with the work.
+    expect(
+      await openRealm(
+        deps,
+        { realm: 'computer', app: 'Notes' },
+        io(fakeComputer(joined('cu-edit-2'), killed)),
+      ),
+    ).toMatchObject({ ok: true, sessionId: 'cu-edit-2' });
+    await closeOpenedBy('agent-y');
   });
 });

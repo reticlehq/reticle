@@ -112,8 +112,9 @@ interface NextActionFacts {
    */
   init?: string;
   /**
-   * Several direct child folders are apps with a dev script, and this folder has no package.json.
-   * Absent or short means there is no choice to hand the agent. See `childDevApps`.
+   * The apps in this project that have a dev script: child folders of a task folder, or the
+   * packages of a workspace. Absent or short means there is no choice to hand the agent. See
+   * `projectDevApps`.
    */
   childApps?: readonly string[];
 }
@@ -452,8 +453,8 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
           action: NoSessionAction.START_DEV_SERVER,
           reason:
             notRunning +
-            `but this folder has no package.json, and ${childApps.length} child folders are apps ` +
-            `with a dev script: ${childApps.join(', ')}. Reticle cannot tell which one you mean, so ` +
+            `but ${childApps.length} apps in this project have a dev script: ` +
+            `${childApps.join(', ')}. Reticle cannot tell which one you mean, so ` +
             'there is no command to hand you. Pick one, then run Reticle from that folder or ask ' +
             'the human which app to start.' +
             stoppedNote,

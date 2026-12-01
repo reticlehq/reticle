@@ -27,6 +27,32 @@ const verdict = (
 const AGENT = 'attach-1';
 
 describe('the run ledger', () => {
+  // Agent feedback: "Reticle inherited an unrelated claim." One agent drove two tabs. Releasing one
+  // tab reported, and ended, the checks of both: the report of a journey carried a claim from
+  // another journey. Seen again on a lease that checked nothing, whose report listed three checks
+  // of the agent's other lease.
+  it('reports only the checks of the session that the call ends, and keeps the others', () => {
+    const ledger = new RunLedger();
+    ledger.begin(0, AGENT);
+    ledger.verdict(verdict('checked on tab a', Verified.YES), 'tab-a');
+    ledger.verdict(verdict('checked on tab b', Verified.NO), 'tab-b');
+    ledger.after(10, AGENT);
+    const a = ledger.take(100, AGENT, 'tab-a');
+    expect(a.claims.map((c) => c.claim)).toEqual(['checked on tab a']);
+    expect(a.verified).toBe(Verified.YES);
+    const b = ledger.take(200, AGENT, 'tab-b');
+    expect(b.claims.map((c) => c.claim)).toEqual(['checked on tab b']);
+    expect(ledger.isEmpty(AGENT)).toBe(true);
+  });
+
+  it('reports every check of the run when the call names no session', () => {
+    const ledger = new RunLedger();
+    ledger.begin(0, AGENT);
+    ledger.verdict(verdict('one', Verified.YES), 'tab-a');
+    ledger.verdict(verdict('two', Verified.YES), 'tab-b');
+    expect(ledger.take(100, AGENT).claims.map((c) => c.claim)).toEqual(['one', 'two']);
+  });
+
   it('starts a new run when another agent calls, so one run does not leak into the next report', () => {
     const ledger = new RunLedger();
     // The first agent checks something and stops without a call that ends its run.

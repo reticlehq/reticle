@@ -47,6 +47,11 @@ export type CapabilityRealm = (typeof CapabilityRealm)[keyof typeof CapabilityRe
 
 const APP_SCHEME = 'app:';
 
+/** Whether `url` is a desktop app's session (`app://<name>/`), which has no web project. */
+export function isDesktopUrl(url: string | undefined): boolean {
+  return url !== undefined && url.startsWith(`${APP_SCHEME}//`);
+}
+
 export const CAPABILITIES_OUTPUT = {
   [CAPABILITIES_FIELD]: z
     .array(

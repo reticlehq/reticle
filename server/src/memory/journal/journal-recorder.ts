@@ -150,6 +150,8 @@ interface JournalRecorderOptions {
   now: () => number;
   /** Flush the pending-event batch once this many accumulate. */
   flushAt?: number;
+  /** The session this journal belongs to, so the run ledger can tell one tab's checks from another's. */
+  sessionId?: string;
 }
 
 const DEFAULT_FLUSH_AT = 64;
@@ -180,6 +182,7 @@ export class JournalRecorder {
   readonly #sink: JournalSink;
   readonly #now: () => number;
   readonly #flushAt: number;
+  readonly #sessionId: string | undefined;
   #pending: ReticleEvent[] = [];
   #active: ActiveAction | undefined;
   #chain: Promise<void> = Promise.resolve();
@@ -189,6 +192,7 @@ export class JournalRecorder {
     this.#sink = sink;
     this.#now = options.now;
     this.#flushAt = options.flushAt ?? DEFAULT_FLUSH_AT;
+    this.#sessionId = options.sessionId;
   }
 
   /**
@@ -258,7 +262,7 @@ export class JournalRecorder {
       ...(active.agent === undefined ? {} : { agent: active.agent }),
     };
     // The agent's own verdicts make its run's report; the ledger ignores the Harness's.
-    runLedger.verdict(action);
+    runLedger.verdict(action, this.#sessionId);
     this.#enqueueFlush();
     this.#chain = this.#chain
       .then(() => this.#sink.appendAction(action))
@@ -311,7 +315,7 @@ export class JournalRecorder {
       })(),
     };
     // The agent's own verdicts make its run's report; the ledger ignores the Harness's.
-    runLedger.verdict(action);
+    runLedger.verdict(action, this.#sessionId);
     this.#enqueueFlush();
     this.#chain = this.#chain
       .then(() => this.#sink.appendAction(action))
