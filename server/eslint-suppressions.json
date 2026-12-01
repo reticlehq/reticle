@@ -2519,11 +2519,6 @@
       "count": 2
     }
   },
-  "src/portal/session/session-successor.ts": {
-    "curly": {
-      "count": 7
-    }
-  },
   "src/portal/session/session-tools.test.ts": {
     "curly": {
       "count": 2
