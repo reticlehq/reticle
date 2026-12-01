@@ -17,11 +17,13 @@ document.body.append(page);
 
 let card: TakeoverCard | undefined;
 let driving = false;
+let tone: TipTone = TipTone.ACT;
 let clock = 0;
 afterEach(() => {
   card?.unmount();
   root.replaceChildren();
   driving = false;
+  tone = TipTone.ACT;
   clock = 0;
 });
 
@@ -31,7 +33,7 @@ function setup(): TakeoverIntent[] {
   card = new TakeoverCard({
     emit: (i) => sent.push(i),
     tip: {
-      now: () => (driving ? { tone: TipTone.ACT, text: 'Clicking' } : undefined),
+      now: () => (driving ? { tone, text: 'Clicking' } : undefined),
       clear: () => {
         driving = false;
       },
@@ -57,6 +59,14 @@ describe('TakeoverCard: the person uses the page while the agent drives (design:
     driving = true;
     press(page);
     expect(shown()?.textContent).toContain('Pause agent');
+  });
+
+  it('does not say the agent drives once no step came for the lost window', () => {
+    setup();
+    driving = true;
+    tone = TipTone.LOST;
+    press(page);
+    expect(shown()).toBeNull();
   });
 
   it("never mistakes the agent's own input for the person", () => {
