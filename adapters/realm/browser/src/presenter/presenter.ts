@@ -275,10 +275,8 @@ export class Presenter {
   /** Drive the panel's live-control visual state (server-push / agent path; never emits). */
   setState(state: SessionState, text?: string, tone?: PresenterTone): void {
     this.#panel.setState(state, text, tone);
+    this.#tip.follow(state);
   }
-  /** Apply a bridge→browser presenter push: PRESENTER (state echo) or FLOWS (replay list, the human's
-   * no-agent replay surface). Owns the wire parsing so the SDK dispatcher stays a thin router;
-   * setState-only so an echo can't re-emit. */
   /** Re-scope the replay-flow chips to the current page (called by the SDK on route change). */
   refilterFlows() {
     this.#panel.refilterFlows();
@@ -287,6 +285,7 @@ export class Presenter {
   showSdkVersion(version: string | undefined): void {
     if (this.#root !== undefined) paintSdkVersion(this.#root, version);
   }
+  /** Apply a bridge→browser push. Owns the wire parsing; setState-only, so an echo never re-emits. */
   handlePush(command: { name: string; args: Record<string, unknown> }): void {
     const a = command.args;
     if (command.name === ReticleCommand.FLOWS) return void this.#panel.setFlows(a['flows']);

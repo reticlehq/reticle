@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { SessionState } from '@reticlehq/core';
 import { PointerTip, TIP_ATTR, TipTone } from './pointer-tip.js';
 
 const pointer = document.createElement('div');
@@ -72,6 +73,20 @@ describe('PointerTip: one line next to the pointer, the newest thing only', () =
     t.heard('info', 'just a note');
     t.act('Clicking "Save"');
     expect(pointer.textContent).not.toContain('just a note');
+  });
+
+  it('leaves when the agent yields or the run ends, so nothing says the agent still works', () => {
+    const t = tip();
+    t.act('Clicking "Save"');
+    t.follow(SessionState.ENDED);
+    expect(t.now()).toBeUndefined();
+  });
+
+  it('stays while the session is active', () => {
+    const t = tip();
+    t.act('Clicking "Save"');
+    t.follow(SessionState.ACTIVE);
+    expect(t.now()?.tone).toBe(TipTone.ACT);
   });
 
   it('tells assistive technology once, politely', () => {

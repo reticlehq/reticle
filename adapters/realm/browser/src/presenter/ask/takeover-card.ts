@@ -1,17 +1,25 @@
 import { HumanControlKind } from '@reticlehq/core';
 import { isSyntheticInput } from '@/actions/synthetic/synthetic-input.js';
+import { nativeNow } from '@/timers/native/native-timers.js';
 import type { PointerTip } from './pointer-tip.js';
 
 /**
  * The takeover card: the person uses the page while the agent drives, and the HUD asks once.
  *
- * Design system, Takeover: a soft hold, never a lock. The person's click goes through; the card
- * only offers to pause the agent. "Pause agent" sends TAKEOVER (the agent's actions wait), then
- * "Resume agent" sends HANDBACK. "Keep going" sends nothing and stays quiet until the next run.
- * Input that Reticle dispatched is the agent, not the person (`isSyntheticInput`), and a click on
- * the HUD is a control, not a takeover.
+ * Design system, "You take over": a soft hold, never a lock. The person's click goes through, and
+ * a card at their cursor offers "Pause agent" or "Keep going". A person who goes on working past
+ * the soft hold has taken over, so the card pauses the agent by itself. Paused, it says "You have
+ * the controls" and never resumes alone: only "Resume agent" sends HANDBACK. "Keep going" sends
+ * nothing and keeps the card away for two minutes. Input that Reticle dispatched is the agent, not
+ * the person (`isSyntheticInput`), and a click on the HUD is a control, not a takeover.
  */
 export const TAKEOVER_ATTR = 'data-reticle-takeover';
+
+/** The design board's timings. */
+export const TAKEOVER_TIMING = {
+  SOFT_HOLD_MS: 3000,
+  KEEP_GOING_MS: 120_000,
+} as const;
 
 export interface TakeoverIntent {
   kind: HumanControlKind;
@@ -23,6 +31,7 @@ export interface TakeoverCardOptions {
   tip: Pick<PointerTip, 'now' | 'clear'>;
   /** Did a person make this event? A real browser says so with `isTrusted`; tests inject it. */
   trusted?: (ev: Event) => boolean;
+  now?: () => number;
 }
 
 const TEXT = {
@@ -30,18 +39,50 @@ const TEXT = {
   ASK: 'The agent is still driving. Pause it while you work?',
   PAUSE: 'Pause agent',
   KEEP: 'Keep going',
-  PAUSED_KICKER: 'Agent paused',
-  PAUSED: 'Do what you need. The agent waits until you give it back.',
+  YOU_KICKER: 'You have the controls',
+  YOU: 'The agent waits. It never resumes by itself.',
   RESUME: 'Resume agent',
 } as const;
 
+const Tone = { ASK: 'ask', YOU: 'you' } as const;
+type Tone = (typeof Tone)[keyof typeof Tone];
+
 const PERSON_INPUT = ['pointerdown', 'keydown'] as const;
+const CARD = { WIDTH: 340, HEIGHT: 130, GAP: 16 } as const;
+
+/** Where the card goes: just past the person's cursor, kept inside the window. */
+function cardAt(x: number, y: number): { left: number; top: number } {
+  const left = Math.min(
+    Math.max(CARD.GAP, x + CARD.GAP),
+    window.innerWidth - CARD.WIDTH - CARD.GAP,
+  );
+  const top = Math.min(
+    Math.max(CARD.GAP, y + CARD.GAP),
+    window.innerHeight - CARD.HEIGHT - CARD.GAP,
+  );
+  return { left, top };
+}
+
+/** The point of the person's input: the cursor for a click, the focused field for a key. */
+function inputPoint(ev: Event): { x: number; y: number } {
+  if (ev instanceof MouseEvent) {
+    return { x: ev.clientX, y: ev.clientY };
+  }
+  const rect = document.activeElement?.getBoundingClientRect();
+  return rect === undefined ? { x: 0, y: 0 } : { x: rect.left, y: rect.bottom };
+}
 
 /** The card's own element. It reuses the ask card's look: `data-reticle-ask` carries the CSS. */
-function cardElement(kicker: string, body: string, buttons: HTMLButtonElement[]): HTMLElement {
+function cardElement(
+  tone: Tone,
+  kicker: string,
+  body: string,
+  buttons: HTMLButtonElement[],
+): HTMLElement {
   const card = document.createElement('div');
   card.setAttribute(TAKEOVER_ATTR, '');
   card.setAttribute('data-reticle-ask', 'takeover');
+  card.setAttribute('data-tone', tone);
   card.setAttribute('role', 'dialog');
   card.setAttribute('aria-label', kicker);
   const k = document.createElement('div');
@@ -54,8 +95,6 @@ function cardElement(kicker: string, body: string, buttons: HTMLButtonElement[])
   foot.className = 'reticle-ask-foot';
   foot.append(...buttons);
   card.append(k, q, foot);
-  card.style.right = '16px';
-  card.style.bottom = '72px';
   return card;
 }
 
@@ -71,20 +110,27 @@ function button(label: string, primary: boolean, onClick: () => void): HTMLButto
   return b;
 }
 
+/** The paused card's green edge: the person's colour, as on the design board. */
+export const TAKEOVER_CSS = `
+[data-reticle-overlay] [${TAKEOVER_ATTR}][data-tone="you"]{border-color:var(--reticle-hud-pass)}
+[data-reticle-overlay] [${TAKEOVER_ATTR}][data-tone="you"] .reticle-ask-kicker{color:var(--reticle-hud-pass)}
+`;
+
 export class TakeoverCard {
   readonly #options: TakeoverCardOptions;
+  readonly #now: () => number;
   #root: HTMLElement | undefined;
   #card: HTMLElement | undefined;
-  /**
-   * "Keep going" was pressed: do not ask again until the person uses the page while the agent is
-   * quiet. ponytail: a run that ends with no input in its quiet keeps the dismissal into the next;
-   * reset on the tip's clear if a person says the card did not come back.
-   */
-  #dismissed = false;
+  #tone: Tone | undefined;
+  /** When the asking card opened: the soft hold runs from here. */
+  #askedAt = 0;
+  /** "Keep going" keeps the card away until this time. */
+  #quietUntil = 0;
   readonly #onInput = (ev: Event): void => this.#input(ev);
 
   constructor(options: TakeoverCardOptions) {
     this.#options = options;
+    this.#now = options.now ?? nativeNow;
   }
 
   mount(root: HTMLElement): void {
@@ -100,57 +146,75 @@ export class TakeoverCard {
       document.removeEventListener(type, this.#onInput, true);
     }
     this.#hide();
-    this.#dismissed = false;
+    this.#quietUntil = 0;
+  }
+
+  #fromPerson(ev: Event): boolean {
+    const trusted = this.#options.trusted ?? ((e: Event) => e.isTrusted);
+    if (!trusted(ev) || isSyntheticInput()) {
+      return false;
+    }
+    const target = ev.target;
+    return !(target instanceof Node && true === this.#root?.contains(target));
   }
 
   #input(ev: Event): void {
-    if (this.#options.tip.now() === undefined) {
-      this.#dismissed = false;
+    if (Tone.YOU === this.#tone || !this.#fromPerson(ev)) {
       return;
     }
-    if (this.#card !== undefined || this.#dismissed) {
+    const now = this.#now();
+    if (Tone.ASK === this.#tone) {
+      if (now - this.#askedAt >= TAKEOVER_TIMING.SOFT_HOLD_MS) {
+        this.#pause(); // the person went on working: they have taken over
+      }
       return;
     }
-    const trusted = this.#options.trusted ?? ((e: Event) => e.isTrusted);
-    if (!trusted(ev) || isSyntheticInput()) {
+    if (this.#options.tip.now() === undefined || now < this.#quietUntil) {
       return;
     }
-    const target = ev.target;
-    if (target instanceof Node && true === this.#root?.contains(target)) {
-      return;
-    }
-    this.#show(
-      cardElement(TEXT.KICKER, TEXT.ASK, [
-        button(TEXT.KEEP, false, () => {
-          this.#dismissed = true;
-          this.#hide();
-        }),
-        button(TEXT.PAUSE, true, () => this.#pause()),
-      ]),
-    );
+    this.#askedAt = now;
+    const card = cardElement(Tone.ASK, TEXT.KICKER, TEXT.ASK, [
+      button(TEXT.KEEP, false, () => {
+        this.#quietUntil = this.#now() + TAKEOVER_TIMING.KEEP_GOING_MS;
+        this.#hide();
+      }),
+      button(TEXT.PAUSE, true, () => this.#pause()),
+    ]);
+    const { x, y } = inputPoint(ev);
+    const at = cardAt(x, y);
+    card.style.left = `${String(at.left)}px`;
+    card.style.top = `${String(at.top)}px`;
+    this.#show(Tone.ASK, card);
   }
 
   #pause(): void {
+    const at =
+      this.#card === undefined
+        ? undefined
+        : { left: this.#card.style.left, top: this.#card.style.top };
     this.#options.emit({ kind: HumanControlKind.TAKEOVER });
     this.#options.tip.clear(); // the person holds the controls: no line says the agent works
-    this.#show(
-      cardElement(TEXT.PAUSED_KICKER, TEXT.PAUSED, [
-        button(TEXT.RESUME, true, () => {
-          this.#hide();
-          this.#options.emit({ kind: HumanControlKind.HANDBACK });
-        }),
-      ]),
-    );
+    const card = cardElement(Tone.YOU, TEXT.YOU_KICKER, TEXT.YOU, [
+      button(TEXT.RESUME, true, () => {
+        this.#hide();
+        this.#options.emit({ kind: HumanControlKind.HANDBACK });
+      }),
+    ]);
+    card.style.left = at?.left ?? '';
+    card.style.top = at?.top ?? '';
+    this.#show(Tone.YOU, card);
   }
 
-  #show(card: HTMLElement): void {
+  #show(tone: Tone, card: HTMLElement): void {
     this.#hide();
     this.#root?.appendChild(card);
     this.#card = card;
+    this.#tone = tone;
   }
 
   #hide(): void {
     this.#card?.remove();
     this.#card = undefined;
+    this.#tone = undefined;
   }
 }
