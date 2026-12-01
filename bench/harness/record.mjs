@@ -68,7 +68,14 @@ function layerCBlock() {
   const selector = readRaw('bench/raw/replay-detect.json');
   const consequence = readRaw('bench/raw/replay-detect-consequence.json');
   const stateOracle = readRaw('bench/raw/replay-detect-state.json');
-  if (null === cost && null === selector && null === consequence && null === stateOracle) {
+  const field = readRaw('bench/raw/field-verdicts.json');
+  if (
+    null === cost &&
+    null === selector &&
+    null === consequence &&
+    null === stateOracle &&
+    null === field
+  ) {
     return null;
   }
   return {
@@ -79,6 +86,8 @@ function layerCBlock() {
     consequence_detection: consequence?.detection_rate ?? null,
     state_detection: stateOracle?.detection_rate ?? null,
     state_caught_mean_tokens: stateOracle?.per_run_when_caught?.reticle_replay_mean_tokens ?? null,
+    field_verdicts: null === field ? null : `${String(field.correct)}/${String(field.total)}`,
+    field_verdicts_per_class: field?.per_class ?? null,
   };
 }
 

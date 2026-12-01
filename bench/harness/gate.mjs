@@ -271,6 +271,27 @@ if (stateOracle !== null) {
   note('Replay · state', lastC?.state_detection, stateOracle);
   scorecard.push(['Replay · state', lastC?.state_detection ?? '—', stateOracle.detection_rate]);
 }
+/*
+ * Field false verdicts (#2449): each case is a false verdict a release shipped and a later one
+ * fixed, beside a control. Every case must be correct, and no class may lose cases: a suite that
+ * shrinks keeps its rate while it measures less.
+ */
+const field = readRaw('bench/raw/field-verdicts.json');
+if (field !== null) {
+  const now = `${String(field.correct)}/${String(field.total)}`;
+  if (field.correct < field.total) {
+    const wrong = (field.cases ?? []).filter((c) => true !== c.correct);
+    failures.push(
+      `field verdicts not all correct: ${now} (${wrong.map((c) => `${c.class}/${c.kind}`).join(', ')})`,
+    );
+  }
+  const lastR = parseRate(lastC?.field_verdicts);
+  if (lastR !== null && field.total < lastR.total) {
+    failures.push(`field verdict cases dropped: ${String(field.total)} < ${String(lastR.total)}`);
+  }
+  note('Replay · field verdicts', lastC?.field_verdicts, field);
+  scorecard.push(['Replay · field verdicts', lastC?.field_verdicts ?? '—', now]);
+}
 if (cost !== null) {
   const now = cost.per_run?.reticle_replay_mean_tokens ?? null;
   const last = lastC?.replay_mean_tokens ?? null;
@@ -412,7 +433,8 @@ if (
   null === cost &&
   null === selector &&
   null === consequence &&
-  null === intentEffect
+  null === intentEffect &&
+  null === field
 ) {
   console.error('✗ no fresh results found — run `node bench/harness/bench-all.mjs` first.');
   process.exit(1);
