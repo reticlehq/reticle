@@ -32,6 +32,8 @@ export interface HudPort {
   turn?(turn: HudTurn): void;
   /** Calls `listener` when the person presses "Done" at the end of their turn. */
   onDone?(listener: () => void): void;
+  /** Where the HUD last drew the pointer, as it reported: for a check. Absent: not drawn yet. */
+  pointer?(): readonly [number, number] | undefined;
 }
 
 /** The state of the session, as the agent's `yield` set it. */

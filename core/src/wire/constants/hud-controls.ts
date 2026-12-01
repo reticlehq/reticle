@@ -16,6 +16,7 @@ const PLAIN_CONTROLS = [
   'chat-toggle',
   'markers-btn',
   'end',
+  'done',
   'clear-marks',
   'copy-marks',
   'copy',
