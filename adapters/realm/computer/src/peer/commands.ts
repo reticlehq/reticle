@@ -16,7 +16,6 @@ import {
   DRAG_TO_REF_ARG,
   ElementState,
   EventType,
-  HumanControlKind,
   QueryBy,
   ReticleCommand,
 } from '@reticlehq/core';
@@ -236,9 +235,10 @@ export class PeerCommands {
   constructor(deps: PeerCommandsDeps) {
     this.#deps = deps;
     deps.hud?.app(deps.driver.subject().app);
-    // The person ends their turn on the HUD: the agent gets it as their message.
-    deps.hud?.onDone?.(() => {
-      deps.emit(EventType.HUMAN_CONTROL, { kind: HumanControlKind.MESSAGE, text: HUMAN_DONE });
+    // What the person pressed on the HUD. "Done" ends their turn: the agent gets it as their
+    // message. Pause, Resume and End also reach the pages whose HUD this one stands for.
+    deps.hud?.onControl?.((control) => {
+      deps.emit(EventType.HUMAN_CONTROL, { ...control });
     });
     // The first look. A file that is there now is not a change.
     this.sendFileChanges();
