@@ -92,6 +92,9 @@ function fakeSession(opts: { state?: SessionState; inbox?: string[] }): FakeSess
     pushPresenter: (next: SessionState, text?: string) => {
       pushed.push(text === undefined ? { state: next } : { state: next, text });
     },
+    pushView: (name: string, args: object) => {
+      sent.push({ name, args: { ...args } });
+    },
     autoEnd: (text?: string, tone?: string) => {
       // Mirror the real Session: a revivable end carrying the handoff tone (waiting/ask/warn).
       state = SessionState.ENDED;
@@ -127,7 +130,9 @@ function fakeDeps(session: Session): ToolDeps {
 
 function tool(name: string) {
   const t = TOOLS.find((x) => x.name === name);
-  if (t === undefined) throw new Error(`no tool ${name}`);
+  if (t === undefined) {
+    throw new Error(`no tool ${name}`);
+  }
   return t;
 }
 
@@ -501,6 +506,44 @@ describe('live-control: agent tools', () => {
     const push = session.__pushed.at(-1);
     expect(push?.tone).toBe('ask');
     expect(push?.text).toContain('Use Stripe or Paddle?');
+  });
+
+  it('reticle_yield with an ask returns its askId and draws the card on the page', async () => {
+    const session = fakeSession({ state: SessionState.ACTIVE });
+    const ask = {
+      kind: 'choice',
+      question: 'Which Delete?',
+      options: ['In the row', 'Account'],
+    };
+    const res = (await tool(ReticleTool.SESSION).handler(fakeDeps(session), {
+      action: 'yield',
+      ask,
+    })) as {
+      yielded: boolean;
+      mode: string;
+      askId?: string;
+    };
+    expect(res).toMatchObject({ yielded: true, mode: 'ask' });
+    expect(res.askId).toMatch(/^ask-/);
+    const card = session.__sent.find((c) => 'ask' === c.name);
+    expect(card?.args).toMatchObject({
+      askId: res.askId,
+      kind: 'choice',
+      question: 'Which Delete?',
+    });
+    expect(session.__pushed.at(-1)?.text).toContain('Which Delete?');
+  });
+
+  it('reticle_yield refuses a malformed ask with the field to fix, and draws no card', async () => {
+    const session = fakeSession({ state: SessionState.ACTIVE });
+    const res = (await tool(ReticleTool.SESSION).handler(fakeDeps(session), {
+      action: 'yield',
+      ask: { kind: 'secret', question: '2FA code' },
+    })) as { yielded: boolean; note?: string };
+    expect(res.yielded).toBe(false);
+    expect(res.note).toContain('ask.target');
+    expect(session.__sent.some((c) => 'ask' === c.name)).toBe(false);
+    expect(session.getState()).toBe(SessionState.ACTIVE);
   });
 
   it('reticle_messages drains the inbox', async () => {

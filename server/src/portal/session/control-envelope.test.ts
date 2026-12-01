@@ -26,6 +26,29 @@ function makeSession(): Session {
   return new Session(HELLO, fakeSocket, () => 0);
 }
 
+describe('buildControlEnvelope: answers and handbacks reach the agent with their structure', () => {
+  it('carries an answer beside its guidance, matched by askId', () => {
+    const session = makeSession();
+    session.applyHumanControl({ kind: HumanControlKind.ANSWER, askId: 'ask-1', value: ['o2'] });
+    const envelope = buildControlEnvelope(session);
+    expect(envelope?.answers).toEqual([{ askId: 'ask-1', value: ['o2'] }]);
+    expect(envelope?.guidance[0]).toContain('ask-1');
+  });
+
+  it('pauses on takeover, then resumes on handback with the changes the person made', () => {
+    const session = makeSession();
+    session.applyHumanControl({ kind: HumanControlKind.TAKEOVER });
+    expect(session.getState()).toBe(SessionState.PAUSED);
+    buildControlEnvelope(session);
+    session.applyHumanControl({
+      kind: HumanControlKind.HANDBACK,
+      changes: ['Plan: Monthly → Yearly'],
+    });
+    expect(session.getState()).toBe(SessionState.ACTIVE);
+    expect(buildControlEnvelope(session)?.changes).toEqual(['Plan: Monthly → Yearly']);
+  });
+});
+
 describe('buildControlEnvelope (pure)', () => {
   it('#25 returns undefined for a clean active session', () => {
     const session = makeSession();

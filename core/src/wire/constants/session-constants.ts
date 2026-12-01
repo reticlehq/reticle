@@ -83,8 +83,52 @@ export const HumanControlKind = {
    * repaints when the link file lands.
    */
   HARNESS_LINK: 'harness-link',
+  /**
+   * The person answered an agent's ask (a card at the pointer or in a chat). `askId` names the ask;
+   * `value` carries the text or the chosen option ids, or `skipped` says there is no answer. A secret
+   * ask never sends its value here: Reticle fills the field itself and the agent learns only that.
+   */
+  ANSWER: 'answer',
+  /** The person started using the app the agent drives. The agent's next action waits. Carries nothing. */
+  TAKEOVER: 'takeover',
+  /** The person gave the controls back. `changes` lists what they changed, so the agent goes on from there. */
+  HANDBACK: 'handback',
+  /** Reserved: a transcript the person spoke to the agent. Read as a message until voice ships. */
+  VOICE_MESSAGE: 'voice-message',
 } as const;
 export type HumanControlKind = (typeof HumanControlKind)[keyof typeof HumanControlKind];
+
+/**
+ * The kinds of question an agent may put to a person when it yields (`ask` on reticle_session yield).
+ * One kind per card the HUD draws. A bare `note` with mode "ask" is TEXT, as it always was.
+ */
+export const AskKind = {
+  /** Free text. */
+  TEXT: 'text',
+  /** A password or a code. Reticle fills `target` itself; the agent only learns it was filled. */
+  SECRET: 'secret',
+  /** One of 2 to 9 options. */
+  CHOICE: 'choice',
+  /** Any of 2 to 9 options. */
+  MULTI: 'multi',
+  /** Allow or deny one action the agent is about to take. */
+  CONFIRM: 'confirm',
+} as const;
+export type AskKind = (typeof AskKind)[keyof typeof AskKind];
+
+/** Bounds of an ask: what a card at the pointer can show, and a person can answer with one key. */
+export const ASK_LIMITS = {
+  MAX_QUESTION_LENGTH: 300,
+  MAX_WHY_LENGTH: 300,
+  MIN_OPTIONS: 2,
+  MAX_OPTIONS: 9,
+  MAX_OPTION_LENGTH: 120,
+  MAX_ID_LENGTH: 64,
+  MAX_ANSWER_LENGTH: 2000,
+  /** Lines in a handback's list of changes: enough to act on, short enough for one tool result. */
+  MAX_CHANGES: 20,
+  MAX_CHANGE_LENGTH: 200,
+} as const;
 
 /**
  * Human review marks: the durability tier of the anchor that pins a mark to an element. Mirrors the

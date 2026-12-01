@@ -28,7 +28,6 @@ import {
   isRealmName,
   EventType,
   HumanControlDataSchema,
-  HumanControlKind,
   HumanMarkDataSchema,
   HudUseDataSchema,
   ReticleCommand,
@@ -59,6 +58,7 @@ import { DepartureNote } from './facts/departure-note.js';
 import { recordBrowserLatency, recordSdkFailure } from '@/telemetry/session-metrics.js';
 import { noteHudTabClosed, noteHudTabHidden, reportHudUse } from '@/telemetry/hud-events.js';
 import { LiveControl, type InboxMessage } from './human/live-control.js';
+import { inboxEntryFor } from './human/human-input.js';
 export type { InboxMessage } from './human/live-control.js'; // moved; still part of Session's surface
 import { ReviewStore, type ReviewMark } from './human/review-store.js';
 import { buildSessionRecommendation } from './presence/session-recommendation.js';
@@ -827,8 +827,8 @@ export class Session implements HandshakeFacts {
   }
 
   /** Push a human note onto the inbox (see LiveControl); the HUD shows it as sent. */
-  pushMessage(text: string): void {
-    this.#live.push(text, this.elapsed());
+  pushMessage(text: string, extra?: Pick<InboxMessage, 'answer' | 'changes'>): void {
+    this.#live.push(text, this.elapsed(), extra);
     this.#repaintNotes();
   }
 
@@ -882,8 +882,9 @@ export class Session implements HandshakeFacts {
   applyHumanControl(data: HumanControlData): void {
     const next = this.#live.nextStateFor(data);
     if (next !== undefined) this.setState(next);
-    if (data.kind === HumanControlKind.MESSAGE && data.text !== undefined) {
-      this.pushMessage(data.text);
+    const entry = inboxEntryFor(data); // a message, an answer, a takeover or a handback
+    if (entry !== undefined) {
+      this.pushMessage(entry.text, entry);
     }
   }
 
@@ -925,7 +926,8 @@ export class Session implements HandshakeFacts {
 
   /** A HUD replay's progress, or the Harness's drive plan: pictures the HUD redraws as they change. */
   pushView(
-    name: typeof ReticleCommand.FLOW_PROGRESS | typeof ReticleCommand.PLAN,
+    name:
+      typeof ReticleCommand.FLOW_PROGRESS | typeof ReticleCommand.PLAN | typeof ReticleCommand.ASK,
     args: object,
   ): void {
     this.#post(name, { ...args });
