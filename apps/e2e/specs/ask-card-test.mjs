@@ -104,7 +104,17 @@ const back = JSON.stringify(await T('reticle_session', { action: 'messages' }));
 chk('resuming gives the controls back', /gave the controls back/.test(back), back.slice(0, 120));
 chk('and the card leaves', (await takeover.count()) === 0);
 
-// 5. After the agent hands the tab back, the person's click is just the person: no card.
+// 5. Between steps the pointer stays and its tip says the agent works: a person sees it, not only the DOM.
+const addTask = (await T('reticle_query', { by: 'text', value: 'Add task' })).elements.find((e) => /Add task/.test(e.name ?? ''));
+await T('reticle_act', { ref: addTask?.ref, action: 'click' });
+await sleep(4600);
+const working = p.locator('[data-reticle-tip][data-tone="work"]');
+chk('between steps the tip says the agent works', /Agent working/.test((await working.textContent().catch(() => '')) ?? ''));
+// isVisible() counts opacity 0 as visible, so read the pointer's own opacity.
+const shownOpacity = await p.evaluate(() => getComputedStyle(document.querySelector('[data-reticle-cursor]')).opacity);
+chk('and a person can see it: the pointer stays', '0' !== shownOpacity, `opacity ${shownOpacity}`);
+
+// 6. After the agent hands the tab back, the person's click is just the person: no card.
 await T('reticle_act', { ref: ping, action: 'click' });
 await T('reticle_session', { action: 'yield' });
 await sleep(300);

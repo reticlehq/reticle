@@ -6,7 +6,8 @@ import { nativeClearTimeout, nativeSetTimeout } from '@/timers/native/native-tim
  *
  * Design system, PointerTip: the newest thing only, in the HUD colours in every theme, a status
  * edge, and words a person can trust. It lives INSIDE the pointer element, so it moves with the
- * pointer and needs no placement of its own. Reticle sees tool calls, not thought, so the idle line
+ * pointer and needs no placement of its own. While the tip shows, the pointer stays (it parks):
+ * the glow hides the pointer 700 ms after a step, which hid every line after the first. Reticle sees tool calls, not thought, so the idle line
  * is "Agent working", never "Thinking"; and a step that answered is shown with the glyph of how it
  * ended, never as "Done" before the effect was checked.
  */
@@ -18,6 +19,8 @@ export const TipTone = {
   OK: 'ok',
   FAIL: 'fail',
   WORK: 'work',
+  /** No step for the lost window. Reticle sees steps, not thought: it says no step came, no more. */
+  LOST: 'lost',
 } as const;
 export type TipTone = (typeof TipTone)[keyof typeof TipTone];
 
@@ -26,15 +29,21 @@ export const TIP_TIMING = {
   RESULT_MS: 1600,
   FAIL_MS: 3000,
   WORKING_AFTER_MS: 4000,
-  WORKING_FADE_MS: 90_000,
+  /** Design system "lost": no heartbeat for 30 s, and the run is not ended. */
+  LOST_AFTER_MS: 30_000,
 } as const;
+export type TipTiming = Partial<Record<keyof typeof TIP_TIMING, number>>;
 
-const WORDS = { WORKING: 'Agent working' } as const;
-const GLYPH: Record<TipTone, string> = { act: '', ok: '✓', fail: '✗', work: '' };
+const WORDS = {
+  WORKING: 'Agent working',
+  LOST: (ms: number) => `No step from the agent for ${String(Math.round(ms / 1000))} s`,
+} as const;
+const GLYPH: Record<TipTone, string> = { act: '', ok: '✓', fail: '✗', work: '', lost: '✗' };
 
 export const TIP_CSS = `
 [data-reticle-overlay] [${TIP_ATTR}]{position:absolute;left:22px;top:24px;display:none;align-items:center;gap:6px;max-width:340px;padding:6px 10px;border-radius:var(--reticle-hud-radius-md);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid var(--reticle-hud-border-strong);box-shadow:0 6px 18px rgba(0,0,0,.4);font:500 13px/18px 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone]{display:inline-flex}
+[data-reticle-overlay] [data-reticle-cursor]:has([${TIP_ATTR}][data-tone]){opacity:1}
 [data-reticle-overlay] [${TIP_ATTR}] .reticle-tip-text{overflow:hidden;text-overflow:ellipsis;min-width:0}
 [data-reticle-overlay] [${TIP_ATTR}] .reticle-tip-why{display:block;font-size:11.5px;line-height:15px;color:var(--reticle-hud-text-muted);overflow:hidden;text-overflow:ellipsis}
 [data-reticle-overlay] [${TIP_ATTR}] .reticle-tip-why:empty{display:none}
@@ -43,6 +52,8 @@ export const TIP_CSS = `
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="fail"]{border-color:#ff6f5e}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="fail"] .reticle-tip-glyph{color:#ff6f5e}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="work"]{color:var(--reticle-hud-text-muted)}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="lost"]{border-color:#ff6f5e}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="lost"] .reticle-tip-glyph{color:#ff6f5e}
 @media (prefers-reduced-motion:no-preference){[data-reticle-overlay] [${TIP_ATTR}]{transition:opacity .18s ease}}
 `;
 
@@ -55,7 +66,14 @@ export class PointerTip {
   /** The agent's reason for its next step, shown under it once that step starts. */
   #pendingWhy = '';
   #timer: number | undefined;
+  /** Runs from each step: when it fires, no step came for the lost window. */
+  #lostTimer: number | undefined;
   #lastStep = '';
+  readonly #timing: Record<keyof typeof TIP_TIMING, number>;
+
+  constructor(timing: TipTiming = {}) {
+    this.#timing = { ...TIP_TIMING, ...timing };
+  }
 
   mount(pointer: HTMLElement | undefined): void {
     if (pointer === undefined) {
@@ -105,7 +123,11 @@ export class PointerTip {
       this.#why.textContent = this.#pendingWhy;
     }
     this.#pendingWhy = '';
-    this.#after(TIP_TIMING.WORKING_AFTER_MS, () => this.#working());
+    this.#after(this.#timing.WORKING_AFTER_MS, () => this.#working());
+    if (this.#lostTimer !== undefined) {
+      nativeClearTimeout(this.#lostTimer);
+    }
+    this.#lostTimer = nativeSetTimeout(() => this.#lost(), this.#timing.LOST_AFTER_MS);
   }
 
   /** The action answered: its glyph for a moment, then "Agent working" while the agent thinks. */
@@ -115,7 +137,7 @@ export class PointerTip {
     }
     const tone = ok ? TipTone.OK : TipTone.FAIL;
     this.#paint(tone, this.#lastStep);
-    this.#after(ok ? TIP_TIMING.RESULT_MS : TIP_TIMING.FAIL_MS, () => this.#working());
+    this.#after(ok ? this.#timing.RESULT_MS : this.#timing.FAIL_MS, () => this.#working());
   }
 
   /**
@@ -131,6 +153,10 @@ export class PointerTip {
   /** The run ended or the person took over: the tip leaves. */
   clear(): void {
     this.#cancel();
+    if (this.#lostTimer !== undefined) {
+      nativeClearTimeout(this.#lostTimer);
+      this.#lostTimer = undefined;
+    }
     this.#el?.removeAttribute('data-tone');
   }
 
@@ -139,7 +165,16 @@ export class PointerTip {
     if (this.#why !== undefined) {
       this.#why.textContent = '';
     }
-    this.#after(TIP_TIMING.WORKING_FADE_MS, () => this.clear());
+  }
+
+  /** The run is not ended, so the line stays until the next step or the end. */
+  #lost(): void {
+    this.#lostTimer = undefined;
+    this.#cancel();
+    this.#paint(TipTone.LOST, WORDS.LOST(this.#timing.LOST_AFTER_MS));
+    if (this.#why !== undefined) {
+      this.#why.textContent = '';
+    }
   }
 
   #paint(tone: TipTone, text: string): void {
