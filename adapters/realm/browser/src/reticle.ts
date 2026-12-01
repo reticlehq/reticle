@@ -31,6 +31,7 @@ import {
   NO_EDITS_OBSERVED,
   PresenterMode,
   CommandActor,
+  HUD_ELSEWHERE_ARG,
   HudCorner,
   HudVisibility,
 } from '@reticlehq/core/page';
@@ -879,6 +880,8 @@ export class Reticle {
       const hud = oneOf(HudVisibility, command.args['hud']);
       const corner = oneOf(HudCorner, command.args['corner']);
       const presenter = this.#presenter;
+      // One HUD for a run: while a desktop app is joined, its HUD shows the run (start-wiring.ts).
+      presenter?.setElsewhere(command.args[HUD_ELSEWHERE_ARG]);
       let placed: string[];
       if (presenter !== undefined) {
         placed = presenter.placeHud(hud, corner);

@@ -89,6 +89,7 @@ import type { RealInputProvider } from './portal/input/real-input.js';
 import { log } from './log.js';
 import {
   attachPageErrorJournal,
+  attachHudOwner,
   createBrowserPool,
   knownProjectRoots,
   loadHarnessConfig,
@@ -265,6 +266,8 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
   // exists to see it, and it was previously invisible to the agent (#1966). The bridge hook is
   // registered here; the pool gets the sink at its creation below.
   const pageErrorJournal = attachPageErrorJournal(bridge);
+  // One HUD for a run: while a desktop app is joined, the pages stand down (start-wiring.ts).
+  attachHudOwner(bridge);
   const { realInput, owned } = await resolveRealInput(
     options,
     () => bridge.close(),
@@ -503,6 +506,8 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
   // it instead of reading as a blank page (#1966). Kept beside the other shared wiring so the two
   // entry points cannot drift.
   const pageErrorJournal = attachPageErrorJournal(bridge);
+  // One HUD for a run: while a desktop app is joined, the pages stand down (start-wiring.ts).
+  attachHudOwner(bridge);
   const { realInput, owned } = await resolveRealInput(
     options,
     () => shared.close(),

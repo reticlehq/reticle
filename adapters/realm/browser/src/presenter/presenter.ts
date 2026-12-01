@@ -127,6 +127,9 @@ type RunLogEntry = { at: number; kind: LogKind; text: string; result?: LogResult
 // active, a synthetic cursor that flies to targets, click/hover/type effects, and a HUD that
 // shows the current action + the agent's narrated intent. All nodes carry data-reticle-* attrs
 // so they're excluded from snapshots/observers (see dom-ignore.ts).
+/** On the overlay while the computer realm's HUD shows the run. */
+const ELSEWHERE_ATTR = 'data-reticle-elsewhere';
+
 export class Presenter {
   #paceMs: number;
   #root: HTMLElement | undefined;
@@ -770,6 +773,22 @@ export class Presenter {
   }
 
   /** Agent-tunable idle-end window (reticle_session). Floored so it can't be set uselessly small. */
+  /**
+   * The run is shown elsewhere: the computer realm's HUD is on the screen, so this page shows no
+   * HUD, no pointer and no glow, until the daemon says it may again (hud-owner.ts).
+   */
+  setElsewhere(elsewhere: unknown): void {
+    // Only a boolean says anything: an older daemon sends no such field.
+    if ('boolean' !== typeof elsewhere) {
+      return;
+    }
+    if (elsewhere) {
+      this.#root?.setAttribute(ELSEWHERE_ATTR, '1');
+    } else {
+      this.#root?.removeAttribute(ELSEWHERE_ATTR);
+    }
+  }
+
   setIdleEndMs(ms: number): void {
     if (!Number.isFinite(ms)) return;
     this.#idleEndMs = Math.max(IDLE_END_MIN_MS, Math.floor(ms));
