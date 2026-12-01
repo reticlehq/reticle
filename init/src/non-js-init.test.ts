@@ -42,15 +42,17 @@ describe('init on a project that is not JavaScript', () => {
     expect(runInit(OPTS, io).ok).toBe(false);
   });
 
-  // The snippet imports the token module beside the page. ASP.NET serves only `wwwroot/`, and a
-  // page on a nested route (`/Orders/Index`) asked for `/Orders/reticle.local.js`. Either way the
-  // page connected with no token, and the daemon refused it.
-  it('writes the token module into wwwroot when the app serves its files from there', () => {
+  // ASP.NET serves only `wwwroot/`, so a page cannot import a token module beside the .csproj. But
+  // `dotnet publish` copies all of `wwwroot` into the deployed site, and `.gitignore` does not stop
+  // it: a module written there would put the developer's pairing token on the live site. So init
+  // writes no token into `wwwroot`, as it writes none into an Electron renderer, and says how to
+  // serve it in development only.
+  it('never writes the token into wwwroot, and says how to keep it out of a publish', () => {
     const io = memoryIo({ 'requirements.txt': 'flask\n', 'wwwroot/css/site.css': '' });
     runInit(OPTS, io);
-    expect(io.written[`wwwroot/${STATIC_TOKEN_MODULE}`]).toBeDefined();
-    expect(io.written[STATIC_TOKEN_MODULE]).toBeUndefined();
-    expect(io.written['.gitignore']).toContain(`wwwroot/${STATIC_TOKEN_MODULE}`);
+    expect(io.written[`wwwroot/${STATIC_TOKEN_MODULE}`]).toBeUndefined();
+    expect(io.written[STATIC_TOKEN_MODULE]).toBeDefined();
+    expect(io.lines.join('\n')).toContain('CopyToPublishDirectory="Never"');
   });
 
   it('prints a snippet that also finds the token module at the site root', () => {

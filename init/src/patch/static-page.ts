@@ -78,21 +78,18 @@ export function staticTokenModule(pairingToken: string): string {
 export function staticTokenFiles(
   pairingToken: string | undefined,
   readFile: (path: string) => string | null,
-  /** The folder the server serves its files from, relative to the project (`wwwroot`), if not the root. */
-  servedFrom?: string,
 ): Record<string, string> {
   if (pairingToken === undefined || 0 === pairingToken.length) return {};
   const files: Record<string, string> = {};
   const module = staticTokenModule(pairingToken);
-  const path =
-    servedFrom === undefined ? STATIC_TOKEN_MODULE : `${servedFrom}/${STATIC_TOKEN_MODULE}`;
-  if (readFile(path) !== module) files[path] = module;
+  if (readFile(STATIC_TOKEN_MODULE) !== module) files[STATIC_TOKEN_MODULE] = module;
   const ignore = readFile(STATIC_GITIGNORE_PATH) ?? '';
   const covered = ignore
     .split('\n')
-    .some((l) => [path, `/${path}`, STATIC_TOKEN_MODULE].includes(l.trim()));
+    .some((l) => [STATIC_TOKEN_MODULE, `/${STATIC_TOKEN_MODULE}`].includes(l.trim()));
   if (!covered) {
-    files[STATIC_GITIGNORE_PATH] = `${'' === ignore ? '' : ignore.replace(/\n*$/, '\n')}${path}\n`;
+    files[STATIC_GITIGNORE_PATH] =
+      `${'' === ignore ? '' : ignore.replace(/\n*$/, '\n')}${STATIC_TOKEN_MODULE}\n`;
   }
   return files;
 }

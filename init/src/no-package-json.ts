@@ -106,12 +106,25 @@ function namedDirectory(io: InitIo): string | undefined {
 /** The folder an ASP.NET app serves its static files from. Nothing outside it is served. */
 const ASPNET_STATIC_ROOT = 'wwwroot';
 
+/**
+ * Said for an ASP.NET app. Its pages cannot import the token module beside the .csproj, because
+ * only `wwwroot` is served. Init does not write the module there: `dotnet publish` copies all of
+ * `wwwroot` into the deployed site, so the developer's pairing token would reach the live site.
+ */
+const ASPNET_TOKEN_NOTE =
+  `ASP.NET serves only ${ASPNET_STATIC_ROOT}, and \`dotnet publish\` copies all of it into the ` +
+  `deployed site. So init did not write ${STATIC_TOKEN_MODULE} there. To connect in development, ` +
+  `copy ${STATIC_TOKEN_MODULE} into ${ASPNET_STATIC_ROOT}, and keep it out of every publish: add ` +
+  `<ItemGroup><Content Update="${ASPNET_STATIC_ROOT}/${STATIC_TOKEN_MODULE}" CopyToPublishDirectory="Never" /></ItemGroup> ` +
+  `to the .csproj. It is gitignored at the root only.`;
+
 /** Write the gitignored token module and its ignore line, only where they change. */
 function writeTokenModule(io: InitIo): void {
-  // Into the folder the server serves, so the page can import it: an ASP.NET app serves `wwwroot`.
-  const servedFrom = io.listDirs('.').includes(ASPNET_STATIC_ROOT) ? ASPNET_STATIC_ROOT : undefined;
+  if (io.listDirs('.').includes(ASPNET_STATIC_ROOT)) {
+    io.print(ASPNET_TOKEN_NOTE);
+  }
   for (const [path, content] of Object.entries(
-    staticTokenFiles(io.host.pairingToken(), (p) => io.readFile(p), servedFrom),
+    staticTokenFiles(io.host.pairingToken(), (p) => io.readFile(p)),
   )) {
     io.writeFile(path, content);
   }
