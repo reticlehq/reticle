@@ -57,7 +57,8 @@ interface Run {
   startedAt: number;
   lastAt: number;
   firstVerdictAt: number | undefined;
-  verdicts: JournalVerdictEffect[];
+  /** Each check, with the session it was made on when its journal knows it. */
+  verdicts: { effect: JournalVerdictEffect; sessionId: string | undefined }[];
   saved: Set<string>;
   replayed: Map<string, Verified>;
   written: number;
@@ -104,8 +105,12 @@ export class RunLedger {
     }
   }
 
-  /** A journal record from the agent's own call. A record with no verdict is not a claim. */
-  verdict(action: JournalAction): void {
+  /**
+   * A journal record from the agent's own call. A record with no verdict is not a claim.
+   * `sessionId` is the session whose journal wrote it, so a call that ends one session reports
+   * that session's checks only.
+   */
+  verdict(action: JournalAction, sessionId?: string): void {
     const run = this.#run();
     if (run === undefined || action.drivenBy !== undefined) {
       return;
@@ -117,7 +122,7 @@ export class RunLedger {
     }
     const parsed = JournalVerdictEffectSchema.safeParse(action.effect);
     if (parsed.success) {
-      run.verdicts.push(parsed.data);
+      run.verdicts.push({ effect: parsed.data, sessionId });
     }
   }
 
@@ -166,24 +171,41 @@ export class RunLedger {
     return id === undefined ? undefined : this.#runs.get(id);
   }
 
-  /** The owner's report, without the cloud line (the caller knows the project). Ends that run. */
-  take(now: number, owner?: string): RunReport {
+  /**
+   * The owner's report, without the cloud line (the caller knows the project). Ends that run.
+   *
+   * With `sessionId`, the report holds the checks made on that session only, and the checks on the
+   * owner's other sessions stay for the call that ends them. One agent drove two tabs, and the
+   * release of one reported the checks of both: a claim from another journey in this one's report.
+   * The flows, memory and times are the run's own, and go with the first report.
+   */
+  take(now: number, owner?: string, sessionId?: string): RunReport {
     const id = this.#owner(owner);
-    const run = this.#run(owner) ?? openRun(now);
+    const whole = this.#run(owner) ?? openRun(now);
+    const others =
+      sessionId === undefined ? [] : whole.verdicts.filter((v) => v.sessionId !== sessionId);
+    const run =
+      0 === others.length
+        ? whole
+        : { ...whole, verdicts: whole.verdicts.filter((v) => v.sessionId === sessionId) };
     if (id !== undefined) {
-      this.#runs.delete(id);
+      if (0 === others.length) {
+        this.#runs.delete(id);
+      } else {
+        this.#runs.set(id, { ...openRun(now), verdicts: others });
+      }
     }
     const started = run.startedAt;
     // A passive check that read too early is not counted: the rule every fold applies.
     const superseded = supersededChecks(
-      run.verdicts.map((v) => ({
+      run.verdicts.map(({ effect: v }) => ({
         key: v.claim,
         passive: false === v.declaredBeforeActing,
         held: Verified.YES === v.verified,
         failed: Verified.NO === v.verified,
       })),
     );
-    const counted = run.verdicts.filter((_, at) => !superseded.has(at));
+    const counted = run.verdicts.filter((_, at) => !superseded.has(at)).map((v) => v.effect);
     const claims = counted.map((v): RunReportClaim => {
       const evidence = evidenceOf(v);
       return evidence === undefined

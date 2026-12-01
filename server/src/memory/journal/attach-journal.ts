@@ -54,6 +54,9 @@ export function makeJournalAttach(deps: JournalAttachDeps): (session: JournalTar
       { now: () => session.elapsed() },
     );
     // Same SessionJournal is both the write sink and the read fall-through for queries after eviction.
-    session.setJournal(new JournalRecorder(journal, { now: () => session.elapsed() }), journal);
+    session.setJournal(
+      new JournalRecorder(journal, { now: () => session.elapsed(), sessionId: session.id }),
+      journal,
+    );
   };
 }

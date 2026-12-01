@@ -255,6 +255,22 @@ function pinnedArgs(
   return { ...args, [SESSION_ID_ARG]: session.id };
 }
 
+/** The id of the session that `args` names, resolved; undefined when it names none or is gone. */
+function namedSessionId<Ext>(
+  deps: ToolDeps<Ext>,
+  args: Record<string, unknown>,
+): string | undefined {
+  const named = sessionIdFromArgs(args);
+  if (named === undefined) {
+    return undefined;
+  }
+  try {
+    return deps.sessions.resolve(named).id;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function runTool<Ext>(
   tool: ToolDef<Ext>,
   deps: ToolDeps<Ext>,
@@ -289,6 +305,10 @@ export async function runTool<Ext>(
       // tab removes it, and an unreadable project lost an unlinked user's cloud line.
       const endedIn =
         agentCall && ends ? safeRoot(() => sessionRoot(deps, sessionIdFromArgs(args))) : undefined;
+      // The session a call names as the one it ends (a released lease, a yield of one tab), read
+      // while it still exists: its report holds that session's checks only. A lease the app's own
+      // SDK adopted answers under another id, so the id is resolved, not copied.
+      const endedSession = agentCall && ends ? namedSessionId(deps, args) : undefined;
       // `reticle_run` is counted once, as the tool it reached; never another agent's call (rule 8).
       const owner = currentDrivenBy() === undefined && ReticleTool.RUN !== tool.name;
       const { raw, hint } = await inRepeatStreak(
@@ -321,7 +341,14 @@ export async function runTool<Ext>(
       }
       return {
         ...answer,
-        ...runReportField(runLedger, endedIn ?? root, process.env, deps.now(), deps.attachId),
+        ...runReportField(
+          runLedger,
+          endedIn ?? root,
+          process.env,
+          deps.now(),
+          deps.attachId,
+          endedSession,
+        ),
       };
     }),
   );
