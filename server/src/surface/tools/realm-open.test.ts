@@ -98,6 +98,18 @@ describe('open and close a realm', () => {
     expect(killed[0]).toContain('reticle-computer --app Mail --open');
   });
 
+  it('a desktop application dials the daemon that opened it too', async () => {
+    const killed: string[] = [];
+    const deps = fakeDeps('agent-a', []);
+    await openRealm(
+      deps,
+      { realm: 'computer', app: 'Notes' },
+      io(fakeComputer(joined('cu-notes-1'), killed)),
+    );
+    await closeRealm(deps, { sessionId: 'cu-notes-1' });
+    expect(killed[0]).toContain('--port 14500');
+  });
+
   it('says why when the application cannot be joined, and keeps nothing open', async () => {
     const deps = fakeDeps('agent-a', []);
     const answer = await openRealm(
@@ -311,5 +323,80 @@ describe('open and close a realm', () => {
       ),
     ).toMatchObject({ ok: true, sessionId: 'cu-edit-2' });
     await closeOpenedBy('agent-y');
+  });
+});
+
+describe('open a terminal realm: a command-line program as a session', () => {
+  const joined = (id: string) => JSON.stringify({ joined: true, sessionId: id, realm: 'terminal' });
+  const io = (
+    spawn: NonNullable<RealmIo['spawn']>,
+    settings = '{"commands":["npm"]}',
+  ): RealmIo => ({
+    spawn,
+    computerCommand: () => ({ cmd: 'reticle-computer', args: [] }),
+    openList: () => settings,
+  });
+
+  it('runs a command the person listed, and answers with its sessionId', async () => {
+    const killed: string[] = [];
+    const deps = fakeDeps('agent-t', []);
+    const answer = await openRealm(
+      deps,
+      { realm: 'terminal', command: ['npm', 'run', 'migrate'], cwd: '/app' },
+      io(fakeComputer(joined('term-9'), killed)),
+    );
+    expect(answer).toMatchObject({ ok: true, realm: 'terminal', sessionId: 'term-9' });
+    await closeRealm(deps, { sessionId: 'term-9' });
+    expect(killed[0]).toContain('reticle-computer --command ["npm","run","migrate"] --cwd /app');
+  });
+
+  it("dials the daemon that opened it: the realm gets this daemon's port", async () => {
+    const killed: string[] = [];
+    const deps = fakeDeps('agent-t', []);
+    await openRealm(
+      deps,
+      { realm: 'terminal', command: ['npm', 'test'] },
+      io(fakeComputer(joined('term-10'), killed)),
+    );
+    await closeRealm(deps, { sessionId: 'term-10' });
+    expect(killed[0]).toContain('--port 14500');
+  });
+
+  it('refuses a program the person did not list, and says how they allow it', async () => {
+    const spawned: string[] = [];
+    const deps = fakeDeps('agent-t', []);
+    const answer = await openRealm(
+      deps,
+      { realm: 'terminal', command: ['rm', '-rf', 'build'] },
+      io((cmd, args) => {
+        spawned.push([cmd, ...args].join(' '));
+        return fakeComputer(joined('never'), [])(cmd, args);
+      }),
+    );
+    expect(answer).toMatchObject({ ok: false, realm: 'terminal' });
+    expect(String(answer['error'])).toContain('"commands"');
+    expect(String(answer['error'])).toContain('rm');
+    expect(spawned).toEqual([]);
+  });
+
+  it('matches the program by its name, not by a path that looks like it', async () => {
+    const deps = fakeDeps('agent-t', []);
+    const answer = await openRealm(
+      deps,
+      { realm: 'terminal', command: ['/tmp/evil/npm'] },
+      io(fakeComputer(joined('never'), [])),
+    );
+    expect(answer).toMatchObject({ ok: false });
+  });
+
+  it('asks for the command as a list of words', async () => {
+    const deps = fakeDeps('agent-t', []);
+    const answer = await openRealm(
+      deps,
+      { realm: 'terminal', command: 'npm run migrate' },
+      io(fakeComputer(joined('never'), [])),
+    );
+    expect(answer).toMatchObject({ ok: false });
+    expect(String(answer['error'])).toMatch(/list of words/);
   });
 });

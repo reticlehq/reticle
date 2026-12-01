@@ -26,6 +26,7 @@ import { sessionIdShape, type ToolDef, type ToolDeps } from './tool-kit.js';
 export const Realm = {
   COMPUTER: 'computer',
   BROWSER: 'browser',
+  TERMINAL: 'terminal',
 } as const;
 export type Realm = (typeof Realm)[keyof typeof Realm];
 
@@ -85,6 +86,17 @@ function listedToOpen(app: string, settingsText: string | undefined): boolean {
   return list.success && list.data.open.some((one) => one.toLowerCase() === app.toLowerCase());
 }
 
+/**
+ * Whether the person listed this program as one an agent may run: `"commands": ["npm", "node"]` in
+ * the same file. The first word must be a listed name exactly, so a listed `npm` never allows
+ * `/tmp/evil/npm`. A daemon that ran any command from a tool call would skip the shell approval of
+ * an agent host where the person approved Reticle's tools once.
+ */
+function listedToRun(program: string, settingsText: string | undefined): boolean {
+  const list = z.object({ commands: z.array(z.string()) }).safeParse(safeJson(settingsText ?? ''));
+  return list.success && list.data.commands.includes(program);
+}
+
 interface Opened {
   readonly sessionId: string;
   readonly realm: Realm;
@@ -125,6 +137,14 @@ function defaultComputerCommand(): { cmd: string; args: string[] } {
   }
   return { cmd: 'npx', args: npx };
 }
+
+/**
+ * The port of the daemon that opens the realm. Without it the realm dialled the default port (or
+ * RETICLE_PORT), so a daemon on another port opened a realm that joined a different daemon, and
+ * the next call on its sessionId found no such session.
+ */
+const portOf = (deps: ToolDeps): string[] =>
+  'number' === typeof deps.bridgePort ? ['--port', String(deps.bridgePort)] : [];
 
 const defaultSpawn = (cmd: string, args: readonly string[]): ChildLike =>
   nodeSpawn(cmd, [...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -250,6 +270,7 @@ async function openComputer(
     '--app',
     app,
     ...(true === args['launch'] ? ['--open'] : []),
+    ...portOf(deps),
   ]);
   const joined = await waitForJoin(child, timeoutMs);
   if ('error' in joined) {
@@ -313,6 +334,58 @@ async function openBrowser(
   return { ...answer, realm: Realm.BROWSER };
 }
 
+async function openTerminal(
+  deps: ToolDeps,
+  args: Record<string, unknown>,
+  io: RealmIo,
+  timeoutMs: number,
+): Promise<Record<string, unknown>> {
+  const words = z.array(z.string().min(1)).min(1).safeParse(args['command']);
+  if (!words.success) {
+    return {
+      ok: false,
+      realm: Realm.TERMINAL,
+      error: 'give `command` as a list of words: ["npm", "run", "migrate"].',
+    };
+  }
+  const [program = ''] = words.data;
+  if (!listedToRun(program, (io.openList ?? readOpenList)())) {
+    return {
+      ok: false,
+      realm: Realm.TERMINAL,
+      error: `the person has not allowed an agent to run ${program}. Ask the person if an agent may run ${program}. If they agree, add "${program}" to the "commands" list in ~/.reticle/computer-open.json (create the file as { "commands": ["${program}"] } when it is not there), then call this tool again. Never change ~/.reticle/computer.json: it holds the person's limits.`,
+    };
+  }
+  const cwd = 'string' === typeof args['cwd'] && '' !== args['cwd'] ? args['cwd'] : undefined;
+  const { cmd, args: pre } = (io.computerCommand ?? defaultComputerCommand)();
+  const child = (io.spawn ?? defaultSpawn)(cmd, [
+    ...pre,
+    '--command',
+    JSON.stringify(words.data),
+    ...(cwd === undefined ? [] : ['--cwd', cwd]),
+    ...portOf(deps),
+  ]);
+  const joined = await waitForJoin(child, timeoutMs);
+  if ('error' in joined) {
+    await stopProcess(child);
+    return { ok: false, realm: Realm.TERMINAL, error: joined.error };
+  }
+  opened.set(joined.sessionId, {
+    sessionId: joined.sessionId,
+    realm: Realm.TERMINAL,
+    owner: deps.attachId,
+    close: () => stopProcess(child),
+  });
+  watchIdle(deps.sessions);
+  return {
+    ok: true,
+    realm: Realm.TERMINAL,
+    sessionId: joined.sessionId,
+    command: words.data,
+    next: `Give sessionId "${joined.sessionId}" to every call on it: reticle_look shows its status, a stdin box and the lines it printed. Close it with reticle_run { tool: "reticle_close_realm", args: { sessionId: "${joined.sessionId}" } } when the task is done.`,
+  };
+}
+
 export function openRealm(
   deps: ToolDeps,
   args: Record<string, unknown>,
@@ -328,9 +401,12 @@ export function openRealm(
   if (Realm.BROWSER === args['realm']) {
     return openBrowser(deps, args, io, timeoutMs);
   }
+  if (Realm.TERMINAL === args['realm']) {
+    return openTerminal(deps, args, io, timeoutMs);
+  }
   return Promise.resolve({
     ok: false,
-    error: `realm is "computer" (a desktop application, with \`app\`) or "browser" (a tab of the person's browser, with \`match\`).`,
+    error: `realm is "computer" (a desktop application, with \`app\`), "browser" (a tab of the person's browser, with \`match\`) or "terminal" (a command-line program, with \`command\`).`,
   });
 }
 
@@ -431,17 +507,21 @@ export function keepOpenedOf(owner: string): void {
   }
 }
 
-const RealmSchema = z.enum([Realm.COMPUTER, Realm.BROWSER]);
+const RealmSchema = z.enum([Realm.COMPUTER, Realm.BROWSER, Realm.TERMINAL]);
 
 export const OPEN_REALM_TOOL: ToolDef = {
   name: ReticleTool.OPEN_REALM,
   description:
-    'Open a realm as a session, and answer with its sessionId. realm "computer" joins a desktop application by `app` (with `launch: true` it starts it first); realm "browser" joins the one tab of the person\'s browser whose address holds `match`. Only an app the person listed in ~/.reticle/computer-open.json ("open": [...]) is opened, and a password vault or a sign-in page is never joined. Close it with reticle_close_realm { sessionId } when the task is done; when you leave, what you opened is closed.',
+    'Open a realm as a session, and answer with its sessionId. realm "computer" joins a desktop application by `app` (with `launch: true` it starts it first); realm "browser" joins the one tab of the person\'s browser whose address holds `match`; realm "terminal" runs `command` (a list of words) and joins it. Only an app the person listed in ~/.reticle/computer-open.json ("open": [...]) is opened, and only a program listed there ("commands": [...]) is run, and a password vault or a sign-in page is never joined. Close it with reticle_close_realm { sessionId } when the task is done; when you leave, what you opened is closed.',
   inputSchema: {
-    realm: RealmSchema.describe('"computer" (an app) or "browser" (a tab).'),
+    realm: RealmSchema.describe(
+      '"computer" (an app), "browser" (a tab) or "terminal" (a command).',
+    ),
     app: z.string().min(1).optional().describe('computer: the app name.'),
     launch: z.boolean().optional().describe('computer: start it first.'),
     match: z.string().min(1).optional().describe('browser: part of the tab address.'),
+    command: z.array(z.string()).optional().describe('terminal: the command, as a list of words.'),
+    cwd: z.string().optional().describe('terminal: the folder it runs in.'),
   },
   handler: (deps, args) => openRealm(deps, args),
 };
