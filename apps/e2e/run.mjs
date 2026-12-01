@@ -104,6 +104,7 @@ const ORDER = [
   // and never blaming the caller's typo on Reticle. Needs the same bench-app.
   'tool-fuzz-test',
   'live-control-test',
+  'ask-card-test',
   'real-world-tests',
   'response-ignored-test',
   // A saved flow whose declared consequence outlives replay's default 4s wait. Sits beside
