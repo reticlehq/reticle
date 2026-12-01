@@ -8,10 +8,10 @@
   },
   "dependencies": {
     "next": "^16.4.6",
-    "prosemirror-model": "^1.25.12",
+    "prosemirror-model": "^1.25.13",
     "prosemirror-schema-basic": "^1.2.5",
     "prosemirror-state": "^1.4.4",
-    "prosemirror-view": "^1.42.9",
+    "prosemirror-view": "^1.43.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
