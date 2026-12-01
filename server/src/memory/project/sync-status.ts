@@ -173,11 +173,6 @@ function keyRefusalIn(error: unknown): string | undefined {
   return refusalSaid(error.replace(REFUSED_PREFIX, ''));
 }
 
-/** Whether the platform refused this project's key at the last sync. Never throws. */
-export function keyRefusedAtLastSync(reticleRoot: string): boolean {
-  return keyRefusalAtLastSync(reticleRoot) !== undefined;
-}
-
 /** The dashboard's page for one run: the console's `/runs/:runId` route, at the dashboard's origin. */
 export const DASHBOARD_RUN_PATH = '/runs/';
 export const DASHBOARD_PLAN_PATH = '/plans/';

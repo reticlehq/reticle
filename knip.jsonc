@@ -21,27 +21,20 @@
   //     deleting it as "unused" breaks the app's types while every import in the repo still resolves.
   "workspaces": {
     ".": {
-      "entry": [
-        "scripts/*.mjs",
-        "bench/**/*.mjs",
-        "assets/benchmarks/render.mjs",
-        "eslint.config.mjs",
-        "vitest.integration.config.ts",
-      ],
+      "entry": ["scripts/*.mjs", "bench/**/*.mjs", "assets/benchmarks/render.mjs"],
       "project": ["scripts/**", "bench/**", "assets/**"],
     },
     // run.mjs globs specs/ at runtime and run-*.sh invoke the harnesses — no static import reaches them.
     "apps/e2e": {
-      "entry": ["run.mjs", "desktop-harness.mjs", "specs/*.mjs"],
+      "entry": ["desktop-harness.mjs", "specs/*.mjs"],
     },
     // Electron's main process names its preload by PATH STRING, so no import reaches preload.cjs.
     "apps/electron-smoke": {
-      "entry": ["electron/main.cjs", "electron/preload.cjs", "src/main.tsx"],
+      "entry": ["electron/preload.cjs"],
     },
     "adapters/*/*": {
-      "entry": ["src/index.ts", "scripts/*.mts"],
+      "entry": ["src/index.ts"],
       "project": ["src/**"],
-      "ignore": ["dist/**"],
     },
   },
 
@@ -51,9 +44,6 @@
   //   harnesses do not depend on hoisting. knip sees the bare require and not the base it is
   //   rooted at. Declaring it in apps/e2e would install a SECOND ~200MB Electron.
   "ignoreDependencies": ["@reticlehq/react", "electron"],
-
-  // A system binary, not something npm can supply.
-  "ignoreBinaries": ["pgrep"],
 
   // Rust; outside every JS tool in this repo.
   "ignoreWorkspaces": ["adapters/realm/tauri"],
