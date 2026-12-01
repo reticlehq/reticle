@@ -233,7 +233,7 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
     reticleRoot: options.reticleRoot ?? join(process.cwd(), ReticleDir.ROOT),
     homeDir: homedir(),
     env: process.env,
-    otherRoots: options.syncOtherRoots === false ? () => [] : knownProjectRoots,
+    otherRoots: false === options.syncOtherRoots ? () => [] : knownProjectRoots,
     clientVersion: SERVER_VERSION,
   });
   const security = await resolveBridgeSecurityWithAutoToken(options);
