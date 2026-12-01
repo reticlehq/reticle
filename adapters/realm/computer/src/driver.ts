@@ -71,6 +71,10 @@ export const ActRefusal = {
    * detail says why. The step can still be done through the accessibility interface.
    */
   NO_REAL_INPUT: 'no-real-input',
+  /** The value of the action is not one the helper knows: an arrangement of a window it has no name for. */
+  BAD_VALUE: 'bad-value',
+  /** A window action on an element that is in no window, or on a window the application does not have. */
+  NO_WINDOW: 'no-window',
 } as const;
 export type ActRefusal = (typeof ActRefusal)[keyof typeof ActRefusal];
 
@@ -231,4 +235,9 @@ export type Captured =
       /** The application's window when the picture was taken. Absent: the picture is that window. */
       appWindow?: readonly [number, number, number, number];
     }
-  | { ok: false; reason: string };
+  | {
+      ok: false;
+      reason: string;
+      /** The program that macOS asks the permission for, when a permission is missing. */
+      responsible?: string;
+    };

@@ -12,6 +12,7 @@ import { RETICLE_CAPTURE_FILE_PREFIX } from '@reticlehq/core';
 import { z } from 'zod';
 
 import { ActRefusal, Reach } from '../driver.js';
+import { missingPermission } from '../doctor.js';
 import type {
   ActOutcome,
   ActRequest,
@@ -45,7 +46,7 @@ const HelperError = {
   OWN_WINDOW: 'own-window',
 } as const;
 
-const ErrorSchema = z.object({ error: z.string() });
+const ErrorSchema = z.object({ error: z.string(), responsible: z.string().optional() });
 const TreeSchema = z.object({
   tree: AxNodeSchema,
   unread: z.number(),
@@ -59,6 +60,7 @@ const TextsSchema = z.object({
 const CaptureSchema = z.object({
   ok: z.boolean(),
   reason: z.string().optional(),
+  responsible: z.string().optional(),
   window: z.array(z.number()).optional(),
   scale: z.number().optional(),
   appWindow: z.array(z.number()).optional(),
@@ -285,7 +287,7 @@ export class MacDriver implements UiDriver {
     if (failed.success) {
       throw new Error(
         failed.data.error === HelperError.NOT_TRUSTED
-          ? 'reticle-ax has no Accessibility permission. Allow the terminal in System Settings, Privacy & Security, Accessibility.'
+          ? missingPermission('Accessibility', failed.data.responsible)
           : `reticle-ax: ${failed.data.error}`,
       );
     }
@@ -342,7 +344,11 @@ export class MacDriver implements UiDriver {
       return { ok: false, reason: 'the helper gave no picture' };
     }
     if (!answer.data.ok) {
-      return { ok: false, reason: answer.data.reason ?? 'the capture failed' };
+      return {
+        ok: false,
+        reason: answer.data.reason ?? 'the capture failed',
+        ...(answer.data.responsible === undefined ? {} : { responsible: answer.data.responsible }),
+      };
     }
     const [x = 0, y = 0, width = 0, height = 0] = answer.data.window ?? [];
     const app = answer.data.appWindow;

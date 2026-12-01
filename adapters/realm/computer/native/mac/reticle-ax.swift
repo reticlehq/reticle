@@ -869,6 +869,34 @@ func isRunning(_ pid: pid_t) -> Bool {
   return proc_pidpath(pid, &path, UInt32(path.count)) > 0
 }
 
+/// The program that macOS asks Accessibility permission for. It is the responsible process: the
+/// terminal for a command typed in a terminal, and `node` under Claude Cowork, which starts the MCP
+/// server through a helper that gives up its claim. The error said "the terminal", and a person in
+/// Cowork had no terminal to switch on. The call is in libSystem and has no header.
+@_silgen_name("responsibility_get_pid_responsible_for_pid")
+func responsiblePid(_ pid: pid_t) -> pid_t
+
+func responsibleProgram() -> String {
+  var path = [CChar](repeating: 0, count: 4096)
+  guard proc_pidpath(responsiblePid(getpid()), &path, UInt32(path.count)) > 0 else { return "" }
+  return String(cString: path)
+}
+
+/// macOS shows its own prompt once, and adds the program to the list in Accessibility, so the
+/// person switches it on and does not look for it. Once for each helper: a prompt on every read
+/// would cover the screen.
+var promptedForTrust = false
+
+func trusted() -> Bool {
+  if AXIsProcessTrusted() { return true }
+  if !promptedForTrust {
+    promptedForTrust = true
+    let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+    _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+  }
+  return false
+}
+
 func run(_ args: [String]) throws {
   if args.count >= 2, args[1] == "apps" {
     // The applications a person could mean by a name: the name they see, and the name of the
@@ -919,8 +947,8 @@ func run(_ args: [String]) throws {
   guard args.count >= 3, let pid = Int32(args[2]) else {
     try emit(["error": "usage"])
   }
-  guard AXIsProcessTrusted() else {
-    try emit(["error": "not-trusted"])
+  guard trusted() else {
+    try emit(["error": "not-trusted", "responsible": responsibleProgram()])
   }
   // An application that ended gives a read with nothing in it, and that looked like an
   // application with no window. Say that it ended.
@@ -1047,7 +1075,7 @@ func run(_ args: [String]) throws {
     // gives no elements (a canvas, a game), the picture is what there is to read.
     guard args.count >= 4 else { try emit(["error": "usage"]) }
     guard CGPreflightScreenCaptureAccess() else {
-      try emit(["ok": false, "reason": "no-screen-recording-permission"])
+      try emit(["ok": false, "reason": "no-screen-recording-permission", "responsible": responsibleProgram()])
     }
     let best = mainWindow(pid)
     // "screen": the whole display that holds the application's window, with every application
