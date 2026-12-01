@@ -3,6 +3,7 @@ import {
   ElementState,
   EventType,
   HumanControlKind,
+  type HumanControlData,
   PresenterTone,
   ReticleCommand,
   SessionState,
@@ -2049,7 +2050,7 @@ describe('PeerCommands', () => {
     it('shows the turn of the person, and their Done goes back to the agent', async () => {
       const turns: unknown[] = [];
       const said: unknown[] = [];
-      let done: (() => void) | undefined;
+      let control: ((c: HumanControlData) => void) | undefined;
       const commands = new PeerCommands({
         driver: fakeDriver(),
         emit: (type, data) => said.push([type, data]),
@@ -2063,8 +2064,8 @@ describe('PeerCommands', () => {
           stopped: () => false,
           close: () => undefined,
           turn: (turn) => turns.push(turn),
-          onDone: (listener) => {
-            done = listener;
+          onControl: (listener) => {
+            control = listener;
           },
         },
       });
@@ -2080,11 +2081,13 @@ describe('PeerCommands', () => {
           text: 'Type the 2FA code in Discord',
         },
       ]);
-      done?.();
+      control?.({ kind: HumanControlKind.MESSAGE, text: HUMAN_DONE });
+      control?.({ kind: HumanControlKind.PAUSE });
       expect(said).toContainEqual([
         EventType.HUMAN_CONTROL,
         { kind: HumanControlKind.MESSAGE, text: HUMAN_DONE },
       ]);
+      expect(said).toContainEqual([EventType.HUMAN_CONTROL, { kind: HumanControlKind.PAUSE }]);
     });
 
     it('is told the application, where the realm acts, what it does and what that did', async () => {
