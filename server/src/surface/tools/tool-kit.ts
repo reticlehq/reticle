@@ -261,6 +261,15 @@ export const intentArg = z
       'Recorded in .reticle/intent/, the same ledger reticle_intent writes, and marked proved by this verdict if it passes.',
   );
 
+/** `why` on an act tool: the agent's reason, shown under the step beside its pointer. */
+export const whyShape = {
+  why: z
+    .string()
+    .max(200)
+    .optional()
+    .describe('Why this step, in a few words. Shown to the person.'),
+};
+
 export const sessionIdShape = {
   sessionId: z
     .string()

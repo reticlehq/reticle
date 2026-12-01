@@ -1,6 +1,6 @@
 import { TEST_BRIDGE_PORT } from '../gate-harness.mjs';
 import { chromium } from 'playwright';
-import { start, TOOLS, BaselineStore, RecordingStore } from '@reticlehq/server';
+import { start, TOOLS, BaselineStore, RecordingStore, runTool } from '@reticlehq/server';
 import { waitForSession } from '../wait-for-session.mjs';
 
 /**
@@ -70,7 +70,8 @@ chk('and never sees the code', !said.includes('482913'));
 
 // 3. The pointer tip names a step.
 const ping = (await T('reticle_query', { by: 'testid', value: 'ping-button' })).elements[0].ref;
-const acting = T('reticle_act', { ref: ping, action: 'click' });
+// Through runTool, as a real MCP call goes: that is where an agent's `why` is sent to the page.
+const acting = runTool(TOOLS.find((t) => t.name === 'reticle_act'), deps, { sessionId: 'next-smoke', ref: ping, action: 'click', why: 'The modal shows the server answer' });
 await sleep(250);
 const tip = await p.evaluate(() => {
   const el = document.querySelector('[data-reticle-tip]');
@@ -78,6 +79,7 @@ const tip = await p.evaluate(() => {
 });
 await acting;
 chk('the pointer tip names the step while it runs', tip !== null && tip.tone !== null && /ping/i.test(tip.text ?? ''), JSON.stringify(tip));
+chk('and shows the agent\'s reason under it', /The modal shows the server answer/.test(tip?.text ?? ''), JSON.stringify(tip));
 
 console.log(`\n${fail === 0 ? '✅ ASK CARD VERIFIED' : '❌ FAILED'} (${pass} passed, ${fail} failed)`);
 await b.close();

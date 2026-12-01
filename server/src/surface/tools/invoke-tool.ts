@@ -66,7 +66,7 @@ import {
   SESSION_BOUND_TOOLS,
   STEP_SHOT_TOOLS,
 } from './tool-kit.js';
-import { ReticleTool } from '@reticlehq/core';
+import { NARRATION_WHY, ReticleTool, asString } from '@reticlehq/core';
 import { takeFeedbackPrompt } from './feedback-tools.js';
 import { takeFeedbackUndelivered } from '@/telemetry/feedback-delivery.js';
 import type { Session } from '@/portal/session/session.js';
@@ -263,6 +263,24 @@ function pinnedArgs(
   return { ...args, [SESSION_ID_ARG]: session.id };
 }
 
+/**
+ * The agent's `why` for this call, shown under the step beside its pointer before the step runs.
+ * Sent as a narration so an older SDK still shows it, as a note. No session: nothing to show it on.
+ */
+function announceWhy<Ext>(deps: ToolDeps<Ext>, args: Record<string, unknown>): void {
+  const why = asString(args['why'])?.trim();
+  if (why === undefined || 0 === why.length) {
+    return;
+  }
+  try {
+    deps.sessions
+      .resolve(asString(args['sessionId']))
+      .pushNarration(why, true, undefined, NARRATION_WHY);
+  } catch {
+    // no session to show it on; the step itself still runs and answers as usual
+  }
+}
+
 export async function runTool<Ext>(
   tool: ToolDef<Ext>,
   deps: ToolDeps<Ext>,
@@ -303,6 +321,7 @@ export async function runTool<Ext>(
       const endedSession = agentCall && ends ? namedSessionId(deps, args) : undefined;
       // `reticle_run` is counted once, as the tool it reached; never another agent's call (rule 8).
       const owner = currentDrivenBy() === undefined && ReticleTool.RUN !== tool.name;
+      announceWhy(deps, args);
       const { raw, hint } = await inRepeatStreak(
         owner ? deps.attachId : undefined,
         tool.name,

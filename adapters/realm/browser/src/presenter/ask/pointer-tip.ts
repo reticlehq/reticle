@@ -1,3 +1,4 @@
+import { NARRATION_WHY } from '@reticlehq/core';
 import { nativeClearTimeout, nativeSetTimeout } from '@/timers/native/native-timers.js';
 
 /**
@@ -34,7 +35,9 @@ const GLYPH: Record<TipTone, string> = { act: '', ok: '✓', fail: '✗', work: 
 export const TIP_CSS = `
 [data-reticle-overlay] [${TIP_ATTR}]{position:absolute;left:22px;top:24px;display:none;align-items:center;gap:6px;max-width:340px;padding:6px 10px;border-radius:var(--reticle-hud-radius-md);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid var(--reticle-hud-border-strong);box-shadow:0 6px 18px rgba(0,0,0,.4);font:500 13px/18px 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone]{display:inline-flex}
-[data-reticle-overlay] [${TIP_ATTR}] span:last-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
+[data-reticle-overlay] [${TIP_ATTR}] .reticle-tip-text{overflow:hidden;text-overflow:ellipsis;min-width:0}
+[data-reticle-overlay] [${TIP_ATTR}] .reticle-tip-why{display:block;font-size:11.5px;line-height:15px;color:var(--reticle-hud-text-muted);overflow:hidden;text-overflow:ellipsis}
+[data-reticle-overlay] [${TIP_ATTR}] .reticle-tip-why:empty{display:none}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="act"]{border-color:var(--reticle-c-active,#3b82f6)}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="ok"] .reticle-tip-glyph{color:#35d495}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="fail"]{border-color:#ff6f5e}
@@ -48,6 +51,9 @@ export class PointerTip {
   #el: HTMLElement | undefined;
   #glyph: HTMLElement | undefined;
   #text: HTMLElement | undefined;
+  #why: HTMLElement | undefined;
+  /** The agent's reason for its next step, shown under it once that step starts. */
+  #pendingWhy = '';
   #timer: number | undefined;
   #lastStep = '';
 
@@ -62,11 +68,24 @@ export class PointerTip {
     const glyph = document.createElement('span');
     glyph.className = 'reticle-tip-glyph';
     const text = document.createElement('span');
-    el.append(glyph, text);
+    text.className = 'reticle-tip-text';
+    const why = document.createElement('span');
+    why.className = 'reticle-tip-why';
+    const words = document.createElement('span');
+    words.append(text, why);
+    el.append(glyph, words);
     pointer.append(el);
     this.#el = el;
     this.#glyph = glyph;
     this.#text = text;
+    this.#why = why;
+  }
+
+  /** A narration reached the HUD. A `why` is the reason for the next step: kept until it starts. */
+  heard(level: string, text: string): void {
+    if (NARRATION_WHY === level) {
+      this.#pendingWhy = text;
+    }
   }
 
   /** What the tip says now, or undefined when hidden. */
@@ -82,6 +101,10 @@ export class PointerTip {
   act(text: string): void {
     this.#lastStep = text;
     this.#paint(TipTone.ACT, text);
+    if (this.#why !== undefined) {
+      this.#why.textContent = this.#pendingWhy;
+    }
+    this.#pendingWhy = '';
     this.#after(TIP_TIMING.WORKING_AFTER_MS, () => this.#working());
   }
 
@@ -103,6 +126,9 @@ export class PointerTip {
 
   #working(): void {
     this.#paint(TipTone.WORK, WORDS.WORKING);
+    if (this.#why !== undefined) {
+      this.#why.textContent = '';
+    }
     this.#after(TIP_TIMING.WORKING_FADE_MS, () => this.clear());
   }
 
