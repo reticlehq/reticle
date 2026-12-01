@@ -1,7 +1,7 @@
 import { HumanControlKind } from '@reticlehq/core';
 import { isSyntheticInput } from '@/actions/synthetic/synthetic-input.js';
 import { nativeNow } from '@/timers/native/native-timers.js';
-import type { PointerTip } from './pointer-tip.js';
+import { TipTone, type PointerTip } from './pointer-tip.js';
 
 /**
  * The takeover card: the person uses the page while the agent drives, and the HUD asks once.
@@ -27,7 +27,7 @@ export interface TakeoverIntent {
 
 export interface TakeoverCardOptions {
   emit: (intent: TakeoverIntent) => void;
-  /** The pointer tip. The card shows only while the tip says the agent acts or works. */
+  /** The pointer tip. The card shows only while the tip says the agent acts or works (not lost). */
   tip: Pick<PointerTip, 'now' | 'clear'>;
   /** Did a person make this event? A real browser says so with `isTrusted`; tests inject it. */
   trusted?: (ev: Event) => boolean;
@@ -169,7 +169,8 @@ export class TakeoverCard {
       }
       return;
     }
-    if (this.#options.tip.now() === undefined || now < this.#quietUntil) {
+    const tip = this.#options.tip.now();
+    if (tip === undefined || TipTone.LOST === tip.tone || now < this.#quietUntil) {
       return;
     }
     this.#askedAt = now;

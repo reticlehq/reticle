@@ -729,10 +729,7 @@ export class Presenter {
     this.#endMs = this.#now();
     // The one place the panel says nothing is coming. It says STOPPED rather than "idle", because
     // by this point it is not a pause — the session has ended.
-    this.#panel.setState(
-      SessionState.ENDED,
-      `${ACT_STRIP.STOPPED_PREFIX}${humanDuration(idleMs)} quiet`,
-    );
+    this.setState(SessionState.ENDED, `${ACT_STRIP.STOPPED_PREFIX}${humanDuration(idleMs)} quiet`);
     this.#paintActStrip(ACT_STRIP.STOPPED, false);
     if (this.#heartbeatTimer !== undefined) {
       nativeClearTimeout(this.#heartbeatTimer);

@@ -518,6 +518,25 @@ describe('the panel never calls a live agent idle', () => {
     expect(act()).not.toContain('planning');
   });
 
+  it('takes the pointer tip away when the session auto-ends, so no line outlives the run', async () => {
+    document.body.innerHTML = '';
+    let clock = 0;
+    const p = new Presenter({
+      now: () => clock,
+      heartbeatMs: 8,
+      idleNoticeMs: 20,
+      idleEndMs: 100,
+      paceMs: 0,
+    });
+    p.mount();
+    p.sessionStart();
+    await p.beforeAct('e-missing', 'click', 'Deploy');
+    expect(document.querySelector('[data-reticle-tip][data-tone]')).not.toBeNull();
+    clock = 5000;
+    await wait(24);
+    expect(document.querySelector('[data-reticle-tip][data-tone]')).toBeNull();
+  });
+
   /**
    * A connected page with no agent on it is not an agent thinking.
    *
