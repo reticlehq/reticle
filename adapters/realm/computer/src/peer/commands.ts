@@ -6,6 +6,7 @@
  * this realm cannot read is an error, not a guess. A check that cannot be decided must come back
  * as "not known". A wrong `yes` costs more than a missing one.
  */
+import { HUMAN_DONE } from '@reticlehq/core';
 import { basename } from 'node:path';
 
 import { ChangeKind as FileKind, diffSnapshots } from '@reticlehq/terminal';
@@ -161,9 +162,8 @@ const Field = { VALUE: 'value', STATES: 'states' } as const;
  * again with the same bytes is `file.written` too, with `kind: "rewritten"`. The data is the file name,
  * its path and its size.
  */
-/** What the agent reads when the person presses "Done" on the HUD at the end of their turn. */
-export const HUMAN_DONE =
-  'Done: the person finished what you asked for on the HUD. Read the screen again.';
+/** What the agent reads when the person presses "Done" on the HUD: one text for both realms. */
+export { HUMAN_DONE };
 
 export const FILE_SIGNAL_PREFIX = 'file.';
 

@@ -25,7 +25,12 @@ const PACKAGE_DIR = join(__dirname, '..');
  * `directory-reach.mjs`, so the file is excluded structurally and the exception has nothing left to
  * excuse. A declared exception that compensates for a scanner's blind spot hides the blind spot.
  */
-const DECLARED_UNWIRED: Record<string, string> = {};
+const DECLARED_UNWIRED: Record<string, string> = {
+  'native-hud/native-hud.ts':
+    'the entry of its own bundle, dist/native-hud.js (scripts/bundle-inject.mjs): the HUD of the ' +
+    'computer realm on macOS, loaded only by reticle-hud. It is not an export of the SDK, so a ' +
+    'page never pays for it on its first load, and no module imports it by design.',
+};
 
 describe('no undeclared orphan modules', () => {
   const { orphans, stale } = scanPackage(PACKAGE_DIR, DECLARED_UNWIRED);

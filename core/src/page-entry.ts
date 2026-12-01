@@ -143,6 +143,7 @@ export { ResponseBodyReason } from './wire/constants/response-body-reason.js';
 export { RETICLE_OVERLAY_SELECTOR } from './wire/constants/reticle-chrome.js';
 export {
   HealthReason,
+  HUMAN_DONE,
   HumanControlKind,
   MarkAnchorStrategy,
   SESSION_AUTO,

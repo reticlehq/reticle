@@ -411,6 +411,10 @@ export const SHELL_CSS = `
 [${CHAT_PANEL}] .reticle-status-btn:focus-visible{outline:2px solid var(--reticle-accent);outline-offset:2px;}
 [${CHAT_PANEL}] .reticle-status-btn:disabled{opacity:.35;cursor:not-allowed;}
 [${CHAT_PANEL}] .reticle-status-stop:hover:not(:disabled){color:var(--reticle-state);border-color:var(--reticle-state);}
+/* Done is a word, not an icon: the person's turn ends with one plain button in the brand colour. */
+[${CHAT_PANEL}] .reticle-status-done{width:auto;padding:0 var(--reticle-hud-space-3);font:600 var(--reticle-hud-size-sm)/1 inherit;
+  color:var(--reticle-hud-ground);background:var(--reticle-hud-brand);border-color:var(--reticle-hud-brand);}
+[${CHAT_PANEL}] .reticle-status-done[hidden]{display:none;}
 [${CHAT_PANEL}] .reticle-act-actions .reticle-pause-badge{display:none;position:static;transform:none;padding:2px 5px;font-size:8px;}
 [${CHAT_PANEL}] .reticle-act-strip[data-liveness="active"] .reticle-act{color:var(--reticle-fg);}
 [${HUD}] .reticle-pass{color:var(--reticle-ok);}[${HUD}] .reticle-fail{color:var(--reticle-bad);}
