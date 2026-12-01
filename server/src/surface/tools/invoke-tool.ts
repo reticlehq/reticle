@@ -14,6 +14,8 @@ import { ArtifactRootReason } from '@/memory/project/artifact-root.js';
 import { agentNudge, takePlatformMoment } from './platform-moment.js';
 import { RESULT_FIELD, trackVerdict } from './reticle-result.js';
 import { endsRun, noteToolResult, runReportField } from './run-report.js';
+import { closeOpenedBy } from './realm-open.js';
+import { isDesktopUrl } from './agent/session-realms.js';
 import { runLedger } from '@/judgement/runs/run-ledger.js';
 import { readAppNotes } from './agent/app-notes.js';
 import { forTheAgent } from './agent/for-the-agent.js';
@@ -48,7 +50,13 @@ import {
   noteVerdictProduced,
 } from '@/telemetry/onboarding-firsts.js';
 import { DiscoveryInvite, isPlainRecord as isPlainObject } from '@reticlehq/core';
-import { SESSION_ID_ARG, sessionIdFromArgs, spentRefFromArgs } from './tools-helpers.js';
+import {
+  SESSION_ID_ARG,
+  namedSessionId,
+  sessionIdFromArgs,
+  sessionUrlOf,
+  spentRefFromArgs,
+} from './tools-helpers.js';
 import {
   ACTION_TOOLS,
   CDP_TOOLS,
@@ -255,22 +263,6 @@ function pinnedArgs(
   return { ...args, [SESSION_ID_ARG]: session.id };
 }
 
-/** The id of the session that `args` names, resolved; undefined when it names none or is gone. */
-function namedSessionId<Ext>(
-  deps: ToolDeps<Ext>,
-  args: Record<string, unknown>,
-): string | undefined {
-  const named = sessionIdFromArgs(args);
-  if (named === undefined) {
-    return undefined;
-  }
-  try {
-    return deps.sessions.resolve(named).id;
-  } catch {
-    return undefined;
-  }
-}
-
 export async function runTool<Ext>(
   tool: ToolDef<Ext>,
   deps: ToolDeps<Ext>,
@@ -336,6 +328,12 @@ export async function runTool<Ext>(
       const notesAfter = root === undefined ? [] : readAppNotes(root);
       runLedger.memoryWritten(notesAfter.filter((note) => !notesBefore.includes(note)).length);
       runLedger.memoryRead(notesBefore);
+      // The task is done: the desktop apps this agent opened leave, with their pointer and HUD.
+      // They stayed on the screen after a yield, and closed only when the agent disconnected,
+      // which Claude Cowork never does. The next task opens them again.
+      if (ends) {
+        await closeOpenedBy(deps.attachId);
+      }
       if (!ends || null === answer || 'object' !== typeof answer) {
         return answer;
       }
@@ -739,6 +737,7 @@ async function dispatchTool<Ext>(
       ? nextStep({
           tool: tool.name,
           unmatched: unmatchedRootOf(deps, rawSessionId),
+          desktop: isDesktopUrl(sessionUrlOf(deps, rawSessionId)),
           verdict: 'verified' in raw,
           root: safeRoot(() => sessionRoot(deps, rawSessionId)),
           // A partial deps (tests, the demo) may carry no clock; the line is advice, never a reason to fail.

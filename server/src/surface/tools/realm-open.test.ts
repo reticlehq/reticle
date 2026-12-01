@@ -10,6 +10,9 @@ import {
   openRealm,
   type RealmIo,
 } from './realm-open.js';
+import { runTool } from './invoke-tool.js';
+import { ReticleTool } from '@reticlehq/core';
+import type { ToolDef } from './tool-kit.js';
 
 // An agent could not open the realm where the next proof lives: the computer realm started only
 // when the agent ran `reticle-computer` by hand, and nothing closed what it opened (#2557).
@@ -272,5 +275,41 @@ describe('open and close a realm', () => {
     idle.agentIdleMs = () => 5;
     expect(await closeIdleRealms(deps.sessions)).toEqual(['cu-notes-1']);
     expect(killed).toHaveLength(1);
+  });
+
+  // Asked for: the pointer and the overlay "should arrive and close when the task is done". Seen
+  // in a simulation of a new user: after the agent yielded (its turn was done), the HUD stayed on
+  // the screen, and it closed only 35 s after the agent disconnected. Claude Cowork never
+  // disconnects. The call that ends the agent's run (yield, end) is the sign that the task is done.
+  it("closes what the agent opened when the agent's run ends", async () => {
+    const killed: string[] = [];
+    const sessions: FakeSession[] = [{ id: 'cu-edit-1', url: 'app://TextEdit/' }];
+    const deps = {
+      ...fakeDeps('agent-y', sessions),
+      reticleRoot: '/tmp/reticle-realm-yield/.reticle',
+      now: () => 0,
+    } as unknown as ToolDeps;
+    await openRealm(
+      deps,
+      { realm: 'computer', app: 'Notes' },
+      io(fakeComputer(joined('cu-edit-1'), killed)),
+    );
+    const yieldTool: ToolDef = {
+      name: ReticleTool.YIELD,
+      description: '',
+      inputSchema: {},
+      handler: () => Promise.resolve({ yielded: true }),
+    };
+    await runTool(yieldTool, deps, { mode: 'waiting' });
+    expect(killed).toHaveLength(1);
+    // Opened again on the next task: a new realm, so the pointer comes back with the work.
+    expect(
+      await openRealm(
+        deps,
+        { realm: 'computer', app: 'Notes' },
+        io(fakeComputer(joined('cu-edit-2'), killed)),
+      ),
+    ).toMatchObject({ ok: true, sessionId: 'cu-edit-2' });
+    await closeOpenedBy('agent-y');
   });
 });

@@ -111,6 +111,32 @@ describe('what the agent is told to do next', () => {
     ).not.toBe(first);
   });
 
+  // Seen in a simulation of a new user: the agent's first `reticle_open_realm` for TextEdit was
+  // told that "init adds a dev-only SDK to package.json and edits the build config". A desktop app
+  // has no package.json, no build and no SDK: the line sent the agent to wire a web app.
+  it('says nothing about wiring a web app on a desktop app or a realm call', () => {
+    const r = root({ 'request.json': { at: NOW } });
+    const unmatched = { root: '/home/me/.reticle/unmatched/unnamed', contenders: [] };
+    const realm = nextStep({
+      tool: 'reticle_open_realm',
+      verdict: false,
+      root: r,
+      now: NOW,
+      unmatched,
+    });
+    const desktop = nextStep({
+      tool: 'reticle_look',
+      verdict: false,
+      root: r,
+      now: NOW,
+      unmatched,
+      desktop: true,
+    });
+    for (const line of [realm, desktop]) {
+      expect(line ?? '').not.toContain('init');
+    }
+  });
+
   /*
    * The warning was said once per daemon: a fresh agent session in the clone drove, proved `yes`
    * and saved a flow into ~/.reticle/unmatched with nothing said, because an earlier session had

@@ -1,4 +1,5 @@
 import { asRecord, asString } from '@reticlehq/core';
+import type { ToolDeps } from './tool-kit.js';
 /** Small pure helpers shared by the MCP tool handlers. */
 
 /**
@@ -73,4 +74,32 @@ export function sourceOf(
   const out: { file: string; line: number; column?: number } = { file, line };
   if ('number' === typeof record['column']) out.column = record['column'];
   return out;
+}
+
+/** The id of the session that `args` names, resolved; undefined when it names none or is gone. */
+export function namedSessionId<Ext>(
+  deps: ToolDeps<Ext>,
+  args: Record<string, unknown>,
+): string | undefined {
+  const named = sessionIdFromArgs(args);
+  if (named === undefined) {
+    return undefined;
+  }
+  try {
+    return deps.sessions.resolve(named).id;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The URL of the session a call names, or undefined. A lookup, never `resolve`: `resolve` counts as
+ * agent activity, and reading it for every answer would keep every desktop realm from going idle.
+ * A desktop session is always named, because its join answer says `needsSessionId`.
+ */
+export function sessionUrlOf(deps: ToolDeps, sessionId: string | undefined): string | undefined {
+  if (sessionId === undefined || 'function' !== typeof deps.sessions?.get) {
+    return undefined;
+  }
+  return deps.sessions.get(sessionId)?.url;
 }
