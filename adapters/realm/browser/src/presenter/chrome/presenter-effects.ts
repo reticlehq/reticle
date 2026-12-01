@@ -1,3 +1,4 @@
+import { ActionType } from '@reticlehq/core';
 import { nativeSetTimeout } from '@/timers/native/native-timers.js';
 
 /**
@@ -81,4 +82,20 @@ export function pointerHtml(): string {
     `stroke="url(#${EDGE_ID})" stroke-width="var(--reticle-pointer-edge-width)" stroke-linejoin="round"/>` +
     `</svg>`
   );
+}
+
+/** The click ripple, only for the actions a person would see as a click. */
+export function rippleIfClick(
+  root: HTMLElement | undefined,
+  action: string,
+  x: number,
+  y: number,
+): void {
+  if (
+    ActionType.CLICK === action ||
+    ActionType.DBLCLICK === action ||
+    ActionType.SUBMIT === action
+  ) {
+    spawnRipple(root, x, y);
+  }
 }

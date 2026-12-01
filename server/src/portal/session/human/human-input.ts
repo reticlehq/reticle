@@ -1,4 +1,4 @@
-import { HumanControlKind, type HumanControlData } from '@reticlehq/core';
+import { HumanControlKind, SecretAnswer, type HumanControlData } from '@reticlehq/core';
 import type { InboxAnswer } from './live-control.js';
 
 /** What a person's control puts in the agent's inbox: guidance text, plus the structure behind it. */
@@ -11,6 +11,9 @@ export interface InboxEntry {
 const TEXT = {
   ANSWERED: (askId: string, value: string) => `The person answered ${askId}: ${value}`,
   SKIPPED: (askId: string) => `The person skipped ${askId}. Go on without an answer.`,
+  FILLED: (askId: string) =>
+    `The person answered ${askId} privately and Reticle filled the field. You never see the value.`,
+  TYPED: (askId: string) => `The person typed the answer to ${askId} into the app themselves.`,
   TAKEOVER:
     'The person took over the app. Your actions wait until they hand back; do not drive through them.',
   HANDBACK: 'The person gave the controls back.',
@@ -40,6 +43,12 @@ export function inboxEntryFor(data: HumanControlData): InboxEntry | undefined {
     case HumanControlKind.ANSWER: {
       if (data.askId === undefined) {
         return undefined;
+      }
+      if (data.value === undefined && SecretAnswer.FILLED === data.text) {
+        return { text: TEXT.FILLED(data.askId), answer: { askId: data.askId } };
+      }
+      if (data.value === undefined && SecretAnswer.TYPED === data.text) {
+        return { text: TEXT.TYPED(data.askId), answer: { askId: data.askId } };
       }
       if (true === data.skipped) {
         return { text: TEXT.SKIPPED(data.askId), answer: { askId: data.askId, skipped: true } };

@@ -53,7 +53,7 @@ describe('the browser SDK knows only what it is allowed to know', () => {
     expect(reaches(BROWSER).size).toBeGreaterThan(5);
   });
 
-  it('has 24 directories, and each one was a decision', () => {
+  it('has 25 directories, and each one was a decision', () => {
     // the SDK. Twenty-one directories and one mutual pair, dom <-> registry, which is the best ratio in the repository.
     //
     // Recorded by EQUALITY, not as a floor. The check above only proves the scan read
@@ -74,7 +74,11 @@ describe('the browser SDK knows only what it is allowed to know', () => {
     // 23 -> 24 for `native-hud`, the HUD of the computer realm on macOS: the browser HUD mounted for
     // the screen and joined to the realm's messages. Its own directory because it is its own
     // bundle (`dist/native-hud.js`), which only the computer realm loads: a page never pays for it.
-    expect(directories(BROWSER).length).toBe(24);
+    //
+    // 24 -> 25 for `presenter/ask`, the agent's ask card and the pointer tip. Its own directory so
+    // `presenter.ts` (at the 1,000-line cap) only routes to it, and it needs nothing back from
+    // `presenter/`: it speaks the wire's own control shape, so the two never need each other.
+    expect(directories(BROWSER).length).toBe(25);
   });
 
   it('has no two directories sharing a basename', () => {
