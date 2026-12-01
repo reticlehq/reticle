@@ -1,0 +1,130 @@
+import { nativeClearTimeout, nativeSetTimeout } from '@/timers/native/native-timers.js';
+
+/**
+ * The pointer tip: one line next to the agent's pointer that says what happens now.
+ *
+ * Design system, PointerTip: the newest thing only, in the HUD colours in every theme, a status
+ * edge, and words a person can trust. It lives INSIDE the pointer element, so it moves with the
+ * pointer and needs no placement of its own. Reticle sees tool calls, not thought, so the idle line
+ * is "Agent working", never "Thinking"; and a step that answered is shown with the glyph of how it
+ * ended, never as "Done" before the effect was checked.
+ */
+export const TIP_ATTR = 'data-reticle-tip';
+
+/** How the tip is drawn: the edge colour and the glyph before the words. */
+export const TipTone = {
+  ACT: 'act',
+  OK: 'ok',
+  FAIL: 'fail',
+  WORK: 'work',
+} as const;
+export type TipTone = (typeof TipTone)[keyof typeof TipTone];
+
+/** How long each kind of line stays (design system Rules board). */
+export const TIP_TIMING = {
+  RESULT_MS: 1600,
+  FAIL_MS: 3000,
+  WORKING_AFTER_MS: 4000,
+  WORKING_FADE_MS: 90_000,
+} as const;
+
+const WORDS = { WORKING: 'Agent working' } as const;
+const GLYPH: Record<TipTone, string> = { act: '', ok: '✓', fail: '✗', work: '' };
+
+export const TIP_CSS = `
+[data-reticle-overlay] [${TIP_ATTR}]{position:absolute;left:22px;top:24px;display:none;align-items:center;gap:6px;max-width:340px;padding:6px 10px;border-radius:var(--reticle-hud-radius-md);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid var(--reticle-hud-border-strong);box-shadow:0 6px 18px rgba(0,0,0,.4);font:500 13px/18px 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone]{display:inline-flex}
+[data-reticle-overlay] [${TIP_ATTR}] span:last-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="act"]{border-color:var(--reticle-c-active,#3b82f6)}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="ok"] .reticle-tip-glyph{color:#35d495}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="fail"]{border-color:#ff6f5e}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="fail"] .reticle-tip-glyph{color:#ff6f5e}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="work"]{color:var(--reticle-hud-text-muted)}
+@media (prefers-reduced-motion:no-preference){[data-reticle-overlay] [${TIP_ATTR}]{transition:opacity .18s ease}}
+`;
+
+/** One tip per pointer. Every call replaces what it said: the newest thing only. */
+export class PointerTip {
+  #el: HTMLElement | undefined;
+  #glyph: HTMLElement | undefined;
+  #text: HTMLElement | undefined;
+  #timer: number | undefined;
+  #lastStep = '';
+
+  mount(pointer: HTMLElement | undefined): void {
+    if (pointer === undefined) {
+      return;
+    }
+    const el = document.createElement('div');
+    el.setAttribute(TIP_ATTR, '');
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    const glyph = document.createElement('span');
+    glyph.className = 'reticle-tip-glyph';
+    const text = document.createElement('span');
+    el.append(glyph, text);
+    pointer.append(el);
+    this.#el = el;
+    this.#glyph = glyph;
+    this.#text = text;
+  }
+
+  /** What the tip says now, or undefined when hidden. */
+  now(): { tone: TipTone; text: string } | undefined {
+    const tone = this.#el?.getAttribute('data-tone');
+    if (null === tone || tone === undefined) {
+      return undefined;
+    }
+    return { tone: tone as TipTone, text: this.#text?.textContent ?? '' };
+  }
+
+  /** An action starts: name it. */
+  act(text: string): void {
+    this.#lastStep = text;
+    this.#paint(TipTone.ACT, text);
+    this.#after(TIP_TIMING.WORKING_AFTER_MS, () => this.#working());
+  }
+
+  /** The action answered: its glyph for a moment, then "Agent working" while the agent thinks. */
+  result(ok: boolean): void {
+    if (TipTone.ACT !== this.now()?.tone) {
+      return; // an outcome with no step running (a verdict row, a note) is not this tip's to show
+    }
+    const tone = ok ? TipTone.OK : TipTone.FAIL;
+    this.#paint(tone, this.#lastStep);
+    this.#after(ok ? TIP_TIMING.RESULT_MS : TIP_TIMING.FAIL_MS, () => this.#working());
+  }
+
+  /** The run ended or the person took over: the tip leaves. */
+  clear(): void {
+    this.#cancel();
+    this.#el?.removeAttribute('data-tone');
+  }
+
+  #working(): void {
+    this.#paint(TipTone.WORK, WORDS.WORKING);
+    this.#after(TIP_TIMING.WORKING_FADE_MS, () => this.clear());
+  }
+
+  #paint(tone: TipTone, text: string): void {
+    if (this.#el === undefined || this.#glyph === undefined || this.#text === undefined) {
+      return;
+    }
+    this.#el.setAttribute('data-tone', tone);
+    this.#glyph.textContent = GLYPH[tone];
+    this.#glyph.hidden = 0 === GLYPH[tone].length;
+    this.#text.textContent = text;
+  }
+
+  #after(ms: number, then: () => void): void {
+    this.#cancel();
+    this.#timer = nativeSetTimeout(then, ms);
+  }
+
+  #cancel(): void {
+    if (this.#timer !== undefined) {
+      nativeClearTimeout(this.#timer);
+      this.#timer = undefined;
+    }
+  }
+}
