@@ -318,3 +318,4 @@ export class AskCard {
 
 /** The pointer tip lives beside the card; one import for the presenter. */
 export { PointerTip, TIP_CSS } from './pointer-tip.js';
+export { TakeoverCard } from './takeover-card.js';
