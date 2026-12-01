@@ -61,14 +61,18 @@ function namedSessionDeparted(sessions: SessionManager, requested: string | unde
  * which of two driven tabs to release is still a guess.
  */
 function resolveYieldTarget(sessions: SessionManager, requested: string | undefined): Session {
-  if (requested !== undefined) return sessions.resolve(requested);
+  if (requested !== undefined) {
+    return sessions.resolve(requested);
+  }
   try {
     return sessions.resolve();
   } catch (refusal) {
     // In scope only: a tab the project scope refuses to hand over is not this caller's to release.
     const driven = sessions.inScope().filter((s) => s.lastAct.cursor() !== undefined);
     const [only] = driven;
-    if (1 !== driven.length || only === undefined) throw refusal;
+    if (1 !== driven.length || only === undefined) {
+      throw refusal;
+    }
     only.markAgentActivity();
     return only;
   }
@@ -85,6 +89,52 @@ function resolveYieldTarget(sessions: SessionManager, requested: string | undefi
  * Naming a session that does not exist stays an error. That is a mistake about WHICH tab you are
  * talking to, and swallowing it would hide a real one.
  */
+/**
+ * What a yield read differently from what it was sent. Agents send `end`'s arguments to `yield`
+ * (they share one merged tool): a `claim`, and a `mode` such as "done". A yield goes through, and
+ * says so, rather than refusing the hand-back at the end of the agent's turn.
+ */
+/** `end`'s summary and claim, which agents also send to `yield`. One definition for both. */
+const SUMMARY_ARG = z.string().optional().describe('One sentence: what this session proved.');
+const CLAIM_ARG = z
+  .enum([VerdictStatus.PASS, VerdictStatus.FAIL, VerdictStatus.PARTIAL])
+  .optional()
+  .describe(
+    'What YOU claim this session showed. Compared with the graded checks, never used as them.',
+  );
+
+const YIELD_CLAIM_NOT_GRADED =
+  'a claim is graded only by reticle_session{action:"end"}; this yield did not grade it';
+function yieldModeNote(mode: string): string {
+  return `mode "${mode}" is not a mode of yield; it was read as "${PresenterTone.WAITING}"`;
+}
+
+/** The notes a yield adds to its answer for what it read differently. Undefined when there are none. */
+function yieldReadNotes(rawMode: string | undefined, claim: unknown): string | undefined {
+  const notes: string[] = [];
+  if (rawMode !== undefined && PresenterTone.ASK !== rawMode && PresenterTone.WAITING !== rawMode) {
+    notes.push(yieldModeNote(rawMode));
+  }
+  if (claim !== undefined) {
+    notes.push(YIELD_CLAIM_NOT_GRADED);
+  }
+  return 0 === notes.length ? undefined : notes.join('. ');
+}
+
+function withNote(first: string | undefined, second: string | undefined): string | undefined {
+  if (first === undefined) {
+    return second;
+  }
+  return second === undefined ? first : `${first} ${second}.`;
+}
+
+/** The panel line for a yield: the notice, and the agent's note or summary when it sent one. */
+function yieldPanelText(ask: boolean, note: string | undefined): string {
+  const notice = ask ? AGENT_ASK_NOTICE : AGENT_WAITING_NOTICE;
+  const said = note?.trim() ?? '';
+  return 0 < said.length ? `${notice}: ${said}` : notice;
+}
+
 function endingTurnWithNothingAttached(deps: { sessions: { count(): number } }, id?: string) {
   return id === undefined && 0 === deps.sessions.count();
 }
@@ -344,13 +394,8 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       'until the daemon restarts — for a stray window (a hidden desktop webview, a 404 page) that keeps coming back. ' +
       'Ending a tab you leased also releases that lease (`leaseReleased: true`).',
     inputSchema: {
-      summary: z.string().optional().describe('One sentence: what this session proved.'),
-      claim: z
-        .enum([VerdictStatus.PASS, VerdictStatus.FAIL, VerdictStatus.PARTIAL])
-        .optional()
-        .describe(
-          'What YOU claim this session showed. Compared with the graded checks, never used as them.',
-        ),
+      summary: SUMMARY_ARG,
+      claim: CLAIM_ARG,
       disconnect: z
         .boolean()
         .optional()
@@ -390,7 +435,9 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       const detach = true === args['disconnect'];
       const claim = claimOf(args['claim']);
       // Named, never auto-picked: detaching the wrong window cuts the agent off from the app.
-      if (detach && requested === undefined) throw new Error(DISCONNECT_NEEDS_SESSION_ID);
+      if (detach && requested === undefined) {
+        throw new Error(DISCONNECT_NEEDS_SESSION_ID);
+      }
       if (endingTurnWithNothingAttached(deps, requested)) {
         return Promise.resolve({ ended: true, note: YIELD_WITHOUT_SESSION_NOTE });
       }
@@ -428,7 +475,9 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
         const panel = [summary, gap[0]].filter((line): line is string => line !== undefined);
         // One PRESENTER push for the transition; the summary and the gap headline ride together.
         session.setState(SessionState.ENDED, 0 === panel.length ? undefined : panel.join('\n'));
-        if (detach) deps.sessions.park(session);
+        if (detach) {
+          deps.sessions.park(session);
+        }
         const answer = {
           ended: true,
           sessionId: session.id,
@@ -443,7 +492,9 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
         // next agent's every id-less call was refused as ambiguous. Released after the answer is
         // folded, because releasing closes the tab. Only this caller's own lease, never another's.
         const pool = deps.pool;
-        if (pool === undefined || !pool.heldBy(session.id, deps.attachId)) return answer;
+        if (pool === undefined || !pool.heldBy(session.id, deps.attachId)) {
+          return answer;
+        }
         await releaseLease(deps, pool, session.id);
         return { ...answer, leaseReleased: true };
       });
@@ -460,12 +511,13 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       'reopen it. Use reticle_session{action:"end"} instead only when the whole task is truly complete.',
     inputSchema: {
       mode: z
-        .enum([PresenterTone.WAITING, PresenterTone.ASK])
-        .describe('"waiting" = turn done, will resume; "ask" = blocked, need the human to answer.'),
-      note: z
         .string()
         .optional()
-        .describe('For mode:"ask", the question to show the human on the panel.'),
+        .describe('"waiting" (default) = turn done; "ask" = blocked on the human.'),
+      note: z.string().optional().describe('For mode:"ask": the question for the human.'),
+      // The same definitions as end's: the merged reticle_session tool then carries one of each.
+      summary: SUMMARY_ARG,
+      claim: CLAIM_ARG,
       ...sessionIdShape,
     },
     outputSchema: {
@@ -476,12 +528,14 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
     },
     handler: (deps, args) => {
       const requested = asString(args['sessionId']);
-      const ask = asString(args['mode']) === PresenterTone.ASK;
+      const rawMode = asString(args['mode']);
+      const ask = rawMode === PresenterTone.ASK;
+      const readNotes = yieldReadNotes(rawMode, args['claim']);
       if (endingTurnWithNothingAttached(deps, requested)) {
         return Promise.resolve({
           yielded: true,
           mode: ask ? PresenterTone.ASK : PresenterTone.WAITING,
-          note: YIELD_WITHOUT_SESSION_NOTE,
+          note: withNote(YIELD_WITHOUT_SESSION_NOTE, readNotes),
         });
       }
       // A NAMED session that has DEPARTED has nothing to hand back, and no other tab may be marked
@@ -497,20 +551,15 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
         });
       }
       const session = resolveYieldTarget(deps.sessions, requested);
-      const note = asString(args['note']);
+      const note = asString(args['note']) ?? asString(args['summary']);
       const tone = ask ? PresenterTone.ASK : PresenterTone.WAITING;
-      const text =
-        ask && note !== undefined && note.trim().length > 0
-          ? `${AGENT_ASK_NOTICE}: ${note.trim()}`
-          : ask
-            ? AGENT_ASK_NOTICE
-            : AGENT_WAITING_NOTICE;
       // autoEnd = revivable end: the panel reflects the handoff now, the agent's next call revives it.
-      session.autoEnd(text, tone);
+      session.autoEnd(yieldPanelText(ask, note), tone);
       return Promise.resolve({
         yielded: true,
         mode: ask ? PresenterTone.ASK : PresenterTone.WAITING,
         sessionId: session.id,
+        ...(readNotes === undefined ? {} : { note: readNotes }),
       });
     },
   },
@@ -552,7 +601,9 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
     handler: (deps, args) => {
       const session = deps.sessions.resolve(asString(args['sessionId']));
       const messages = session.drainInbox();
-      if (messages.length > 0) return Promise.resolve({ messages });
+      if (messages.length > 0) {
+        return Promise.resolve({ messages });
+      }
       // Nothing NEW is not the same as nothing said. The inbox has two consumers — this poll and the
       // control envelope spliced onto every tool result — and delivery is destructive, so a message
       // handed over inline moments ago left this call reporting an empty queue with a note that read
@@ -651,8 +702,12 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
         marks,
         pendingCount: session.pendingMarkCount(),
       };
-      if (resolved !== undefined) out.resolved = resolved;
-      if (resolvedNote !== undefined) out.resolvedNote = resolvedNote;
+      if (resolved !== undefined) {
+        out.resolved = resolved;
+      }
+      if (resolvedNote !== undefined) {
+        out.resolvedNote = resolvedNote;
+      }
       return Promise.resolve(out);
     },
   },
@@ -669,11 +724,16 @@ function buildFixHint(m: {
   label?: string;
   source?: { file: string; line: number };
 }): string {
-  const where =
-    m.source !== undefined
-      ? `Open ${m.source.file}:${String(m.source.line)}`
-      : m.label !== undefined
-        ? `Find the "${m.label}" element`
-        : 'Find the flagged element';
-  return `${where} and fix: ${m.note}. Then call reticle_session { action: "review", resolve: "${m.id}" }.`;
+  return `${fixWhere(m)} and fix: ${m.note}. Then call reticle_session { action: "review", resolve: "${m.id}" }.`;
+}
+
+/** Where the fix is: the stamped file:line, else the element's label, else the mark itself. */
+function fixWhere(m: { label?: string; source?: { file: string; line: number } }): string {
+  if (m.source !== undefined) {
+    return `Open ${m.source.file}:${String(m.source.line)}`;
+  }
+  if (m.label !== undefined) {
+    return `Find the "${m.label}" element`;
+  }
+  return 'Find the flagged element';
 }

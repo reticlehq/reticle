@@ -143,19 +143,20 @@ describe('a key that belongs to another action of the same tool', () => {
   });
 
   /*
-   * An agent sent `session { action: "yield", claim, summary }`. The refusal named "end" but not what
-   * to do, and "end" ends the session for good, which a yield does not.
+   * The refusal once named the other action but not what to do. For `session { action: "yield" }`
+   * that action was "end", which ends the session for good. A yield now takes `claim` and `summary`
+   * (yield-takes-a-summary.test.ts), so this test uses a key that is still refused.
    */
   it('says how to go on: call the action that takes the keys, or call again without them', async () => {
     const said = await refusal(
-      tool(TOOLS, ReticleTool.SESSION).handler(deps, {
-        action: 'yield',
-        claim: 'pass',
-        summary: 'done',
+      tool(TOOLS, ReticleTool.VERIFY).handler(deps, {
+        action: 'change',
+        files: ['src/a.tsx'],
+        names: ['one-flow'],
       }),
     );
-    expect(said).toContain('Call reticle_session { action: "end" } to use them');
-    expect(said).toContain('or call action "yield" again without them');
+    expect(said).toContain('Call reticle_verify { action: "flows" } to use them');
+    expect(said).toContain('or call action "change" again without them');
   });
 
   it('is refused on look { action: "page" }', async () => {

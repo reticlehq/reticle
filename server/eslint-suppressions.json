@@ -2401,14 +2401,6 @@
       "count": 2
     }
   },
-  "src/portal/session/live-control-tools.ts": {
-    "curly": {
-      "count": 8
-    },
-    "no-nested-ternary": {
-      "count": 2
-    }
-  },
   "src/portal/session/no-session-auto-attach.test.ts": {
     "curly": {
       "count": 2
