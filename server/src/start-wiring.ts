@@ -14,6 +14,8 @@ import {
   bridgeWsUrl,
   EventType,
   HUD_ELSEWHERE_ARG,
+  HumanControlDataSchema,
+  HumanControlKind,
   ReticleCommand,
   ReticleDir,
   ReticleEnv,
@@ -312,6 +314,10 @@ export const loadHarnessConfig = async (root: string) =>
  * so it is the one that stays: while a desktop realm is joined, every page stands down (its HUD,
  * pointer and glow go), and when the last desktop realm leaves, the pages show theirs again.
  *
+ * This is for every page on the machine, also the page of another project or agent: the desktop
+ * HUD is the one log of the machine while computer use is live. So no page loses its controls,
+ * Pause, Resume and End on the desktop HUD act on every page that stood down.
+ *
  * A page is told with `session_config { elsewhere }`. A page on an older SDK ignores the field and
  * keeps its HUD, which is the old behaviour, not a failure.
  */
@@ -327,7 +333,14 @@ function isDesktop(session: { url: string }): boolean {
   }
 }
 
-type Owned = Pick<Session, 'id' | 'url' | 'command'>;
+type Owned = Pick<Session, 'id' | 'url' | 'command' | 'onEvent' | 'applyHumanControl'>;
+
+/** The controls of the desktop HUD that act on the pages it stands for. */
+const RELAYED_CONTROLS: ReadonlySet<string> = new Set([
+  HumanControlKind.PAUSE,
+  HumanControlKind.RESUME,
+  HumanControlKind.END,
+]);
 
 export function attachHudOwner(
   bridge: Pick<Bridge, 'attachSessionCreate' | 'attachSessionEnd'> & {
@@ -358,7 +371,29 @@ export function attachHudOwner(
         .catch(() => undefined);
     }
   };
-  bridge.attachSessionCreate((session) => settle(session));
+  // The pages stood down, so the desktop HUD's Pause, Resume and End are the only ones the person
+  // has for them: each is given to every page that stood down. "Done" is an answer to the agent
+  // on the desktop, and it stays there.
+  const relay = (event: { type: string; data: unknown }): void => {
+    const control = HumanControlDataSchema.safeParse(event.data);
+    if (EventType.HUMAN_CONTROL !== event.type || !control.success) {
+      return;
+    }
+    if (!RELAYED_CONTROLS.has(control.data.kind)) {
+      return;
+    }
+    for (const page of bridge.sessions.all()) {
+      if (true === told.get(page.id)) {
+        page.applyHumanControl(control.data);
+      }
+    }
+  };
+  bridge.attachSessionCreate((session) => {
+    if (isDesktop(session)) {
+      session.onEvent(relay);
+    }
+    settle(session);
+  });
   bridge.attachSessionEnd((session) => {
     told.delete(session.id);
     settle();
