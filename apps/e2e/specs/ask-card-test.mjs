@@ -1,0 +1,85 @@
+import { TEST_BRIDGE_PORT } from '../gate-harness.mjs';
+import { chromium } from 'playwright';
+import { start, TOOLS, BaselineStore, RecordingStore } from '@reticlehq/server';
+import { waitForSession } from '../wait-for-session.mjs';
+
+/**
+ * The ask loop, in a real browser: an agent asks, the person answers on the card next to its
+ * pointer, and the answer reaches the agent with the id it asked under. Then a secret: the page
+ * fills the field and the agent learns only that it was filled. Then the pointer tip names a step.
+ *
+ * jsdom proves the card's logic; only a real page proves the three halves meet: the yield pushes
+ * `ask`, the HUD draws it over a running app, and the click comes back as `control.answers`.
+ */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const deps = { sessions: null, baselines: new BaselineStore(), recordings: new RecordingStore() };
+const T = (n, a = {}) => TOOLS.find((t) => t.name === n).handler(deps, { sessionId: 'next-smoke', ...a });
+let pass = 0;
+let fail = 0;
+const chk = (l, o, d = '') => {
+  console.log(`   ${o ? '✅' : '❌'} ${l}${d ? '  — ' + d : ''}`);
+  o ? pass++ : fail++;
+};
+
+const server = await start({ port: TEST_BRIDGE_PORT, mcp: false });
+deps.sessions = server.bridge.sessions;
+const b = await chromium.launch({ headless: true });
+const p = await b.newPage();
+await p.goto('http://localhost:3100/');
+await waitForSession(() => server.bridge.sessions.list(), 'next-smoke');
+const skip = p.locator('[data-reticle-tour-target="skip"]');
+if (await skip.count()) {
+  await skip.click();
+  await sleep(200);
+}
+
+console.log('\n=== ask card: the agent asks, the person answers on the page (real browser) ===');
+
+// 1. A choice.
+const asked = await T('reticle_session', {
+  action: 'yield',
+  ask: { kind: 'choice', question: 'Which plan should the test account use?', options: ['Monthly', 'Yearly'] },
+});
+chk('yield with an ask returns an askId', typeof asked.askId === 'string' && asked.askId.startsWith('ask-'), JSON.stringify(asked).slice(0, 90));
+const card = p.locator(`[data-reticle-ask="${asked.askId}"]`);
+await card.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+chk('the card shows on the page with the question', (await card.count()) === 1 && /Which plan/.test((await card.textContent()) ?? ''));
+const box = await card.boundingBox();
+const vw = p.viewportSize();
+chk('the card sits inside the window', box !== null && box.x >= 0 && box.y >= 0 && box.x + box.width <= vw.width && box.y + box.height <= vw.height, JSON.stringify(box));
+await card.locator('button', { hasText: 'Yearly' }).click();
+await sleep(400);
+chk('answering closes the card', (await card.count()) === 0);
+const inbox = await T('reticle_session', { action: 'messages' });
+const answer = (inbox.messages ?? []).find((m) => m.answer?.askId === asked.askId);
+chk('the agent gets the answer under its askId', JSON.stringify(answer?.answer?.value) === '["Yearly"]', JSON.stringify(answer ?? inbox).slice(0, 120));
+
+// 2. A secret, filled by the page itself.
+const field = (await T('reticle_query', { by: 'testid', value: 'edit-field' })).elements[0].ref;
+const secret = await T('reticle_session', { action: 'yield', ask: { kind: 'secret', question: 'Type the 2FA code', target: field } });
+const secretCard = p.locator(`[data-reticle-ask="${secret.askId}"]`);
+await secretCard.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+await secretCard.locator('input[type="password"]').fill('482913');
+await secretCard.locator('button', { hasText: 'Fill' }).click();
+await sleep(400);
+chk('the page field now holds the code', (await p.locator('[data-testid="edit-field"]').inputValue()) === '482913');
+const inbox2 = await T('reticle_session', { action: 'messages' });
+const said = JSON.stringify(inbox2);
+chk('the agent is told it was filled', /filled the field/.test(said), said.slice(0, 120));
+chk('and never sees the code', !said.includes('482913'));
+
+// 3. The pointer tip names a step.
+const ping = (await T('reticle_query', { by: 'testid', value: 'ping-button' })).elements[0].ref;
+const acting = T('reticle_act', { ref: ping, action: 'click' });
+await sleep(250);
+const tip = await p.evaluate(() => {
+  const el = document.querySelector('[data-reticle-tip]');
+  return el ? { tone: el.getAttribute('data-tone'), text: el.textContent } : null;
+});
+await acting;
+chk('the pointer tip names the step while it runs', tip !== null && tip.tone !== null && /ping/i.test(tip.text ?? ''), JSON.stringify(tip));
+
+console.log(`\n${fail === 0 ? '✅ ASK CARD VERIFIED' : '❌ FAILED'} (${pass} passed, ${fail} failed)`);
+await b.close();
+await server.close();
+process.exit(fail === 0 ? 0 : 1);
