@@ -52,6 +52,28 @@ describe('PointerTip: one line next to the pointer, the newest thing only', () =
     expect(t.now()).toBeUndefined();
   });
 
+  it("shows the agent's reason under the step it was given for", () => {
+    const t = tip();
+    t.heard('why', 'Your request ends at payment');
+    t.act('Clicking "Pay"');
+    expect(pointer.textContent).toContain('Your request ends at payment');
+  });
+
+  it('does not carry a reason over to the next step', () => {
+    const t = tip();
+    t.heard('why', 'first reason');
+    t.act('step one');
+    t.act('step two');
+    expect(pointer.textContent).not.toContain('first reason');
+  });
+
+  it('ignores a plain note: only a why is a reason', () => {
+    const t = tip();
+    t.heard('info', 'just a note');
+    t.act('Clicking "Save"');
+    expect(pointer.textContent).not.toContain('just a note');
+  });
+
   it('tells assistive technology once, politely', () => {
     tip();
     expect(pointer.querySelector(`[${TIP_ATTR}]`)?.getAttribute('aria-live')).toBe('polite');
