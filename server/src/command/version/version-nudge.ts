@@ -35,15 +35,25 @@ export function noteVersionSkew(pair: SkewPair, action: string): void {
 }
 
 /**
+ * What the handshake says about this connection's skew. Short on purpose: the instructions already
+ * fill most of what a client shows (Claude Code shows about 4,096 characters), so the full text,
+ * with both versions and the fix, rides on the first tool result as before.
+ */
+export const SKEW_AT_CONNECT =
+  "Version skew: this agent's Reticle MCP server and the Reticle daemon are different builds. " +
+  'Your first tool result names both versions and the fix.';
+
+/**
  * A daemon skew bound to the one MCP connection whose server announced it, told once (#1136).
  *
  * The page pair stays in the daemon-wide queue: it is a fact about a tab, true for whoever asks.
  * This pair is a fact about the CALLER, and telling it to a different caller is advice to restart
  * a server that is fine, or to run `reticle stop` and cut every agent on the daemon.
  */
-export function connectionSkew(action: string): { take(): string | undefined } {
+export function connectionSkew(action: string): { take(): string | undefined; said: string } {
   let pendingAction: string | undefined = action;
   return {
+    said: SKEW_AT_CONNECT,
     take: () => {
       const taken = pendingAction;
       pendingAction = undefined;

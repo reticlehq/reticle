@@ -83,7 +83,8 @@ export interface ToolDeps<Ext = unknown> {
    * a daemon-wide queue handed one agent's "restart your MCP server" to whichever agent called next,
    * whose server matched (#1136). Absent ⇒ this connection's server matched, or it did not announce.
    */
-  peerSkew?: { take(): string | undefined };
+  /** This connection's skew: `said` (short) at the handshake, `take` (full) once on a tool result. */
+  peerSkew?: { take(): string | undefined; said?: string };
   /**
    * Who is asking: one id per MCP attach. A browser lease is handed back only to the attach that took
    * it, so two agents on one origin never share a tab (#1226). Absent ⇒ every acquire gets its own.

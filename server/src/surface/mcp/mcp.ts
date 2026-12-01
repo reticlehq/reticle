@@ -751,14 +751,18 @@ export function createMcpServer(
   // different products from inside an agent's context, so outcomes are only comparable when the
   // session says which one it saw.
   getSessionMetrics().recordSurface(profile);
+  const briefing = buildServerInstructions({
+    ...('boolean' === typeof previouslyConnected ? { previouslyConnected } : previouslyConnected),
+    // The surface this server is about to serve. Without it the briefing describes the tools this
+    // package SHIPS rather than the ones this daemon advertises, and on any trimmed surface that
+    // is a briefing for a different product — measured cost: an agent that stopped driving.
+    advertised: advertisedTools(profile, tools).map((tool) => tool.name),
+  });
+  // This connection's skew goes first, at the handshake: an agent that reads the instructions and
+  // calls no tool is still told. The daemon builds this text, so an old proxy carries it as it is.
+  const said = deps.peerSkew?.said;
   const server = new McpServer(SERVER_INFO, {
-    instructions: buildServerInstructions({
-      ...('boolean' === typeof previouslyConnected ? { previouslyConnected } : previouslyConnected),
-      // The surface this server is about to serve. Without it the briefing describes the tools this
-      // package SHIPS rather than the ones this daemon advertises, and on any trimmed surface that
-      // is a briefing for a different product — measured cost: an agent that stopped driving.
-      advertised: advertisedTools(profile, tools).map((tool) => tool.name),
-    }),
+    instructions: said === undefined ? briefing : `${said}\n\n${briefing}`,
   });
   /**
    * Record WHICH agent attached, at the handshake, for every session.
