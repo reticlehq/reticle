@@ -137,15 +137,12 @@ const DEFAULT_SETTINGS: PresenterSettings = {
   blockPageInteractions: true,
   showTally: false,
   showTimestamps: true,
-  // ON by default: the chat IS the HUD's content, and shipping it off meant the default experience
-  // was a bare toolbar until somebody found the toggle. `expand()` has always opened the chat for
-  // the same reason; this is the other half — the agent's first action, with no click at all.
-  //
-  // Not at session start: a bridge that answered has nothing to show yet, and the open panel then
-  // covered the app on a fresh install. A user who prefers the bare toolbar turns this off and it
-  // stays off: a stored `false` is honoured over the default, which is pinned in
-  // presenter-chat-default.test.ts so the product cannot change somebody's answer behind their back.
-  autoOpenChat: true,
+  // OFF by default since 4.0. Off used to mean a bare toolbar; now the pointer tip names every step
+  // beside the agent's pointer and an ask arrives as a card there, so the panel no longer has to
+  // cover the app for the person to follow the run (design system: the panel opens only from the
+  // logo). A user who wants it to open turns this on and it stays on: a stored value is honoured
+  // over the default, pinned in presenter-chat-default.test.ts.
+  autoOpenChat: false,
   reduceMotion: false,
 };
 
