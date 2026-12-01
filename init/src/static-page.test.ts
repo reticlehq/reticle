@@ -111,7 +111,10 @@ describe('init on a page with no package.json', () => {
     // Several pages and no index.html: which one is the app is not ours to pick.
     const io = memoryIo({ 'about.html': PAGE, 'contact.html': PAGE });
     const result = runInit(OPTS, io);
-    expect(result.ok).toBe(false);
+    // The config and the token module are written, and the snippet is the one step left to a
+    // person: a success with one manual step, not a failure (see non-js-init.test.ts).
+    expect(result.ok).toBe(true);
+    expect(result.manual).toBe(1);
     expect(io.lines.join('\n')).toContain('reticle.connect(');
     expect(Object.keys(io.written).some((p) => p.endsWith('.html'))).toBe(false);
   });

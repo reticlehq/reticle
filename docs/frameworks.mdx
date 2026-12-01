@@ -256,7 +256,7 @@ A directory with an `index.html` and no `package.json` is wired by `init` itself
 <script type="module">
   Promise.all([
     import('https://cdn.jsdelivr.net/npm/@reticlehq/browser@<version>/+esm'),
-    import('./reticle.local.js').catch(() => ({})),
+    import('./reticle.local.js').catch(() => import('/reticle.local.js')).catch(() => ({})),
   ]).then(([{ reticle }, local]) =>
     reticle.connect({ projectId: '<your-project-id>', token: local.token }),
   );

@@ -103,10 +103,15 @@ function namedDirectory(io: InitIo): string | undefined {
  * print the snippet and exit 1 with `no_package_json`, which read to the funnel — and to the person —
  * as the setup failing on exactly the path that works.
  */
+/** The folder an ASP.NET app serves its static files from. Nothing outside it is served. */
+const ASPNET_STATIC_ROOT = 'wwwroot';
+
 /** Write the gitignored token module and its ignore line, only where they change. */
 function writeTokenModule(io: InitIo): void {
+  // Into the folder the server serves, so the page can import it: an ASP.NET app serves `wwwroot`.
+  const servedFrom = io.listDirs('.').includes(ASPNET_STATIC_ROOT) ? ASPNET_STATIC_ROOT : undefined;
   for (const [path, content] of Object.entries(
-    staticTokenFiles(io.host.pairingToken(), (p) => io.readFile(p)),
+    staticTokenFiles(io.host.pairingToken(), (p) => io.readFile(p), servedFrom),
   )) {
     io.writeFile(path, content);
   }
@@ -263,10 +268,18 @@ export function initWithoutPackageJson(options: InitOptions, io: InitIo): InitRe
     writeTokenModule(io);
     io.print(TOKEN_MODULE_WRITTEN);
   }
-  // The onboarding funnel had NO instrumentation, so a setup that died here was indistinguishable
-  // from someone who never ran the command — the two failure modes with the most different fixes.
-  if (!options.dryRun) {
-    io.host.reportOutcome({ ok: false, reason: InitFailure.NO_PACKAGE_JSON });
+  // A success, with the snippet as the one step left to a person. This answered `ok: false` (exit 1)
+  // and reported `no_package_json`, after it had written the config and printed the snippet, so an
+  // agent on an ASP.NET app read "init stops" on the path that works. The static page above had the
+  // same answer once. The wrong-directory case, which writes nothing, still fails above.
+  const outcome = { ok: true, stack: Framework.HTML };
+  if (!options.dryRun && true !== options.deferOutcome) {
+    io.host.reportOutcome(outcome);
   }
-  return { ok: false, applied: 0, manual: 0 };
+  return {
+    ok: true,
+    applied: 0,
+    manual: 1,
+    ...(true === options.deferOutcome && !options.dryRun ? { outcome } : {}),
+  };
 }

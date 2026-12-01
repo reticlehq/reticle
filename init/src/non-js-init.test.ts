@@ -1,0 +1,56 @@
+/**
+ * Agent feedback: "reticle init stops on a project with no package.json, although the plain HTML
+ * path needs no package.json." The project was an ASP.NET Core MVC app. `init` wrote
+ * `.reticle.json`, printed the script-tag snippet and wrote the token module, and then answered
+ * `ok: false` (exit 1) and reported `no_package_json` to the funnel: a failure on the path that
+ * works. The static-page path had the same answer once, and it was fixed the same way.
+ */
+import { describe, expect, it } from 'vitest';
+import { runInit, type InitOptions } from './run.js';
+import { memoryIo } from './memory-io.test-helpers.js';
+import { STATIC_TOKEN_MODULE } from './patch/static-page.js';
+
+const OPTS: InitOptions = {
+  cwd: '/app',
+  port: undefined,
+  mcp: false,
+  install: false,
+  dryRun: false,
+};
+
+describe('init on a project that is not JavaScript', () => {
+  it('succeeds, with the snippet as the one manual step, and reports a success', () => {
+    // Any ecosystem `init` recognises reaches the same tail; Python is the one every build knows.
+    const io = memoryIo({ 'requirements.txt': 'flask\n', 'app.py': '' });
+    const outcomes: unknown[] = [];
+    io.host = { ...io.host, reportOutcome: (o: unknown) => outcomes.push(o) };
+    const result = runInit(OPTS, io);
+    expect(result.ok).toBe(true);
+    expect(result.manual).toBe(1);
+    expect(io.written['.reticle.json']).toBeDefined();
+    expect(io.written[STATIC_TOKEN_MODULE]).toBeDefined();
+    expect(outcomes).toEqual([expect.objectContaining({ ok: true })]);
+  });
+
+  it('still fails in a folder that is not a project at all', () => {
+    const io = memoryIo({ 'README.md': '# notes' });
+    expect(runInit(OPTS, io).ok).toBe(false);
+  });
+
+  // The snippet imports the token module beside the page. ASP.NET serves only `wwwroot/`, and a
+  // page on a nested route (`/Orders/Index`) asked for `/Orders/reticle.local.js`. Either way the
+  // page connected with no token, and the daemon refused it.
+  it('writes the token module into wwwroot when the app serves its files from there', () => {
+    const io = memoryIo({ 'requirements.txt': 'flask\n', 'wwwroot/css/site.css': '' });
+    runInit(OPTS, io);
+    expect(io.written[`wwwroot/${STATIC_TOKEN_MODULE}`]).toBeDefined();
+    expect(io.written[STATIC_TOKEN_MODULE]).toBeUndefined();
+    expect(io.written['.gitignore']).toContain(`wwwroot/${STATIC_TOKEN_MODULE}`);
+  });
+
+  it('prints a snippet that also finds the token module at the site root', () => {
+    const io = memoryIo({ 'requirements.txt': 'flask\n' });
+    runInit(OPTS, io);
+    expect(io.lines.join('\n')).toContain(`import('/${STATIC_TOKEN_MODULE}')`);
+  });
+});
