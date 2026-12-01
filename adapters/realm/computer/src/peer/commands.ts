@@ -692,7 +692,8 @@ export class PeerCommands {
     }
     if (outcome.refused !== undefined || !outcome.delivered) {
       throw new Error(
-        `${target.node.role} "${target.node.name}" did not take the action: ${outcome.refused ?? 'the operating system refused it'}.`,
+        // The driver's own words first: a driver that is not a desktop (a terminal) says why.
+        `${target.node.role} "${target.node.name}" did not take the action: ${outcome.detail ?? outcome.refused ?? 'the operating system refused it'}.`,
       );
     }
     const restless = new Set([

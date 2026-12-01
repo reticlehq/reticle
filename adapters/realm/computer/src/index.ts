@@ -17,6 +17,9 @@ export { CU_SURFACE, CuChannel, CuSummary } from './channels.js';
 export { ActKind, ActRefusal, Delivery } from './driver.js';
 export type { ActOutcome, ActRequest, SettingChange, UiDriver, UiRead } from './driver.js';
 export { MacDriver, servingHelper } from './mac/mac-driver.js';
+export { TERMINAL_LINES_SHOWN, TerminalDriver, TerminalName } from './terminal/terminal-driver.js';
+export type { ProcessEvents, ProcessPort, StartProcess } from './terminal/terminal-driver.js';
+export { nodeProcess, terminalCommandOf, terminalJoined } from './terminal/serve.js';
 export { PIXELS_CHANGED_SIGNAL } from './driver.js';
 export {
   helperLaunch,
