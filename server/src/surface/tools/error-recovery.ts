@@ -40,6 +40,11 @@ import {
   chromiumInstallCommand,
   bundledPlaywrightVersion,
 } from '@/command/cli/doctor/browser/chromium-hint.js';
+import {
+  NAV_CERT_REFUSED,
+  NAV_FAILED_QUESTION,
+  NAV_TIMEOUT_LEAD,
+} from './lease-seed.js';
 
 /** Marks where an over-long message had its middle removed. Named so tests assert it by value. */
 const ELISION = '… [elided] …';
@@ -616,6 +621,15 @@ const RULES: readonly RecoveryRule[] = [
   // for you" — the exact fix — and then told the reader it might be a Reticle defect worth a
   // root-cause report. Matching bare SCREAMING_SNAKE was considered and rejected: `ERR_MODULE_NOT_
   // FOUND` in a crash is precisely the report worth keeping.
+  {
+    match: new RegExp(
+      [NAV_FAILED_QUESTION, NAV_TIMEOUT_LEAD, NAV_CERT_REFUSED]
+        .map((p) => literally(p).source)
+        .join('|'),
+      'i',
+    ),
+    hint: RECOVERY.NO_SESSION,
+  },
   { match: /\bset\s+[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/, hint: RECOVERY.BAD_ARGUMENTS },
 ];
 

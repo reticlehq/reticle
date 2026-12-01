@@ -1027,3 +1027,20 @@ describe('a page whose SDK predates insertText (issue 2399)', () => {
     expect(recoveryFor(message)).toBe(RECOVERY.UNSUPPORTED_SURFACE);
   });
 });
+
+describe('lease navigation failures are not Reticle defects (#1678)', () => {
+  it.each([
+    ['connection refused', 'could not open http://localhost:3999/ — is the app running there?'],
+    ['navigation timeout', 'could not open http://localhost:3999/ — the page did not finish loading within 30 s.'],
+    [
+      'certificate refused',
+      'could not open https://localhost:3999/ — the browser refused its TLS certificate, which a self-signed or mkcert dev certificate gets. If it is your dev server, acquire again with ignoreHTTPSErrors: true to accept it for this lease',
+    ],
+  ])('recognizes %s and classifies it without asking for a defect report', (_label, message) => {
+    expect(recoveryFor(message)).toBe(RECOVERY.NO_SESSION);
+    expect(refusalReasonFor(message)).not.toBe(RefusalReason.OTHER);
+    const payload = buildErrorPayload(message);
+    expect(payload.recovery).toBe(RECOVERY.NO_SESSION);
+    expect(payload.feedback).toBeUndefined();
+  });
+});
