@@ -3,6 +3,7 @@ import {
   BLUR_ATTR,
   ScreenRedaction,
   RedactionLayer,
+  screenRedact,
   shownPrivateKind,
 } from './screen-redaction.js';
 
@@ -69,7 +70,7 @@ describe('ScreenRedaction: every private thing on the page is blurred before a f
     const counts = active.start(document);
     expect(blurred()).toEqual(['card', 'email', 'iban', 'otp', 'phone', 'pw', 'rule']);
     expect(counts).toEqual({
-      [RedactionLayer.SECRETS]: 2,
+      [RedactionLayer.FIELDS]: 2,
       [RedactionLayer.SHOWN]: 4,
       [RedactionLayer.RULES]: 1,
     });
@@ -121,5 +122,40 @@ describe('ScreenRedaction: every private thing on the page is blurred before a f
     expect(sheet).toContain('blur(');
     active.stop();
     expect(document.querySelectorAll('style')).toHaveLength(0);
+  });
+});
+
+describe('screenRedact: the screen_redact command', () => {
+  it('turns the blur on with rules, answers the counts, and turns it off', () => {
+    page();
+    expect(screenRedact({ on: true, rules: ['.patient-name'] })).toEqual({
+      fields: 2,
+      shown: 4,
+      rules: 1,
+    });
+    expect(blurred()).toContain('rule');
+    expect(screenRedact({ on: false })).toEqual({ fields: 2, shown: 4, rules: 1 });
+    expect(blurred()).toEqual([]);
+  });
+
+  it('a second on replaces the first, so rules never pile up', () => {
+    page();
+    screenRedact({ on: true, rules: ['.patient-name'] });
+    expect(screenRedact({ on: true })).toMatchObject({ rules: 0 });
+    expect(blurred()).not.toContain('rule');
+    screenRedact({ on: false });
+  });
+
+  it('drops a selector the page cannot parse, and keeps the rest', () => {
+    page();
+    expect(screenRedact({ on: true, rules: ['td[', '.patient-name'] })).toMatchObject({ rules: 1 });
+    screenRedact({ on: false });
+  });
+
+  it('ignores a rule that is not text, and an off with nothing on', () => {
+    page();
+    expect(screenRedact({ on: true, rules: [42, '.patient-name'] })).toMatchObject({ rules: 1 });
+    screenRedact({ on: false });
+    expect(screenRedact({ on: false })).toEqual({ fields: 0, shown: 0, rules: 0 });
   });
 });

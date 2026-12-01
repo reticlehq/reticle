@@ -21,7 +21,8 @@ const STYLE_ATTR = 'data-reticle-blur-style';
 const BLUR_CSS = `[${BLUR_ATTR}]{filter:blur(10px) !important}`;
 
 export const RedactionLayer = {
-  SECRETS: 'secrets',
+  /** Secrets typed into fields. Not named "secrets": the transport scrubs a key that says secret. */
+  FIELDS: 'fields',
   SHOWN: 'shown',
   RULES: 'rules',
 } as const;
@@ -140,7 +141,7 @@ export class ScreenRedaction {
 
   /** How many elements each layer blurs now. */
   counts(): RedactionCounts {
-    const counts: RedactionCounts = { secrets: 0, shown: 0, rules: 0 };
+    const counts: RedactionCounts = { fields: 0, shown: 0, rules: 0 };
     for (const layer of this.#marked.values()) {
       counts[layer] += 1;
     }
@@ -184,7 +185,7 @@ export class ScreenRedaction {
     }
     for (const el of [root, ...root.querySelectorAll('input, textarea, select')]) {
       if (isSensitiveField(el)) {
-        this.#mark(el, RedactionLayer.SECRETS);
+        this.#mark(el, RedactionLayer.FIELDS);
       }
     }
     for (const rule of this.#rules) {
@@ -211,4 +212,36 @@ export class ScreenRedaction {
       this.#mark(parent, RedactionLayer.SHOWN);
     }
   }
+}
+
+function validSelector(rule: unknown): rule is string {
+  if ('string' !== typeof rule) {
+    return false;
+  }
+  try {
+    document.createDocumentFragment().querySelector(rule);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The page's one redaction while a run records. */
+let current: ScreenRedaction | undefined;
+
+/**
+ * The `screen_redact` command: `{ on: true, rules? }` starts the blur (replacing one already on, so
+ * rules never pile up), `{ on: false }` stops it. Answers the count per layer. A rule that is not a
+ * string, or a selector the page cannot parse, is dropped: it would throw inside the scan.
+ */
+export function screenRedact(args: Record<string, unknown>): RedactionCounts {
+  const before = current?.stop() ?? { fields: 0, shown: 0, rules: 0 };
+  current = undefined;
+  if (true !== args['on']) {
+    return before;
+  }
+  const raw = args['rules'];
+  const rules = Array.isArray(raw) ? raw.filter((r): r is string => validSelector(r)) : [];
+  current = new ScreenRedaction({ rules });
+  return current.start(document);
 }

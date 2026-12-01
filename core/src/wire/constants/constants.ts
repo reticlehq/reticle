@@ -925,10 +925,7 @@ export const ReticleCommand = {
   SESSION_CONFIG: 'session_config',
   /** Bridge → browser: the session state, so an agent's pause/end syncs the panel. `{ state, text? }`. */
   PRESENTER: 'presenter',
-  /**
-   * Bridge -> browser: the user's own impact record for the HUD, `args: { snapshot: ImpactSnapshot }`.
-   * Local data on a local socket: the same file the report is stored in, not a network fetch.
-   */
+  /** Bridge → HUD: the user's own impact record, `{ snapshot: ImpactSnapshot }`, from the local file. */
   IMPACT: 'impact',
   /**
    * Ask the DESKTOP shell to photograph its own window and return `{ png: <base64> }`.
@@ -956,6 +953,8 @@ export const ReticleCommand = {
   MARKERS: 'markers',
   /** Bridge → HUD: an agent's ask card, `AskSpec` + `askId`. An older SDK says unknown command. */
   ASK: 'ask',
+  /** Blur private elements while a run records, `{ on, rules? }` → `RedactionCounts`. */
+  SCREEN_REDACT: 'screen_redact',
 } as const;
 export type ReticleCommand = (typeof ReticleCommand)[keyof typeof ReticleCommand];
 
