@@ -124,4 +124,20 @@ describe('projectAppUrlFinder', () => {
   it('names none when two servers run in the project', async () => {
     expect(await projectAppUrlFinder(io({ 5173: APP, 3000: APP }))()).toBeUndefined();
   });
+
+  // Agent feedback: a lease opened a different app on the machine, not the agent's own. The lease
+  // named `root` (its own app), and the url was picked from the caller's folder instead. From a
+  // home folder or a folder of many repos, "the one dev server inside" is whichever app on the
+  // machine happens to run.
+  it('looks in the root that the caller named, not in the folder the caller runs in', async () => {
+    const other = join(APP, '..', 'other-app');
+    const ports = io({ 3000: other, 5173: APP }, { project: () => join(APP, '..') });
+    expect(await projectAppUrlFinder(ports)(APP)).toBe('http://localhost:5173');
+  });
+
+  it('names none for a folder that is not a project, such as the home folder', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'reticle-home-'));
+    const ports = io({ 3000: join(home, 'other-app') }, { project: () => home });
+    expect(await projectAppUrlFinder(ports)()).toBeUndefined();
+  });
 });

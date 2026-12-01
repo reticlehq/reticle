@@ -15,6 +15,7 @@ import { CSP_STEP_TITLE } from '@/diagnose/csp-check.js';
 
 /** Every fixed title a plan step can carry. The one spelling; nothing writes a title inline. */
 export const StepTitle = {
+  MCP_WARM: 'MCP server (first start)',
   VITE_PLUGIN: 'Vite plugin',
   CAPABILITIES: 'Capabilities + store',
   CAPABILITIES_TODO: 'AGENT: finish the capabilities file',
