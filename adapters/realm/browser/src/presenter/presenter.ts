@@ -113,8 +113,7 @@ import {
 } from './chrome/log-memory.js';
 import { trustedHtml } from '../dom/trusted-html.js';
 import { fillSecret } from '@/actions/value-input.js';
-import { ASK_CSS, AskCard } from './ask/ask-card.js';
-import { PointerTip, TIP_CSS } from './ask/pointer-tip.js';
+import { ASK_CSS, AskCard, PointerTip, TIP_CSS } from './ask/ask-card.js';
 
 /** How long the copy button shows it worked. */
 const COPIED_FLASH_MS = 1600;
@@ -960,6 +959,7 @@ export class Presenter {
     actor: LogActor = LOG_ACTOR.AGENT,
     summary = false,
   ): LogHandle | undefined {
+    this.#tip.heard(level, text);
     const line = 'info' === level ? text : `[${level}] ${text}`;
     return this.log(LOG_KIND.NARRATION, line, undefined, actor, summary);
   }

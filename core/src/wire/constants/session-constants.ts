@@ -134,6 +134,12 @@ export const SecretAnswer = {
 } as const;
 export type SecretAnswer = (typeof SecretAnswer)[keyof typeof SecretAnswer];
 
+/**
+ * The narration `level` that marks the agent's reason for its next step (`why` on an act tool). The
+ * HUD shows it under the step in the pointer tip; an older SDK shows it as a plain note.
+ */
+export const NARRATION_WHY = 'why';
+
 /** Bounds of an ask: what a card at the pointer can show, and a person can answer with one key. */
 export const ASK_LIMITS = {
   MAX_QUESTION_LENGTH: 300,
