@@ -35,6 +35,8 @@ export const PRESENTER_DESIGN_TOKENS_CSS: string = `
   --reticle-hud-text-faint:#8b867d;
   --reticle-hud-brand:#f0872e;
   --reticle-hud-brand-soft:#2a1b0d;
+  /* Design system "pass" on the dark ground: proved, done, and the person holding the controls. */
+  --reticle-hud-pass:#35d495;
   /* The pointer: the computer realm's arrow (hud.swift Token.pointer*), the same in a page. */
   --reticle-pointer-fill:#0b0b0c;
   --reticle-pointer-edge-a:#f0872e;

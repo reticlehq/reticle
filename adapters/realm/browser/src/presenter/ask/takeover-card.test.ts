@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { HumanControlKind } from '@reticlehq/core';
 import { asSyntheticInput } from '@/actions/synthetic/synthetic-input.js';
 import { TipTone } from './pointer-tip.js';
-import { TAKEOVER_ATTR, TakeoverCard, type TakeoverIntent } from './takeover-card.js';
+import {
+  TAKEOVER_ATTR,
+  TAKEOVER_TIMING,
+  TakeoverCard,
+  type TakeoverIntent,
+} from './takeover-card.js';
 
 const root = document.createElement('div');
 root.setAttribute('data-reticle-overlay', '');
@@ -12,10 +17,12 @@ document.body.append(page);
 
 let card: TakeoverCard | undefined;
 let driving = false;
+let clock = 0;
 afterEach(() => {
   card?.unmount();
   root.replaceChildren();
   driving = false;
+  clock = 0;
 });
 
 function setup(): TakeoverIntent[] {
@@ -30,25 +37,26 @@ function setup(): TakeoverIntent[] {
       },
     },
     trusted: () => true,
+    now: () => clock,
   });
   card.mount(root);
   return sent;
 }
 
-const press = (target: EventTarget): boolean =>
-  target.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+const press = (target: EventTarget, x = 0, y = 0): boolean =>
+  target.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: x, clientY: y }));
 const shown = (): HTMLElement | null => root.querySelector(`[${TAKEOVER_ATTR}]`);
 const btn = (label: string): HTMLButtonElement | undefined =>
   [...root.querySelectorAll('button')].find((b) => b.textContent === label);
 
-describe('TakeoverCard: the person uses the page while the agent drives', () => {
+describe('TakeoverCard: the person uses the page while the agent drives (design: You take over)', () => {
   it('asks only while the agent is driving', () => {
     setup();
     press(page);
     expect(shown()).toBeNull();
     driving = true;
     press(page);
-    expect(shown()).not.toBeNull();
+    expect(shown()?.textContent).toContain('Pause agent');
   });
 
   it("never mistakes the agent's own input for the person", () => {
@@ -67,64 +75,63 @@ describe('TakeoverCard: the person uses the page while the agent drives', () => 
     expect(shown()).toBeNull();
   });
 
-  it('pauses the agent, then gives it back', () => {
+  it("opens at the person's cursor", () => {
+    setup();
+    driving = true;
+    press(page, 200, 150);
+    expect(shown()?.style.left).toBe('216px');
+    expect(shown()?.style.top).toBe('166px');
+  });
+
+  it('Pause agent hands the controls to the person and takes the tip away', () => {
     const sent = setup();
     driving = true;
     press(page);
     btn('Pause agent')?.click();
     expect(sent).toEqual([{ kind: HumanControlKind.TAKEOVER }]);
+    expect(shown()?.getAttribute('data-tone')).toBe('you');
+    expect(shown()?.textContent).toContain('You have the controls');
+    expect(driving).toBe(false);
+  });
+
+  it('pauses by itself when the person goes on working past the soft hold', () => {
+    const sent = setup();
+    driving = true;
+    press(page);
+    clock = TAKEOVER_TIMING.SOFT_HOLD_MS - 1;
+    press(page);
+    expect(sent).toEqual([]);
+    clock = TAKEOVER_TIMING.SOFT_HOLD_MS;
+    press(page);
+    expect(sent).toEqual([{ kind: HumanControlKind.TAKEOVER }]);
+  });
+
+  it('never resumes by itself: only Resume agent gives the controls back', () => {
+    const sent = setup();
+    driving = true;
+    press(page);
+    btn('Pause agent')?.click();
+    clock = 60 * 60_000;
+    press(page);
     expect(shown()?.textContent).toContain('Resume agent');
     btn('Resume agent')?.click();
     expect(sent[1]).toEqual({ kind: HumanControlKind.HANDBACK });
     expect(shown()).toBeNull();
   });
 
-  it('stays paused while the run goes quiet: only the person gives it back', () => {
-    setup();
-    driving = true;
-    press(page);
-    btn('Pause agent')?.click();
-    driving = false;
-    press(page);
-    expect(shown()?.textContent).toContain('Resume agent');
-  });
-
-  it('takes the tip away while the person holds the controls', () => {
-    setup();
-    driving = true;
-    press(page);
-    btn('Pause agent')?.click();
-    expect(driving).toBe(false);
-  });
-
-  it('keep going closes the card and sends nothing', () => {
+  it('Keep going closes the card, sends nothing, and stays quiet for two minutes', () => {
     const sent = setup();
     driving = true;
     press(page);
     btn('Keep going')?.click();
     expect(shown()).toBeNull();
-    expect(sent).toEqual([]);
-  });
-
-  it('does not ask again in the same run after keep going', () => {
-    setup();
-    driving = true;
-    press(page);
-    btn('Keep going')?.click();
+    clock = TAKEOVER_TIMING.KEEP_GOING_MS - 1;
     press(page);
     expect(shown()).toBeNull();
-  });
-
-  it('asks again once the person used the page while the agent was quiet', () => {
-    setup();
-    driving = true;
-    press(page);
-    btn('Keep going')?.click();
-    driving = false;
-    press(page);
-    driving = true;
+    clock = TAKEOVER_TIMING.KEEP_GOING_MS;
     press(page);
     expect(shown()).not.toBeNull();
+    expect(sent).toEqual([]);
   });
 
   it('never blocks the click the person made', () => {

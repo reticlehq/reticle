@@ -52,7 +52,7 @@ export const ASK_CSS = `
 [data-reticle-overlay] [${ASK_ATTR}] .reticle-ask-btn{height:30px;padding:0 12px;border-radius:var(--reticle-hud-radius-md);border:1px solid var(--reticle-hud-border-strong);background:transparent;color:inherit;font:600 12.5px 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;cursor:pointer}
 [data-reticle-overlay] [${ASK_ATTR}] .reticle-ask-btn[data-primary]{background:var(--reticle-hud-text);color:var(--reticle-hud-ground);border-color:var(--reticle-hud-text)}
 [data-reticle-overlay] [${ASK_ATTR}] :focus-visible{outline:2px solid var(--reticle-hud-brand);outline-offset:2px}
-`;
+${TAKEOVER_CSS}`;
 
 /** A checked ask with the id its answer carries. */
 export interface ShownAsk {
@@ -319,3 +319,4 @@ export class AskCard {
 /** The pointer tip lives beside the card; one import for the presenter. */
 export { PointerTip, TIP_CSS } from './pointer-tip.js';
 export { TakeoverCard } from './takeover-card.js';
+import { TAKEOVER_CSS } from './takeover-card.js';
