@@ -73,7 +73,9 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   'adapters/realm/browser/src/actions': 13,
   // 21 with trusted-html.ts: Reticle's page UI writes HTML through it, so a page that requires
   // Trusted Types (Slack) still mounts the UI. Beside the other DOM helpers it is a sibling of.
-  'adapters/realm/browser/src/dom': 21,
+  // +1: screen-redaction.ts, the blur a recorded run puts on private elements; it reads the DOM
+  // with the same isSensitiveField rule as a11y.ts beside it.
+  'adapters/realm/browser/src/dom': 22,
   // +1: error-repeats.ts, the limiter every uncaught-error path in console.ts goes through (#986).
   'adapters/realm/browser/src/observers': 27,
   // 17 since the HUD's position primitives left `presenter-drag.ts` for their own leaf: the drag

@@ -25,7 +25,10 @@ const PACKAGE_DIR = join(__dirname, '..');
  * `directory-reach.mjs`, so the file is excluded structurally and the exception has nothing left to
  * excuse. A declared exception that compensates for a scanner's blind spot hides the blind spot.
  */
-const DECLARED_UNWIRED: Record<string, string> = {};
+const DECLARED_UNWIRED: Record<string, string> = {
+  'dom/screen-redaction.ts':
+    'recording v1, built test-first: the next commit on feat/v4-recording wires it to the record command and removes this entry',
+};
 
 describe('no undeclared orphan modules', () => {
   const { orphans, stale } = scanPackage(PACKAGE_DIR, DECLARED_UNWIRED);
