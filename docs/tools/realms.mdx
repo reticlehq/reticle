@@ -1,10 +1,10 @@
 ---
 title: Open and close a realm
-description: reticle_open_realm, reticle_close_realm and reticle_attach_tab let an agent join a desktop application or a tab of the person's own browser as a session, and end it after.
+description: reticle_open_realm, reticle_close_realm and reticle_attach_tab let an agent join a desktop application, a tab of the person's own browser or a command-line program as a session, and end it after.
 icon: window-restore
 ---
 
-A task can cross realms. A change is made in a page, and its mail opens in a desktop application. These tools let an agent open the realm where the next step is, and close it after. Use them for a check, and also for any other task in a desktop application or in a tab of the person's browser.
+A task can cross realms. A migration runs in a terminal, a change is made in a page, and its mail opens in a desktop application. These tools let an agent open the realm where the next step is, and close it after. Use them for a check, and also for any other task in a desktop application or in a tab of the person's browser.
 
 All three are in the cold tail. Reach them through `reticle_run`:
 
@@ -18,10 +18,12 @@ Opens a realm as a session and answers with its `sessionId`. Give that `sessionI
 
 | Argument | Realm | Meaning |
 | --- | --- | --- |
-| `realm` | both | `"computer"` for a desktop application, `"browser"` for a tab of the person's browser. |
+| `realm` | all | `"computer"` for a desktop application, `"browser"` for a tab of the person's browser, `"terminal"` for a command-line program. |
 | `app` | computer | The name of the application, as the Dock or the task bar shows it. |
 | `launch` | computer | `true` starts the application first, when it is not open. Starting works on macOS only. |
 | `match` | browser | Part of the address of the one tab to join. |
+| `command` | terminal | The command, as a list of words: `["npm", "run", "migrate"]`. |
+| `cwd` | terminal | The folder the command runs in. |
 
 ```js
 reticle_run({
@@ -37,6 +39,8 @@ reticle_run({ tool: 'reticle_open_realm', args: { realm: 'browser', match: 'mail
 `realm: "computer"` runs `reticle-computer` of the same release as the daemon, through `npx`. The first open can take some time while `npx` downloads the package. Set `RETICLE_COMPUTER_BIN` to run a `reticle-computer` of your own. See [the computer realm](/computer).
 
 `realm: "browser"` does what `reticle_attach_tab` does, at `RETICLE_CDP_URL` or `http://127.0.0.1:9222`.
+
+`realm: "terminal"` runs the command with `reticle-computer --command`, and joins it as a session. See [A command-line program](#a-command-line-program) below.
 
 ### The allow list
 
@@ -56,6 +60,55 @@ An agent never changes `~/.reticle/computer.json`. That file holds the person's 
 
 A password vault (Bitwarden, 1Password, LastPass, Dashlane, Keeper) and a sign-in page are never joined.
 
+A command runs only when the person listed its program in the same file, under `commands`:
+
+```json
+{ "open": ["TextEdit"], "commands": ["npm", "node"] }
+```
+
+The first word of the command must be a listed name exactly. A listed `npm` does not allow `/tmp/other/npm`. Without this list, a tool call could run any command without the approval prompt that the agent shows for a terminal command.
+
+## A command-line program
+
+```js
+reticle_run({
+  tool: 'reticle_open_realm',
+  args: { realm: 'terminal', command: ['npm', 'run', 'migrate'], cwd: '/path/to/app' },
+});
+// → { ok: true, realm: "terminal", sessionId: "term-4242", command: [...], next: "..." }
+```
+
+The session shows the command as a window. `reticle_look { action: "page", sessionId }` shows:
+
+- `status`: `running`, `exited 0`, or `killed SIGTERM`.
+- `stdin`: a text box while the command runs. Its value is the line typed so far.
+- `output` and `errors`: the lines the command printed on stdout and on stderr. Each list shows the newest 200 lines and says how many it left out.
+
+The usual tools work on it:
+
+```js
+// Prove a line the command printed.
+reticle_assert({
+  sessionId: 'term-4242',
+  predicate: { kind: 'text', contains: 'Migrated', visible: true },
+});
+
+// Answer a prompt: fill the stdin box, then press Enter, and prove the reply.
+reticle_act({ sessionId: 'term-4242', ref: '<stdin ref>', action: 'fill', args: { value: 'yes' } });
+reticle_act_and_wait({
+  sessionId: 'term-4242',
+  ref: '<stdin ref>',
+  action: 'press',
+  args: { text: 'Enter' },
+  until: { kind: 'text', contains: 'Done', visible: true },
+});
+
+// Prove how it ended.
+reticle_assert({ sessionId: 'term-4242', predicate: { kind: 'text', contains: 'exited 0' } });
+```
+
+Type or fill writes to stdin. Enter sends the line. Control+C interrupts the command. Any other action is refused, and the refusal says why. The session stays after the command exits, so the agent can still read how it ended. Typing after the exit is refused with "the command exited 0, so its stdin is closed". `reticle_close_realm` stops a command that still runs.
+
 ## `reticle_close_realm`
 
 ```js
@@ -64,6 +117,7 @@ reticle_run({ tool: 'reticle_close_realm', args: { sessionId: 'cu-TextEdit-4242'
 ```
 
 - A desktop application leaves Reticle. The application keeps running.
+- A command-line program that still runs gets `SIGTERM`.
 - A tab gets its page security back when no other tab that the agent opened over that browser is left.
 - `close` ends only a session that the same agent opened with `reticle_open_realm`. Any other session is refused. To end a session for good, use `reticle_session { action: "end" }`.
 - When the agent leaves, every realm it opened closes after 30 seconds, unless the agent comes back first.
