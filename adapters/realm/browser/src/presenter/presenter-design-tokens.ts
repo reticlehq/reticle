@@ -35,6 +35,12 @@ export const PRESENTER_DESIGN_TOKENS_CSS: string = `
   --reticle-hud-text-faint:#8b867d;
   --reticle-hud-brand:#f0872e;
   --reticle-hud-brand-soft:#2a1b0d;
+  /* The pointer: the computer realm's arrow (hud.swift Token.pointer*), the same in a page. */
+  --reticle-pointer-fill:#0b0b0c;
+  --reticle-pointer-edge-a:#f0872e;
+  --reticle-pointer-edge-b:#3b82f6;
+  --reticle-pointer-edge-width:2.2;
+  --reticle-pointer-ring:rgba(245,243,239,.55);
   --reticle-hud-ease:cubic-bezier(.4,0,.2,1);
 }
 `;
