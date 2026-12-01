@@ -33,7 +33,7 @@ export const SESSION_TOOLS: ToolDef[] = [
       idleEndMs: idleMsSchema
         .optional()
         .describe(
-          'Idle window in milliseconds after which the panel shows WAITING (your turn). Default: 300000 (5 min) — the slow backstop; prefer reticle_session{action:"yield"}. Raise for slow apps.',
+          'Idle ms before the panel shows your turn. Default: 300000 (5 min) — the slow backstop; prefer reticle_session{action:"yield"}. Raise for slow apps.',
         ),
       hud: z
         .enum([

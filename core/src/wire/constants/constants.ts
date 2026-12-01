@@ -926,18 +926,16 @@ export const ReticleCommand = {
   /** Bridge → browser: the session state, so an agent's pause/end syncs the panel. `{ state, text? }`. */
   PRESENTER: 'presenter',
   /**
-   * Bridge -> browser: the user's own impact record, so the HUD can show what Reticle has done for
-   * them without the page asking for it. `args: { snapshot: ImpactSnapshot }`. Local data on a
-   * local socket - it is the same file the report is stored in, not a network fetch.
+   * Bridge -> browser: the user's own impact record for the HUD, `args: { snapshot: ImpactSnapshot }`.
+   * Local data on a local socket: the same file the report is stored in, not a network fetch.
    */
   IMPACT: 'impact',
   /**
    * Ask the DESKTOP shell to photograph its own window and return `{ png: <base64> }`.
    *
-   * A desktop webview has no CDP endpoint, so pixels must come from the runtime itself. Electron's
-   * `webContents.capturePage()` reads the window's backing store, which is why this beats capturing
-   * a screen region: it is correct even when the window is behind the editor, and needs no
-   * screen-recording permission. Answered only when the app installed the capture helper.
+   * A desktop webview has no CDP endpoint, so pixels come from the runtime: Electron's
+   * `webContents.capturePage()` reads the window's backing store, correct even behind the editor and
+   * with no screen-recording permission. Answered only when the app installed the capture helper.
    */
   CAPTURE: 'capture',
   /** The page drawn in-page to a JPEG, `{ ok, width, height, chunks }` (base64 under the string cap). */
@@ -956,6 +954,8 @@ export const ReticleCommand = {
   PLAN: 'plan',
   /** The coverage markers (`CoverageMarker`) the app's own page carries; silent, no HUD paint. */
   MARKERS: 'markers',
+  /** Bridge → HUD: an agent's ask card, `AskSpec` + `askId`. An older SDK says unknown command. */
+  ASK: 'ask',
 } as const;
 export type ReticleCommand = (typeof ReticleCommand)[keyof typeof ReticleCommand];
 

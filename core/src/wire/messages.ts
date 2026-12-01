@@ -8,7 +8,12 @@ import {
   MessageKind,
   TRANSPORT_LIMITS,
 } from './constants/constants.js';
-import { HumanControlKind, MarkAnchorStrategy } from './constants/session-constants.js';
+import {
+  AskKind,
+  ASK_LIMITS,
+  HumanControlKind,
+  MarkAnchorStrategy,
+} from './constants/session-constants.js';
 import { MAX_WIRE_REDACT_KEYS, MAX_WIRE_REDACT_KEY_LENGTH } from './redaction.js';
 import { DOCUMENT_ID_LENGTH } from '@/identity/document-identity.js';
 import { NO_EDITS_OBSERVED } from '@/identity/edit-epoch.js';
@@ -29,8 +34,78 @@ const documentIdSchema = z.string().min(1).max(DOCUMENT_ID_LENGTH);
 export const HumanControlDataSchema = z.object({
   kind: z.nativeEnum(HumanControlKind),
   text: z.string().optional(),
+  /** ANSWER: the ask this answers. */
+  askId: z.string().min(1).max(ASK_LIMITS.MAX_ID_LENGTH).optional(),
+  /** ANSWER: the text, or the chosen option labels. Never a secret's value (see AskKind.SECRET). */
+  value: z
+    .union([
+      z.string().max(ASK_LIMITS.MAX_ANSWER_LENGTH),
+      z.array(z.string().max(ASK_LIMITS.MAX_OPTION_LENGTH)).max(ASK_LIMITS.MAX_OPTIONS),
+    ])
+    .optional(),
+  /** ANSWER: the person chose not to answer. */
+  skipped: z.boolean().optional(),
+  /** HANDBACK: what the person changed while they had the controls. */
+  changes: z
+    .array(z.string().max(ASK_LIMITS.MAX_CHANGE_LENGTH))
+    .max(ASK_LIMITS.MAX_CHANGES)
+    .optional(),
 });
 export type HumanControlData = z.infer<typeof HumanControlDataSchema>;
+
+/** One option, as the person reads it. Its number on the card (1–9) is its place in the list. */
+const askOptionSchema = z.string().min(1).max(ASK_LIMITS.MAX_OPTION_LENGTH);
+
+/** The kinds that are answered by picking options. */
+const OPTION_KINDS: ReadonlySet<AskKind> = new Set([AskKind.CHOICE, AskKind.MULTI]);
+
+/**
+ * What an agent asks a person, as one card the HUD can draw (the `ask` argument of a yield).
+ *
+ * Checked here so a malformed ask is refused at the tool boundary with a reason, never drawn as a
+ * card a person cannot answer: a choice with one option, two options with one id, a secret with no
+ * field to fill.
+ */
+export const AskSpecBaseSchema = z.object({
+  kind: z.nativeEnum(AskKind),
+  question: z.string().min(1).max(ASK_LIMITS.MAX_QUESTION_LENGTH),
+  /** One line under the question: why the agent asks. Shown only when sent. */
+  why: z.string().min(1).max(ASK_LIMITS.MAX_WHY_LENGTH).optional(),
+  options: z.array(askOptionSchema).max(ASK_LIMITS.MAX_OPTIONS).optional(),
+  /** SECRET: the ref of the field Reticle fills with the answer. */
+  target: z.string().min(1).max(TRANSPORT_LIMITS.MAX_REF_LENGTH).optional(),
+});
+
+/** AskSpecBaseSchema with the rules between its fields: what every ask is checked against. */
+export const AskSpecSchema = AskSpecBaseSchema.superRefine((ask, ctx) => {
+  const options = ask.options ?? [];
+  if (OPTION_KINDS.has(ask.kind)) {
+    if (options.length < ASK_LIMITS.MIN_OPTIONS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['options'],
+        message: `a ${ask.kind} needs at least ${ASK_LIMITS.MIN_OPTIONS} options`,
+      });
+    }
+    if (new Set(options).size !== options.length) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['options'],
+        message: 'each option needs its own label',
+      });
+    }
+  } else if (options.length > 0) {
+    ctx.addIssue({ code: 'custom', path: ['options'], message: `a ${ask.kind} takes no options` });
+  }
+  if (ask.kind === AskKind.SECRET && ask.target === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['target'],
+      message: 'a secret needs the field to fill: Reticle fills it, the agent never sees the value',
+    });
+  }
+});
+export type AskSpec = z.infer<typeof AskSpecSchema>;
 
 /**
  * The narrowed payload of a HUD_USED event: a control pressed, or where the HUD now sits.

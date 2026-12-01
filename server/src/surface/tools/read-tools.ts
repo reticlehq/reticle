@@ -367,9 +367,7 @@ export const READ_TOOLS: ToolDef[] = [
     inputSchema: {
       text: z
         .string()
-        .describe(
-          'Short sentence describing your next action, shown on the presenter HUD for the developer watching.',
-        ),
+        .describe('Your next action in a short sentence, shown on the HUD to the person watching.'),
       // Derived, like every other advertised vocabulary here: a free string let a typo through to
       // a HUD that then rendered an unknown severity.
       level: hudLevelEnum.optional().describe('Display severity. Default: info.'),

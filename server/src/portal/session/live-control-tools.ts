@@ -8,12 +8,13 @@ import {
   VerdictStatus,
   YIELD_WITHOUT_SESSION_NOTE,
 } from '@reticlehq/core';
-import { ActionType, ReticleCommand, ReticleTool } from '@reticlehq/core';
+import { ActionType, AskKind, ReticleCommand, ReticleTool } from '@reticlehq/core';
 import { sessionIdShape } from '@/surface/tools/tool-kit.js';
 import { asString } from '@reticlehq/core';
 import type { ToolDef } from '@/surface/tools/tool-kit.js';
 import { releaseLease } from '@/surface/tools/lease-tools.js';
 import type { Session } from './session.js';
+import { prepareAsk } from './human/yield-ask.js';
 import type { SessionManager } from './session-manager.js';
 import { gapReportLines } from '@/judgement/runs/artifact/gap-report.js';
 import { gapSummary } from '@/judgement/runs/artifact/gap-summary.js';
@@ -320,7 +321,7 @@ export const BOARD_TOOL: ToolDef = {
       .object({ from: EndSchema, to: EndSchema })
       .optional()
       .describe(
-        'Carry a value from an element of one session into an element of another: { from: { sessionId, ref }, to: { sessionId, ref } }, with a key. The value is read from the element, kept under the key, filled into the target, and read back: `arrived` says whether the target shows it.',
+        'Copy a value between sessions: { from: { sessionId, ref }, to: { sessionId, ref } }, with a key. The value is read from the element, kept under the key, filled into the target, and read back: `arrived` says whether the target shows it.',
       ),
   },
   outputSchema: {
@@ -507,7 +508,8 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       'finish a turn or need to wait on them, so the panel never falsely shows the agent as live. ' +
       'mode:"waiting" = you are done responding and will continue on their next message. ' +
       'mode:"ask" = you are blocked and need an answer first; put the question in `note` so it shows ' +
-      'on the panel. The session is REVIVED automatically on your next tool call, so you never need to ' +
+      'on the panel. ' +
+      'The session is REVIVED automatically on your next tool call, so you never need to ' +
       'reopen it. Use reticle_session{action:"end"} instead only when the whole task is truly complete.',
     inputSchema: {
       mode: z
@@ -515,6 +517,17 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
         .optional()
         .describe('"waiting" (default) = turn done; "ask" = blocked on the human.'),
       note: z.string().optional().describe('For mode:"ask": the question for the human.'),
+      // Lean on purpose: the bounds are checked by AskSpecSchema in the handler, not paid every turn.
+      ask: z
+        .object({
+          kind: z.nativeEnum(AskKind),
+          question: z.string(),
+          why: z.string().optional(),
+          options: z.array(z.string()).optional(),
+          target: z.string().optional(),
+        })
+        .optional()
+        .describe('A question card for the person; the answer returns in control.answers.'),
       // The same definitions as end's: the merged reticle_session tool then carries one of each.
       summary: SUMMARY_ARG,
       claim: CLAIM_ARG,
@@ -525,10 +538,15 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       mode: z.string(),
       sessionId: z.string().optional(),
       note: z.string().optional(),
+      askId: z.string().optional(),
     },
     handler: (deps, args) => {
       const requested = asString(args['sessionId']);
-      const rawMode = asString(args['mode']);
+      const prepared = prepareAsk(args['ask']);
+      if (false === prepared?.ok) {
+        return Promise.resolve({ yielded: false, mode: PresenterTone.ASK, note: prepared.reason });
+      }
+      const rawMode = prepared === undefined ? asString(args['mode']) : PresenterTone.ASK;
       const ask = rawMode === PresenterTone.ASK;
       const readNotes = yieldReadNotes(rawMode, args['claim']);
       if (endingTurnWithNothingAttached(deps, requested)) {
@@ -551,14 +569,19 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
         });
       }
       const session = resolveYieldTarget(deps.sessions, requested);
-      const note = asString(args['note']) ?? asString(args['summary']);
+      const note =
+        prepared?.ask.spec.question ?? asString(args['note']) ?? asString(args['summary']);
       const tone = ask ? PresenterTone.ASK : PresenterTone.WAITING;
       // autoEnd = revivable end: the panel reflects the handoff now, the agent's next call revives it.
       session.autoEnd(yieldPanelText(ask, note), tone);
+      if (prepared !== undefined) {
+        session.pushView(ReticleCommand.ASK, { askId: prepared.ask.askId, ...prepared.ask.spec });
+      }
       return Promise.resolve({
         yielded: true,
         mode: ask ? PresenterTone.ASK : PresenterTone.WAITING,
         sessionId: session.id,
+        ...(prepared === undefined ? {} : { askId: prepared.ask.askId }),
         ...(readNotes === undefined ? {} : { note: readNotes }),
       });
     },
@@ -648,11 +671,8 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       resolve: z
         .string()
         .optional()
-        .describe('A mark id (e.g. "m1") to retire after you have fixed it. Omit to just list.'),
-      all: z
-        .boolean()
-        .optional()
-        .describe('Include already-resolved marks in the listing (default: pending only).'),
+        .describe('A mark id (e.g. "m1") to retire once fixed. Omit to just list.'),
+      all: z.boolean().optional().describe('Include resolved marks (default: pending only).'),
       ...sessionIdShape,
     },
     outputSchema: {

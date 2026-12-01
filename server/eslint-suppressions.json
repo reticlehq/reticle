@@ -2301,11 +2301,6 @@
       "count": 1
     }
   },
-  "src/portal/session/control-envelope.ts": {
-    "curly": {
-      "count": 2
-    }
-  },
   "src/portal/session/dev-server/dev-command.ts": {
     "no-nested-ternary": {
       "count": 1
@@ -2364,26 +2359,6 @@
   "src/portal/session/handshake-facts-are-read.test.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/portal/session/human/live-control.ts": {
-    "curly": {
-      "count": 4
-    }
-  },
-  "src/portal/session/human/notes-ledger.test.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
-  "src/portal/session/human/notes-ledger.ts": {
-    "curly": {
-      "count": 2
-    }
-  },
-  "src/portal/session/human/review-store.ts": {
-    "curly": {
-      "count": 4
     }
   },
   "src/portal/session/inbox-history.test.ts": {
@@ -2544,11 +2519,6 @@
   "src/portal/session/timing/command-timeout.ts": {
     "curly": {
       "count": 3
-    }
-  },
-  "src/portal/session/tools.live-control.test.ts": {
-    "curly": {
-      "count": 1
     }
   },
   "src/portal/session/tools.review.test.ts": {

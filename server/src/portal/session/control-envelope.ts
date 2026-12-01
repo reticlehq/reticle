@@ -1,12 +1,29 @@
 import { SessionState } from '@reticlehq/core';
 import { z } from 'zod';
-import type { Session } from './session.js';
+import type { InboxMessage, Session } from './session.js';
+import type { InboxAnswer } from './human/live-control.js';
 
 /** Live-control: the control block spliced onto tool results so the agent sees human steering. */
 interface ControlEnvelope {
   state: SessionState;
   /** Drained inbox text, delivered to the agent exactly once. */
   guidance: string[];
+  /** Answers to the agent's asks, matched by `askId`. Present only when the person answered. */
+  answers?: InboxAnswer[];
+  /** What the person changed while they had the controls. Present only after a handback. */
+  changes?: string[];
+}
+
+/** The structure the drained messages carry beside their text: answers and handback changes. */
+function structureOf(
+  messages: readonly InboxMessage[],
+): Pick<ControlEnvelope, 'answers' | 'changes'> {
+  const answers = messages.flatMap((m) => (m.answer === undefined ? [] : [m.answer]));
+  const changes = messages.flatMap((m) => m.changes ?? []);
+  return {
+    ...(0 === answers.length ? {} : { answers }),
+    ...(0 === changes.length ? {} : { changes }),
+  };
 }
 
 /**
@@ -25,7 +42,7 @@ export const PAUSED_NO_VERDICT =
   'the human paused this session, so nothing was driven and nothing was asserted';
 
 /** Shape returned by the short-circuit when an action tool refuses while paused. */
-interface PausedResult {
+interface PausedResult extends Pick<ControlEnvelope, 'answers' | 'changes'> {
   paused: true;
   guidance: string[];
   hint: string;
@@ -41,6 +58,16 @@ export const pausedOutputShape: Record<string, z.ZodType> = {
   paused: z.boolean().optional(),
   guidance: z.array(z.string()).optional(),
   hint: z.string().optional(),
+  answers: z
+    .array(
+      z.object({
+        askId: z.string(),
+        value: z.union([z.string(), z.array(z.string())]).optional(),
+        skipped: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+  changes: z.array(z.string()).optional(),
 };
 
 /** The optional `control` key `withControl` may add — keeps callers' return types honest. */
@@ -57,9 +84,12 @@ type ControlSpread = { control?: ControlEnvelope };
  */
 export function buildControlEnvelope(session: Session): ControlEnvelope | undefined {
   const state = session.getState();
-  const guidance = session.drainInbox().map((m) => m.text);
-  if (state === SessionState.ACTIVE && 0 === guidance.length) return undefined;
-  return { state, guidance };
+  const messages = session.drainInbox();
+  const guidance = messages.map((m) => m.text);
+  if (state === SessionState.ACTIVE && 0 === guidance.length) {
+    return undefined;
+  }
+  return { state, guidance, ...structureOf(messages) };
 }
 
 /**
@@ -70,8 +100,16 @@ export function buildControlEnvelope(session: Session): ControlEnvelope | undefi
  * also surface in a piggyback, guaranteeing delivered-once.
  */
 export function pausedShortCircuit(session: Session): PausedResult | undefined {
-  if (session.getState() !== SessionState.PAUSED) return undefined;
-  return { paused: true, guidance: session.drainInbox().map((m) => m.text), hint: PAUSE_HINT };
+  if (session.getState() !== SessionState.PAUSED) {
+    return undefined;
+  }
+  const messages = session.drainInbox();
+  return {
+    paused: true,
+    guidance: messages.map((m) => m.text),
+    hint: PAUSE_HINT,
+    ...structureOf(messages),
+  };
 }
 
 /**
