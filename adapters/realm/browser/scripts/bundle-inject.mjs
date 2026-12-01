@@ -31,6 +31,21 @@ buildSync({
   logLevel: 'warning',
 });
 
+// The HUD of the computer realm on macOS: the browser HUD as one script, for the page that
+// reticle-hud shows. Its own file, not an export of the SDK: the SDK loads its HUD later, so a page
+// does not pay for the HUD on its first load. @reticlehq/computer copies it beside that page.
+buildSync({
+  entryPoints: [join(pkg, 'dist', 'native-hud', 'native-hud.js')],
+  outfile: join(pkg, 'dist', 'native-hud.js'),
+  bundle: true,
+  minify: true,
+  format: 'iife',
+  globalName: 'ReticleNativeHud',
+  platform: 'browser',
+  target: 'es2019',
+  logLevel: 'warning',
+});
+
 // The bundle is a script read as text, so it exports nothing to import. Saying so in a declaration
 // file keeps type checkers, and the published-types check, from reading the subpath as untyped.
 writeFileSync(

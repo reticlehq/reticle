@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- The HUD of the computer realm: the browser HUD, on a transparent window as big as the screen.
+     reticle-hud loads this page. native-hud.js is the browser HUD as one script; the build copies
+     it here from @reticlehq/browser. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: transparent;
+      }
+    </style>
+  </head>
+  <body>
+    <script src="native-hud.js"></script>
+    <script>
+      // reticle-hud draws the pointer and the glow in windows of their own: the page draws the
+      // HUD only, and its window is only as big as the HUD.
+      window.reticleNative = ReticleNativeHud.mountNativeHud(
+        function (message) {
+          window.webkit.messageHandlers.reticle.postMessage(message);
+        },
+        { pointerWindow: true },
+      );
+    </script>
+  </body>
+</html>

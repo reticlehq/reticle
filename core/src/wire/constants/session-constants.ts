@@ -28,6 +28,13 @@ export function isSessionState(value: unknown): value is SessionState {
 export const SESSION_AUTO = 'auto';
 
 /** Live-control: kinds a human can emit from the panel (the `kind` of a HUMAN_CONTROL event). */
+/**
+ * What the agent reads when the person presses "Done" on the HUD at the end of their turn: a
+ * HUMAN_CONTROL `message` with this text. The computer realm and the browser HUD send the same.
+ */
+export const HUMAN_DONE =
+  'Done: the person finished what you asked for on the HUD. Read the screen again.';
+
 export const HumanControlKind = {
   PAUSE: 'pause',
   RESUME: 'resume',
