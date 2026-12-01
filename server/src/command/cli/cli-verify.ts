@@ -529,6 +529,7 @@ async function openLiveConnection(opts: LiveOpts): Promise<VerifyConnection> {
     headless: opts.headless,
     mcp: false,
     reticleRoot: opts.reticleRoot,
+    syncOtherRoots: false,
     now: opts.now,
     ...pairing,
     ...(opts.storageState !== undefined ? { storageState: opts.storageState } : {}),
