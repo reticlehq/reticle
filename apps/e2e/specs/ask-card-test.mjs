@@ -81,6 +81,25 @@ await acting;
 chk('the pointer tip names the step while it runs', tip !== null && tip.tone !== null && /ping/i.test(tip.text ?? ''), JSON.stringify(tip));
 chk('and shows the agent\'s reason under it', /The modal shows the server answer/.test(tip?.text ?? ''), JSON.stringify(tip));
 
+// 4. The person uses the page while the agent drives: the HUD offers to pause it, never blocks.
+// The quiet case (no card once the tip has gone) is proved in takeover-card.test.ts.
+const takeover = p.locator('[data-reticle-takeover]');
+const close = (await T('reticle_query', { by: 'text', value: 'Close' })).elements.find((e) => /Close/.test(e.name ?? e.text ?? ''));
+await T('reticle_act', { ref: close?.ref, action: 'click' }); // the agent closes the reply modal
+chk('the agent\'s own click does not bring the card', close !== undefined && (await takeover.count()) === 0, JSON.stringify(close));
+await p.mouse.click(40, 300); // a real, trusted click from the person, away from the HUD
+await takeover.waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
+chk('a person\'s click during a run brings the takeover card', (await takeover.count()) === 1);
+await takeover.locator('button', { hasText: 'Pause agent' }).click();
+await sleep(400);
+const held = JSON.stringify(await T('reticle_session', { action: 'messages' }));
+chk('pausing tells the agent the person took over', /took over the app/.test(held), held.slice(0, 120));
+await takeover.locator('button', { hasText: 'Resume agent' }).click();
+await sleep(400);
+const back = JSON.stringify(await T('reticle_session', { action: 'messages' }));
+chk('resuming gives the controls back', /gave the controls back/.test(back), back.slice(0, 120));
+chk('and the card leaves', (await takeover.count()) === 0);
+
 console.log(`\n${fail === 0 ? '✅ ASK CARD VERIFIED' : '❌ FAILED'} (${pass} passed, ${fail} failed)`);
 await b.close();
 await server.close();

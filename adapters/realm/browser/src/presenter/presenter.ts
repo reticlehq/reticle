@@ -113,7 +113,7 @@ import {
 } from './chrome/log-memory.js';
 import { trustedHtml } from '../dom/trusted-html.js';
 import { fillSecret } from '@/actions/value-input.js';
-import { ASK_CSS, AskCard, PointerTip, TIP_CSS } from './ask/ask-card.js';
+import { ASK_CSS, AskCard, PointerTip, TakeoverCard, TIP_CSS } from './ask/ask-card.js';
 
 /** How long the copy button shows it worked. */
 const COPIED_FLASH_MS = 1600;
@@ -186,6 +186,7 @@ export class Presenter {
     emit: (intent) => this.#onControl?.(intent),
     fillSecret: (ref, value) => fillSecret((r) => refs.resolve(r), ref, value),
   });
+  #takeover = new TakeoverCard({ emit: (i) => this.#onControl?.(i), tip: this.#tip });
   /** The rows on screen, as they are kept across a reload. */
   #remembered: RememberedRow[] = [];
   /** now of the first row, the baseline for the +elapsed timestamps. */
@@ -348,10 +349,7 @@ export class Presenter {
     document.head.appendChild(style);
     const root = document.createElement('div');
     root.setAttribute('data-reticle-overlay', '');
-    // The mode rides ON the status row, next to the dot and the elapsed time it already reports.
-    // A sibling BELOW the strip, hidden except while reading or acting, would pop a block into the
-    // panel and take it away again on every tool call — which reads as a second UI flashing in rather
-    // than as the one status line changing what it says.
+    // The mode rides ON the status row: a sibling below it would flash a second UI on every call.
     const actStrip = `<div class="reticle-act-strip" data-liveness="idle"><span class="reticle-act-dot" aria-hidden="true"></span><span class="reticle-act" data-reticle-act-line>${ACT_STRIP.READY}</span>${CONTROLS_BANNER_HTML}<span class="reticle-chip" data-reticle-chip></span><div class="reticle-act-actions">${CONTROLS_STATUS_HTML}</div></div>`;
     root.innerHTML = trustedHtml(`
       ${blockerHtml()}
@@ -383,6 +381,7 @@ export class Presenter {
     this.#plan.mount(root);
     this.#ask.mount(root, this.#cursor);
     this.#tip.mount(this.#cursor);
+    this.#takeover.mount(root);
     if (this.#onHudUse !== undefined) {
       this.#hudTelemetryTeardown = installHudTelemetry(document, root, this.#onHudUse);
     }
@@ -466,6 +465,7 @@ export class Presenter {
     if (this.#heartbeatTimer !== undefined) nativeClearTimeout(this.#heartbeatTimer);
     this.#heartbeatTimer = undefined;
     this.#hudTelemetryTeardown?.();
+    this.#takeover.unmount();
     this.#hudTelemetryTeardown = undefined;
     this.#shell.teardown();
     this.#panel.teardown();
