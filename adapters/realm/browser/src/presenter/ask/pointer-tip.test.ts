@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { SessionState } from '@reticlehq/core';
+import { PresenterTone, SessionState } from '@reticlehq/core';
 import { PointerTip, TIP_ATTR, TipTone } from './pointer-tip.js';
 import { until } from '../presenter.test-helpers.js';
 
@@ -76,10 +76,51 @@ describe('PointerTip: one line next to the pointer, the newest thing only', () =
     expect(pointer.textContent).not.toContain('just a note');
   });
 
-  it('leaves when the agent yields or the run ends, so nothing says the agent still works', () => {
+  it('leaves when the agent yields, so nothing says the agent still works', () => {
     const t = tip();
     t.act('Clicking "Save"');
+    t.follow(SessionState.ENDED, PresenterTone.ASK);
+    expect(t.now()).toBeUndefined();
+  });
+
+  it('says the run ended when the agent ends it, then leaves', async () => {
+    const t = new PointerTip({ DONE_MS: 20 });
+    t.mount(pointer);
+    t.act('Clicking "Save"');
     t.follow(SessionState.ENDED);
+    expect(t.now()).toEqual({ tone: TipTone.DONE, text: 'Run ended' });
+    expect(pointer.textContent).toContain('◉');
+    expect(await until(() => t.now() === undefined, 2000)).toBe(true);
+  });
+
+  it('a yield or an automatic end is not "Run ended": the tip leaves at once', () => {
+    const t = tip();
+    t.act('Clicking "Save"');
+    t.follow(SessionState.ENDED, PresenterTone.WAITING);
+    expect(t.now()).toBeUndefined();
+  });
+
+  it('a pause says the agent waits, and stays', () => {
+    const t = tip();
+    t.act('Clicking "Save"');
+    t.follow(SessionState.PAUSED);
+    expect(t.now()).toEqual({ tone: TipTone.PAUSED, text: 'Paused. The agent waits.' });
+    expect(pointer.textContent).toContain('❚❚');
+  });
+
+  it('a resume after a pause says the agent works again', () => {
+    const t = tip();
+    t.act('Clicking "Save"');
+    t.follow(SessionState.PAUSED);
+    t.follow(SessionState.ACTIVE);
+    expect(t.now()?.tone).toBe(TipTone.WORK);
+  });
+
+  it('says nothing about an end or a pause when no run was on screen', () => {
+    const t = tip();
+    t.follow(SessionState.ENDED);
+    expect(t.now()).toBeUndefined();
+    t.follow(SessionState.PAUSED);
     expect(t.now()).toBeUndefined();
   });
 
