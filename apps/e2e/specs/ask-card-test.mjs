@@ -90,15 +90,29 @@ chk('the agent\'s own click does not bring the card', close !== undefined && (aw
 await p.mouse.click(40, 300); // a real, trusted click from the person, away from the HUD
 await takeover.waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
 chk('a person\'s click during a run brings the takeover card', (await takeover.count()) === 1);
+const at = await takeover.boundingBox();
+chk('the card opens at the person\'s cursor', at !== null && Math.abs(at.x - 56) < 2 && Math.abs(at.y - 316) < 2, JSON.stringify(at));
 await takeover.locator('button', { hasText: 'Pause agent' }).click();
 await sleep(400);
 const held = JSON.stringify(await T('reticle_session', { action: 'messages' }));
 chk('pausing tells the agent the person took over', /took over the app/.test(held), held.slice(0, 120));
+chk('the card says the person has the controls', /You have the controls/.test((await takeover.textContent()) ?? ''));
+chk('and no tip says the agent works', (await p.locator('[data-reticle-tip][data-tone]').count()) === 0);
 await takeover.locator('button', { hasText: 'Resume agent' }).click();
 await sleep(400);
 const back = JSON.stringify(await T('reticle_session', { action: 'messages' }));
 chk('resuming gives the controls back', /gave the controls back/.test(back), back.slice(0, 120));
 chk('and the card leaves', (await takeover.count()) === 0);
+
+// 5. After the agent hands the tab back, the person's click is just the person: no card.
+await T('reticle_act', { ref: ping, action: 'click' });
+await T('reticle_session', { action: 'yield' });
+await sleep(300);
+await p.keyboard.press('Escape');
+await p.mouse.click(40, 300);
+await sleep(300);
+chk('after a yield, no tip says the agent works', (await p.locator('[data-reticle-tip][data-tone]').count()) === 0);
+chk('and a person\'s click brings no card', (await takeover.count()) === 0);
 
 console.log(`\n${fail === 0 ? '✅ ASK CARD VERIFIED' : '❌ FAILED'} (${pass} passed, ${fail} failed)`);
 await b.close();

@@ -1,4 +1,4 @@
-import { NARRATION_WHY } from '@reticlehq/core';
+import { NARRATION_WHY, SessionState } from '@reticlehq/core';
 import { nativeClearTimeout, nativeSetTimeout } from '@/timers/native/native-timers.js';
 
 /**
@@ -116,6 +116,16 @@ export class PointerTip {
     const tone = ok ? TipTone.OK : TipTone.FAIL;
     this.#paint(tone, this.#lastStep);
     this.#after(ok ? TIP_TIMING.RESULT_MS : TIP_TIMING.FAIL_MS, () => this.#working());
+  }
+
+  /**
+   * The session changed state. A yield, an end or a pause means the agent does not work now, so
+   * the tip leaves: "Agent working" must not stay up for its fade after the agent handed back.
+   */
+  follow(state: SessionState): void {
+    if (SessionState.ACTIVE !== state) {
+      this.clear();
+    }
   }
 
   /** The run ended or the person took over: the tip leaves. */
