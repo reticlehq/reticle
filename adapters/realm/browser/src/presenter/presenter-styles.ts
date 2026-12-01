@@ -52,6 +52,8 @@ ${PRESENTER_DESIGN_TOKENS_CSS}
    Every other signal - dot, panel, capsule, FAB halo - stays. */
 [data-reticle-overlay][data-reticle-ambient-glow="0"] [data-reticle-glow]{display:none;}
 /* The pointer is the computer realm's arrow (presenter-pointer.ts): its tip is the point it goes to. */
+/* The run is shown by the computer realm's HUD on the screen: the page shows no HUD, pointer or glow. */
+[data-reticle-overlay][data-reticle-elsewhere="1"]{display:none !important;}
 [data-reticle-cursor]{position:fixed;top:0;left:0;margin:-3px 0 0 -3px;line-height:0;pointer-events:none;
   z-index:2147483646;opacity:0;filter:drop-shadow(0 2px 5px rgba(0,0,0,.45));
   transition:transform .32s cubic-bezier(.22,1,.36,1),opacity .2s ease;}
