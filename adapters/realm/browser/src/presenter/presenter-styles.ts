@@ -51,13 +51,15 @@ ${PRESENTER_DESIGN_TOKENS_CSS}
 /* The page glow is the one signal that paints over the USER's app, so it is theirs to switch off.
    Every other signal - dot, panel, capsule, FAB halo - stays. */
 [data-reticle-overlay][data-reticle-ambient-glow="0"] [data-reticle-glow]{display:none;}
-[data-reticle-cursor]{position:fixed;top:0;left:0;width:20px;height:20px;margin:-10px 0 0 -10px;
-  border:2px solid #fafafa;border-radius:50%;background:rgba(255,255,255,.12);pointer-events:none;
-  z-index:2147483646;opacity:0;transition:transform .32s cubic-bezier(.22,1,.36,1),opacity .2s ease;}
+/* The pointer is the computer realm's arrow (presenter-pointer.ts): its tip is the point it goes to. */
+[data-reticle-cursor]{position:fixed;top:0;left:0;margin:-3px 0 0 -3px;line-height:0;pointer-events:none;
+  z-index:2147483646;opacity:0;filter:drop-shadow(0 2px 5px rgba(0,0,0,.45));
+  transition:transform .32s cubic-bezier(.22,1,.36,1),opacity .2s ease;}
 [data-reticle-cursor][data-on="1"]{opacity:1;}
-[data-reticle-cursor]::after{content:"";position:absolute;inset:6px;border-radius:50%;background:#fafafa;}
+/* A ring spreads from the tip when the pointer acts, as on the screen. */
 [data-reticle-ripple]{position:fixed;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;
-  background:rgba(255,255,255,.35);pointer-events:none;z-index:2147483645;animation:reticle-ripple .45s ease-out forwards;}
+  border:2px solid var(--reticle-pointer-ring);background:transparent;pointer-events:none;z-index:2147483645;
+  animation:reticle-ripple .45s ease-out forwards;}
 @keyframes reticle-ripple{from{transform:scale(.5);opacity:.7}to{transform:scale(4);opacity:0}}
 [data-reticle-ring]{position:fixed;pointer-events:none;z-index:2147483644;border:1px solid rgba(255,255,255,.55);border-radius:6px;
   box-shadow:none;opacity:0;transition:opacity .15s ease;}
