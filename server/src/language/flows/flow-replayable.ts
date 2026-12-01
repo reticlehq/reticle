@@ -205,9 +205,21 @@ function liveData(predicate: Predicate | undefined): string[] {
   });
 }
 
-function readyStep(step: FlowStep, money: boolean): FlowStep {
-  const steps = step.steps?.map((sub) => readyStep(sub, money));
-  const expect = step.expect === undefined ? undefined : relax(step.expect, money);
+/** The expect as it is saved: as written when the author declared it, else word-level. */
+function readyExpect(
+  expect: Predicate | undefined,
+  money: boolean,
+  exactNumbers: boolean,
+): Predicate | undefined {
+  if (expect === undefined || exactNumbers) {
+    return expect;
+  }
+  return relax(expect, money);
+}
+
+function readyStep(step: FlowStep, money: boolean, exactNumbers: boolean): FlowStep {
+  const steps = step.steps?.map((sub) => readyStep(sub, money, exactNumbers));
+  const expect = readyExpect(step.expect, money, exactNumbers);
   const writes =
     true === step.writes ||
     0 < writesNamed(step.expect).length ||
@@ -224,10 +236,14 @@ function readyStep(step: FlowStep, money: boolean): FlowStep {
  * The flow as it is saved: a live count in a text expect becomes word-level where the step allows
  * it, and a step whose expect names a write request is marked `writes`. A money check keeps its
  * number exact, and the report then says the flow is bound to the data.
+ *
+ * `exactNumbers` is for a flow that its author saved on purpose. Its checks are the author's
+ * claims, so each number stays as written, and the report says the flow is bound to the data. A
+ * word-level check passed a replay after the count it had proved changed (#2469).
  */
-export function readyForReplay(flow: FlowFile): FlowFile {
+export function readyForReplay(flow: FlowFile, exactNumbers = false): FlowFile {
   const money = MONEY.test(flow.intent ?? '');
-  return { ...flow, steps: flow.steps.map((step) => readyStep(step, money)) };
+  return { ...flow, steps: flow.steps.map((step) => readyStep(step, money, exactNumbers)) };
 }
 
 interface Addressed {
