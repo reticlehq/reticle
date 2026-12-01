@@ -1,0 +1,93 @@
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import type { ProcessEvents, ProcessPort } from './terminal-driver.js';
+
+/**
+ * The parts of `reticle-computer --command` that can be tested without a bridge: what to run, the
+ * line that says the session joined, and the child process behind `ProcessPort`.
+ */
+
+const Flag = { COMMAND: '--command', CWD: '--cwd' } as const;
+
+const WORDS = {
+  FORM: `give the command as a JSON list of words: ${Flag.COMMAND} '["npm","run","migrate"]'`,
+} as const;
+
+/** The command and the folder it runs in, from the arguments of the bin. */
+export function terminalCommandOf(
+  argv: readonly string[],
+): { argv: string[]; cwd?: string } | { error: string } {
+  const valueOf = (flag: string): string | undefined => {
+    const at = argv.indexOf(flag);
+    return -1 === at ? undefined : argv[at + 1];
+  };
+  let words: unknown;
+  try {
+    words = JSON.parse(valueOf(Flag.COMMAND) ?? '');
+  } catch {
+    return { error: WORDS.FORM };
+  }
+  if (!Array.isArray(words) || 0 === words.length || !words.every((w) => 'string' === typeof w)) {
+    return { error: WORDS.FORM };
+  }
+  const cwd = valueOf(Flag.CWD);
+  return { argv: words, ...(cwd === undefined ? {} : { cwd }) };
+}
+
+/** The one JSON line an opener reads: `reticle_open_realm` waits for `joined: true`. */
+export function terminalJoined(
+  label: string,
+  sessionId: string,
+  pid: number,
+  projectId: string | undefined,
+): Record<string, unknown> {
+  const session = projectId === undefined ? `, sessionId: "${sessionId}"` : '';
+  return {
+    joined: true,
+    realm: 'terminal',
+    app: label,
+    pid,
+    sessionId,
+    needsSessionId: projectId === undefined,
+    next: [
+      `reticle_look { action: "page"${session} } gives the command's status, its stdin box and the lines it printed.`,
+      `reticle_act_and_wait { ref, action: "type", args: { text }, until${session} } types on "stdin"; press Enter to end the line, Control+C to interrupt.`,
+      `reticle_assert { text${session} } proves a line the command printed, and the "status" line says how it ended.`,
+    ],
+  };
+}
+
+/** A real child process: its stdout and stderr by line, its exit, and its stdin. */
+export function nodeProcess(
+  argv: readonly string[],
+  cwd: string | undefined,
+  events: ProcessEvents,
+): ProcessPort {
+  const [command = '', ...args] = argv;
+  const child = spawn(command, args, {
+    ...(cwd === undefined ? {} : { cwd }),
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    events.onLine('stdout', line);
+  });
+  createInterface({ input: child.stderr }).on('line', (line) => {
+    events.onLine('stderr', line);
+  });
+  child.on('exit', (code, signal) => {
+    events.onExit(code ?? undefined, signal ?? undefined);
+  });
+  child.on('error', (error) => {
+    events.onLine('stderr', String(error.message));
+    events.onExit(undefined, undefined);
+  });
+  return {
+    pid: child.pid ?? 0,
+    write: (text) => {
+      child.stdin.write(text);
+    },
+    signal: (name) => {
+      child.kill(name);
+    },
+  };
+}

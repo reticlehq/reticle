@@ -8,6 +8,7 @@
 //                        [--no-electron-switch] [--background-only] [--no-hud] [--open]
 //   reticle-computer --sandbox linux --app <name> --open "<command>"   (a Linux desktop of its own)
 //   reticle-computer --sandbox stop
+//   reticle-computer --command '["npm","run","migrate"]' [--cwd <folder>]   (a command-line program)
 //   reticle-computer --list                   (the applications that are open, as JSON)
 //   reticle-computer --app <name> --doctor     (checks that it can work, and says what to do)
 //
@@ -48,6 +49,12 @@ const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : undefine
 if (process.argv.includes('--sandbox')) {
   const { sandbox } = await import('../native/linux/sandbox.mjs');
   process.exit(await sandbox(process.argv.slice(2)));
+}
+
+// A command-line program as a session: bin/terminal-session.mjs.
+if (process.argv.includes('--command')) {
+  const { serveTerminal } = await import('./terminal-session.mjs');
+  process.exit(await serveTerminal(process.argv.slice(2), read));
 }
 
 // In the Linux virtual machine of Claude Cowork, the applications and the daemon are on the Mac.
