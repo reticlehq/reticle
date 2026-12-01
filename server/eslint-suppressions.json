@@ -2246,11 +2246,6 @@
       "count": 5
     }
   },
-  "src/portal/pool/lease-marker-stamp.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
   "src/portal/pool/lease-reaper.ts": {
     "curly": {
       "count": 3

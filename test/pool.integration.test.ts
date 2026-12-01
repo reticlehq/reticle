@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { chromium, type Page as PlaywrightPage } from 'playwright';
-import { RETICLE_URL_PARAM } from '@reticlehq/core';
+import { RETICLE_SESSION_STORAGE_KEY, RETICLE_URL_PARAM } from '@reticlehq/core';
 import { BrowserPool, playwrightLauncher, type Launcher } from '@reticlehq/server';
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -65,6 +65,13 @@ function recordingLauncher(pages: PooledPage[]): Launcher {
 
 const hrefOf = async (page: PooledPage | undefined): Promise<URL> =>
   new URL(String(await page?.evaluate?.('location.href')));
+
+const storedSessionOf = async (page: PooledPage | undefined): Promise<string | null> => {
+  const raw = await page?.evaluate?.(
+    `sessionStorage.getItem(${JSON.stringify(RETICLE_SESSION_STORAGE_KEY)})`,
+  );
+  return typeof raw === 'string' ? raw : null;
+};
 
 let server: http.Server;
 let url: string;
@@ -332,18 +339,22 @@ describe('BrowserPool — lease marker survives a real server redirect (#1352)',
   it.each([
     ['/private', '/login'],
     ['/a/b/deep', '/a/login'],
-  ])('%s redirects to %s and keeps the lease marker', async (from, to) => {
-    const id = `lease-real-${String(from.length)}`;
-    pages.length = 0;
-    const lease = await pool.acquire(leaseUrl(from, id), { sessionId: id });
-    try {
-      const landed = await hrefOf(pages[0]);
-      expect(landed.pathname).toBe(to);
-      expect(landed.searchParams.get(SESSION)).toBe(id);
-    } finally {
-      await lease.release();
-    }
-  });
+  ])(
+    '%s redirects to %s and keeps the lease marker without rewriting the URL',
+    async (from, to) => {
+      const id = `lease-real-${String(from.length)}`;
+      pages.length = 0;
+      const lease = await pool.acquire(leaseUrl(from, id), { sessionId: id });
+      try {
+        const landed = await hrefOf(pages[0]);
+        expect(landed.pathname).toBe(to);
+        expect(landed.searchParams.get(SESSION)).toBeNull();
+        expect(await storedSessionOf(pages[0])).toBe(id);
+      } finally {
+        await lease.release();
+      }
+    },
+  );
 
   it('concurrent leases each keep their own marker', async () => {
     pages.length = 0;
@@ -352,10 +363,12 @@ describe('BrowserPool — lease marker survives a real server redirect (#1352)',
       pool.acquire(leaseUrl('/private', 'lease-b'), { sessionId: 'lease-b' }),
     ]);
     try {
-      const markers = await Promise.all(
+      const markers = await Promise.all(pages.map((p) => storedSessionOf(p)));
+      expect(markers.sort()).toEqual(['lease-a', 'lease-b']);
+      const params = await Promise.all(
         pages.map(async (p) => (await hrefOf(p)).searchParams.get(SESSION)),
       );
-      expect(markers.sort()).toEqual(['lease-a', 'lease-b']);
+      expect(params).toEqual([null, null]);
     } finally {
       await Promise.all([a.release(), b.release()]);
     }

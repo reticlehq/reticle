@@ -19,11 +19,21 @@ function fakeDocument(
   href: string,
   framed = false,
   stored = new Map<string, string>(),
-): { href: () => string; stored: Map<string, string> } {
+  storageError?: { get?: Error; set?: Error },
+): { href: () => string; stored: Map<string, string>; replaceStateCalls: () => number } {
   const win: Record<string, unknown> = {};
+  let replaceCalls = 0;
   win['sessionStorage'] = {
-    getItem: (k: string) => stored.get(k) ?? null,
+    getItem: (k: string) => {
+      if (storageError?.get !== undefined) {
+        throw storageError.get;
+      }
+      return stored.get(k) ?? null;
+    },
     setItem: (k: string, v: string) => {
+      if (storageError?.set !== undefined) {
+        throw storageError.set;
+      }
       stored.set(k, v);
     },
   };
@@ -36,12 +46,13 @@ function fakeDocument(
   };
   win['history'] = {
     replaceState: (_s: unknown, _t: string, url: string) => {
+      replaceCalls += 1;
       loc.href = url;
     },
   };
   win['top'] = framed ? {} : win;
   (globalThis as unknown as { window: unknown }).window = win;
-  return { href: () => loc.toString(), stored };
+  return { href: () => loc.toString(), stored, replaceStateCalls: () => replaceCalls };
 }
 
 const arg = (session: string, targetOrigin = ORIGIN) => ({
@@ -56,15 +67,24 @@ afterEach(() => {
   delete (globalThis as unknown as { window?: unknown }).window;
 });
 
-/** What the SDK does on connect: read the session from location.search, else mint its own id. */
-const sdkRegistersAs = (href: string): string =>
-  new URL(href).searchParams.get(SESSION) ?? 'tab-own-id';
+/** What the SDK does on connect: read location.search, then sessionStorage, else mint its own id. */
+const sdkRegistersAs = (doc: { href: () => string; stored: Map<string, string> }): string => {
+  const fromUrl = new URL(doc.href()).searchParams.get(SESSION);
+  if (fromUrl !== null && fromUrl.length > 0) {
+    return fromUrl;
+  }
+  const fromStore = doc.stored.get(RETICLE_SESSION_STORAGE_KEY);
+  if (fromStore !== undefined && fromStore.length > 0) {
+    return fromStore;
+  }
+  return 'tab-own-id';
+};
 
 describe('the lease marker survives a server redirect', () => {
   it('a redirect that dropped the marker: the SDK registers under the lease id and the lease resolves ready', () => {
     const doc = fakeDocument(`${ORIGIN}/login`); // /private 302 -> /login, query gone
     stampLeaseMarker(arg('lease-a'));
-    const registered = sdkRegistersAs(doc.href());
+    const registered = sdkRegistersAs(doc);
     expect(registered).toBe('lease-a');
     const rows = [{ id: registered, url: doc.href() }];
     const store = { get: (id: string) => rows.find((r) => r.id === id), all: () => rows };
@@ -92,8 +112,8 @@ describe('the lease marker survives a server redirect', () => {
     const b = fakeDocument(`${ORIGIN}/login`);
     stampLeaseMarker(arg('lease-b'));
     const rows = [
-      { id: sdkRegistersAs(a.href()), url: a.href() },
-      { id: sdkRegistersAs(b.href()), url: b.href() },
+      { id: sdkRegistersAs(a), url: a.href() },
+      { id: sdkRegistersAs(b), url: b.href() },
     ];
     const store = { get: (id: string) => rows.find((r) => r.id === id), all: () => rows };
     expect(resolveLeasedSessionId(store, 'lease-a')).toBe('lease-a');
@@ -105,6 +125,73 @@ describe('the lease marker survives a server redirect', () => {
     const rows = [{ id: 'person-tab', url: `${ORIGIN}/login` }];
     const store = { get: (id: string) => rows.find((r) => r.id === id), all: () => rows };
     expect(resolveLeasedSessionId(store, 'lease-a')).toBeUndefined();
+  });
+});
+
+/**
+ * #2299: SSR apps hydrate against the URL the server rendered. Rewriting the URL with
+ * `history.replaceState` before page scripts run causes a hydration mismatch when the server
+ * rendered without `__reticle_session`. Since #2026 stores the lease id in sessionStorage, the
+ * init script skips the URL rewrite whenever the store works.
+ */
+describe('the lease marker does not rewrite the URL before SSR hydration (#2299)', () => {
+  it('skips history.replaceState on first load when sessionStorage write succeeds', () => {
+    const doc = fakeDocument(`${ORIGIN}/login`);
+    stampLeaseMarker(arg('lease-a'));
+    expect(doc.href()).toBe(`${ORIGIN}/login`);
+    expect(doc.replaceStateCalls()).toBe(0);
+    expect(doc.stored.get(RETICLE_SESSION_STORAGE_KEY)).toBe('lease-a');
+    expect(sdkRegistersAs(doc)).toBe('lease-a');
+
+    const empty = fakeDocument(
+      `${ORIGIN}/login`,
+      false,
+      new Map([[RETICLE_SESSION_STORAGE_KEY, '']]),
+    );
+    stampLeaseMarker(arg('lease-a'));
+    expect(empty.href()).toBe(`${ORIGIN}/login`);
+    expect(empty.replaceStateCalls()).toBe(0);
+    expect(empty.stored.get(RETICLE_SESSION_STORAGE_KEY)).toBe('lease-a');
+    expect(sdkRegistersAs(empty)).toBe('lease-a');
+  });
+
+  it('skips history.replaceState on subsequent full navigations when sessionStorage already holds a session id', () => {
+    const heldLease = fakeDocument(
+      `${ORIGIN}/dashboard`,
+      false,
+      new Map([[RETICLE_SESSION_STORAGE_KEY, 'lease-a']]),
+    );
+    stampLeaseMarker(arg('lease-a'));
+    expect(heldLease.href()).toBe(`${ORIGIN}/dashboard`);
+    expect(heldLease.replaceStateCalls()).toBe(0);
+
+    const heldChosen = fakeDocument(
+      `${ORIGIN}/dashboard`,
+      false,
+      new Map([[RETICLE_SESSION_STORAGE_KEY, 'app-chosen']]),
+    );
+    stampLeaseMarker(arg('lease-a'));
+    expect(heldChosen.href()).toBe(`${ORIGIN}/dashboard`);
+    expect(heldChosen.replaceStateCalls()).toBe(0);
+    expect(heldChosen.stored.get(RETICLE_SESSION_STORAGE_KEY)).toBe('app-chosen');
+  });
+
+  it('falls back to rewriting the URL when sessionStorage read or write throws', () => {
+    const blockedGet = fakeDocument(`${ORIGIN}/login`, false, new Map(), {
+      get: new Error('SecurityError'),
+    });
+    stampLeaseMarker(arg('lease-a'));
+    expect(blockedGet.replaceStateCalls()).toBe(1);
+    expect(blockedGet.href()).toBe(`${ORIGIN}/login?${SESSION}=lease-a`);
+    expect(sdkRegistersAs(blockedGet)).toBe('lease-a');
+
+    const blockedSet = fakeDocument(`${ORIGIN}/login`, false, new Map(), {
+      set: new Error('QuotaExceededError'),
+    });
+    stampLeaseMarker(arg('lease-a'));
+    expect(blockedSet.replaceStateCalls()).toBe(1);
+    expect(blockedSet.href()).toBe(`${ORIGIN}/login?${SESSION}=lease-a`);
+    expect(sdkRegistersAs(blockedSet)).toBe('lease-a');
   });
 });
 
