@@ -73,7 +73,13 @@ import {
   type PresenterOptions,
 } from './presenter-config.js';
 import { buildRunState, type PresenterRunState } from './presenter-run-state.js';
-import { moveCursor, ringAround, spawnRipple, pace } from './chrome/presenter-effects.js';
+import {
+  moveCursor,
+  pointerHtml,
+  ringAround,
+  spawnRipple,
+  pace,
+} from './chrome/presenter-effects.js';
 import { GlowController } from './presenter-glow.js';
 import { PresenterIcon, PRESENTER_ICON_SIZE, hiIcon } from './icons/presenter-icons.js';
 import { renderTally } from './chrome/presenter-tally.js';
@@ -337,7 +343,7 @@ export class Presenter {
     root.innerHTML = trustedHtml(`
       ${blockerHtml()}
       <div data-reticle-glow></div>
-      <div data-reticle-cursor></div>
+      <div data-reticle-cursor>${pointerHtml()}</div>
       <div data-reticle-ring></div>
       ${HudShell.dockHtml(actStrip, '', DATA_RETICLE_LOG, CONTROLS_MARKS_HTML, CONTROLS_FOOT_HTML)}`);
     document.body.appendChild(root);

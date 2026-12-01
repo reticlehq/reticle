@@ -38,3 +38,47 @@ export function spawnRipple(root: HTMLElement | undefined, x: number, y: number)
 export function pace(ms: number): Promise<void> {
   return new Promise((res) => nativeSetTimeout(res, ms));
 }
+
+/*
+ * Reticle's pointer: the one a person sees move when Reticle acts, in a page and on the screen.
+ *
+ * The computer realm drew a dark arrow with an edge whose orange and blue colours turn round it,
+ * and the browser drew a white ring. One agent that drove a page and an app in one task showed two
+ * different pointers, so the browser now draws the computer's arrow, from the same outline. The
+ * tip is the point the pointer goes to.
+ */
+/** The outline of the arrow from its tip, in points: the same as `ArrowView` in hud.swift. */
+export const POINTER_OUTLINE: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0, 21],
+  [5.6, 16],
+  [9.4, 24.6],
+  [13, 23],
+  [9.2, 14.6],
+  [16.4, 14.6],
+];
+
+/** Room round the outline for the edge, so the tip sits this far inside the box. */
+export const POINTER_MARGIN = 3;
+/** One turn of the edge colours, as the computer pointer turns them. */
+const TURN = '2s';
+const EDGE_ID = 'reticle-pointer-edge';
+
+/** The arrow, as SVG markup with no text in it. */
+export function pointerHtml(): string {
+  const points = POINTER_OUTLINE.map(([x, y]) => `${String(x)},${String(y)}`).join(' ');
+  const m = POINTER_MARGIN;
+  return (
+    `<svg width="${String(16.4 + 2 * m)}" height="${String(24.6 + 2 * m)}" ` +
+    `viewBox="${String(-m)} ${String(-m)} ${String(16.4 + 2 * m)} ${String(24.6 + 2 * m)}" aria-hidden="true">` +
+    `<defs><linearGradient id="${EDGE_ID}" x1="0" y1="0" x2="1" y2="1">` +
+    `<stop offset="0" style="stop-color:var(--reticle-pointer-edge-a)"/>` +
+    `<stop offset=".5" style="stop-color:var(--reticle-pointer-edge-b)"/>` +
+    `<stop offset="1" style="stop-color:var(--reticle-pointer-edge-a)"/>` +
+    `<animateTransform attributeName="gradientTransform" type="rotate" from="0 .5 .5" to="360 .5 .5" dur="${TURN}" repeatCount="indefinite"/>` +
+    `</linearGradient></defs>` +
+    `<polygon data-reticle-pointer-body points="${points}" fill="var(--reticle-pointer-fill)" ` +
+    `stroke="url(#${EDGE_ID})" stroke-width="var(--reticle-pointer-edge-width)" stroke-linejoin="round"/>` +
+    `</svg>`
+  );
+}
