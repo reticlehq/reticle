@@ -124,6 +124,7 @@ export {
 } from './wire/constants/event-types.js';
 export {
   FlowProgressStatus,
+  HUD_ELSEWHERE_ARG,
   HUD_RELOAD_TO_RESTORE,
   HudCorner,
   HudPanel,
