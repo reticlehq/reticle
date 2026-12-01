@@ -3,7 +3,13 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 
 import type { ToolDeps } from './tool-kit.js';
-import { closeOpenedBy, closeRealm, openRealm, type RealmIo } from './realm-open.js';
+import {
+  closeIdleRealms,
+  closeOpenedBy,
+  closeRealm,
+  openRealm,
+  type RealmIo,
+} from './realm-open.js';
 
 // An agent could not open the realm where the next proof lives: the computer realm started only
 // when the agent ran `reticle-computer` by hand, and nothing closed what it opened (#2557).
@@ -224,5 +230,47 @@ describe('open and close a realm', () => {
     const deps = fakeDeps('agent-a', []);
     expect(await openRealm(deps, { realm: 'terminal' })).toMatchObject({ ok: false });
     expect(await openRealm(deps, { realm: 'computer' })).toMatchObject({ ok: false });
+  });
+
+  // Reported: "multiple synthetic mouse pointers and the overlay don't disappear when the task is
+  // done, they are always there." Seen on the machine: two `reticle-computer --app Dia` processes,
+  // each with its own HUD, both started by the daemon, both left running. Claude Cowork keeps the
+  // plugin's MCP connection open across tasks, so the close on the agent's leave never fired, and a
+  // second open of the same app started a second process.
+  it('reuses the live realm of an app that is already open, and starts no second pointer', async () => {
+    const spawned: string[] = [];
+    const killed: string[] = [];
+    const base = fakeComputer(joined('cu-maps-1'), killed);
+    const spawn: NonNullable<RealmIo['spawn']> = (cmd, args) => {
+      spawned.push(args.join(' '));
+      return base(cmd, args);
+    };
+    const sessions: FakeSession[] = [{ id: 'cu-maps-1', url: 'app://Maps/' }];
+    const deps = fakeDeps('agent-a', sessions);
+    await openRealm(deps, { realm: 'computer', app: 'Maps' }, io(spawn));
+    const again = await openRealm(deps, { realm: 'computer', app: 'maps' }, io(spawn));
+    expect(again).toMatchObject({ ok: true, sessionId: 'cu-maps-1', reused: true });
+    expect(spawned).toHaveLength(1);
+    await closeOpenedBy('agent-a');
+  });
+
+  it('closes a realm whose session no agent has used for the idle window', async () => {
+    const killed: string[] = [];
+    const idle = {
+      id: 'cu-notes-1',
+      url: 'app://Notes/',
+      agentIdleMs: () => 0,
+      idleEndMs: () => 1,
+    };
+    const deps = fakeDeps('agent-a', [idle]);
+    await openRealm(
+      deps,
+      { realm: 'computer', app: 'Notes' },
+      io(fakeComputer(joined('cu-notes-1'), killed)),
+    );
+    expect(await closeIdleRealms(deps.sessions)).toEqual([]);
+    idle.agentIdleMs = () => 5;
+    expect(await closeIdleRealms(deps.sessions)).toEqual(['cu-notes-1']);
+    expect(killed).toHaveLength(1);
   });
 });
