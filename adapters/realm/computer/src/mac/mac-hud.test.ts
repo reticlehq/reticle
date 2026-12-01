@@ -132,7 +132,8 @@ describe('what the person presses in the HUD', () => {
     return path;
   }
 
-  it(
+  // A `/bin/sh` program, as above: Windows has no shell to run it, and the wait timed out there.
+  it.skipIf(NO_SHELL)(
     'is told as a human control: pause, resume, done, then end before the stop',
     async () => {
       const heard: unknown[] = [];
