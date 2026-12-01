@@ -63,4 +63,6 @@ export interface StartOptions {
   httpVerifyPort?: number;
   /** Shared token for the verify endpoint. Defaults to env RETICLE_VERIFY_TOKEN, else open (localhost). */
   httpVerifyToken?: string;
+  /** Whether to synchronize other roots with the main root. */
+  syncOtherRoots?: boolean;
 }
