@@ -8,7 +8,7 @@
  */
 
 import { dirname, join } from 'node:path';
-import { ReticleTool } from '@reticlehq/core';
+import { InitStop, ReticleTool } from '@reticlehq/core';
 import { PackageManager, Framework } from './detect/detect.js';
 import { PACKAGE_JSON } from './detect/workspace-apps.js';
 import {
@@ -272,7 +272,8 @@ export function initWithoutPackageJson(options: InitOptions, io: InitIo): InitRe
   // and reported `no_package_json`, after it had written the config and printed the snippet, so an
   // agent on an ASP.NET app read "init stops" on the path that works. The static page above had the
   // same answer once. The wrong-directory case, which writes nothing, still fails above.
-  const outcome = { ok: true, stack: Framework.HTML };
+  // Marked, so a funnel can tell it from a wired app: the snippet is not pasted yet.
+  const outcome = { ok: true, stack: Framework.HTML, stop: InitStop.MANUAL_SNIPPET };
   if (!options.dryRun && true !== options.deferOutcome) {
     io.host.reportOutcome(outcome);
   }

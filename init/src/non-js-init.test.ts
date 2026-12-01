@@ -6,6 +6,7 @@
  * works. The static-page path had the same answer once, and it was fixed the same way.
  */
 import { describe, expect, it } from 'vitest';
+import { InitStop } from '@reticlehq/core';
 import { runInit, type InitOptions } from './run.js';
 import { memoryIo } from './memory-io.test-helpers.js';
 import { STATIC_TOKEN_MODULE } from './patch/static-page.js';
@@ -29,7 +30,11 @@ describe('init on a project that is not JavaScript', () => {
     expect(result.manual).toBe(1);
     expect(io.written['.reticle.json']).toBeDefined();
     expect(io.written[STATIC_TOKEN_MODULE]).toBeDefined();
-    expect(outcomes).toEqual([expect.objectContaining({ ok: true })]);
+    // A success that a funnel can still split out: the snippet is not pasted yet. Without the mark,
+    // the change from a failure to a success would read as more people set up.
+    expect(outcomes).toEqual([
+      expect.objectContaining({ ok: true, stop: InitStop.MANUAL_SNIPPET }),
+    ]);
   });
 
   it('still fails in a folder that is not a project at all', () => {
