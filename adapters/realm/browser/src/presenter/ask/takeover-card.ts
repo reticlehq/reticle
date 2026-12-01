@@ -1,7 +1,7 @@
 import { HumanControlKind } from '@reticlehq/core';
 import { isSyntheticInput } from '@/actions/synthetic/synthetic-input.js';
 import { nativeNow } from '@/timers/native/native-timers.js';
-import { TipTone, type PointerTip } from './pointer-tip.js';
+import type { PointerTip } from './pointer-tip.js';
 
 /**
  * The takeover card: the person uses the page while the agent drives, and the HUD asks once.
@@ -27,7 +27,7 @@ export interface TakeoverIntent {
 
 export interface TakeoverCardOptions {
   emit: (intent: TakeoverIntent) => void;
-  /** The pointer tip. The card shows only while the tip says the agent acts or works (not lost). */
+  /** The pointer tip. The card shows only while the tip says the agent acts or works. */
   tip: Pick<PointerTip, 'now' | 'clear'>;
   /** Did a person make this event? A real browser says so with `isTrusted`; tests inject it. */
   trusted?: (ev: Event) => boolean;
@@ -35,12 +35,13 @@ export interface TakeoverCardOptions {
 }
 
 const TEXT = {
-  KICKER: 'You are using the page',
-  ASK: 'The agent is still driving. Pause it while you work?',
+  // The design board's words (PgTips: takeover, human).
+  KICKER: "You are in the agent's window",
+  ASK: 'Its next step waits 3 s.',
   PAUSE: 'Pause agent',
   KEEP: 'Keep going',
   YOU_KICKER: 'You have the controls',
-  YOU: 'The agent waits. It never resumes by itself.',
+  YOU: 'The agent waits. Nothing it does moves.',
   RESUME: 'Resume agent',
 } as const;
 
@@ -170,7 +171,7 @@ export class TakeoverCard {
       return;
     }
     const tip = this.#options.tip.now();
-    if (tip === undefined || TipTone.LOST === tip.tone || now < this.#quietUntil) {
+    if (tip === undefined || now < this.#quietUntil) {
       return;
     }
     this.#askedAt = now;

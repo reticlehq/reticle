@@ -1,5 +1,5 @@
 import { NARRATION_WHY, SessionState } from '@reticlehq/core';
-import { nativeClearTimeout, nativeSetTimeout } from '@/timers/native/native-timers.js';
+import { nativeClearTimeout, nativeNow, nativeSetTimeout } from '@/timers/native/native-timers.js';
 
 /**
  * The pointer tip: one line next to the agent's pointer that says what happens now.
@@ -7,9 +7,12 @@ import { nativeClearTimeout, nativeSetTimeout } from '@/timers/native/native-tim
  * Design system, PointerTip: the newest thing only, in the HUD colours in every theme, a status
  * edge, and words a person can trust. It lives INSIDE the pointer element, so it moves with the
  * pointer and needs no placement of its own. While the tip shows, the pointer stays (it parks):
- * the glow hides the pointer 700 ms after a step, which hid every line after the first. Reticle sees tool calls, not thought, so the idle line
- * is "Agent working", never "Thinking"; and a step that answered is shown with the glyph of how it
- * ended, never as "Done" before the effect was checked.
+ * the glow hides the pointer 700 ms after a step, which hid every line after the first.
+ *
+ * Reticle sees tool calls, not thought, so the idle line is "Agent working", never "Thinking", and
+ * from a minute on it says for how long ("Agent working · 1m 20s"). A long think is not a lost
+ * agent: "lost" needs a heartbeat that stopped, which the tip does not have yet. A step that
+ * answered is shown with the glyph of how it ended, never as "Done" before the effect was checked.
  */
 export const TIP_ATTR = 'data-reticle-tip';
 
@@ -19,8 +22,6 @@ export const TipTone = {
   OK: 'ok',
   FAIL: 'fail',
   WORK: 'work',
-  /** No step for the lost window. Reticle sees steps, not thought: it says no step came, no more. */
-  LOST: 'lost',
 } as const;
 export type TipTone = (typeof TipTone)[keyof typeof TipTone];
 
@@ -29,16 +30,27 @@ export const TIP_TIMING = {
   RESULT_MS: 1600,
   FAIL_MS: 3000,
   WORKING_AFTER_MS: 4000,
-  /** Design system "lost": no heartbeat for 30 s, and the run is not ended. */
-  LOST_AFTER_MS: 30_000,
+  /** From here the working line says how long since the last step. */
+  SHOW_TIME_AFTER_MS: 60_000,
+  /** The design's "Waiting 90 s": after this much quiet the tip leaves. */
+  WAITING_FADE_MS: 90_000,
+  /** How often the working line counts up. */
+  TICK_MS: 1000,
 } as const;
 export type TipTiming = Partial<Record<keyof typeof TIP_TIMING, number>>;
 
+/** "1m 20s", the design's form of a duration on the tip. */
+function since(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  return 0 === minutes ? `${String(seconds)}s` : `${String(minutes)}m ${String(seconds % 60)}s`;
+}
+
 const WORDS = {
   WORKING: 'Agent working',
-  LOST: (ms: number) => `No step from the agent for ${String(Math.round(ms / 1000))} s`,
+  workingFor: (ms: number) => `Agent working · ${since(ms)}`,
 } as const;
-const GLYPH: Record<TipTone, string> = { act: '', ok: '✓', fail: '✗', work: '', lost: '✗' };
+const GLYPH: Record<TipTone, string> = { act: '', ok: '✓', fail: '✗', work: '' };
 
 export const TIP_CSS = `
 [data-reticle-overlay] [${TIP_ATTR}]{position:absolute;left:22px;top:24px;display:none;align-items:center;gap:6px;max-width:340px;padding:6px 10px;border-radius:var(--reticle-hud-radius-md);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid var(--reticle-hud-border-strong);box-shadow:0 6px 18px rgba(0,0,0,.4);font:500 13px/18px 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
@@ -52,8 +64,6 @@ export const TIP_CSS = `
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="fail"]{border-color:#ff6f5e}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="fail"] .reticle-tip-glyph{color:#ff6f5e}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="work"]{color:var(--reticle-hud-text-muted)}
-[data-reticle-overlay] [${TIP_ATTR}][data-tone="lost"]{border-color:#ff6f5e}
-[data-reticle-overlay] [${TIP_ATTR}][data-tone="lost"] .reticle-tip-glyph{color:#ff6f5e}
 @media (prefers-reduced-motion:no-preference){[data-reticle-overlay] [${TIP_ATTR}]{transition:opacity .18s ease}}
 `;
 
@@ -66,13 +76,15 @@ export class PointerTip {
   /** The agent's reason for its next step, shown under it once that step starts. */
   #pendingWhy = '';
   #timer: number | undefined;
-  /** Runs from each step: when it fires, no step came for the lost window. */
-  #lostTimer: number | undefined;
   #lastStep = '';
+  /** When the last step started: the working line counts from here. */
+  #stepAt = 0;
   readonly #timing: Record<keyof typeof TIP_TIMING, number>;
+  readonly #now: () => number;
 
-  constructor(timing: TipTiming = {}) {
+  constructor(timing: TipTiming = {}, now: () => number = nativeNow) {
     this.#timing = { ...TIP_TIMING, ...timing };
+    this.#now = now;
   }
 
   mount(pointer: HTMLElement | undefined): void {
@@ -123,11 +135,8 @@ export class PointerTip {
       this.#why.textContent = this.#pendingWhy;
     }
     this.#pendingWhy = '';
+    this.#stepAt = this.#now();
     this.#after(this.#timing.WORKING_AFTER_MS, () => this.#working());
-    if (this.#lostTimer !== undefined) {
-      nativeClearTimeout(this.#lostTimer);
-    }
-    this.#lostTimer = nativeSetTimeout(() => this.#lost(), this.#timing.LOST_AFTER_MS);
   }
 
   /** The action answered: its glyph for a moment, then "Agent working" while the agent thinks. */
@@ -153,28 +162,23 @@ export class PointerTip {
   /** The run ended or the person took over: the tip leaves. */
   clear(): void {
     this.#cancel();
-    if (this.#lostTimer !== undefined) {
-      nativeClearTimeout(this.#lostTimer);
-      this.#lostTimer = undefined;
-    }
     this.#el?.removeAttribute('data-tone');
   }
 
+  /** Between steps: "Agent working", the time from a minute on, and gone after the wait. */
   #working(): void {
-    this.#paint(TipTone.WORK, WORDS.WORKING);
+    const quiet = this.#now() - this.#stepAt;
+    if (quiet >= this.#timing.WAITING_FADE_MS) {
+      this.clear();
+      return;
+    }
+    const words =
+      quiet >= this.#timing.SHOW_TIME_AFTER_MS ? WORDS.workingFor(quiet) : WORDS.WORKING;
+    this.#paint(TipTone.WORK, words);
     if (this.#why !== undefined) {
       this.#why.textContent = '';
     }
-  }
-
-  /** The run is not ended, so the line stays until the next step or the end. */
-  #lost(): void {
-    this.#lostTimer = undefined;
-    this.#cancel();
-    this.#paint(TipTone.LOST, WORDS.LOST(this.#timing.LOST_AFTER_MS));
-    if (this.#why !== undefined) {
-      this.#why.textContent = '';
-    }
+    this.#after(this.#timing.TICK_MS, () => this.#working());
   }
 
   #paint(tone: TipTone, text: string): void {
