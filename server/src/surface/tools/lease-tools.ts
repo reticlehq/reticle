@@ -809,6 +809,7 @@ const LEASE_RELEASE_TOOL: ToolDef = {
   outputSchema: {
     released: z.boolean(),
     leased: z.number(),
+    note: z.string().optional(),
   },
   handler: async (deps: ToolDeps, args) => {
     const pool = deps.pool;
@@ -816,6 +817,10 @@ const LEASE_RELEASE_TOOL: ToolDef = {
       throw new Error(POOL_UNAVAILABLE);
     }
     const sessionId = asString(args['sessionId']) ?? ownOnlyLease(deps, pool);
+    // No id and no lease of this agent: `session end` released it already, so nothing is left to do.
+    if (sessionId === undefined) {
+      return { released: false, leased: pool.leasedSessionIds().length, note: NO_OWN_LEASE };
+    }
     // An id that holds no lease (a typo, or one that expired) answered `released: true`.
     if (pool.leaseUrl(sessionId) === undefined) {
       const held = pool.leasedSessionIds();
@@ -828,21 +833,23 @@ const LEASE_RELEASE_TOOL: ToolDef = {
   },
 };
 
+const NO_OWN_LEASE =
+  'This agent holds no lease, so nothing was released. reticle_session { action: "end" } releases the lease of the session it ends.';
+
 /**
- * The one lease this caller holds, for a release with no sessionId. Another agent's lease is never
- * this caller's to release (#1226), so none or several is a refusal that names what is held.
+ * The one lease this caller holds, for a release with no sessionId, or undefined when it holds none.
+ * Another agent's lease is never this caller's to release (#1226), so several is a refusal that
+ * names what is held.
  */
-function ownOnlyLease(deps: ToolDeps, pool: BrowserPool): string {
+function ownOnlyLease(deps: ToolDeps, pool: BrowserPool): string | undefined {
   const own = pool.leasedSessionIds().filter((id) => pool.heldBy(id, deps.attachId));
   const [only] = own;
-  if (only !== undefined && 1 === own.length) {
-    return only;
+  if (1 < own.length) {
+    throw new Error(
+      `reticle_lease{action:"release"} needs a sessionId: this agent holds ${String(own.length)} leases: ${own.join(', ')}.`,
+    );
   }
-  const held =
-    0 === own.length
-      ? 'this agent holds no lease'
-      : `this agent holds ${String(own.length)} leases: ${own.join(', ')}`;
-  throw new Error(`reticle_lease{action:"release"} needs a sessionId: ${held}.`);
+  return only;
 }
 
 /**

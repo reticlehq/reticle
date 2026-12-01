@@ -2443,4 +2443,24 @@ describe('reticle_lease release with no sessionId', () => {
     await expect(tool(ReticleTool.LEASE_RELEASE)(mine, {})).rejects.toThrow(/2 leases/);
     expect(released).toEqual([]);
   });
+
+  /*
+   * `reticle_session { action: "end" }` releases the lease of the session it ends. An agent that then
+   * sends the release it was told to send got a refusal, though nothing was left to do.
+   */
+  it('answers released: false, and does not refuse, when the caller holds no lease', async () => {
+    const { pool, released } = fakePool();
+    const mine = { ...baseDeps, pool } as ToolDeps;
+    const theirs = { ...baseDeps, pool, attachId: 'agent-2' } as ToolDeps;
+    await acquire(theirs, 'http://localhost:4000/');
+    const result = (await tool(ReticleTool.LEASE_RELEASE)(mine, {})) as {
+      released: boolean;
+      leased: number;
+      note?: string;
+    };
+    expect(result.released).toBe(false);
+    expect(result.leased).toBe(1);
+    expect(result.note).toMatch(/holds no lease/);
+    expect(released).toEqual([]);
+  });
 });
