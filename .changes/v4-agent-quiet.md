@@ -1,6 +1,6 @@
-### Added
+### Changed
 
-- **`@reticlehq/browser`: the pointer tip says when no step came from the agent for 30 seconds.** The line reads "No step from the agent for 30 s" and stays until the next step or the end of the run. Reticle sees steps, not thought, so it does not say the agent stopped. While this line shows, the takeover card does not say that the agent drives.
+- **`@reticlehq/browser`: while the agent thinks, the pointer tip says for how long.** After 4 seconds with no step the tip says "Agent working". From one minute it adds the time since the last step, for example "Agent working · 1m 20s". After 90 seconds of quiet the tip leaves. A long think is not shown as a lost agent.
 
 ### Fixed
 

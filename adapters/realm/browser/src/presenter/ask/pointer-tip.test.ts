@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { SessionState } from '@reticlehq/core';
 import { PointerTip, TIP_ATTR, TipTone } from './pointer-tip.js';
-import { until, wait } from '../presenter.test-helpers.js';
+import { until } from '../presenter.test-helpers.js';
 
 const pointer = document.createElement('div');
 document.body.append(pointer);
@@ -90,24 +90,38 @@ describe('PointerTip: one line next to the pointer, the newest thing only', () =
     expect(t.now()?.tone).toBe(TipTone.ACT);
   });
 
-  it('says the agent sent no step once it is quiet past the lost window, and stays', async () => {
-    const t = new PointerTip({ WORKING_AFTER_MS: 5, LOST_AFTER_MS: 30 });
+  it('while the agent thinks, says it works, and from a minute on says for how long', async () => {
+    let clock = 0;
+    const t = new PointerTip(
+      { WORKING_AFTER_MS: 5, SHOW_TIME_AFTER_MS: 60_000, WAITING_FADE_MS: 90_000, TICK_MS: 5 },
+      () => clock,
+    );
     t.mount(pointer);
     t.act('Clicking "Save"');
-    expect(await until(() => TipTone.LOST === t.now()?.tone, 2000)).toBe(true);
-    expect(t.now()?.text).toMatch(/^No step from the agent for \d+ s$/);
-    expect(pointer.textContent).toContain('✗');
-    await wait(60);
-    expect(t.now()?.tone, 'the run is not ended: the line stays until a step or the end').toBe(
-      TipTone.LOST,
-    );
+    expect(await until(() => TipTone.WORK === t.now()?.tone, 2000)).toBe(true);
+    expect(t.now()?.text).toBe('Agent working');
+    clock = 80_000;
+    expect(await until(() => 'Agent working · 1m 20s' === t.now()?.text, 2000)).toBe(true);
   });
 
-  it('a new step ends the lost line', async () => {
-    const t = new PointerTip({ WORKING_AFTER_MS: 5, LOST_AFTER_MS: 30 });
+  it('leaves once the agent has been quiet for the waiting window', async () => {
+    let clock = 0;
+    const t = new PointerTip(
+      { WORKING_AFTER_MS: 5, SHOW_TIME_AFTER_MS: 60_000, WAITING_FADE_MS: 90_000, TICK_MS: 5 },
+      () => clock,
+    );
+    t.mount(pointer);
+    t.act('Clicking "Save"');
+    await until(() => TipTone.WORK === t.now()?.tone, 2000);
+    clock = 90_000;
+    expect(await until(() => t.now() === undefined, 2000)).toBe(true);
+  });
+
+  it('a new step ends the working line', async () => {
+    const t = new PointerTip({ WORKING_AFTER_MS: 5, TICK_MS: 5 });
     t.mount(pointer);
     t.act('step one');
-    await until(() => TipTone.LOST === t.now()?.tone, 2000);
+    await until(() => TipTone.WORK === t.now()?.tone, 2000);
     t.act('step two');
     expect(t.now()).toEqual({ tone: TipTone.ACT, text: 'step two' });
   });

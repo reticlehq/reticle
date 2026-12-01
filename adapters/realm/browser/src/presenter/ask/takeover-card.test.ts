@@ -61,14 +61,6 @@ describe('TakeoverCard: the person uses the page while the agent drives (design:
     expect(shown()?.textContent).toContain('Pause agent');
   });
 
-  it('does not say the agent drives once no step came for the lost window', () => {
-    setup();
-    driving = true;
-    tone = TipTone.LOST;
-    press(page);
-    expect(shown()).toBeNull();
-  });
-
   it("never mistakes the agent's own input for the person", () => {
     setup();
     driving = true;
