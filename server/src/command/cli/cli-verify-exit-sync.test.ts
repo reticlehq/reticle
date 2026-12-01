@@ -119,7 +119,7 @@ async function availablePort(): Promise<number> {
   const probe = createServer();
   await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
   const address = probe.address();
-  if (address === null || typeof address === 'string') {
+  if (null === address || 'string' === typeof address) {
     throw new Error('Could not allocate a test port');
   }
   const available = address.port;
@@ -208,7 +208,7 @@ beforeEach(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  cloudUrl = `http://127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}`;
+  cloudUrl = `http://127.0.0.1:${String('object' === typeof address && address !== null ? address.port : 0)}`;
   process.env[URL_ENV] = cloudUrl;
   port = await availablePort();
   linkProject(currentRoot, 'current-project');
