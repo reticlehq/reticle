@@ -22,6 +22,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ReticleAdapter } from './adapters.mjs';
+import { measure } from './tokenizer.mjs';
 
 const BASE = process.env.BENCH_URL ?? 'http://localhost:4312/';
 // The fixture view is opt-in, so the observe suite's pages do not change (fixture-views.ts).
@@ -67,10 +68,13 @@ async function clickUntil(a, testid, text) {
     });
   } catch (error) {
     // The client raises a refused call. A refusal is an answer: the action was not sent.
+    const said = String(error?.message ?? error);
     return {
       verified: 'refused',
       refused: true,
-      detail: String(error?.message ?? error).slice(0, 240),
+      detail: said.slice(0, 240),
+      // What the answer costs the agent to read. bench-all needs a token figure from every pass.
+      tokens: measure(said).tokens_o200k,
     };
   }
   const body = parse(r.text);
@@ -78,6 +82,7 @@ async function clickUntil(a, testid, text) {
     verified: String(body.verified ?? (r.isError ? 'refused' : 'unknown')),
     refused: true === r.isError || body.verified === undefined,
     detail: String(body.because ?? body.error ?? r.text ?? '').slice(0, 240),
+    tokens: measure(String(r.text ?? '')).tokens_o200k,
   };
 }
 
@@ -238,6 +243,12 @@ const summary = {
   ),
   correct,
   total: cases.length,
+  // The tokens of the verdict answers the cases read: the cost of the check, and the evidence that
+  // the pass measured something (pass-artifact.mjs).
+  verdict_tokens: cases.reduce(
+    (n, c) => n + (c.observed?.tokens ?? 0) + (c.observed?.click?.tokens ?? 0),
+    0,
+  ),
   accuracy: 0 === cases.length ? 0 : correct / cases.length,
 };
 writeFileSync(RESULT, JSON.stringify(summary, null, 2));
