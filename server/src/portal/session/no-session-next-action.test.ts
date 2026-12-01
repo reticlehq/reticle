@@ -62,6 +62,8 @@ describe('nextActionFor', () => {
     expect(next.reason).toContain('MagicBook');
     expect(next.reason).toContain('web');
     expect(next.reason).not.toContain('no dev script');
+    // A workspace has a package.json at its root, so the sentence must not say there is none.
+    expect(next.reason).not.toContain('no package.json');
   });
 
   it('nothing listening and Flutter project: names Flutter and explains canvas rendering instead of no dev script', () => {
