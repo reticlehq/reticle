@@ -21,6 +21,7 @@ import {
 } from '@reticlehq/core';
 
 import { ActKind, ActRefusal, Delivery, PIXELS_CHANGED_SIGNAL, Reach } from '../driver.js';
+import { missingPermission } from '../doctor.js';
 import type { ActOutcome, UiDriver } from '../driver.js';
 import { pixelEffect, sawNothing } from './act-effect.js';
 import { ChangeKind, effectOf } from '../effect.js';
@@ -557,7 +558,7 @@ export class PeerCommands {
         ok: false,
         reason:
           NO_SCREEN_RECORDING === taken.reason
-            ? 'The terminal has no Screen Recording permission. Open System Settings, Privacy & Security, Screen Recording, and switch on the terminal that runs reticle-computer.'
+            ? missingPermission('Screen Recording', taken.responsible)
             : taken.reason,
       };
     }

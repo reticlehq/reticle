@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   attachPlan,
+  inCoworkVm,
   electronWarning,
   isElectron,
   joinedAnswer,
@@ -322,5 +323,20 @@ describe('withOwnerLimits', () => {
     expect(withOwnerLimits(plan([]), '{not json', undefined, stopped)).toMatchObject({
       foreground: true,
     });
+  });
+});
+
+// Claude Cowork runs the agent's shell in a Linux virtual machine, in a folder under /sessions/.
+// A reticle-computer started there saw no Mac application and could not reach the daemon on the
+// Mac, and the agent read a Linux error and gave up. It must say to open the app through the MCP.
+describe('inCoworkVm', () => {
+  it('is true on Linux in a Cowork session folder', () => {
+    expect(inCoworkVm('linux', '/sessions/rcw-01abc/mnt/app', '/sessions/rcw-01abc')).toBe(true);
+    expect(inCoworkVm('linux', '/tmp', '/sessions/rcw-01abc')).toBe(true);
+  });
+
+  it('is false on a Mac, and on any other Linux machine', () => {
+    expect(inCoworkVm('darwin', '/sessions/rcw-01abc', '/Users/me')).toBe(false);
+    expect(inCoworkVm('linux', '/home/me/app', '/home/me')).toBe(false);
   });
 });

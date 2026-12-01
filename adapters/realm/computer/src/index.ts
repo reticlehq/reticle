@@ -43,6 +43,8 @@ export {
   OWNER_SETTINGS_FILE,
   STOPPED_FILE,
   attachPlan,
+  inCoworkVm,
+  COWORK_VM_MESSAGE,
   electronWarning,
   isElectron,
   joinedAnswer,

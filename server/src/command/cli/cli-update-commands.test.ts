@@ -10,6 +10,10 @@ const { checkForUpdate, exec, refreshAgentRules } = vi.hoisted(() => ({
 }));
 
 vi.mock('@/command/update/update-checker.js', () => ({ checkForUpdate }));
+// No test may reach a real daemon on the default port, and never restart one.
+vi.mock('@/command/daemon/binding/daemon-status-probe.js', () => ({
+  fetchStatus: () => Promise.resolve(undefined),
+}));
 vi.mock('@reticlehq/init', async (importOriginal) => {
   // The real detection and file access, so a workspace's lockfile is read as it is on disk; only the
   // install itself is faked, and it is told which manager was chosen.
@@ -29,7 +33,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SERVER_VERSION } from '@/command/version/identity/server-version.js';
-import { handleUpdate } from './cli-update-commands.js';
+import { handleUpdate, settleOldDaemon } from './cli-update-commands.js';
 
 /** An app whose package.json declares the SDK and whose node_modules holds `installed`. */
 function appWithSdk(installed: string): string {
@@ -191,5 +195,42 @@ describe('handleUpdate', () => {
     expect(output).toContain('install/install.ps1');
     expect(output).toContain('PowerShell');
     expect(process.exitCode).toBe(1);
+  });
+});
+
+// `reticle update` installed the new CLI and said it would restart, yet `reticle doctor` then showed
+// the same daemon PID on the old version with a different wire contract. Nothing touched the old
+// daemon: the update only exited, for Claude Code to restart, and a terminal restarts nothing.
+describe('settleOldDaemon', () => {
+  const old =
+    (mcpPeers: string[] = []) =>
+    () =>
+      Promise.resolve({ version: '1.0.0', mcpPeers });
+
+  it('stops an older daemon that no agent uses, so the next call starts the new one', async () => {
+    const stop = vi.fn(() => true);
+    expect(await settleOldDaemon('2.0.0', { status: old(), stop })).toBe('stopped');
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an older daemon that agents use now, so no agent loses its link', async () => {
+    const stop = vi.fn(() => true);
+    expect(await settleOldDaemon('2.0.0', { status: old(['1.0.0']), stop })).toBe('in-use');
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('leaves a current or newer daemon, and does nothing when none runs', async () => {
+    const stop = vi.fn(() => true);
+    const at = (version: string) => () => Promise.resolve({ version, mcpPeers: [] });
+    expect(await settleOldDaemon('2.0.0', { status: at('2.0.0'), stop })).toBe('current');
+    expect(await settleOldDaemon('2.0.0', { status: at('3.0.0'), stop })).toBe('current');
+    expect(await settleOldDaemon('2.0.0', { status: () => Promise.resolve(undefined), stop })).toBe(
+      'none',
+    );
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('says when the stop failed', async () => {
+    expect(await settleOldDaemon('2.0.0', { status: old(), stop: () => false })).toBe('failed');
   });
 });

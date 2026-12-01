@@ -32,6 +32,8 @@ const ECOSYSTEM_MARKERS: readonly (readonly [string, string])[] = [
   ['pom.xml', 'Java'],
   ['build.gradle', 'Java'],
   ['mix.exs', 'Elixir'],
+  ['Program.cs', '.NET'],
+  ['appsettings.json', '.NET'],
   // Not like the others. Every ecosystem above can grow a JS front end that Reticle instruments
   // perfectly well, so their message ends with a lead. Flutter web paints into a canvas, and there
   // is no DOM behind it at any path, so the honest answer is a named refusal.
@@ -114,8 +116,21 @@ export function djangoSetupMessage(): string {
   );
 }
 
+/**
+ * A .NET project, solution or F# project names itself: `Shop.csproj`, so no fixed file name finds
+ * it. Without this an ASP.NET Core app got the wrong-directory answer, and `init` stopped.
+ */
+const DOTNET_PROJECT_FILE = /\.(?:csproj|fsproj|vbproj|sln)$/;
+const DOTNET = '.NET';
+
 /** The ecosystem this directory looks like, or undefined when nothing says. */
-export function detectNonJsEcosystem(exists: (file: string) => boolean): string | undefined {
+export function detectNonJsEcosystem(
+  exists: (file: string) => boolean,
+  rootFiles: readonly string[] = [],
+): string | undefined {
+  if (rootFiles.some((name) => DOTNET_PROJECT_FILE.test(name))) {
+    return DOTNET;
+  }
   for (const [marker, name] of ECOSYSTEM_MARKERS) {
     if (exists(marker)) {
       return name;
@@ -166,7 +181,7 @@ export function noPackageJsonAnswer(
   exists: (file: string) => boolean,
   rootFiles: readonly string[] = [],
 ): NoPackageJsonAnswer {
-  const ecosystem = detectNonJsEcosystem(exists);
+  const ecosystem = detectNonJsEcosystem(exists, rootFiles);
   if (ecosystem === undefined) {
     if (exists('index.html') || rootFiles.some((name) => name.endsWith('.html'))) {
       return {

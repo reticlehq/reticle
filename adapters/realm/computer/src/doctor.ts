@@ -87,3 +87,24 @@ export function doctorReport(facts: DoctorFacts): DoctorReport {
   lines.push(`${OK}the Reticle daemon answers`);
   return { ready: true, lines };
 }
+
+/**
+ * What to switch on when macOS refuses a permission to the helper.
+ *
+ * macOS asks the permission for the program that is responsible for the helper: the terminal for
+ * a command typed in a terminal, an editor for its own terminal, and `node` under Claude Cowork,
+ * which starts the MCP server through a helper that gives up its claim. The message said "the
+ * terminal", and a person in Cowork had no terminal to switch on, so every read failed.
+ *
+ * A program inside an app bundle goes by the name of the app. Any other program goes by its file
+ * name and its path, because `node` alone does not say which of several copies to switch on.
+ */
+export function missingPermission(permission: string, responsible: string | undefined): string {
+  const where = `System Settings, Privacy & Security, ${permission}`;
+  if (responsible === undefined || '' === responsible) {
+    return `reticle-ax has no ${permission} permission. Open ${where}, and switch on the program that started Reticle (the terminal, the editor or node).`;
+  }
+  const bundle = /([^/]+)\.app\//.exec(responsible);
+  const which = bundle?.[1] ?? `${responsible.split('/').pop() ?? responsible} (${responsible})`;
+  return `reticle-ax has no ${permission} permission. macOS asks it for ${which}, the program that started Reticle. Open ${where}, and switch on ${which}. If it is not in the list, add it with +. Then try again.`;
+}

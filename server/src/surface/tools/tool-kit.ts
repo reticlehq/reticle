@@ -104,7 +104,7 @@ export interface ToolDeps<Ext = unknown> {
    */
   openUnwiredApp?: () => Promise<{ url: string; notice: string } | undefined>;
   /** The one dev server running in the caller's project folder, for a lease that names no url. */
-  projectAppUrl?: () => Promise<string | undefined>;
+  projectAppUrl?: (root?: string) => Promise<string | undefined>;
   /**
    * The first-session offer for this attach id's first call, when no app is attached and the
    * project is not wired (see zero-install-first-call.ts). Absent: no offer.

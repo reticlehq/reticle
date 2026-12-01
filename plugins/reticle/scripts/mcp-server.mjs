@@ -29,6 +29,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -50,6 +51,16 @@ const STDERR_PREFIX = 'reticle: the MCP server stopped:';
 const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const SUCCESS_CODE = 0;
 const FAILURE_CODE = 1;
+
+/**
+ * The folder for the local copy. Claude Code gives `${CLAUDE_PLUGIN_DATA}`. Claude Cowork gives no
+ * such folder, and the launcher then kept no copy: each start ran npx and downloaded the server
+ * while the client waited. Without the variable, the copy goes in `~/.reticle/plugin-data`.
+ */
+export function dataDirOf(env, home) {
+  const given = env[DATA_ENV];
+  return undefined === given || '' === given ? join(home, '.reticle', 'plugin-data') : given;
+}
 
 /** The server version that this plugin version pins. */
 export function pinnedVersion() {
@@ -239,7 +250,7 @@ function errorText(error) {
 }
 
 async function startServer() {
-  const dataDir = process.env[DATA_ENV];
+  const dataDir = dataDirOf(process.env, homedir());
   const version = pinnedVersion();
   const command = serverCommand({ dataDir, version, platform: process.platform });
   const fail = (reason) =>
@@ -280,7 +291,7 @@ async function startServer() {
 }
 
 function runPopulate() {
-  const dataDir = process.env[DATA_ENV];
+  const dataDir = dataDirOf(process.env, homedir());
   if (undefined === dataDir) {
     return;
   }

@@ -107,7 +107,8 @@
       "zod@<4.6.6": "4.6.6",
       "minimatch@>=7.0.0 <11.0.1": "11.0.1",
       "@verdaccio/core>minimatch": "10.2.6",
-      "typedoc>minimatch": "10.2.6"
+      "typedoc>minimatch": "10.2.6",
+      "cross-spawn@<7.1.0": "7.1.2"
     },
     "onlyBuiltDependencies": [
       "esbuild",

@@ -579,6 +579,7 @@ export class FlowStore {
     program: CompiledProgram,
     annotations: FlowAnnotations | undefined,
     pid: ProjectId | undefined,
+    exactNumbers: boolean,
   ): FlowFile {
     const steps = program.steps.map(recordedStepToFlowStep);
     const base: FlowFile = {
@@ -612,6 +613,7 @@ export class FlowStore {
         ...routeClaims(annotated.startPath, annotated.steps),
         ...(program.author === undefined ? {} : { author: program.author }),
       }),
+      exactNumbers,
     );
   }
 
@@ -629,7 +631,8 @@ export class FlowStore {
       return { ok: false, code: FlowErrorCode.INVALID_NAME };
     }
     const pid = safeProjectId(projectId);
-    const base = this.#build(program, annotations, pid);
+    // A flow saved on purpose: its checks are the author's claims, so each number stays (#2469).
+    const base = this.#build(program, annotations, pid, true);
     const flow = await this.#linkIntent(base);
     await this.#fs.mkdir(flowParentDir(this.#root, program.name, pid));
     await this.#fs.writeFile(flowPath(this.#root, program.name, pid), this.#serialize(flow));
@@ -647,7 +650,7 @@ export class FlowStore {
       return { ok: false, code: FlowErrorCode.INVALID_NAME };
     }
     const pid = safeProjectId(projectId);
-    const fresh = this.#build(program, undefined, pid);
+    const fresh = this.#build(program, undefined, pid, false);
     const saved: FlowFile[] = [];
     const trackedNames = new Set<string>();
     const freshPrint = journeyFingerprint(fresh);

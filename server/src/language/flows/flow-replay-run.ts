@@ -21,7 +21,9 @@ import { haltedFrom } from './recording/replay-halt.js';
 import { establishedState, startPathBudgetMs } from './flow-journey.js';
 import { resolveSessionWithin } from '@/portal/session/timing/resolve-within.js';
 import { WALL_CLOCK } from '@/portal/session/timing/wall-clock.js';
-import { asString } from '@reticlehq/core';
+import { asString, expectLabel } from '@reticlehq/core';
+import { awaitDocumentSuccessor } from '@/portal/session/session-successor.js';
+import { NAVIGATION_FOLLOW_GRACE_MS } from '@/surface/tools/act/act-observation.js';
 import { partialStatus, replayFlow, replayWindow, type ReplayFromOptions } from './flow-replay.js';
 import { staleTargetResult } from './flow-step-runners.js';
 import { assertSuccess, dynamicTestids, successLabel, SUCCESS_STEP_TOOL } from './flow-success.js';
@@ -320,6 +322,59 @@ function pathOfUrl(url: string): string {
   }
 }
 
+/** How many pages one replay follows. A journey through N page loads needs N; a loop is stopped. */
+const MAX_DOCUMENT_FOLLOWS = 16;
+
+interface AcrossDocuments<D> {
+  first: D;
+  stepCount: number;
+  /** Replay on `driver`, from step `at` on the page as it is (undefined: the whole flow). */
+  run: (driver: D, at: number | undefined) => Promise<FlowStepResult[]>;
+  /** The document that `departed` loaded, or null when none connected in time. */
+  findNext: (departed: D) => Promise<D | null>;
+  /** The result of the step whose action loaded `driver`: its `expect`, checked there. */
+  gradeStep: (driver: D, step: number) => Promise<FlowStepResult>;
+}
+
+/**
+ * Replay a flow whose steps load new pages, as reticle_act_and_wait follows one.
+ *
+ * A link or a form on a server-rendered app loads a new document. Replay drove the old one, lost
+ * it, and reported the whole flow `unverifiable`, though the live drive of the same step was a
+ * yes. Now the step's `expect` is checked on the page that it loaded, and the replay goes on there
+ * with the next step. The action is never sent again: nothing proves that the first one did not
+ * land. When no page connects, the lost document is the answer, as before.
+ */
+export async function replayAcrossDocuments<D>(
+  input: AcrossDocuments<D>,
+): Promise<{ steps: FlowStepResult[] } | { lost: DocumentLostDuringReplay }> {
+  const steps: FlowStepResult[] = [];
+  let driver = input.first;
+  let at: number | undefined;
+  for (let follows = 0; ; follows += 1) {
+    try {
+      steps.push(...(await input.run(driver, at)));
+      return { steps };
+    } catch (error: unknown) {
+      if (!(error instanceof DocumentLostDuringReplay)) {
+        throw error;
+      }
+      steps.push(...error.steps);
+      const next = follows < MAX_DOCUMENT_FOLLOWS ? await input.findNext(driver) : null;
+      if (null === next) {
+        return { lost: new DocumentLostDuringReplay(steps, error.atStep, error.cause) };
+      }
+      const graded = await input.gradeStep(next, error.atStep);
+      steps.push(graded);
+      at = error.atStep + 1;
+      if (!graded.ok || graded.drift !== undefined || at >= input.stepCount) {
+        return { steps };
+      }
+      driver = next;
+    }
+  }
+}
+
 export function lostDocumentResult(name: string, lost: DocumentLostDuringReplay): FlowReplayResult {
   return {
     name,
@@ -332,9 +387,9 @@ export function lostDocumentResult(name: string, lost: DocumentLostDuringReplay)
         `the page's connection to Reticle was replaced while step ${String(lost.atStep)} was running ` +
         `(a new document loaded, or its socket reconnected), so the run ` +
         `could not be graded — the steps before it are reported and nothing after it was observed. ` +
-        `Nothing here says the app failed. If that navigation is part of the journey, record the ` +
-        `step's consequence with \`expect\` and replay again; if it was not, the flow started ` +
-        `somewhere it no longer belongs.`,
+        `Replay waited for the new page, and none connected. Nothing here says the app failed. ` +
+        `If that load is part of the journey, check that the new page loads the Reticle SDK; if it ` +
+        `was not, the flow started somewhere it no longer belongs.`,
     },
   };
 }
@@ -586,57 +641,81 @@ async function replayOnce(
     );
   }
   const shoot = replayStepShooter(deps, session.id);
-  let steps: FlowStepResult[];
-  try {
-    steps = await replayFlow(
-      observe(withLeaseKeyboard(deps, session)),
-      replayable,
-      waitForPredicate,
-      FLOW_SIGNAL_TIMEOUT_MS,
-      true === args['confirmDangerous'],
-      undefined,
-      {
-        // How an `invoke` step finds the flow it runs. Scoped to the same project as the flow being
-        // replayed, so a composite cannot reach into another app's store for a same-named sub-journey.
-        resolveFlow: async (invoked: string) => {
-          const sub = await flowsForSession(deps, target).flows.load(invoked, projectId);
-          return sub.ok ? await resolveFlowUploads(uploadDeps, sub.value) : undefined;
+  const across = await replayAcrossDocuments({
+    first: session,
+    stepCount: replayable.steps.length,
+    findNext: (departed) =>
+      awaitDocumentSuccessor(deps.sessions, departed, NAVIGATION_FOLLOW_GRACE_MS),
+    gradeStep: async (next, index) => {
+      const loaded = replayable.steps[index];
+      const note = 'this step loaded a new page, and its expect was checked on that page';
+      if (loaded?.expect === undefined) {
+        return { step: index, anchor: '', ok: true, note };
+      }
+      const drift = await assertStepExpect(
+        observe(withLeaseKeyboard(deps, next)),
+        loaded.expect,
+        waitForPredicate,
+        loaded.timeoutMs ?? FLOW_SIGNAL_TIMEOUT_MS,
+        0,
+      );
+      return {
+        step: index,
+        anchor: expectLabel(loaded.expect),
+        ok: drift === undefined,
+        ...(drift === undefined ? {} : { drift }),
+        note,
+      };
+    },
+    run: (driver, at) =>
+      replayFlow(
+        observe(withLeaseKeyboard(deps, driver)),
+        replayable,
+        waitForPredicate,
+        FLOW_SIGNAL_TIMEOUT_MS,
+        true === args['confirmDangerous'],
+        undefined,
+        {
+          // How an `invoke` step finds the flow it runs. Scoped to the same project as the flow being
+          // replayed, so a composite cannot reach into another app's store for a same-named sub-journey.
+          resolveFlow: async (invoked: string) => {
+            const sub = await flowsForSession(deps, target).flows.load(invoked, projectId);
+            return sub.ok ? await resolveFlowUploads(uploadDeps, sub.value) : undefined;
+          },
+          // Bug-sweep mode: keep going past a step whose action ran and whose consequence merely did
+          // not hold, so one flow reports one verdict per step instead of stopping at the first defect.
+          sweep: true === args['sweep'],
+          navigate: openPage,
+          request: requestSender(
+            () => live.url,
+            deps.realInput,
+            (account) => secretValue(secretEnvKey(account), process.env),
+          ),
+          ...(from === undefined ? {} : { from }),
+          ...(to === undefined ? {} : { to }),
+          ...((at ?? continueAt) === undefined ? {} : { at: at ?? continueAt }),
+          // Replay loaded the start page, so the load is part of the journey. The successor session
+          // began with that load, at time 0.
+          ...(arrival.session === undefined ? {} : { loadSince: 0 }),
+          // The HUD's replay chip, when the human pressed ▶. In-process only: an agent's arguments
+          // arrive as JSON and can never carry a function.
+          onStepResult: async (result, flowName) => {
+            try {
+              await shoot(result, flowName);
+            } finally {
+              await hydration.noteStep(result, live);
+            }
+          },
+          ...('function' === typeof args['onStep']
+            ? { onStep: args['onStep'] as NonNullable<ReplayFromOptions['onStep']> }
+            : {}),
         },
-        // Bug-sweep mode: keep going past a step whose action ran and whose consequence merely did
-        // not hold, so one flow reports one verdict per step instead of stopping at the first defect.
-        sweep: true === args['sweep'],
-        navigate: openPage,
-        request: requestSender(
-          () => live.url,
-          deps.realInput,
-          (account) => secretValue(secretEnvKey(account), process.env),
-        ),
-        ...(from === undefined ? {} : { from }),
-        ...(to === undefined ? {} : { to }),
-        ...(continueAt === undefined ? {} : { at: continueAt }),
-        // Replay loaded the start page, so the load is part of the journey. The successor session
-        // began with that load, at time 0.
-        ...(arrival.session === undefined ? {} : { loadSince: 0 }),
-        // The HUD's replay chip, when the human pressed ▶. In-process only: an agent's arguments
-        // arrive as JSON and can never carry a function.
-        onStepResult: async (result, flowName) => {
-          try {
-            await shoot(result, flowName);
-          } finally {
-            await hydration.noteStep(result, live);
-          }
-        },
-        ...('function' === typeof args['onStep']
-          ? { onStep: args['onStep'] as NonNullable<ReplayFromOptions['onStep']> }
-          : {}),
-      },
-    );
-  } catch (error: unknown) {
-    if (!(error instanceof DocumentLostDuringReplay)) {
-      throw error;
-    }
-    return withStartPageWait(lostDocumentResult(name, error), arrival);
+      ),
+  });
+  if ('lost' in across) {
+    return withStartPageWait(lostDocumentResult(name, across.lost), arrival);
   }
+  const steps = across.steps;
   // A step that failed on a page known not to be hydrated proves nothing about the app (#1654).
   const notHydrated = hydration.unverifiableReason(steps);
   if (notHydrated !== undefined) {

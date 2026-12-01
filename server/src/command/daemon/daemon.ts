@@ -1,3 +1,4 @@
+import { nodeOptionsNodeAccepts } from './daemon-argv.js';
 import { join } from 'node:path';
 import { homedir, uptime } from 'node:os';
 import {
@@ -365,6 +366,23 @@ function removeQuietly(path: string): void {
 }
 
 /**
+ * The environment of the daemon: the caller's, with NODE_OPTIONS cut to the flags that this Node
+ * allows there. With a refused flag Node does not start the daemon at all. Each flag that is cut
+ * is logged, so a person who set it can see where it went.
+ */
+function daemonEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const options = nodeOptionsNodeAccepts(env['NODE_OPTIONS'], process.allowedNodeEnvironmentFlags);
+  if (0 === options.dropped.length) {
+    return env;
+  }
+  log('reticle_daemon_node_options_dropped', {
+    dropped: options.dropped,
+    why: 'this Node does not allow these flags in NODE_OPTIONS, and would not start the daemon',
+  });
+  return { ...env, NODE_OPTIONS: options.value };
+}
+
+/**
  * Spawn the reticle daemon as a detached background process, redirecting output to the log file.
  * Writes the PID file from the parent before returning so callers can call isRunning
  * immediately without a race window.
@@ -463,13 +481,14 @@ export function spawnDaemon(
       // A log we cannot write is not a reason to refuse to start the daemon.
     }
   }
+  const base = daemonEnv(process.env);
   let method: DaemonSpawnMethod = DaemonSpawnMethod.DETACHED;
   if (WINDOWS === deps.platform && deps.escapeJob !== undefined) {
     const escaped = tryEscapeJob(deps.escapeJob, {
       command: nodeExec,
       args: [scriptPath, ...args],
       cwd: process.cwd(),
-      env: { ...process.env, [ReticleEnv.SPAWN_METHOD]: DaemonSpawnMethod.WMI },
+      env: { ...base, [ReticleEnv.SPAWN_METHOD]: DaemonSpawnMethod.WMI },
       logPath: logFilePath,
       specPath: join(deps.home, `daemon-${port}.spawn.json`),
     });
@@ -492,7 +511,7 @@ export function spawnDaemon(
     child = deps.spawnChild(nodeExec, [scriptPath, ...args], {
       detached: true,
       stdio: ['ignore', logFd, logFd],
-      env: { ...process.env, [ReticleEnv.SPAWN_METHOD]: method },
+      env: { ...base, [ReticleEnv.SPAWN_METHOD]: method },
     });
   } catch {
     // spawn can throw synchronously on some platforms (e.g. ENOMEM, invalid args).

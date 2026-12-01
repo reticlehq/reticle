@@ -23,6 +23,8 @@ import { nodeWorkspace } from '@reticlehq/terminal';
 import {
   MacDriver,
   attachPlan,
+  inCoworkVm,
+  COWORK_VM_MESSAGE,
   connectPeer,
   OWNER_SETTINGS_FILE,
   STOPPED_FILE,
@@ -46,6 +48,12 @@ const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : undefine
 if (process.argv.includes('--sandbox')) {
   const { sandbox } = await import('../native/linux/sandbox.mjs');
   process.exit(await sandbox(process.argv.slice(2)));
+}
+
+// In the Linux virtual machine of Claude Cowork, the applications and the daemon are on the Mac.
+if (inCoworkVm(process.platform, process.cwd(), homedir())) {
+  say(COWORK_VM_MESSAGE);
+  process.exit(2);
 }
 
 // The limits of the person at the machine, from files of their own. No flag lifts them.

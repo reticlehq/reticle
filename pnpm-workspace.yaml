@@ -28,3 +28,9 @@ minimumReleaseAge: 4320
 minimumReleaseAgeExclude:
   - '@reticlehq/*'
   - 'open-verification'
+  # One exact version, for a critical advisory (GHSA-ghv9-86vm-4v8m) whose every fixed release was
+  # under 3 days old, so no PR could merge. 7.1.2 was read before the exclusion: no install script,
+  # the same files and dependencies as 7.0.6, and a diff that is the Windows escaping fix only.
+  # Only this version is excluded: any later cross-spawn release still waits 3 days. The line can
+  # go after 2026-12-02T04:00Z, when 7.1.2 is 3 days old; keeping it lets in nothing new.
+  - 'cross-spawn@7.1.2'

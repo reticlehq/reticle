@@ -332,3 +332,18 @@ export function withOwnerLimits(
     hud: plan.hud || limits.hud,
   };
 }
+
+/** The folder in which Claude Cowork runs each session of its Linux virtual machine. */
+const COWORK_SESSIONS = /^\/sessions\/rcw-/;
+
+/**
+ * True when this runs in the Linux virtual machine of Claude Cowork. The shell of a Cowork agent
+ * runs there, and the applications and the daemon are on the Mac outside it.
+ */
+export function inCoworkVm(platform: string, cwd: string, home: string): boolean {
+  return 'linux' === platform && (COWORK_SESSIONS.test(cwd) || COWORK_SESSIONS.test(home));
+}
+
+/** What to say in the Cowork virtual machine, in place of a Linux error. */
+export const COWORK_VM_MESSAGE =
+  'This shell runs in the Linux virtual machine of Claude Cowork. The applications and the Reticle daemon are on the Mac, outside it. Do not run reticle-computer here. Open the application with the MCP tool: reticle_run({ tool: "reticle_open_realm", args: { realm: "computer", app: "<name>" } }).';

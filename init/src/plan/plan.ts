@@ -11,7 +11,9 @@ import {
   claudeStaleEntryNote,
   codexAddCommand,
   mcpManual,
+  npxServerArgs,
 } from '@/register/mcp.js';
+import { StepTitle } from './connect-steps.js';
 import { codexNamesOurServer } from '@/register/codex-toml.js';
 import {
   mergeClientConfig,
@@ -264,6 +266,42 @@ function claudeProjectStep(input: PlanInput): Step | null {
   );
 }
 
+const NPX_COMMAND = 'npx';
+/** The warm step changes no file: what it fills is npx's own cache. */
+const MCP_WARM_TARGET = 'npx cache (@reticlehq/server)';
+
+/**
+ * Fetch the server that a new npx registration starts, once, while init runs.
+ *
+ * With an empty npm cache, `npx @reticlehq/server@<v> mcp` downloads the server before it can
+ * answer the client: 8 s measured on a fast line, against 1 s warm. A client stops waiting at about
+ * 10 s, so the agent's first start timed out in a fresh environment, and its tools disappeared. The
+ * same package spec is fetched here, so that first start finds it in the cache. Only for the npx
+ * form: an installed launcher is already on disk. A failed fetch is not a failed init; the retry
+ * only says that the first agent start fetches the server.
+ */
+function warmStep(input: PlanInput, steps: readonly Step[]): Step | undefined {
+  const registers = steps.some((s) => s.status === StepStatus.APPLY);
+  if (input.mcpLauncher !== undefined || !registers) {
+    return undefined;
+  }
+  const args = ['-y', npxServerArgs()[0] ?? '', '--version'];
+  return {
+    title: StepTitle.MCP_WARM,
+    target: MCP_WARM_TARGET,
+    status: StepStatus.APPLY,
+    detail: 'fetch the server once, so the first agent start does not wait for the download',
+    exec: { command: NPX_COMMAND, args, fallback: `${NPX_COMMAND} ${args.join(' ')}` },
+    retries: [
+      {
+        command: NPX_COMMAND,
+        args: ['--version'],
+        note: 'the server was not fetched now; the first agent start fetches it',
+      },
+    ],
+  };
+}
+
 /** One global registration per detected agent (Claude + Cursor). Falls back to a manual note. */
 function mcpSteps(input: PlanInput): Step[] {
   if (!input.options.mcp) {
@@ -290,6 +328,10 @@ function mcpSteps(input: PlanInput): Step[] {
     ...(null === claudeProject ? [] : [claudeProject]),
     ...otherClientSteps(input),
   ];
+  const warm = warmStep(input, steps);
+  if (warm !== undefined) {
+    steps.push(warm);
+  }
   if (0 === steps.length) {
     // No agent detected. mcpManual already carries the Windows cmd fallback — do not append it again.
     return [

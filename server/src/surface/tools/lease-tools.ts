@@ -426,7 +426,11 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       throw new Error(POOL_UNAVAILABLE);
     }
     const given = asString(args['url']);
-    const url = given === undefined || 0 === given.length ? await deps.projectAppUrl?.() : given;
+    // The app in the folder the caller named, when it named one (see projectAppUrlFinder).
+    const url =
+      given === undefined || 0 === given.length
+        ? await deps.projectAppUrl?.(asString(args['root']))
+        : given;
     if (url === undefined) {
       throw new Error(
         'reticle_lease{action:"acquire"} requires a url: no single dev server runs in this project folder. Start the app, or pass the url it serves.',
