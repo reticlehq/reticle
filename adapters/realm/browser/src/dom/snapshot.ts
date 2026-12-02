@@ -200,6 +200,9 @@ interface SnapshotResult {
   unreadOverflow?: true;
 }
 
+/** The most elements one snapshot walks. A larger page is cut and says so (`truncated`, `unread`). */
+export const SNAPSHOT_MAX_NODES = 400;
+
 interface SnapshotOptions {
   scope?: string | undefined;
   mode?: SnapshotMode | undefined;
@@ -686,7 +689,8 @@ export function buildSnapshot(options: SnapshotOptions = {}): SnapshotResult {
     hiddenSkipped: 0,
     truncated: false,
     mode,
-    maxNodes: options.maxNodes ?? 400,
+    // A caller's `limit` can only make a read smaller than the walk's own cap.
+    maxNodes: Math.max(1, Math.min(options.maxNodes ?? SNAPSHOT_MAX_NODES, SNAPSHOT_MAX_NODES)),
     maxDepth: options.maxDepth ?? 20,
     unread: [],
     unreadOverflow: false,
