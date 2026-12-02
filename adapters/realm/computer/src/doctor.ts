@@ -42,7 +42,9 @@ export function doctorReport(facts: DoctorFacts): DoctorReport {
   });
 
   if ('darwin' !== facts.platform) {
-    return stop(`reticle-computer runs on macOS only. This is ${facts.platform}.`);
+    return stop(
+      `These checks are for macOS. On ${facts.platform} the realm reads applications through the system's own accessibility (UI Automation on Windows, AT-SPI on Linux): run reticle-computer --list to see the applications it can join.`,
+    );
   }
   lines.push(`${OK}macOS`);
   if (!facts.compiler) {

@@ -42,6 +42,10 @@ describe('doctorReport', () => {
     const report = doctorReport({ ...ready, platform: 'linux' });
     expect(report.ready).toBe(false);
     expect(report.lines).toHaveLength(1);
+    // Found in review: --doctor said "macOS only" while --list on the same machine said the realm
+    // runs on Windows and Linux, which it does. Say what is true, and where to look instead.
+    expect(report.lines[0]).not.toContain('macOS only');
+    expect(report.lines[0]).toContain('--list');
     const closed = doctorReport({ ...ready, appOpen: false, windows: undefined });
     expect(closed.lines.join('\n')).toContain('Open Notes');
   });

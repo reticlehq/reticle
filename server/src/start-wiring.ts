@@ -311,9 +311,10 @@ export const loadHarnessConfig = async (root: string) =>
  * One HUD and one pointer for a run, never two.
  *
  * An agent that drove a page and a desktop app in one task showed the page's HUD and pointer and
- * the screen's HUD and pointer at once. The desktop realm's HUD is on the screen, over every page,
- * so it is the one that stays: while a desktop realm is joined, every page stands down (its HUD,
- * pointer and glow go), and when the last desktop realm leaves, the pages show theirs again.
+ * the screen's HUD and pointer at once. The control panel is on the screen, over every page, so it
+ * is the one that stays: while a panel reads the run (a joined desktop app's panel on macOS, or
+ * `reticle-computer --panel`), every page stands down (its HUD, pointer and glow go), and when the
+ * last panel goes, the pages show theirs again. With no panel (Windows, Linux), pages keep theirs.
  *
  * This is for every page on the machine, also the page of another project or agent: the desktop
  * HUD is the one log of the machine while computer use is live. So no page loses its controls,
@@ -363,7 +364,9 @@ export function attachHudOwner(
     if (created !== undefined && !all.some((s) => s.id === created.id)) {
       all.push(created);
     }
-    const elsewhere = all.some(isDesktop) || true === panel?.connected();
+    // Only a panel on the screen shows the run. A joined desktop app shows one on macOS, and it reads
+    // the stream as a panel; on Windows and Linux it shows none, and the pages keep their HUD.
+    const elsewhere = true === panel?.connected();
     for (const session of all) {
       if (isDesktop(session) || told.get(session.id) === elsewhere) {
         continue;
