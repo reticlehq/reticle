@@ -84,7 +84,8 @@ try {
   await call('reticle_navigate', { sessionId, reload: true });
   await delay(2500);
   const tickAgain = (await call('reticle_query', { sessionId, by: 'testid', value: 'tick' })).elements?.[0]?.ref;
-  await call('reticle_act', { sessionId, ref: tickAgain, action: 'click' });
+  // A check, not only a step: its chapter carries the verdict.
+  await call('reticle_act_and_wait', { sessionId, ref: tickAgain, action: 'click', until: { kind: 'text', contains: 'Deploy finished at' } });
   await delay(800);
 
   const released = await call('reticle_lease', { action: 'release', sessionId });
@@ -106,6 +107,8 @@ try {
   const steps = manifest.chapters ?? [];
   check('the manifest marks the agent steps as chapters, inside the recording', 4 <= steps.length && steps.every((c) => c.at >= manifest.startedAt && c.at <= manifest.endedAt && 'string' === typeof c.tool), JSON.stringify(steps.map((c) => `${c.tool}${c.action ? ':' + c.action : ''}`)));
   check('and no chapter holds a value typed into the page', !JSON.stringify(steps).includes('hunter2'));
+  const checked = steps.find((c) => c.verified !== undefined);
+  check('the check is a chapter that carries its verdict', 'yes' === checked?.verified && 'string' === typeof checked?.claim, JSON.stringify(checked));
   // ffmpeg is optional: with it, a real .mp4 (an `ftyp` box at byte 4); without it, a reason.
   if (rec?.video !== undefined) {
     const mp4 = await readFile(join(dir, rec.video)).catch(() => Buffer.alloc(0));

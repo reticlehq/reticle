@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { VIDEO_FILE, encodeVideo } from './recording-video.js';
 import { z } from 'zod';
 import {
+  CHAPTER_TEXT_MAX,
+  JournalVerdictEffectSchema,
   RECORDING_MANIFEST_VERSION,
   RedactCountsSchema,
   type RecordingChapter,
@@ -61,7 +63,12 @@ const ACTION_NAME = /^[a-z][a-z_-]{0,23}$/;
 export interface ChapterSource {
   elapsed(): number;
   readJournalActions(): Promise<
-    readonly { tool: string; args: Record<string, unknown>; tRange: { from: number } }[]
+    readonly {
+      tool: string;
+      args: Record<string, unknown>;
+      tRange: { from: number };
+      effect?: unknown;
+    }[]
   >;
 }
 
@@ -80,12 +87,27 @@ export async function chaptersOf(
   const actions = await session.readJournalActions().catch(() => []);
   return actions.map((a) => {
     const action = a.args['action'];
+    const verdict = JournalVerdictEffectSchema.safeParse(a.effect);
     return {
       at: startedAt + a.tRange.from,
       tool: a.tool,
       ...('string' === typeof action && ACTION_NAME.test(action) ? { action } : {}),
+      ...(verdict.success ? verdictOf(verdict.data) : {}),
     };
   });
+}
+
+/** The verdict fields of a chapter, each cut to the manifest's bound (rule 11: the cut is in the length). */
+function verdictOf(v: {
+  claim: string;
+  verified: Chapter['verified'] & string;
+  source?: string | undefined;
+}): Pick<Chapter, 'verified' | 'claim' | 'source'> {
+  return {
+    verified: v.verified,
+    claim: v.claim.slice(0, CHAPTER_TEXT_MAX),
+    ...(v.source === undefined ? {} : { source: v.source.slice(0, CHAPTER_TEXT_MAX) }),
+  };
 }
 
 /** What a stopped recording answers, for the agent. The frames themselves stay on disk. */

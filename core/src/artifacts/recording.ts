@@ -1,4 +1,8 @@
 import * as z from 'zod';
+import { Verified } from '@/verdict/verified-constants.js';
+
+/** A chapter's claim or source is cut to this length. */
+export const CHAPTER_TEXT_MAX = 300;
 
 /**
  * The `manifest.json` of a recording (`reticle_lease { record: true }`): the frames, the agent's
@@ -23,6 +27,13 @@ export const RecordingChapterSchema = z.object({
   at: z.number(),
   tool: z.string().min(1).max(64),
   action: z.string().min(1).max(24).optional(),
+  /**
+   * The verdict of this step, when it was a check: how it came out, what was claimed, and the
+   * `file:line` it pointed at. A proof viewer jumps to the step that proved or broke something.
+   */
+  verified: z.nativeEnum(Verified).optional(),
+  claim: z.string().min(1).max(CHAPTER_TEXT_MAX).optional(),
+  source: z.string().min(1).max(CHAPTER_TEXT_MAX).optional(),
 });
 export type RecordingChapter = z.infer<typeof RecordingChapterSchema>;
 

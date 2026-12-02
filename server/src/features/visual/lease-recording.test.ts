@@ -213,6 +213,37 @@ describe('chaptersOf: the steps in the journal, as times a viewer can jump to', 
     expect(JSON.stringify(chapters)).not.toContain('hunter2');
   });
 
+  it('a chapter carries the verdict of its step: the claim, how it came out, and the source', async () => {
+    const session = {
+      elapsed: () => 5000,
+      readJournalActions: () =>
+        Promise.resolve([
+          {
+            tool: 'reticle_act_and_wait',
+            args: { action: 'click' },
+            tRange: { from: 1200 },
+            effect: { claim: 'the receipt shows', verified: 'no', source: 'src/Pay.tsx:41' },
+          },
+          {
+            tool: 'reticle_act',
+            args: { action: 'click' },
+            tRange: { from: 1500 },
+            effect: { dispatched: true },
+          },
+        ]),
+    };
+    const [proved, plain] = await chaptersOf(session, () => 105_000);
+    expect(proved).toEqual({
+      at: 101_200,
+      tool: 'reticle_act_and_wait',
+      action: 'click',
+      verified: 'no',
+      claim: 'the receipt shows',
+      source: 'src/Pay.tsx:41',
+    });
+    expect(plain).toEqual({ at: 101_500, tool: 'reticle_act', action: 'click' });
+  });
+
   it('no session, no chapters', async () => {
     expect(await chaptersOf(undefined, () => 0)).toEqual([]);
   });
