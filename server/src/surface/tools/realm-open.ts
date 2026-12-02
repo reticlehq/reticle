@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { detachTabs } from '@/portal/pool/attach-tab.js';
 import { runAttachTab, type AttachIo } from './attach-tab-tool.js';
 import { sessionIdShape, type ToolDef, type ToolDeps } from './tool-kit.js';
+import { panelConnected } from '@/hooks/hook-stream.js';
 
 export const Realm = {
   COMPUTER: 'computer',
@@ -57,6 +58,8 @@ export interface RealmIo {
   detach?: (cdpUrl: string) => Promise<number>;
   /** The text of ~/.reticle/computer-open.json, or undefined when there is none. */
   openList?: () => string | undefined;
+  /** A control panel is on the screen (hook-stream.ts). Tests give their own. */
+  panelOpen?: () => boolean;
 }
 
 /**
@@ -270,6 +273,8 @@ async function openComputer(
     '--app',
     app,
     ...(true === args['launch'] ? ['--open'] : []),
+    // One panel on a screen: with one there already, this app's steps show in it.
+    ...((io.panelOpen ?? panelConnected)() ? ['--no-hud'] : []),
     ...portOf(deps),
   ]);
   const joined = await waitForJoin(child, timeoutMs);
