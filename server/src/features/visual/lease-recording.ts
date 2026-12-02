@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { VIDEO_FILE, encodeVideo } from './recording-video.js';
 import { z } from 'zod';
 import {
   RECORDING_MANIFEST_VERSION,
@@ -93,6 +94,10 @@ export interface RecordingSummary {
   frames: number;
   /** The agent's steps marked in the manifest. */
   chapters: number;
+  /** `recording.mp4` in the folder, when ffmpeg made one. */
+  video?: string;
+  /** Why there is no video (no ffmpeg, or it failed). The frames are complete either way. */
+  videoSkipped?: string;
   dropped: RecordingManifest['dropped'];
   redacted: RedactCounts;
 }
@@ -107,6 +112,12 @@ export interface RecordingDeps {
   mkdir: (dir: string) => Promise<void>;
   write: (path: string, data: Uint8Array | string) => Promise<void>;
   maxFrames?: number;
+  /** Make `recording.mp4` from the frames, or say why not. Absent: no video is tried. */
+  encode?: (
+    dir: string,
+    frames: readonly { file: string; at: number }[],
+    endedAt: number,
+  ) => Promise<{ video: string } | { videoSkipped: string }>;
 }
 
 const NO_BLUR =
@@ -213,6 +224,9 @@ export class LeaseRecording {
     this.#flushPending();
     await Promise.all(this.#writes);
     const endedAt = this.#deps.now();
+    const video = await this.#deps.encode?.(this.#deps.dir, this.#frames, endedAt);
+    const made: Pick<RecordingManifest, 'video'> =
+      video !== undefined && 'video' in video ? { video: VIDEO_FILE } : {};
     const manifest: RecordingManifest = {
       version: RECORDING_MANIFEST_VERSION,
       startedAt: this.#startedAt,
@@ -221,6 +235,7 @@ export class LeaseRecording {
       dropped: this.#dropped,
       redacted: this.#redacted,
       chapters: chapters.filter((c) => c.at >= this.#startedAt && c.at <= endedAt),
+      ...made,
     };
     await this.#deps.write(
       join(this.#deps.dir, 'manifest.json'),
@@ -232,6 +247,7 @@ export class LeaseRecording {
       chapters: manifest.chapters.length,
       dropped: { ...this.#dropped },
       redacted: this.#redacted,
+      ...(video ?? {}),
     };
   }
 }
@@ -302,6 +318,7 @@ export async function recordLease(
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     mkdir: async (dir) => void (await mkdir(dir, { recursive: true })),
     write: (path, data) => writeFile(path, data),
+    encode: encodeVideo,
   });
   if ('string' === typeof started) {
     return { recordingRefused: started };
@@ -341,6 +358,8 @@ export const RECORDING_SUMMARY_OUTPUT = z
     dir: z.string(),
     frames: z.number(),
     chapters: z.number(),
+    video: z.string().optional().describe('recording.mp4 in the folder, when ffmpeg is installed.'),
+    videoSkipped: z.string().optional().describe('Why there is no video. The frames are complete.'),
     dropped: z.object({ overCap: z.number(), unconfirmed: z.number(), throttled: z.number() }),
     redacted: z.object({ fields: z.number(), shown: z.number(), rules: z.number() }),
   })

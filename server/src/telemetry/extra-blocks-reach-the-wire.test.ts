@@ -159,6 +159,7 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
     blurredShown: 3,
     blurredByRules: 0,
     chapters: 4,
+    video: true,
   },
 };
 

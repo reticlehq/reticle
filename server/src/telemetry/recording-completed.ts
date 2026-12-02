@@ -10,6 +10,7 @@ import { getTelemetry } from './telemetry.js';
 const ReleasedRecordingSchema = z.object({
   frames: z.number(),
   chapters: z.number().optional(),
+  video: z.string().optional(),
   dropped: z.object({ overCap: z.number(), unconfirmed: z.number(), throttled: z.number() }),
   redacted: z.object({ fields: z.number(), shown: z.number(), rules: z.number() }),
 });
@@ -49,6 +50,7 @@ export function recordingCompletedOf(
     blurredShown: r.redacted.shown,
     blurredByRules: r.redacted.rules,
     chapters: r.chapters ?? 0,
+    video: r.video !== undefined,
   };
 }
 

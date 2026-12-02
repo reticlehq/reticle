@@ -106,6 +106,13 @@ try {
   const steps = manifest.chapters ?? [];
   check('the manifest marks the agent steps as chapters, inside the recording', 4 <= steps.length && steps.every((c) => c.at >= manifest.startedAt && c.at <= manifest.endedAt && 'string' === typeof c.tool), JSON.stringify(steps.map((c) => `${c.tool}${c.action ? ':' + c.action : ''}`)));
   check('and no chapter holds a value typed into the page', !JSON.stringify(steps).includes('hunter2'));
+  // ffmpeg is optional: with it, a real .mp4 (an `ftyp` box at byte 4); without it, a reason.
+  if (rec?.video !== undefined) {
+    const mp4 = await readFile(join(dir, rec.video)).catch(() => Buffer.alloc(0));
+    check('with ffmpeg installed, the recording has a video', 'ftyp' === mp4.subarray(4, 8).toString('latin1') && manifest.video === rec.video, `${String(mp4.length)} bytes`);
+  } else {
+    check('without ffmpeg, the answer says why there is no video', 'string' === typeof rec?.videoSkipped && 0 < rec.videoSkipped.length, rec?.videoSkipped);
+  }
   const first = await readFile(join(dir, frames[0] ?? 'missing'));
   check('a frame is a JPEG', 0xff === first[0] && 0xd8 === first[1]);
   const lastAt = manifest.frames.at(-1)?.at ?? 0;

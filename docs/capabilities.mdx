@@ -182,7 +182,7 @@ A take returns what ran since the previous take. A range with `count: 0` is code
 }
 ```
 
-The folder holds the frames as JPEG files and `manifest.json`, which lists each frame and its time. Its `chapters` list the agent's steps during the recording, `{ at, tool, action? }`, so a viewer can jump to each step. A chapter never holds a value the agent typed. Before each frame, the page blurs typed passwords and the private data it shows: email addresses, payment cards, phone numbers and IBANs. `redacted` counts what it blurred.
+The folder holds the frames as JPEG files and `manifest.json`, which lists each frame and its time. When `ffmpeg` is installed, it also holds `recording.mp4`, in which each frame shows until the next was taken, so the video plays at the speed of the run. Without `ffmpeg`, release answers `videoSkipped` with the reason, and the frames are complete. Its `chapters` list the agent's steps during the recording, `{ at, tool, action? }`, so a viewer can jump to each step. A chapter never holds a value the agent typed. Before each frame, the page blurs typed passwords and the private data it shows: email addresses, payment cards, phone numbers and IBANs. `redacted` counts what it blurred.
 
 - A page that does not confirm its blur is not recorded. Acquire then answers `recordingRefused` and says why.
 - After a reload or a navigation, no frame is kept until the new page confirms its blur again. `dropped.unconfirmed` counts those frames.

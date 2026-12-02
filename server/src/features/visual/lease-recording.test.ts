@@ -239,3 +239,35 @@ describe('blurRulesOf: the CSS selectors .reticle.json says to blur in every rec
     expect(blurRulesOf({ blur: ['x'.repeat(201)] })).toEqual({ rules: [], ignored: 1 });
   });
 });
+
+describe('LeaseRecording: the video beside the frames', () => {
+  it('names the video in the manifest and the answer when one was made', async () => {
+    const h = harness({
+      encode: () => Promise.resolve({ video: 'recording.mp4' }),
+    });
+    const rec = await LeaseRecording.start(h.deps);
+    if ('string' === typeof rec) {
+      throw new Error(rec);
+    }
+    h.frame(2);
+    const summary = await rec.stop();
+    expect(summary).toMatchObject({ video: 'recording.mp4' });
+    expect(JSON.parse(String(h.written.get(MANIFEST)))).toMatchObject({ video: 'recording.mp4' });
+  });
+
+  it('says why there is no video, and the manifest names none', async () => {
+    const h = harness({
+      encode: () => Promise.resolve({ videoSkipped: 'no video: ffmpeg is not installed.' }),
+    });
+    const rec = await LeaseRecording.start(h.deps);
+    if ('string' === typeof rec) {
+      throw new Error(rec);
+    }
+    h.frame(1);
+    const summary = await rec.stop();
+    expect(summary).toMatchObject({ videoSkipped: 'no video: ffmpeg is not installed.' });
+    expect(
+      (JSON.parse(String(h.written.get(MANIFEST))) as { video?: string }).video,
+    ).toBeUndefined();
+  });
+});

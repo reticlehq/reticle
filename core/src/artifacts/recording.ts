@@ -39,6 +39,8 @@ export const RecordingManifestSchema = z.object({
   }),
   redacted: RedactCountsSchema,
   chapters: z.array(RecordingChapterSchema),
+  /** `recording.mp4` beside the frames, when ffmpeg made one. A bare name, never a path. */
+  video: z.literal('recording.mp4').optional(),
 });
 export type RecordingManifest = z.infer<typeof RecordingManifestSchema>;
 

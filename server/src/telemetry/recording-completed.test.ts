@@ -25,6 +25,7 @@ describe('recording_completed: what a recording kept and hid, as counts', () => 
       blurredShown: 3,
       blurredByRules: 2,
       chapters: 4,
+      video: false,
     });
   });
 

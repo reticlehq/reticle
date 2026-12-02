@@ -204,6 +204,8 @@ export const RecordingCompletedSchema = z.object({
   blurredByRules: z.number().int().nonnegative(),
   /** Chapters: the agent's steps during the recording. */
   chapters: z.number().int().nonnegative(),
+  /** A recording.mp4 was made (ffmpeg is installed). Absent from an older sender. */
+  video: z.boolean().optional(),
 });
 export type RecordingCompleted = z.infer<typeof RecordingCompletedSchema>;
 

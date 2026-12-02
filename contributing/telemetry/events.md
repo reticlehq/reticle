@@ -704,6 +704,7 @@ Eligibility is on rows that exist. It needs no field of its own. Deduplicate on 
 | `blurredShown` | int | Private data shown on the page that it blurred: email, card, phone, IBAN. |
 | `blurredByRules` | int | Elements that the `.reticle.json` `recording.blur` selectors matched. |
 | `chapters` | int | The agent's steps marked in the manifest. |
+| `video` | boolean, optional | A `recording.mp4` was made, so ffmpeg is installed. |
 
 > **Trap:** the tool's answer also holds the recording's folder, which names the person and the project. The reader takes the counts and nothing else; a test holds that the folder never reaches the event.
 
@@ -717,7 +718,8 @@ Eligibility is on rows that exist. It needs no field of its own. Deduplicate on 
   "recording_blurredFields": 1,
   "recording_blurredShown": 3,
   "recording_blurredByRules": 0,
-  "recording_chapters": 4
+  "recording_chapters": 4,
+  "recording_video": true
 }
 ```
 
