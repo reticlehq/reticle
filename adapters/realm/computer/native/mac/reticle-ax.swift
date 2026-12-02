@@ -410,6 +410,22 @@ func filledContainers(_ node: [String: Any], among places: Set<String>) -> Set<S
   return filled
 }
 
+/// The tree for "has the application stopped changing": without the frames of its elements, only
+/// those of its windows and sheets. The file list of a Save panel lays its names out again on every
+/// read, a few points wider or narrower, so two reads never agreed and every wait ran to its end:
+/// a fill in TextEdit's Save panel took 27 seconds. A window that moves or a sheet that slides in
+/// is still a change.
+func quietKey(_ tree: [String: Any]) -> Data {
+  func strip(_ node: [String: Any]) -> [String: Any] {
+    var out = node
+    let role = node["role"] as? String ?? ""
+    if role != "AXWindow" && role != "AXSheet" { out["frame"] = nil }
+    if let children = node["children"] as? [[String: Any]] { out["children"] = children.map(strip) }
+    return out
+  }
+  return (try? JSONSerialization.data(withJSONObject: strip(tree), options: [.sortedKeys])) ?? Data()
+}
+
 func snapshot(_ app: AXUIElement) -> (tree: [String: Any], unread: Int, json: Data) {
   readBudget = readLimit
   var unread = 0
@@ -1166,14 +1182,18 @@ func run(_ args: [String]) throws {
     // The first read of an application can be less than the application has. A web view makes
     // its accessibility tree when it is first asked, and the first answer had an empty group
     // where the page is. So the first read of each application is read again until two reads
-    // agree, for a second at most.
+    // agree, for a second at most. A second by the clock, not by a count of reads: one read of
+    // TextEdit with its Save panel open takes two seconds, and two reads there never agree, so
+    // eight more reads made one look take 20 seconds and every look timed out. One more read is
+    // always made: it is the read that fills the empty group of a web view.
     if !readBefore.contains(pid) {
       readBefore.insert(pid)
-      for _ in 0..<8 {
+      let settleBy = started.addingTimeInterval(1)
+      for again in 0..<8 where 0 == again || Date() < settleBy {
         Thread.sleep(forTimeInterval: 0.12)
-        let again = snapshot(app)
-        let same = again.json == shot.json
-        shot = again
+        let next = snapshot(app)
+        let same = quietKey(next.tree) == quietKey(shot.tree)
+        shot = next
         if same { break }
       }
     }
@@ -1779,7 +1799,7 @@ func run(_ args: [String]) throws {
       of: "\"focused\":true", with: "\"focused\":false")
   }
   let startButFocus = sameButFocus(before.json)
-  var last = before.json
+  var last = quietKey(before.tree)
   var lastFiles = filesBefore
   var after = before
   var quietSince = Date()
@@ -1789,8 +1809,9 @@ func run(_ args: [String]) throws {
     Thread.sleep(forTimeInterval: 0.025)
     after = snapshot(app)
     let files = filesNow()
-    if after.json != last || files != lastFiles || menuShows() { quietSince = Date() }
-    last = after.json
+    let key = quietKey(after.tree)
+    if key != last || files != lastFiles || menuShows() { quietSince = Date() }
+    last = key
     lastFiles = files
     // The keyboard coming to the target is not an effect. A button in a web view takes the
     // keyboard when it is pressed. That was "a change", so the wait ended before a slow effect,
