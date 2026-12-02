@@ -847,7 +847,7 @@ const LEASE_RELEASE_TOOL: ToolDef = {
           (0 === held.length ? 'No lease is held now.' : `Leases held now: ${held.join(', ')}.`),
       );
     }
-    const recording = await stopLeaseRecording(sessionId);
+    const recording = await stopLeaseRecording(sessionId, deps.sessions.get(sessionId), deps.now);
     const leased = await releaseLease(deps, pool, sessionId);
     return { released: true, leased, ...(recording === undefined ? {} : { recording }) };
   },
@@ -901,7 +901,7 @@ export async function releaseLease(
   // Read the project BEFORE releasing: afterwards the session is gone and there is nothing to
   // ask which project it belonged to.
   const projectId = deps.sessions.get(sessionId)?.projectId;
-  await stopLeaseRecording(sessionId); // before the page closes, so the last frames are written
+  await stopLeaseRecording(sessionId, deps.sessions.get(sessionId), deps.now); // before the page closes
   await pool.release(sessionId);
   dropArtifactRootClaim(sessionId);
   // Only once the LAST lease is gone. Announcing "live again" while another lease still drives

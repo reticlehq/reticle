@@ -57,6 +57,49 @@ export interface RecordingManifest {
   dropped: { overCap: number; unconfirmed: number; throttled: number };
   /** The page's last count of what it blurred, per layer. */
   redacted: RedactCounts;
+  /** The agent's steps during the recording, at the time each started: a viewer jumps to them. */
+  chapters: Chapter[];
+}
+
+/** One step of the agent: when it started (epoch ms), the tool, and the action name when it has one. */
+export interface Chapter {
+  at: number;
+  tool: string;
+  action?: string;
+}
+
+/** An action name is a word we defined (`click`, `fill`); anything else may be the agent's text. */
+const ACTION_NAME = /^[a-z][a-z_-]{0,23}$/;
+
+/** What `chaptersOf` reads from a session. */
+export interface ChapterSource {
+  elapsed(): number;
+  readJournalActions(): Promise<
+    readonly { tool: string; args: Record<string, unknown>; tRange: { from: number } }[]
+  >;
+}
+
+/**
+ * The session's journal actions as chapters. Only the tool and an action name are kept, never an
+ * argument's value: a `fill` value can be a password, and the frames already show the rest.
+ */
+export async function chaptersOf(
+  session: ChapterSource | undefined,
+  now: () => number,
+): Promise<Chapter[]> {
+  if (session === undefined) {
+    return [];
+  }
+  const startedAt = now() - session.elapsed();
+  const actions = await session.readJournalActions().catch(() => []);
+  return actions.map((a) => {
+    const action = a.args['action'];
+    return {
+      at: startedAt + a.tRange.from,
+      tool: a.tool,
+      ...('string' === typeof action && ACTION_NAME.test(action) ? { action } : {}),
+    };
+  });
 }
 
 /** What a stopped recording answers, for the agent. The frames themselves stay on disk. */
@@ -177,18 +220,20 @@ export class LeaseRecording {
   }
 
   /** Stop the cast, finish the writes, and write the manifest. */
-  async stop(): Promise<RecordingSummary> {
+  async stop(chapters: readonly Chapter[] = []): Promise<RecordingSummary> {
     this.#stopped = true;
     await this.#deps.cast.stop();
     this.#flushPending();
     await Promise.all(this.#writes);
+    const endedAt = this.#deps.now();
     const manifest: RecordingManifest = {
       version: 1,
       startedAt: this.#startedAt,
-      endedAt: this.#deps.now(),
+      endedAt,
       frames: this.#frames,
       dropped: this.#dropped,
       redacted: this.#redacted,
+      chapters: chapters.filter((c) => c.at >= this.#startedAt && c.at <= endedAt),
     };
     await this.#deps.write(
       join(this.#deps.dir, 'manifest.json'),
@@ -247,11 +292,15 @@ export async function recordLease(
   return { recording: { dir: join(source.root, 'recordings', name) } };
 }
 
-/** Stop a lease's recording, if one runs. Called on release and on session end. */
-export async function stopLeaseRecording(sessionId: string): Promise<RecordingSummary | undefined> {
+/** Stop a lease's recording, if one runs, with its session's steps as chapters. */
+export async function stopLeaseRecording(
+  sessionId: string,
+  session: ChapterSource | undefined,
+  now: () => number,
+): Promise<RecordingSummary | undefined> {
   const recording = RUNNING.get(sessionId);
   RUNNING.delete(sessionId);
-  return recording?.stop();
+  return recording?.stop(recording === undefined ? [] : await chaptersOf(session, now));
 }
 
 /** The acquire argument that records the lease. */
