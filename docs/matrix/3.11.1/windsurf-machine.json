@@ -1,0 +1,22 @@
+{
+  "reticle": {
+    "version": "3.11.1",
+    "commit": "10cda531"
+  },
+  "client": {
+    "id": "windsurf"
+  },
+  "host": {
+    "os": "win32 10.0.26300",
+    "node": "v25.0.0"
+  },
+  "checks": {
+    "writes": true,
+    "parses": true,
+    "initialize": true,
+    "tools": 10
+  },
+  "verdict": "runnable-unverified",
+  "by": "machine (client-compat.mjs)",
+  "note": "machine-checkable half only — nobody has run this client"
+}

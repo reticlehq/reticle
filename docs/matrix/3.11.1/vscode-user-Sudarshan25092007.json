@@ -1,0 +1,22 @@
+{
+  "reticle": {
+    "version": "3.11.1",
+    "commit": "10cda531"
+  },
+  "client": {
+    "id": "vscode-user",
+    "version": "1.146.0"
+  },
+  "host": {
+    "os": "win32 10.0.26300",
+    "node": "v25.0.0"
+  },
+  "checks": {
+    "registered": true,
+    "toolsVisible": 10,
+    "survivedDaemonRestart": true,
+    "clientError": ""
+  },
+  "verdict": "works",
+  "by": "Sudarshan25092007"
+}
