@@ -11,6 +11,7 @@ import { describeSuperseded } from '@/question/predicate/observed-in-window.js';
 import {
   declareFailureHint,
   describe,
+  contentArrived,
   didNothing,
   RETICLE_SIGNAL_NAMESPACE,
   isMutating,
@@ -362,15 +363,13 @@ function findWindowContradictions(
   // Checked first and returned alone: nothing is attributable to the action, so every rule below is
   // reasoning about someone else's events.
   const action = (options.action ?? '').toLowerCase();
-  // A declared route or declared text that held, and was not true before, is an effect of the
-  // action. It can land after the mutation window closes on a slow machine, and a write to another
-  // host is not counted as a request, so the window alone can look empty.
-  // ponytail: a dead click whose declared text appears by itself in the same window reads yes, the
-  // same risk the route rule already takes.
+  // A declared route that held is an effect of the action; so is declared text or an element that
+  // held while content was seen to arrive (contentArrived). An empty window stays "no effect".
+  const renderSeen = true === options.renderProved && contentArrived(events);
   if (
     MUST_DO_SOMETHING.has(action) &&
     true !== options.routeProved &&
-    true !== options.renderProved &&
+    !renderSeen &&
     didNothing(events, settled, options)
   ) {
     const measured = options.mutatedWithin !== undefined;

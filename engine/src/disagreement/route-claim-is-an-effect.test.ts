@@ -134,6 +134,10 @@ describe('a click whose declared text appeared', () => {
     );
   });
 
+  it('proves nothing in an empty window: no content was seen to arrive', () => {
+    expect(verdictOf([], notSaved).kinds).toContain(ContradictionKind.ACTION_HAD_NO_EFFECT);
+  });
+
   it('proves nothing with a settled wait, which names no text', () => {
     expect(verdictOf(textChanged, settled).kinds).toContain(ContradictionKind.ACTION_HAD_NO_EFFECT);
   });
