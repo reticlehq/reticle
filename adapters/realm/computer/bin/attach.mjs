@@ -37,6 +37,7 @@ import {
   isElectron,
   joinedAnswer,
   macHud,
+  followHookStream,
   pickApp,
   servingHelper,
   withOwnerLimits,
@@ -297,6 +298,11 @@ try {
 } catch (error) {
   say(`Could not reach the bridge at ${plan.url}: ${String(error)}. Start it with: reticle serve`);
   process.exit(1);
+}
+// One panel for every realm: the daemon's hook stream brings the steps an agent takes in a browser
+// or a terminal to this screen's panel too. An older daemon has no stream: the panel shows this realm.
+if (hud?.event !== undefined) {
+  followHookStream(plan.url, plan.token, (payload) => hud.event(payload));
 }
 // Only after the bridge answered: a command that ends before this leaves the application as it was.
 const switched = plan.electronSwitch && electron;

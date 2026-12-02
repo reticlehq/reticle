@@ -2451,11 +2451,6 @@
       "count": 1
     }
   },
-  "src/portal/session/session-reaper.ts": {
-    "curly": {
-      "count": 12
-    }
-  },
   "src/portal/session/session-rebind.test.ts": {
     "curly": {
       "count": 1

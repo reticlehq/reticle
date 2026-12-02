@@ -53,9 +53,31 @@ export const HookEvent = {
    * from outside, and a consumer that cannot tell them apart has to guess.
    */
   SYNC_COMPLETED: 'sync_completed',
+  /**
+   * The agent takes a step: an action on a page, an application or a command line.
+   *
+   * The control panel shows a run from these, whatever realm it happens in. The text names the
+   * action and its target, never a typed value: a value can be a password.
+   */
+  STEP: 'step',
+  /** The agent asked the person something, and waits for the answer. */
+  ASK: 'ask',
+  /** The agent said what it will do: the steps of its plan, in order. */
+  PLAN: 'plan',
+  /** Whose turn it is changed: the agent acts, the person paused it, or the run ended. */
+  TURN: 'turn',
 } as const;
 
 export type HookEventName = (typeof HookEvent)[keyof typeof HookEvent];
+
+/**
+ * The daemon's stream of these events over HTTP (server-sent events, one JSON payload per `data:`
+ * line). The control panel reads a run from it in every realm; anything else may read it too. It
+ * needs a loopback caller with the pairing token: it carries page addresses and step text.
+ */
+export const HOOK_STREAM_PATH = '/events';
+/** Events a new reader is sent first, so a panel opened in the middle of a run sees the run. */
+export const HOOK_STREAM_BACKLOG = 200;
 
 /** Every event name, for validating a config file and for telling a user what they may write. */
 export const HOOK_EVENT_NAMES: readonly HookEventName[] = Object.values(HookEvent);
@@ -72,6 +94,11 @@ const BaseHookPayload = z.object({
   at: z.string(),
   /** The project this happened in, when one is identifiable. Absent outside a wired project. */
   projectId: z.string().optional(),
+  /**
+   * The agent connection it came from, an opaque id. One daemon serves every agent on the machine,
+   * so a reader that shows a run (the control panel) keeps each agent's events apart by it.
+   */
+  agent: z.string().optional(),
 });
 
 export const VerdictHookPayloadSchema = BaseHookPayload.extend({
@@ -124,6 +151,46 @@ export const SyncHookPayloadSchema = BaseHookPayload.extend({
 });
 export type SyncHookPayload = z.infer<typeof SyncHookPayloadSchema>;
 
+export const StepHookPayloadSchema = BaseHookPayload.extend({
+  event: z.literal(HookEvent.STEP),
+  tool: z.string(),
+  /** What the step does, in a few words: "click \"Pay $96\"". Never a typed value. */
+  text: z.string(),
+  /** Why the agent takes it: the expectation the step is checked against, when the agent gave one. */
+  why: z.string().optional(),
+  sessionId: z.string().optional(),
+  url: z.string().optional(),
+});
+export type StepHookPayload = z.infer<typeof StepHookPayloadSchema>;
+
+export const AskHookPayloadSchema = BaseHookPayload.extend({
+  event: z.literal(HookEvent.ASK),
+  askId: z.string(),
+  question: z.string(),
+  /** `text`, `secret`, `choice`, `multi` or `confirm` (core's `AskKind`). */
+  kind: z.string(),
+  options: z.array(z.string()),
+  sessionId: z.string().optional(),
+});
+export type AskHookPayload = z.infer<typeof AskHookPayloadSchema>;
+
+export const PlanHookPayloadSchema = BaseHookPayload.extend({
+  event: z.literal(HookEvent.PLAN),
+  steps: z.array(z.string()),
+  sessionId: z.string().optional(),
+});
+export type PlanHookPayload = z.infer<typeof PlanHookPayloadSchema>;
+
+export const TurnHookPayloadSchema = BaseHookPayload.extend({
+  event: z.literal(HookEvent.TURN),
+  /** `active`, `paused` or `ended` (core's `SessionState`). */
+  state: z.string(),
+  /** What the turn says, when it says something: the question of a person's turn. */
+  text: z.string().optional(),
+  sessionId: z.string().optional(),
+});
+export type TurnHookPayload = z.infer<typeof TurnHookPayloadSchema>;
+
 /** Any hook payload. A consumer narrows on `event`, which every variant carries as a literal. */
 export const HookPayloadSchema = z.discriminatedUnion('event', [
   VerdictHookPayloadSchema,
@@ -131,6 +198,10 @@ export const HookPayloadSchema = z.discriminatedUnion('event', [
   SessionHookPayloadSchema.extend({ event: z.literal(HookEvent.SESSION_STARTED) }),
   SessionHookPayloadSchema.extend({ event: z.literal(HookEvent.SESSION_ENDED) }),
   SyncHookPayloadSchema,
+  StepHookPayloadSchema,
+  AskHookPayloadSchema,
+  PlanHookPayloadSchema,
+  TurnHookPayloadSchema,
 ]);
 export type HookPayload = z.infer<typeof HookPayloadSchema>;
 

@@ -27,6 +27,7 @@ import {
 } from '@reticlehq/core';
 import { replayFromHud } from './language/flows/replay-from-hud.js';
 import { createSharedServer } from './surface/http-server.js';
+import { startHookStream } from './hooks/hook-stream.js';
 import { openLoopbackAlias } from './command/daemon/binding/loopback-alias.js';
 import { reportAppInstrumented } from './telemetry/app-instrumented.js';
 import { resolveBridgeSecurityWithAutoToken } from './portal/bridge/bridge-security.js';
@@ -663,6 +664,9 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     ),
   );
   shared.attachDrive(leaseUrl); // `reticle drive <url>` — see cli/drive/drive-attach.ts.
+  // The hook bus over HTTP: the control panel reads every realm's run from it (hook-stream.ts).
+  const hookStream = startHookStream();
+  shared.attachEvents((req, res) => hookStream.serve(req, res));
   // The platform chat's apps and drives, run here. See chat-drives.ts.
   const chatDrives = startChatDrives(
     effectiveDeps,
@@ -774,6 +778,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     onShutdownRequest: (handler) => shared.attachShutdown(handler),
     close: async () => {
       reaper.stop();
+      hookStream.stop();
       await cleanupCaptureDirectories();
       const vh = verifyHttp;
       if (vh !== undefined) {

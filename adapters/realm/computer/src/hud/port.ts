@@ -43,6 +43,11 @@ export interface HudPort {
    * answer comes back through `onControl` as an `answer` control. Absent: this HUD draws no pushes.
    */
   push?(name: string, args: Record<string, unknown>): void;
+  /**
+   * One payload of the daemon's hook stream, for the panel: a step, a verdict, an ask, a plan or a
+   * turn in any realm. Absent: this HUD shows only its own realm.
+   */
+  event?(payload: unknown): void;
   /** Where the HUD last drew the pointer, as it reported: for a check. Absent: not drawn yet. */
   pointer?(): readonly [number, number] | undefined;
 }

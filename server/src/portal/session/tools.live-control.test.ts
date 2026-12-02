@@ -15,6 +15,8 @@ import type { InboxMessage, Session } from './session.js';
 import type { SessionManager } from './session-manager.js';
 import type { JournalAction } from '@reticlehq/core';
 import { trackVerdict } from '@/surface/tools/reticle-result.js';
+import { HookEvent, type HookPayload } from '@reticlehq/core/hooks';
+import { onHook } from '@/hooks/hook-bus.js';
 
 const SESSION_URL = 'http://localhost:5173/app';
 
@@ -574,5 +576,48 @@ describe('live-control: agent tools', () => {
       messages: InboxMessage[];
     };
     expect(second.messages).toEqual([]);
+  });
+});
+
+// The control panel reads a run from the hook bus, not from a tab's socket. An emitter fails
+// silently (AGENTS.md rule 12): deleting one left the panel blind to a yield with no test failing.
+describe('live-control: the control panel hears the turn and the ask', () => {
+  it('a yield with an ask says the turn, then the ask, on the hook bus', async () => {
+    const got: HookPayload[] = [];
+    const off = onHook(undefined, (p) => got.push(p));
+    try {
+      const session = fakeSession({ state: SessionState.ACTIVE });
+      await tool(ReticleTool.SESSION).handler(fakeDeps(session), {
+        action: 'yield',
+        ask: { kind: 'choice', question: 'Which plan?', options: ['Monthly', 'Yearly'] },
+      });
+      expect(got.map((p) => p.event)).toEqual([HookEvent.TURN, HookEvent.ASK]);
+      expect(got[1]).toMatchObject({
+        question: 'Which plan?',
+        options: ['Monthly', 'Yearly'],
+        sessionId: 'demo',
+      });
+    } finally {
+      off();
+    }
+  });
+
+  it('an end and a resume say their turn', async () => {
+    const got: HookPayload[] = [];
+    const off = onHook(HookEvent.TURN, (p) => got.push(p));
+    try {
+      const session = fakeSession({ state: SessionState.PAUSED });
+      await tool(ReticleTool.SESSION).handler(fakeDeps(session), { action: 'resume' });
+      await tool(ReticleTool.SESSION).handler(fakeDeps(session), {
+        action: 'end',
+        summary: 'done',
+      });
+      expect(got.map((p) => (p as { state: string }).state)).toEqual([
+        SessionState.ACTIVE,
+        SessionState.ENDED,
+      ]);
+    } finally {
+      off();
+    }
   });
 });

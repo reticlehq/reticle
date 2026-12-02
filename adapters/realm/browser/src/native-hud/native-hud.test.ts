@@ -136,6 +136,30 @@ describe('the control panel of the computer realm', () => {
     expect(q('[data-reticle-ring]')?.style.display).toBe('none');
   });
 
+  // One panel for every realm: the realm forwards the daemon's hook stream, so a step the agent
+  // takes in a browser shows here beside the application's own steps.
+  it('shows a browser step from the hook stream beside the steps in the app', () => {
+    const h = mount();
+    h.receive({ t: 'app', name: 'Mail' });
+    h.receive({ t: 'act', text: 'open "Receipt"' });
+    h.receive({
+      t: 'event',
+      payload: { event: 'step', text: 'click "Pay"', url: 'http://localhost:3000/checkout' },
+    });
+    h.receive({ t: 'event', payload: { event: 'verdict', verified: 'yes', tool: 'x', at: 'y' } });
+    expect(capsule()).toContain('click "Pay"');
+    expect(capsule()).toContain('in localhost:3000/checkout');
+    expect(h.hud.state.run?.steps.map((s) => s.result)).toEqual([undefined, 'pass']);
+  });
+
+  it("does not show this realm's own step twice when the stream says it too", () => {
+    const h = mount();
+    h.receive({ t: 'app', name: 'Mail' });
+    h.receive({ t: 'act', text: 'open "Receipt"' });
+    h.receive({ t: 'event', payload: { event: 'step', text: 'click e4', url: 'app://Mail/' } });
+    expect(h.hud.state.run?.steps.map((s) => s.text)).toEqual(['open "Receipt"']);
+  });
+
   it('moves to a corner when the realm acts under it', () => {
     const h = mount();
     h.receive({ t: 'corner', corner: 'top-left' });

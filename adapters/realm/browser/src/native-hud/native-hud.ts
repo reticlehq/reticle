@@ -12,6 +12,8 @@
  *   effect what that did, with `kind` ok | none | refused
  *   turn   whose turn it is, from the agent's yield
  *   push   a daemon push for the panel (an ask)
+ *   event  one payload of the daemon's hook stream: a step, a verdict, an ask, a plan or a turn in
+ *          ANY realm, so the one panel shows a browser's steps as well as the application's
  *   hide   the pointer goes away;  corner  move out of the realm's way;  open  open the panel
  * Out to the realm: `{ paused }`, `{ stopped: true }`, `{ done: true }`, `{ control }` for every other
  * control (an answer, a note, a hand back), `{ pointer: [x, y] }` and `{ box: [x, y, w, h] }`.
@@ -28,6 +30,7 @@ import { parseAskPush } from '../presenter/ask/ask-card.js';
 import type { ControlIntent } from '../presenter/presenter-config.js';
 import { trustedHtml } from '../dom/trusted-html.js';
 import { Hud } from '../hud/hud.js';
+import { HookRouter } from '../hud/hud-hook-events.js';
 import { HudPlace, isHudPlace } from '../hud/hud-root.js';
 import { HUD_PART_ATTR, TURN_KIND } from '../hud/hud-views.js';
 import { HudRealm, HudSession, StepRealm, StepResult } from '../hud/hud-state.js';
@@ -52,6 +55,7 @@ const Say = {
   EFFECT: 'effect',
   TURN: 'turn',
   PUSH: 'push',
+  EVENT: 'event',
   HIDE: 'hide',
   CORNER: 'corner',
   OPEN: 'open',
@@ -113,6 +117,8 @@ export function mountNativeHud(
     ...(options.version === undefined ? {} : { version: options.version }),
   });
   hud.mount();
+  /** Which agent each stream event belongs to: two agents' runs never share one verdict. */
+  const router = new HookRouter();
   // The pointer: drawn here only when no pointer window stands beside the panel.
   const effects = document.createElement('div');
   effects.setAttribute('data-reticle-overlay', '');
@@ -182,6 +188,18 @@ export function mountNativeHud(
         return turn(message, now);
       case Say.PUSH:
         return push(message);
+      case Say.EVENT: {
+        const routed = router.route(message['payload'], now);
+        for (const event of routed.events) {
+          // This realm says its own steps (`act`, with what each did); the stream's copy of them
+          // would show each step twice. Steps in a browser or a terminal come only from the stream.
+          if ('step' === event.type && StepRealm.COMPUTER === event.place?.realm) {
+            continue;
+          }
+          hud.dispatch(event, routed.key);
+        }
+        return;
+      }
       case Say.HIDE:
         cursor()?.setAttribute('data-on', '0');
         return;

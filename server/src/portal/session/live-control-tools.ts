@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emitTurnHook, hudViewHook } from '@/hooks/hook-emit.js';
 import { noteEmptyRead } from '@/surface/tools/gaps/observed-nothing.js';
 import {
   AGENT_ASK_CARD_NOTICE,
@@ -481,6 +482,7 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
         const panel = [summary, gap[0]].filter((line): line is string => line !== undefined);
         // One PRESENTER push for the transition; the summary and the gap headline ride together.
         session.setState(SessionState.ENDED, 0 === panel.length ? undefined : panel.join('\n'));
+        emitTurnHook(SessionState.ENDED, summary, session.id);
         if (detach) {
           deps.sessions.park(session);
         }
@@ -583,8 +585,12 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       const tone = ask ? PresenterTone.ASK : PresenterTone.WAITING;
       // autoEnd = revivable end: the panel reflects the handoff now, the agent's next call revives it.
       session.autoEnd(yieldPanelText(ask, note, prepared !== undefined), tone);
+      // The control panel hears the turn on the hook bus, then the ask: the ask stays in front.
+      emitTurnHook(SessionState.ENDED, note, session.id);
       if (prepared !== undefined) {
-        session.pushView(ReticleCommand.ASK, { askId: prepared.ask.askId, ...prepared.ask.spec });
+        const view = { askId: prepared.ask.askId, ...prepared.ask.spec };
+        session.pushView(ReticleCommand.ASK, view);
+        hudViewHook(ReticleCommand.ASK, view, session.id);
       }
       return Promise.resolve({
         yielded: true,
@@ -612,6 +618,7 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       const session = deps.sessions.resolve(requested);
       // setState echoes ACTIVE to the panel in a single PRESENTER push.
       session.setState(SessionState.ACTIVE);
+      emitTurnHook(SessionState.ACTIVE, undefined, session.id);
       return Promise.resolve({ ok: true });
     },
   },

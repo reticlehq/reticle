@@ -4,7 +4,14 @@
  * Colour says who must act and a glyph says it again, so colour is never the only sign. Pure.
  */
 import { AskKind } from '@reticlehq/core';
-import { HudRealm, HudSession, runCounts, showsResult, type HudState } from './hud-state.js';
+import {
+  HudRealm,
+  HudSession,
+  othersLive,
+  runCounts,
+  showsResult,
+  type HudState,
+} from './hud-state.js';
 
 export const CapsuleMode = {
   REST: 'rest',
@@ -100,6 +107,7 @@ export const CAPSULE_WORDS = {
   NOTHING_PROVED: 'Nothing proved',
   IN: (app: string) => `in ${app}`,
   PINNED: (n: number) => `${String(n)} pinned`,
+  OTHERS: (n: number) => `+${String(n)} agent${1 === n ? '' : 's'}`,
   PANEL: 'Open the Reticle panel',
   PAUSE: 'Pause the agent',
   RESUME: 'Resume the agent',
@@ -215,6 +223,13 @@ function doneView(state: HudState): CapsuleView {
 
 /** The capsule for this moment, by what matters most: the person first, then the run, then rest. */
 export function capsuleView(state: HudState): CapsuleView {
+  const view = oneRun(state);
+  const others = othersLive(state);
+  // Another agent works too: said, so a person knows this verdict is one agent's of several.
+  return 0 < others ? { ...view, meta: [...view.meta, CAPSULE_WORDS.OTHERS(others)] } : view;
+}
+
+function oneRun(state: HudState): CapsuleView {
   if (state.unreachable !== undefined) {
     return {
       mode: CapsuleMode.UNREACHABLE,

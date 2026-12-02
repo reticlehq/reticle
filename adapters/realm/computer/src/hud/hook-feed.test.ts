@@ -1,0 +1,39 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { describe, expect, it } from 'vitest';
+import { followHookStream, hookStreamUrl, readEvents } from './hook-feed.js';
+
+describe('the hook stream, followed for the control panel', () => {
+  it("is on the bridge's host and port", () => {
+    expect(hookStreamUrl('ws://127.0.0.1:4400/reticle?x=1')).toBe('http://127.0.0.1:4400/events');
+    expect(hookStreamUrl('wss://box:9/reticle')).toBe('https://box:9/events');
+  });
+
+  it('reads payloads across chunks, and skips comments and bad lines', () => {
+    const a = readEvents('', 'data: {"event":"step"}\n\n: keep-alive\n\ndata: {"eve');
+    expect(a.payloads).toEqual([{ event: 'step' }]);
+    const b = readEvents(a.rest, 'nt":"turn"}\n\ndata: not json\n\n');
+    expect(b.payloads).toEqual([{ event: 'turn' }]);
+  });
+
+  it('sends the pairing token, and hands over each payload', async () => {
+    let auth: string | undefined;
+    const server = http.createServer((req, res) => {
+      auth = req.headers.authorization;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('data: {"event":"verdict","verified":"yes"}\n\n');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const got: unknown[] = [];
+    const stop = followHookStream(`ws://127.0.0.1:${String(port)}/reticle`, 'tok', (p) =>
+      got.push(p),
+    );
+    await expect.poll(() => got.length).toBe(1);
+    expect(got[0]).toEqual({ event: 'verdict', verified: 'yes' });
+    expect(auth).toBe('Bearer tok');
+    stop();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+});

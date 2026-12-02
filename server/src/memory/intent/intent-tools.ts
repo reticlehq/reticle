@@ -1,4 +1,5 @@
 import { dirname, join } from 'node:path';
+import { hudViewHook } from '@/hooks/hook-emit.js';
 import { z } from 'zod';
 import { promptContextFor, sharesRequests } from './record-request.js';
 import { reticleDirPaths } from '@/memory/project/dir/reticle-dir.js';
@@ -307,7 +308,10 @@ function showPlan(
   }
   const plan = AgentPlanSchema.parse({ steps: args['plan'] });
   try {
-    deps.sessions.resolve(asString(args['sessionId'])).pushView(ReticleCommand.AGENT_PLAN, plan);
+    const session = deps.sessions.resolve(asString(args['sessionId']));
+    session.pushView(ReticleCommand.AGENT_PLAN, plan);
+    // The control panel shows the plan from the hook bus, in every realm.
+    hudViewHook(ReticleCommand.AGENT_PLAN, plan, session.id);
     return { plan: { steps: plan.steps.length, shown: true } };
   } catch {
     return { plan: { steps: plan.steps.length, shown: false } };

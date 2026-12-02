@@ -27,6 +27,7 @@ import {
   requestToken,
   tokensMatch,
 } from '@/portal/bridge/token-auth.js';
+import { HOOK_STREAM_PATH } from '@reticlehq/core/hooks';
 import { clientDirectoryFromPeer, runWithClientDirectory } from '@/hooks/client-directory.js';
 import { LOOPBACK_IDLE_MS } from './loopback-agent.js';
 
@@ -65,6 +66,12 @@ export interface SharedServer {
    */
   attachShutdown(handler: () => void): void;
   /**
+   * Register the reader behind GET /events: the hook bus as server-sent events, which the control
+   * panel reads a run from in every realm. Loopback with the pairing token only, as /shutdown: it
+   * carries page addresses and step text. Left unattached, the route 404s.
+   */
+  attachEvents(serve: (req: http.IncomingMessage, res: http.ServerResponse) => void): void;
+  /**
    * Register a callback fired when the AGENT presence changes — true when the first MCP client (any
    * agent: Codex/OpenCode/Claude/Hermes) connects, false when the last one disconnects. Agent-
    * independent: the MCP connection lives exactly as long as the agent session, so its presence IS
@@ -99,6 +106,7 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
   let statusProvider: ((held: boolean) => unknown) | undefined;
   let driveProvider: ((url: string) => Promise<unknown>) | undefined;
   let shutdownHandler: (() => void) | undefined;
+  let eventsServer: ((req: http.IncomingMessage, res: http.ServerResponse) => void) | undefined;
   let agentPresence: ((connected: boolean) => void) | undefined;
   const transports = new Map<string, SSEServerTransport>();
   /**
@@ -178,6 +186,26 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
       );
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(body);
+      return;
+    }
+
+    if ('GET' === req.method && path === HOOK_STREAM_PATH) {
+      if (!isLoopbackPeer(req.socket.remoteAddress) || token === undefined) {
+        res.writeHead(403, { 'Content-Type': 'text/plain' });
+        res.end('forbidden');
+        return;
+      }
+      if (!tokensMatch(token, requestToken(req, url))) {
+        res.writeHead(401, { 'Content-Type': 'text/plain' });
+        res.end('unauthorized');
+        return;
+      }
+      if (eventsServer === undefined) {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('not found');
+        return;
+      }
+      eventsServer(req, res);
       return;
     }
 
@@ -374,6 +402,12 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
     shutdownHandler = handler;
   }
 
+  function attachEvents(
+    serve: (req: http.IncomingMessage, res: http.ServerResponse) => void,
+  ): void {
+    eventsServer = serve;
+  }
+
   function attachAgentPresence(cb: (connected: boolean) => void): void {
     agentPresence = cb;
   }
@@ -445,6 +479,7 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
     attachStatus,
     attachDrive,
     attachShutdown,
+    attachEvents,
     attachAgentPresence,
     announceShutdown,
     close,

@@ -12,6 +12,7 @@ import {
 import { PEER_CONTRACT_PARAM, PEER_VERSION_PARAM } from './command/version/peer-announce.js';
 import { SERVER_VERSION } from './command/version/identity/server-version.js';
 import { createSharedServer, type SharedServer } from './surface/http-server.js';
+import { HOOK_STREAM_PATH } from '@reticlehq/core/hooks';
 
 let shared: SharedServer | undefined;
 
@@ -506,5 +507,46 @@ describe('POST /shutdown', () => {
     const port = await listen(shared);
     expect(await postShutdown(port, { authorization: `Bearer ${TOKEN}` })).toBe(202);
     await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+  });
+});
+
+// GET /events carries page addresses and step text from every realm, so it is shut as /shutdown is:
+// a web page on any localhost port must not be able to read what an agent does.
+describe('GET /events: the hook stream for the control panel', () => {
+  const TOKEN = 'a-secret-pairing-token';
+  function getEvents(port: number, headers: http.OutgoingHttpHeaders = {}): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const req = http.get({ host: '127.0.0.1', port, path: HOOK_STREAM_PATH, headers }, (res) => {
+        resolve(res.statusCode ?? 0);
+        res.destroy();
+      });
+      req.on('error', reject);
+    });
+  }
+
+  it('refuses a caller with no token or a wrong one, and every caller when there is no token', async () => {
+    shared = createSharedServer({ token: TOKEN });
+    const served = vi.fn();
+    shared.attachEvents(served);
+    let port = await listen(shared);
+    expect(await getEvents(port)).toBe(401);
+    expect(await getEvents(port, { authorization: 'Bearer wrong' })).toBe(401);
+    expect(served).not.toHaveBeenCalled();
+    await shared.close();
+    shared = createSharedServer();
+    shared.attachEvents(served);
+    port = await listen(shared);
+    expect(await getEvents(port, { authorization: `Bearer ${TOKEN}` })).toBe(403);
+    expect(served).not.toHaveBeenCalled();
+  });
+
+  it('serves a caller with the pairing token', async () => {
+    shared = createSharedServer({ token: TOKEN });
+    shared.attachEvents((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.end();
+    });
+    const port = await listen(shared);
+    expect(await getEvents(port, { authorization: `Bearer ${TOKEN}` })).toBe(200);
   });
 });

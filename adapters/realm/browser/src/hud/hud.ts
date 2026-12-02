@@ -21,6 +21,7 @@ import {
   HudTab,
   initialHudState,
   reduceHud,
+  reduceKeyed,
   type HudEvent,
   type HudRealm,
   type HudState,
@@ -201,8 +202,9 @@ export class Hud {
     this.#root = undefined;
   }
 
-  dispatch(event: HudEvent): void {
-    const next = reduceHud(this.#state, event);
+  dispatch(event: HudEvent, key?: string): void {
+    const next =
+      key === undefined ? reduceHud(this.#state, event) : reduceKeyed(this.#state, key, event);
     if (next === this.#state) {
       return;
     }

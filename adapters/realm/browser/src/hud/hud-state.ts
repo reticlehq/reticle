@@ -115,6 +115,10 @@ export interface HudState {
   seenEnd: boolean;
   /** The first-run sheet was shown and closed. */
   welcomed: boolean;
+  /** Whose run the panel shows: the agent it belongs to, when the stream names one. */
+  runKey?: string;
+  /** Other agents' runs on this machine, kept apart so two agents never share one verdict. */
+  others: Record<string, { run?: HudRun; session: HudSession }>;
 }
 
 export type HudEvent =
@@ -123,7 +127,7 @@ export type HudEvent =
   | { type: 'step'; text: string; why?: string; place?: StepPlace; now: number }
   | { type: 'effect'; text: string; result: StepResult; source?: string }
   | { type: 'session'; state: HudSession; now: number }
-  | { type: 'plan'; steps: string[] }
+  | { type: 'plan'; steps: string[]; now: number }
   | { type: 'ask'; ask: HudAsk | undefined }
   | { type: 'takeover'; holding: boolean }
   | { type: 'harness'; driving: boolean; now: number }
@@ -153,6 +157,7 @@ export function initialHudState(realm: HudRealm, now: number): HudState {
     panel: { open: false, tab: HudTab.NOW },
     seenEnd: true,
     welcomed: false,
+    others: {},
   };
 }
 
@@ -224,10 +229,11 @@ export function reduceHud(state: HudState, event: HudEvent): HudState {
       }
       return { ...state, session: event.state };
     }
-    case 'plan':
-      return state.run === undefined
-        ? state
-        : { ...state, run: { ...state.run, plan: event.steps } };
+    case 'plan': {
+      // An agent says its plan before its first step: the plan starts the run.
+      const run = liveRun(state, event.now, state.run?.harness ?? false);
+      return { ...state, run: { ...run, plan: event.steps } };
+    }
     case 'ask': {
       if (event.ask === undefined) {
         const { ask: _gone, ...rest } = state;
@@ -320,4 +326,65 @@ export function showsResult(state: HudState): boolean {
     return true;
   }
   return state.now - run.endedAt < DONE_SHOW_MS;
+}
+
+/** The focused run goes on, or its result still waits to be seen: the panel keeps it in front. */
+function holdsFocus(state: HudState): boolean {
+  const run = state.run;
+  const live = run !== undefined && run.endedAt === undefined && HudSession.ENDED !== state.session;
+  return live || showsResult(state);
+}
+
+/**
+ * Apply an event that belongs to one agent's run. One daemon serves every agent on the machine, so
+ * the stream carries several runs at once; each is kept apart, and the panel shows one. A new
+ * agent's run comes to the front only when the one in front is over and its result was seen. An ask
+ * is never kept back: a person must see every question.
+ */
+export function reduceKeyed(state: HudState, key: string | undefined, event: HudEvent): HudState {
+  if (
+    key === undefined ||
+    'ask' === event.type ||
+    state.runKey === undefined ||
+    key === state.runKey
+  ) {
+    const next = reduceHud(state, event);
+    return key === undefined || next.run === undefined || 'ask' === event.type
+      ? next
+      : { ...next, runKey: key };
+  }
+  const kept = state.others[key];
+  // The other agent's run alone, never with the run in front: their steps must not mix.
+  const { run: _front, ...base } = state;
+  const theirs: HudState = {
+    ...base,
+    session: kept?.session ?? HudSession.ENDED,
+    ...(kept?.run === undefined ? {} : { run: kept.run }),
+  };
+  if (holdsFocus(state)) {
+    const aside = reduceHud(theirs, event);
+    return {
+      ...state,
+      others: {
+        ...state.others,
+        [key]: { session: aside.session, ...(aside.run === undefined ? {} : { run: aside.run }) },
+      },
+    };
+  }
+  const others = { ...state.others };
+  delete others[key];
+  if (state.runKey !== undefined) {
+    others[state.runKey] = {
+      session: state.session,
+      ...(state.run === undefined ? {} : { run: state.run }),
+    };
+  }
+  return reduceHud({ ...theirs, others, runKey: key }, event);
+}
+
+/** How many other agents have a run going now. */
+export function othersLive(state: HudState): number {
+  return Object.values(state.others).filter(
+    (o) => o.run !== undefined && o.run.endedAt === undefined && HudSession.ENDED !== o.session,
+  ).length;
 }

@@ -16,7 +16,7 @@ const acts = (events: HudEvent[]) => at(events).buttons.map((b) => b.act);
 
 const working: HudEvent[] = [
   { type: 'app', name: 'Notes', now: 0 },
-  { type: 'plan', steps: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] },
+  { type: 'plan', steps: ['a', 'b', 'c', 'd', 'e', 'f', 'g'], now: 0 },
   { type: 'step', text: 'Open Settings', now: 1 },
   { type: 'effect', text: '', result: StepResult.PASS },
   { type: 'step', text: 'Turning on "Sync on cellular"', now: 2 },

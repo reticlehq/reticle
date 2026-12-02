@@ -26,6 +26,8 @@ const Say = {
   TURN: 'turn',
   /** A push the browser HUD draws (an agent's ask): `{ t, name, args }`. */
   PUSH: 'push',
+  /** One payload of the daemon's hook stream: `{ t, payload }` (native-hud.ts). */
+  EVENT: 'event',
 } as const;
 const SaidSchema = z.object({
   paused: z.boolean().optional(),
@@ -166,6 +168,9 @@ export function macHud(program: string, onStop?: () => void): HudPort {
         ...(tone === undefined ? {} : { tone }),
         ...(text === undefined ? {} : { text }),
       });
+    },
+    event: (payload) => {
+      send({ t: Say.EVENT, payload });
     },
     push: (name, args) => {
       send({ t: Say.PUSH, name, args });
