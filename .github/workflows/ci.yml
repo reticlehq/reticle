@@ -328,7 +328,11 @@ jobs:
   # `pnpm typecheck` is deliberately NOT here. Types are platform-independent; `verify` already
   # answers it and answered it every one of those 10 times.
   macos:
-    if: github.event_name != 'schedule' || github.repository == 'reticlehq/reticle'
+    # Not in the merge queue. On 2026-12-01 every queued `macos` job waited for a runner until it was
+    # cancelled (~21 min, no steps, no logs), the gate failed, and the queue ejected one PR after
+    # another for hours while `main`'s own `macos` passed in 5 min. The PR's own run and the push to
+    # main both run this job, so a macOS-only break is still caught, one step later.
+    if: github.event_name != 'merge_group' && (github.event_name != 'schedule' || github.repository == 'reticlehq/reticle')
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
