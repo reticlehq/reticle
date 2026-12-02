@@ -50,7 +50,14 @@ import {
   originOf,
   type SeedStorage,
 } from '@reticlehq/core';
-import { HudVisibility, ReticleTool, SESSION_HEALTH } from '@reticlehq/core';
+import { HudVisibility, ReticleCommand, ReticleTool, SESSION_HEALTH } from '@reticlehq/core';
+import {
+  LEASE_RECORD_ARG,
+  RECORDING_SUMMARY_OUTPUT,
+  recordLease,
+  stopLeaseRecording,
+} from '@/features/visual/lease-recording.js';
+import { sessionRoot } from '@/memory/project/session-root.js';
 import { HOST_STUB_NOTE, type ToolDef, type ToolDeps } from './tool-kit.js';
 import { type BrowserPool, PoolAtCapacityError } from '@/portal/pool/browser-pool.js';
 import { asNumber, asString } from '@reticlehq/core';
@@ -327,6 +334,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
     emulate: LEASE_EMULATE_ARG,
     deterministic: LEASE_DETERMINISTIC_ARG,
     jsCoverage: LEASE_JS_COVERAGE_ARG,
+    record: LEASE_RECORD_ARG,
     production: production.PRODUCTION_LEASE_ARG,
     timeout_ms: timeoutMsSchema
       .optional()
@@ -343,6 +351,8 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
   outputSchema: {
     sessionId: z.string(),
     url: z.string(),
+    recording: z.object({ dir: z.string() }).optional().describe('record: where the frames go.'),
+    recordingRefused: z.string().optional().describe('record: why nothing is recorded.'),
     ready: z
       .boolean()
       .describe(
@@ -541,6 +551,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           certMismatch ||
           emulate !== undefined ||
           jsCoverage ||
+          true === args['record'] ||
           activated !== undefined) &&
         existing !== undefined
       ) {
@@ -756,6 +767,12 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
               },
             }),
         ...(versionSkew === undefined ? {} : { versionSkew }),
+        ...(true === args['record']
+          ? await recordLease(
+              recordingSource(deps, pool, effectiveSessionId),
+              mintReason === undefined,
+            )
+          : {}),
         ...production.summary(activated),
         ...(initScript === undefined ? {} : { hostStub: HOST_STUB_NOTE }),
         ...(deterministic === undefined ? {} : { deterministic: DETERMINISTIC_NOTE }),
@@ -810,6 +827,7 @@ const LEASE_RELEASE_TOOL: ToolDef = {
     released: z.boolean(),
     leased: z.number(),
     note: z.string().optional(),
+    recording: RECORDING_SUMMARY_OUTPUT,
   },
   handler: async (deps: ToolDeps, args) => {
     const pool = deps.pool;
@@ -829,9 +847,25 @@ const LEASE_RELEASE_TOOL: ToolDef = {
           (0 === held.length ? 'No lease is held now.' : `Leases held now: ${held.join(', ')}.`),
       );
     }
-    return { released: true, leased: await releaseLease(deps, pool, sessionId) };
+    const recording = await stopLeaseRecording(sessionId, deps.sessions.get(sessionId), deps.now);
+    const leased = await releaseLease(deps, pool, sessionId);
+    return { released: true, leased, ...(recording === undefined ? {} : { recording }) };
   },
 };
+
+/** What a recording of this lease needs: its cast, a way to ask its page to blur, and where to write. */
+function recordingSource(deps: ToolDeps, pool: BrowserPool, sessionId: string) {
+  const redact = async (): Promise<unknown> =>
+    (await deps.sessions.get(sessionId)?.command(ReticleCommand.SCREEN_REDACT, { on: true }))
+      ?.result;
+  return {
+    sessionId,
+    cast: pool.screencastOf(sessionId),
+    redact,
+    root: sessionRoot(deps, sessionId),
+    now: deps.now,
+  };
+}
 
 const NO_OWN_LEASE =
   'This agent holds no lease, so nothing was released. reticle_session { action: "end" } releases the lease of the session it ends.';
@@ -867,6 +901,7 @@ export async function releaseLease(
   // Read the project BEFORE releasing: afterwards the session is gone and there is nothing to
   // ask which project it belonged to.
   const projectId = deps.sessions.get(sessionId)?.projectId;
+  await stopLeaseRecording(sessionId, deps.sessions.get(sessionId), deps.now); // before the page closes
   await pool.release(sessionId);
   dropArtifactRootClaim(sessionId);
   // Only once the LAST lease is gone. Announcing "live again" while another lease still drives

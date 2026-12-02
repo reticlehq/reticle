@@ -512,6 +512,10 @@ export class BrowserPool {
     return this.#active.get(this.#leaseIdOf(sessionId))?.page.jsCoverage;
   }
 
+  /** The screencast of a lease's page, or undefined when this is not a lease or cannot cast. */
+  screencastOf(sessionId: string): PooledPage['screencast'] {
+    return this.#active.get(this.#leaseIdOf(sessionId))?.page.screencast;
+  }
   /** Guard a leased page's requests, or false when this is not a lease or its page cannot. */
   async guardLease(
     sessionId: string,

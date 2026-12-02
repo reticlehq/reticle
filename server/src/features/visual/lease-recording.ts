@@ -1,0 +1,310 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import {
+  RECORDING_MANIFEST_VERSION,
+  RedactCountsSchema,
+  type RecordingChapter,
+  type RecordingManifest,
+  type RedactCounts,
+} from '@reticlehq/core/artifacts';
+import { ReticleDir } from '@reticlehq/core';
+
+/**
+ * A recording of a leased tab: its screencast frames on disk, and a manifest that says what was
+ * hidden and what was left out (recording v1, part 2).
+ *
+ * The page blurs private data itself (`screen_redact`, part 1), so a frame is blurred when it is
+ * taken and no image pass runs here. That holds only while the page's blur is on. A navigation
+ * loads a new document, which paints before its SDK can blur anything. So after each main-frame
+ * navigation no frame is kept until the new page confirms its blur again. A page that never
+ * confirms (no SDK, another origin) records nothing more. Every frame left out is counted in the
+ * manifest: rule 11, a lossy transform declares its loss.
+ */
+
+/** The screencast a recording reads: the pool's `PooledScreencast` fits it. */
+export interface RecordingCast {
+  /** False when the page cannot cast. */
+  start(on: { frame(jpeg: Uint8Array, at: number): void; navigated(): void }): Promise<boolean>;
+  stop(): Promise<void>;
+}
+
+export const RECORDING_LIMITS = {
+  /** Frames kept at most. A screencast sends a frame only when the page changes. */
+  MAX_FRAMES: 3000,
+  /**
+   * One frame kept per this many ms. An animating page paints about 50 a second, and the cap then
+   * filled in a minute. The last frame of a burst is kept too (it is the settled page), so at most
+   * two frames land in one interval: 10 a second at most.
+   */
+  MIN_FRAME_MS: 200,
+  /** Between two asks to a new page to confirm its blur. */
+  REARM_MS: 250,
+  /** Asks before a new page is given up on: about 10 s. */
+  REARM_TRIES: 40,
+} as const;
+
+/** The page's answer to `screen_redact { on: true }`, or undefined when it did not confirm. */
+export function redactCountsOf(answer: unknown): RedactCounts | undefined {
+  const parsed = RedactCountsSchema.safeParse(answer);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** One step of the agent in a recording (core's `RecordingChapter`). */
+export type Chapter = RecordingChapter;
+
+/** An action name is a word we defined (`click`, `fill`); anything else may be the agent's text. */
+const ACTION_NAME = /^[a-z][a-z_-]{0,23}$/;
+
+/** What `chaptersOf` reads from a session. */
+export interface ChapterSource {
+  elapsed(): number;
+  readJournalActions(): Promise<
+    readonly { tool: string; args: Record<string, unknown>; tRange: { from: number } }[]
+  >;
+}
+
+/**
+ * The session's journal actions as chapters. Only the tool and an action name are kept, never an
+ * argument's value: a `fill` value can be a password, and the frames already show the rest.
+ */
+export async function chaptersOf(
+  session: ChapterSource | undefined,
+  now: () => number,
+): Promise<Chapter[]> {
+  if (session === undefined) {
+    return [];
+  }
+  const startedAt = now() - session.elapsed();
+  const actions = await session.readJournalActions().catch(() => []);
+  return actions.map((a) => {
+    const action = a.args['action'];
+    return {
+      at: startedAt + a.tRange.from,
+      tool: a.tool,
+      ...('string' === typeof action && ACTION_NAME.test(action) ? { action } : {}),
+    };
+  });
+}
+
+/** What a stopped recording answers, for the agent. The frames themselves stay on disk. */
+export interface RecordingSummary {
+  dir: string;
+  frames: number;
+  dropped: RecordingManifest['dropped'];
+  redacted: RedactCounts;
+}
+
+export interface RecordingDeps {
+  cast: RecordingCast;
+  dir: string;
+  /** Ask the page to blur (`screen_redact { on: true }`); undefined when it did not confirm. */
+  redact: () => Promise<RedactCounts | undefined>;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  mkdir: (dir: string) => Promise<void>;
+  write: (path: string, data: Uint8Array | string) => Promise<void>;
+  maxFrames?: number;
+}
+
+const NO_BLUR =
+  'not recorded: the page did not confirm that it blurs private data (it needs the Reticle SDK, 4.0 or later). A recording without the blur could hold a password, so none was made.';
+const NO_CAST = 'not recorded: this page cannot send a screencast (Chromium only).';
+
+export class LeaseRecording {
+  readonly #deps: RecordingDeps;
+  readonly #startedAt: number;
+  readonly #frames: RecordingManifest['frames'] = [];
+  readonly #dropped = { overCap: 0, unconfirmed: 0, throttled: 0 };
+  /** The newest frame inside the interval: kept when the burst ends (the next frame, or stop). */
+  #pending: { jpeg: Uint8Array; at: number } | undefined;
+  #lastKeptAt = Number.NEGATIVE_INFINITY;
+  readonly #writes: Promise<void>[] = [];
+  #redacted: RedactCounts;
+  /** True while the page on screen has confirmed its blur. */
+  #confirmed = true;
+  /** Counts navigations, so an older re-confirm loop stops when a newer one starts. */
+  #generation = 0;
+  #stopped = false;
+
+  private constructor(deps: RecordingDeps, redacted: RedactCounts) {
+    this.#deps = deps;
+    this.#redacted = redacted;
+    this.#startedAt = deps.now();
+  }
+
+  /** Start recording, or the reason it cannot (a sentence for the agent). */
+  static async start(deps: RecordingDeps): Promise<LeaseRecording | string> {
+    const counts = await deps.redact();
+    if (counts === undefined) {
+      return NO_BLUR;
+    }
+    await deps.mkdir(deps.dir);
+    const recording = new LeaseRecording(deps, counts);
+    const casting = await deps.cast.start({
+      frame: (jpeg, at) => recording.#frame(jpeg, at),
+      navigated: () => void recording.#reconfirm(),
+    });
+    return casting ? recording : NO_CAST;
+  }
+
+  #frame(jpeg: Uint8Array, at: number): void {
+    if (this.#stopped) {
+      return;
+    }
+    if (!this.#confirmed) {
+      this.#dropped.unconfirmed += 1;
+      return;
+    }
+    if (at - this.#lastKeptAt < RECORDING_LIMITS.MIN_FRAME_MS) {
+      if (this.#pending !== undefined) {
+        this.#dropped.throttled += 1;
+      }
+      this.#pending = { jpeg, at };
+      return;
+    }
+    this.#flushPending();
+    this.#keep(jpeg, at);
+  }
+
+  #flushPending(): void {
+    const pending = this.#pending;
+    this.#pending = undefined;
+    if (pending !== undefined) {
+      this.#keep(pending.jpeg, pending.at);
+    }
+  }
+
+  #keep(jpeg: Uint8Array, at: number): void {
+    this.#lastKeptAt = at;
+    if (this.#frames.length >= (this.#deps.maxFrames ?? RECORDING_LIMITS.MAX_FRAMES)) {
+      this.#dropped.overCap += 1;
+      return;
+    }
+    const file = `frame-${String(this.#frames.length + 1).padStart(6, '0')}.jpg`;
+    this.#frames.push({ file, at });
+    this.#writes.push(this.#deps.write(join(this.#deps.dir, file), jpeg));
+  }
+
+  async #reconfirm(): Promise<void> {
+    this.#confirmed = false;
+    this.#generation += 1;
+    const generation = this.#generation;
+    for (let tries = 0; tries < RECORDING_LIMITS.REARM_TRIES; tries += 1) {
+      const counts = await this.#deps.redact();
+      if (generation !== this.#generation || this.#stopped) {
+        return;
+      }
+      if (counts !== undefined) {
+        this.#redacted = counts;
+        this.#confirmed = true;
+        return;
+      }
+      await this.#deps.sleep(RECORDING_LIMITS.REARM_MS);
+    }
+  }
+
+  /** Stop the cast, finish the writes, and write the manifest. */
+  async stop(chapters: readonly Chapter[] = []): Promise<RecordingSummary> {
+    this.#stopped = true;
+    await this.#deps.cast.stop();
+    this.#flushPending();
+    await Promise.all(this.#writes);
+    const endedAt = this.#deps.now();
+    const manifest: RecordingManifest = {
+      version: RECORDING_MANIFEST_VERSION,
+      startedAt: this.#startedAt,
+      endedAt,
+      frames: this.#frames,
+      dropped: this.#dropped,
+      redacted: this.#redacted,
+      chapters: chapters.filter((c) => c.at >= this.#startedAt && c.at <= endedAt),
+    };
+    await this.#deps.write(
+      join(this.#deps.dir, 'manifest.json'),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+    );
+    return {
+      dir: this.#deps.dir,
+      frames: this.#frames.length,
+      dropped: { ...this.#dropped },
+      redacted: this.#redacted,
+    };
+  }
+}
+
+/** The recordings running now, by lease session. One per lease. */
+const RUNNING = new Map<string, LeaseRecording>();
+
+/** What `reticle_lease { action: "acquire", record: true }` needs from the lease it just made. */
+export interface LeaseRecordingSource {
+  sessionId: string;
+  cast: RecordingCast | undefined;
+  /** Send `screen_redact { on: true }` to the tab; its answer's `result`, or undefined. */
+  redact: () => Promise<unknown>;
+  /** The project's `.reticle` directory. */
+  root: string;
+  now: () => number;
+}
+
+const NOT_READY = 'not recorded: the tab is not ready, so it cannot confirm its blur.';
+
+/** Start recording a lease. The answer goes on acquire's result as it is. */
+export async function recordLease(
+  source: LeaseRecordingSource,
+  ready: boolean,
+): Promise<{ recording: { dir: string } } | { recordingRefused: string }> {
+  if (!ready) {
+    return { recordingRefused: NOT_READY };
+  }
+  if (source.cast === undefined) {
+    return { recordingRefused: NO_CAST };
+  }
+  const name = `${source.sessionId.replace(/[^a-zA-Z0-9_-]/g, '-')}-${String(source.now())}`;
+  const started = await LeaseRecording.start({
+    cast: source.cast,
+    dir: join(source.root, ReticleDir.RECORDINGS_SUBDIR, name),
+    redact: async () => redactCountsOf(await source.redact().catch(() => undefined)),
+    now: source.now,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    mkdir: async (dir) => void (await mkdir(dir, { recursive: true })),
+    write: (path, data) => writeFile(path, data),
+  });
+  if ('string' === typeof started) {
+    return { recordingRefused: started };
+  }
+  RUNNING.set(source.sessionId, started);
+  return { recording: { dir: join(source.root, ReticleDir.RECORDINGS_SUBDIR, name) } };
+}
+
+/** Stop a lease's recording, if one runs, with its session's steps as chapters. */
+export async function stopLeaseRecording(
+  sessionId: string,
+  session: ChapterSource | undefined,
+  now: () => number,
+): Promise<RecordingSummary | undefined> {
+  const recording = RUNNING.get(sessionId);
+  RUNNING.delete(sessionId);
+  return recording?.stop(recording === undefined ? [] : await chaptersOf(session, now));
+}
+
+/** The acquire argument that records the lease. */
+export const LEASE_RECORD_ARG = z
+  .boolean()
+  .optional()
+  .describe(
+    'Record the tab until release: screencast frames and a manifest under .reticle/recordings/. The page blurs passwords and the private data it shows before each frame. Off by default.',
+  );
+
+/** What release answers about a recording. */
+export const RECORDING_SUMMARY_OUTPUT = z
+  .object({
+    dir: z.string(),
+    frames: z.number(),
+    dropped: z.object({ overCap: z.number(), unconfirmed: z.number(), throttled: z.number() }),
+    redacted: z.object({ fields: z.number(), shown: z.number(), rules: z.number() }),
+  })
+  .optional()
+  .describe(
+    'A lease acquired with record: true. `dropped` counts frames left out: past the cap, or from a page that had not yet confirmed its blur. `redacted` counts what the page blurred.',
+  );
