@@ -51,6 +51,19 @@ export const PRESENTER_DESIGN_TOKENS_CSS: string = `
   --reticle-hud-sheet-width:360px;
   --reticle-hud-sheet-max-height:50vh;
   --reticle-hud-sheet-gap:8px;
+  /* Type: Hanken Grotesk and Geist Mono (design system); a page that does not load them falls back. */
+  --reticle-hud-font-sans:'Hanken Grotesk',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;
+  --reticle-hud-font-mono:'Geist Mono','SF Mono',ui-monospace,Menlo,Consolas,monospace;
+  /* The display cut (design system display-xl): bold with tight tracking, for a verdict. */
+  --reticle-hud-display-weight:700;
+  --reticle-hud-display-tracking:-0.03em;
+  --reticle-hud-size-verdict:18px;
+  --reticle-hud-size-md:14px;
+  --reticle-hud-active:#3b82f6;
+  --reticle-hud-shadow:0 28px 64px -18px rgba(0,0,0,.72);
+  /* Motion: short, and none at all with reduced motion. */
+  --reticle-hud-duration-fast:120ms;
+  --reticle-hud-duration:200ms;
   /* The pointer: the computer realm's arrow (hud.swift Token.pointer*), the same in a page. */
   --reticle-pointer-fill:#0b0b0c;
   --reticle-pointer-edge-a:#f0872e;

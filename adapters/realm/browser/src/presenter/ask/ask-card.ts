@@ -73,6 +73,9 @@ export function parseAskPush(args: Record<string, unknown>): ShownAsk | undefine
   return parsed.success ? { askId, spec: parsed.data } : undefined;
 }
 
+/** What a confirm ask answers: the panel sends the same values as the card. */
+export const ConfirmValue = { ALLOW: TEXT.ALLOW_VALUE, DENY: TEXT.DENY_VALUE } as const;
+
 /** The answer intents, one per way a card can close. Pure, so each is tested without a page. */
 export const answerIntent = {
   value: (askId: string, value: string | string[]): ControlIntent => ({

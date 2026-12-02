@@ -99,3 +99,19 @@ export function rippleIfClick(
     spawnRipple(root, x, y);
   }
 }
+
+/** The pointer, its ripple and the ring round the element: the same in a page and on the screen. */
+export const POINTER_CSS: string = `
+[data-reticle-cursor]{position:fixed;top:0;left:0;margin:-3px 0 0 -3px;line-height:0;pointer-events:none;
+  z-index:2147483646;opacity:0;filter:drop-shadow(0 2px 5px rgba(0,0,0,.45));
+  transition:transform .32s cubic-bezier(.22,1,.36,1),opacity .2s ease;}
+[data-reticle-cursor][data-on="1"]{opacity:1;}
+/* A ring spreads from the tip when the pointer acts, as on the screen. */
+[data-reticle-ripple]{position:fixed;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;
+  border:2px solid var(--reticle-pointer-ring);background:transparent;pointer-events:none;z-index:2147483645;
+  animation:reticle-ripple .45s ease-out forwards;}
+@keyframes reticle-ripple{from{transform:scale(.5);opacity:.7}to{transform:scale(4);opacity:0}}
+[data-reticle-ring]{position:fixed;pointer-events:none;z-index:2147483644;border:1px solid rgba(255,255,255,.55);border-radius:6px;
+  box-shadow:none;opacity:0;transition:opacity .15s ease;}
+[data-reticle-ring][data-on="1"]{opacity:1;}
+`;

@@ -1,4 +1,5 @@
 import { Z_OVERLAY } from './chrome/layers.js';
+import { POINTER_CSS } from './chrome/presenter-effects.js';
 import { LOG_CSS } from './chrome/presenter-log.js';
 import { CONTROLS_CSS } from './presenter-controls.js';
 import { SHELL_CSS } from './presenter-shell-styles.js';
@@ -54,18 +55,7 @@ ${PRESENTER_DESIGN_TOKENS_CSS}
 /* The pointer is the computer realm's arrow (presenter-pointer.ts): its tip is the point it goes to. */
 /* The run is shown by the computer realm's HUD on the screen: the page shows no HUD, pointer or glow. */
 [data-reticle-overlay][data-reticle-elsewhere="1"]{display:none !important;}
-[data-reticle-cursor]{position:fixed;top:0;left:0;margin:-3px 0 0 -3px;line-height:0;pointer-events:none;
-  z-index:2147483646;opacity:0;filter:drop-shadow(0 2px 5px rgba(0,0,0,.45));
-  transition:transform .32s cubic-bezier(.22,1,.36,1),opacity .2s ease;}
-[data-reticle-cursor][data-on="1"]{opacity:1;}
-/* A ring spreads from the tip when the pointer acts, as on the screen. */
-[data-reticle-ripple]{position:fixed;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;
-  border:2px solid var(--reticle-pointer-ring);background:transparent;pointer-events:none;z-index:2147483645;
-  animation:reticle-ripple .45s ease-out forwards;}
-@keyframes reticle-ripple{from{transform:scale(.5);opacity:.7}to{transform:scale(4);opacity:0}}
-[data-reticle-ring]{position:fixed;pointer-events:none;z-index:2147483644;border:1px solid rgba(255,255,255,.55);border-radius:6px;
-  box-shadow:none;opacity:0;transition:opacity .15s ease;}
-[data-reticle-ring][data-on="1"]{opacity:1;}
+${POINTER_CSS}
 [data-reticle-mode="reading"] [data-reticle-glow][data-on="1"]{box-shadow:inset 0 0 0 2px rgba(255,255,255,.22);}
 [data-reticle-mode="reading"] [data-reticle-ring]{border-color:rgba(255,255,255,.7);box-shadow:none;}
 [data-reticle-overlay][data-reticle-throttled="1"] [data-reticle-glow][data-on="1"]{

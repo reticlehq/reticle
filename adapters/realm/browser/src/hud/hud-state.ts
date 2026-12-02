@@ -1,0 +1,323 @@
+/**
+ * The HUD's state: what the person can know about the run, in one value. Pure.
+ *
+ * Every host turns what it hears into the same events: the computer realm's messages (an app was
+ * joined, a step, what the step did, whose turn it is), and the page presenter's. The views read
+ * only this state, so the capsule, the panel and the sheets can never describe different moments.
+ * The HUD is computer first: an application on the screen is the main case, a page the second.
+ */
+
+/** Where the HUD shows. The control panel sits on the computer's screen; a page HUD is the fallback. */
+export const HudRealm = { COMPUTER: 'computer', PAGE: 'page' } as const;
+export type HudRealm = (typeof HudRealm)[keyof typeof HudRealm];
+
+/** Where a step happens. One panel shows the steps of every realm, each with its place. */
+export const StepRealm = {
+  COMPUTER: 'computer',
+  BROWSER: 'browser',
+  TERMINAL: 'terminal',
+} as const;
+export type StepRealm = (typeof StepRealm)[keyof typeof StepRealm];
+
+/** The realm and the place of a step: the app ("Notes"), the page ("localhost:3000/checkout"), the command. */
+export interface StepPlace {
+  realm: StepRealm;
+  where: string;
+}
+
+/** The panel's tabs, in order, then the gear. */
+export const HudTab = {
+  NOW: 'now',
+  ACTIVITY: 'activity',
+  IMPACT: 'impact',
+  MEMORY: 'memory',
+  SETTINGS: 'settings',
+} as const;
+export type HudTab = (typeof HudTab)[keyof typeof HudTab];
+
+/** What one step did. A step with no result yet is the step now. */
+export const StepResult = {
+  /** The step changed what it should: the realm saw the effect. */
+  OK: 'ok',
+  /** The step ran and nothing changed. */
+  NONE: 'none',
+  /** The realm refused the step (the point was covered, the element was gone). */
+  REFUSED: 'refused',
+  /** A check passed. */
+  PASS: 'pass',
+  /** A check failed. */
+  FAIL: 'fail',
+} as const;
+export type StepResult = (typeof StepResult)[keyof typeof StepResult];
+
+/** The session as the agent's `yield` and the person's controls set it. */
+export const HudSession = {
+  ACTIVE: 'active',
+  PAUSED: 'paused',
+  ENDED: 'ended',
+} as const;
+export type HudSession = (typeof HudSession)[keyof typeof HudSession];
+
+export interface HudStep {
+  text: string;
+  /** Why the agent takes this step: the expectation the step is checked against. */
+  why?: string;
+  at: number;
+  /** Where the step happens, when the host knows. */
+  place?: StepPlace;
+  result?: StepResult;
+  /** What the step did, in a few words each: "2 changes", "POST /cart 200". */
+  evidence: string[];
+  /** Where to fix a failed check: "src/receipt.tsx:48". */
+  source?: string;
+}
+
+export interface HudAsk {
+  askId: string;
+  question: string;
+  /** `AskKind`: text, secret, choice, multi or confirm. */
+  kind: string;
+  options: string[];
+}
+
+export interface HudRun {
+  startedAt: number;
+  endedAt?: number;
+  steps: HudStep[];
+  /** The agent's plan (`plan` on reticle_intent), when it sent one. */
+  plan?: string[];
+  /** Reticle's own agent (the Harness) drives, not the person's coding agent. */
+  harness: boolean;
+}
+
+export interface HudState {
+  realm: HudRealm;
+  now: number;
+  /** The application the computer realm works in, or the page's host. */
+  app?: string;
+  session: HudSession;
+  run?: HudRun;
+  ask?: HudAsk;
+  /** The person holds the controls (they clicked or typed during the run). */
+  takeover: boolean;
+  /** The address the HUD tried, while it cannot reach Reticle. */
+  unreachable?: string;
+  /** Notes pinned, while the person is in notes mode. */
+  notes?: number;
+  /** A recording runs, so the page blurs private data. */
+  recording: boolean;
+  /** The agent works somewhere this HUD cannot show (Reticle's own browser). */
+  elsewhere: boolean;
+  /** Notes the person sent that the agent has not read yet. */
+  outbox: string[];
+  panel: { open: boolean; tab: HudTab };
+  /** The person looked at the result of the run that ended. */
+  seenEnd: boolean;
+  /** The first-run sheet was shown and closed. */
+  welcomed: boolean;
+}
+
+export type HudEvent =
+  | { type: 'tick'; now: number }
+  | { type: 'app'; name: string; now: number }
+  | { type: 'step'; text: string; why?: string; place?: StepPlace; now: number }
+  | { type: 'effect'; text: string; result: StepResult; source?: string }
+  | { type: 'session'; state: HudSession; now: number }
+  | { type: 'plan'; steps: string[] }
+  | { type: 'ask'; ask: HudAsk | undefined }
+  | { type: 'takeover'; holding: boolean }
+  | { type: 'harness'; driving: boolean; now: number }
+  | { type: 'unreachable'; at: string | undefined }
+  | { type: 'notes'; count: number | undefined }
+  | { type: 'recording'; on: boolean }
+  | { type: 'elsewhere'; on: boolean }
+  | { type: 'note'; text: string }
+  | { type: 'notesRead' }
+  | { type: 'panel'; open: boolean; tab?: HudTab }
+  | { type: 'welcomed' };
+
+/** How long a passed run's result stays on the capsule. A broken run's stays until it is seen. */
+export const DONE_SHOW_MS = 12_000;
+/** Steps kept for Activity. Older steps leave; the run's counts stay right (they count all). */
+export const STEPS_KEPT = 200;
+
+export function initialHudState(realm: HudRealm, now: number): HudState {
+  return {
+    realm,
+    now,
+    session: HudSession.ENDED,
+    takeover: false,
+    recording: false,
+    elsewhere: false,
+    outbox: [],
+    panel: { open: false, tab: HudTab.NOW },
+    seenEnd: true,
+    welcomed: false,
+  };
+}
+
+/** A new run, or the one going on. A step after the run ended starts a new run. */
+function liveRun(state: HudState, now: number, harness = false): HudRun {
+  const run = state.run;
+  if (run !== undefined && run.endedAt === undefined) {
+    return run;
+  }
+  return { startedAt: now, steps: [], harness };
+}
+
+function withLastStep(run: HudRun, change: (step: HudStep) => HudStep): HudRun {
+  const last = run.steps.at(-1);
+  if (last === undefined) {
+    return run;
+  }
+  return { ...run, steps: [...run.steps.slice(0, -1), change(last)] };
+}
+
+export function reduceHud(state: HudState, event: HudEvent): HudState {
+  switch (event.type) {
+    case 'tick':
+      return { ...state, now: event.now };
+    case 'app':
+      return {
+        ...state,
+        app: event.name,
+        session: HudSession.ACTIVE,
+        run: liveRun(state, event.now),
+      };
+    case 'step': {
+      const run = liveRun(state, event.now, state.run?.harness ?? false);
+      const step: HudStep = {
+        text: event.text,
+        at: event.now,
+        evidence: [],
+        ...(event.why === undefined ? {} : { why: event.why }),
+        ...(event.place === undefined ? {} : { place: event.place }),
+      };
+      const steps = [...run.steps, step].slice(-STEPS_KEPT);
+      return { ...state, session: HudSession.ACTIVE, run: { ...run, steps }, seenEnd: false };
+    }
+    case 'effect': {
+      const run = state.run;
+      if (run === undefined) {
+        return state;
+      }
+      const next = withLastStep(run, (step) => ({
+        ...step,
+        result: event.result,
+        evidence: '' === event.text ? step.evidence : [...step.evidence, event.text],
+        ...(event.source === undefined ? {} : { source: event.source }),
+      }));
+      return { ...state, run: next };
+    }
+    case 'session': {
+      if (HudSession.ENDED === event.state) {
+        const run = state.run;
+        const ended =
+          run === undefined || run.endedAt !== undefined ? run : { ...run, endedAt: event.now };
+        return {
+          ...state,
+          session: event.state,
+          ...(ended === undefined ? {} : { run: ended }),
+          takeover: false,
+          seenEnd: run === undefined || 0 === run.steps.length,
+        };
+      }
+      return { ...state, session: event.state };
+    }
+    case 'plan':
+      return state.run === undefined
+        ? state
+        : { ...state, run: { ...state.run, plan: event.steps } };
+    case 'ask': {
+      if (event.ask === undefined) {
+        const { ask: _gone, ...rest } = state;
+        return rest;
+      }
+      return { ...state, ask: event.ask };
+    }
+    case 'takeover':
+      return { ...state, takeover: event.holding };
+    case 'harness': {
+      if (!event.driving) {
+        return state.run === undefined
+          ? state
+          : { ...state, run: { ...state.run, harness: false } };
+      }
+      const run = liveRun(state, event.now, true);
+      return { ...state, session: HudSession.ACTIVE, run: { ...run, harness: true } };
+    }
+    case 'unreachable': {
+      if (event.at === undefined) {
+        const { unreachable: _gone, ...rest } = state;
+        return rest;
+      }
+      return { ...state, unreachable: event.at };
+    }
+    case 'notes': {
+      if (event.count === undefined) {
+        const { notes: _gone, ...rest } = state;
+        return rest;
+      }
+      return { ...state, notes: event.count };
+    }
+    case 'recording':
+      return { ...state, recording: event.on };
+    case 'elsewhere':
+      return { ...state, elsewhere: event.on };
+    case 'note':
+      return { ...state, outbox: [...state.outbox, event.text] };
+    case 'notesRead':
+      return { ...state, outbox: [] };
+    case 'panel': {
+      const tab = event.tab ?? state.panel.tab;
+      // Opening the panel after a run ended is looking at its result.
+      const seenEnd = state.seenEnd || (event.open && HudSession.ENDED === state.session);
+      return { ...state, panel: { open: event.open, tab }, seenEnd };
+    }
+    case 'welcomed':
+      return { ...state, welcomed: true };
+    default:
+      return state;
+  }
+}
+
+export interface RunCounts {
+  passes: number;
+  fails: number;
+  /** Steps the realm refused: they did not happen. */
+  refused: number;
+  steps: number;
+}
+
+/** The verdicts of a run: checks that passed and failed, and every step taken. */
+export function runCounts(run: HudRun | undefined): RunCounts {
+  let passes = 0;
+  let fails = 0;
+  let refused = 0;
+  for (const step of run?.steps ?? []) {
+    if (StepResult.PASS === step.result) {
+      passes += 1;
+    } else if (StepResult.FAIL === step.result) {
+      fails += 1;
+    } else if (StepResult.REFUSED === step.result) {
+      refused += 1;
+    }
+  }
+  return { passes, fails, refused, steps: run?.steps.length ?? 0 };
+}
+
+/** The run ended and its result still shows: a pass for a while, a break until it is seen. */
+export function showsResult(state: HudState): boolean {
+  const run = state.run;
+  if (HudSession.ENDED !== state.session || run?.endedAt === undefined || state.seenEnd) {
+    return false;
+  }
+  if (0 === run.steps.length) {
+    return false;
+  }
+  const counts = runCounts(run);
+  if (0 < counts.fails || 0 < counts.refused) {
+    return true;
+  }
+  return state.now - run.endedAt < DONE_SHOW_MS;
+}
