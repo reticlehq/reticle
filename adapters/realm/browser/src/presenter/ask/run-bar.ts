@@ -1,4 +1,4 @@
-import { HumanControlKind, SessionState } from '@reticlehq/core';
+import { AgentPlanSchema, HumanControlKind, SessionState } from '@reticlehq/core';
 import { nativeSetInterval } from '@/timers/native/native-timers.js';
 import { TipTone } from './pointer-tip.js';
 
@@ -218,10 +218,13 @@ export class RunBar {
     this.#sources = sources;
   }
 
-  /** The agent's plan has this many steps (or none: undefined). */
-  setPlan(steps: number | undefined): void {
-    this.#plan = steps;
-    this.refresh();
+  /** The agent sent its plan (an `agent.plan` push). A bad push leaves the bar as it was. */
+  planFrom(args: unknown): void {
+    const plan = AgentPlanSchema.safeParse(args);
+    if (plan.success) {
+      this.#plan = plan.data.steps.length;
+      this.refresh();
+    }
   }
 
   /** Put the bar in the dock, beside the round logo it stands in for. */
@@ -257,6 +260,9 @@ export class RunBar {
       return;
     }
     const s = this.#sources;
+    if (SessionState.ENDED === s.state()) {
+      this.#plan = undefined; // a plan belongs to one run
+    }
     const view = runBarView({
       state: s.state(),
       tip: s.tip.now(),

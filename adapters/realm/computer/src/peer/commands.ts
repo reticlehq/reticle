@@ -358,6 +358,7 @@ export class PeerCommands {
       case ReticleCommand.IMPACT:
       case ReticleCommand.FLOW_PROGRESS:
       case ReticleCommand.PLAN:
+      case ReticleCommand.AGENT_PLAN:
         // Reports that a page HUD draws. The desktop HUD has no place for them.
         return { ok: true };
       default:

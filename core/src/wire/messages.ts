@@ -6,6 +6,7 @@ import {
   RETICLE_MIN_PROTOCOL_VERSION,
   RETICLE_PROTOCOL_VERSION,
   MessageKind,
+  ReticleCommand,
   TRANSPORT_LIMITS,
 } from './constants/constants.js';
 import {
@@ -106,6 +107,25 @@ export const AskSpecSchema = AskSpecBaseSchema.superRefine((ask, ctx) => {
   }
 });
 export type AskSpec = z.infer<typeof AskSpecSchema>;
+
+/** How long an agent's plan may be: the run bar shows a count, the panel a short list. */
+export const AGENT_PLAN_LIMITS = { STEPS: 20, LABEL: 80 } as const;
+
+/** The steps an agent plans for this run, in order (`plan` on reticle_intent, `agent.plan` push). */
+export const AgentPlanSchema = z.object({
+  steps: z
+    .array(z.string().min(1).max(AGENT_PLAN_LIMITS.LABEL))
+    .min(1)
+    .max(AGENT_PLAN_LIMITS.STEPS),
+});
+export type AgentPlan = z.infer<typeof AgentPlanSchema>;
+
+/** The pushes the daemon sends a tab's HUD as pictures it redraws: replay progress, plans, asks. */
+export type HudViewCommand =
+  | typeof ReticleCommand.FLOW_PROGRESS
+  | typeof ReticleCommand.PLAN
+  | typeof ReticleCommand.ASK
+  | typeof ReticleCommand.AGENT_PLAN;
 
 /**
  * The narrowed payload of a HUD_USED event: a control pressed, or where the HUD now sits.

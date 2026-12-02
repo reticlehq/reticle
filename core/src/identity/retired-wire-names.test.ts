@@ -17,6 +17,7 @@ const SHIPPED: readonly string[] = [
   // commands
   'ask',
   'screen_redact',
+  'agent.plan',
   'snapshot',
   'query',
   'match',

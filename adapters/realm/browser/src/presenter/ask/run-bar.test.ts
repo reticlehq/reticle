@@ -157,4 +157,16 @@ describe('RunBar: the buttons do what they say', () => {
     expect(el('cta')?.hidden).toBe(true);
     bar.unmount();
   });
+
+  it('an agent.plan push turns "Step 2" into "2 of 3"; a bad push changes nothing', () => {
+    const { root, bar } = mounted();
+    const steps = (): string | null | undefined =>
+      root.querySelector(`[${RUNBAR_ATTR}] .reticle-rb-steps`)?.textContent;
+    expect(steps()).toBe('Step 2');
+    bar.planFrom({ steps: [] });
+    expect(steps()).toBe('Step 2');
+    bar.planFrom({ steps: ['Open checkout', 'Pay', 'See the receipt'] });
+    expect(steps()).toBe('2 of 3');
+    bar.unmount();
+  });
 });

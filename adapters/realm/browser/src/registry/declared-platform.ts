@@ -83,6 +83,7 @@ export const SERVED_COMMANDS: readonly string[] = [
   ReticleCommand.FLOW_PROGRESS,
   ReticleCommand.PLAN,
   ReticleCommand.ASK,
+  ReticleCommand.AGENT_PLAN,
   ReticleCommand.MARKERS,
 ];
 

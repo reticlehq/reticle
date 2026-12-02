@@ -792,7 +792,6 @@ export const ActionType = {
    * `input` with `inputType: "insertText"`. `valueChanged` reports the surface's text delta; on an
    * editor that took the text, `defaultPrevented: true` with `valueChanged: true` is the success
    * path. Args are { text }.
-   *
    * An EditContext surface (Monaco, CodeMirror 6) is REFUSED: a scripted `updateText()` fires no
    * `textupdate`, which is the event those editors update their model from, so the call would
    * report an edit the model never saw. Use `press` for a key until a real-browser proof exists.
@@ -809,7 +808,6 @@ export const ActionType = {
   TAP: 'tap',
   /**
    * Page zoom, as a fraction (1 = 100%).
-   *
    * Real browser zoom is not scriptable from inside the page, so this needs a driven browser and
    * REFUSES without one rather than faking it with CSS — see the note on `hover`, which refuses for
    * the same reason. A layout that breaks at 200% is a real and common defect; a CSS transform that
@@ -820,7 +818,6 @@ export const ActionType = {
    * Arrange the window that holds the element: `args.arrange` is one of `WindowArrangement`, or
    * `args.frame` is `{ x, y, width, height }` in screen points from the top left of the main
    * display. The answer gives the frame of the window after the change.
-   *
    * Only a desktop realm can do it. A page cannot move or resize its own window, so the browser
    * SDK refuses it and does not pretend.
    */
@@ -956,6 +953,8 @@ export const ReticleCommand = {
   ASK: 'ask',
   /** Blur private elements while a run records, `{ on, rules? }` → `RedactionCounts`. */
   SCREEN_REDACT: 'screen_redact',
+  /** Bridge → HUD: the agent's planned steps, `AgentPlan` (`plan` on reticle_intent). */
+  AGENT_PLAN: 'agent.plan',
 } as const;
 export type ReticleCommand = (typeof ReticleCommand)[keyof typeof ReticleCommand];
 

@@ -1,6 +1,7 @@
 import type { WebSocket } from 'ws';
 import { noteOwnReload, notePageLoaded } from '@/features/harness/drive-runs.js';
 import { asProjectId, type ChannelId, type ImpactSnapshot, type ProjectId } from '@reticlehq/core';
+import type { HudViewCommand } from '@reticlehq/core';
 import { narrationArgs, type NarrationBy } from './narration-args.js';
 import type { HandshakeFacts } from './facts/handshake-facts.js';
 import { sdkBehindNote } from '@/command/version/version-skew.js';
@@ -925,11 +926,7 @@ export class Session implements HandshakeFacts {
   }
 
   /** A HUD replay's progress, or the Harness's drive plan: pictures the HUD redraws as they change. */
-  pushView(
-    name:
-      typeof ReticleCommand.FLOW_PROGRESS | typeof ReticleCommand.PLAN | typeof ReticleCommand.ASK,
-    args: object,
-  ): void {
+  pushView(name: HudViewCommand, args: object): void {
     this.#post(name, { ...args });
   }
 

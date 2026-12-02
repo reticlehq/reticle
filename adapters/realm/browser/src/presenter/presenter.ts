@@ -306,6 +306,9 @@ export class Presenter {
     if (command.name === ReticleCommand.ASK) {
       return void this.#ask.show(a);
     }
+    if (command.name === ReticleCommand.AGENT_PLAN) {
+      return void this.#bar.planFrom(a);
+    }
     if (command.name === ReticleCommand.PLAN) {
       const view = parsePlanView(a);
       if (view !== undefined) this.#plan.paint(view);
