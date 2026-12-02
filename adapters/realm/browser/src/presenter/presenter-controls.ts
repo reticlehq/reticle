@@ -2,6 +2,7 @@ import { readTestId, testIdSelector } from '@/dom/addressing/testid-attr.js';
 import { type FlowChip } from '@reticlehq/core';
 import {
   FlowProgressStatus,
+  HUMAN_DONE,
   HumanControlKind,
   PresenterTone,
   SessionState,
@@ -29,6 +30,7 @@ const CONTROL_LABEL = {
   PAUSE: 'Pause',
   RESUME: 'Resume',
   END: 'End',
+  DONE: 'Done',
   SEND: 'Send',
 };
 const PAUSED_BADGE_TEXT = 'PAUSED';
@@ -196,7 +198,7 @@ function paintPauseBtn(btn: HTMLButtonElement, paused: boolean): void {
 const COPY_MARKS_LABEL = 'Copy for your agent';
 const TB = PRESENTER_ICON_SIZE.TOOLBAR;
 /** Run artifact actions replace Pause and Stop in the status strip after a run ends. */
-export const CONTROLS_STATUS_HTML = `<button type="button" data-reticle-pause class="reticle-status-btn" title="${CONTROL_LABEL.PAUSE}" aria-label="${CONTROL_LABEL.PAUSE}">${hiIconHtml(PresenterIcon.PAUSE, TB)}</button><span data-reticle-badge class="reticle-pause-badge">${PAUSED_BADGE_TEXT}</span><button type="button" data-reticle-end class="reticle-status-btn reticle-status-stop" title="${CONTROL_LABEL.END}" aria-label="${CONTROL_LABEL.END}">${hiIconHtml(PresenterIcon.STOP, TB)}</button><button type="button" data-reticle-copy class="reticle-status-btn" title="${COPY_LABEL}" aria-label="${COPY_LABEL}" hidden>${hiIconHtml(PresenterIcon.COPY, TB)}</button><button type="button" data-reticle-export class="reticle-status-btn" title="${EXPORT_LABEL}" aria-label="${EXPORT_LABEL}" hidden>${hiIconHtml(PresenterIcon.DOWNLOAD, TB)}</button><span data-reticle-export-msg class="reticle-export-msg" aria-live="polite"></span>`;
+export const CONTROLS_STATUS_HTML = `<button type="button" data-reticle-pause class="reticle-status-btn" title="${CONTROL_LABEL.PAUSE}" aria-label="${CONTROL_LABEL.PAUSE}">${hiIconHtml(PresenterIcon.PAUSE, TB)}</button><span data-reticle-badge class="reticle-pause-badge">${PAUSED_BADGE_TEXT}</span><button type="button" data-reticle-end class="reticle-status-btn reticle-status-stop" title="${CONTROL_LABEL.END}" aria-label="${CONTROL_LABEL.END}">${hiIconHtml(PresenterIcon.STOP, TB)}</button><button type="button" data-reticle-done class="reticle-status-btn reticle-status-done" title="${CONTROL_LABEL.DONE}" aria-label="${CONTROL_LABEL.DONE}" hidden>${CONTROL_LABEL.DONE}</button><button type="button" data-reticle-copy class="reticle-status-btn" title="${COPY_LABEL}" aria-label="${COPY_LABEL}" hidden>${hiIconHtml(PresenterIcon.COPY, TB)}</button><button type="button" data-reticle-export class="reticle-status-btn" title="${EXPORT_LABEL}" aria-label="${EXPORT_LABEL}" hidden>${hiIconHtml(PresenterIcon.DOWNLOAD, TB)}</button><span data-reticle-export-msg class="reticle-export-msg" aria-live="polite"></span>`;
 /** Banner markup (between head and log, hidden unless ended). */
 export const CONTROLS_BANNER_HTML = `<div data-reticle-banner class="reticle-banner">${ENDED_BANNER_TEXT}</div>`;
 /**
@@ -222,6 +224,8 @@ export const CONTROLS_FOOT_HTML = `<div data-reticle-foot><div class="reticle-fo
 interface ControlRefs {
   pauseBtn: HTMLButtonElement | undefined;
   endBtn: HTMLButtonElement | undefined;
+  /** The person's turn ends: shown only while the agent waits on them (tone "ask"). */
+  doneBtn: HTMLButtonElement | undefined;
   banner: HTMLElement | undefined;
   copyBtn: HTMLButtonElement | undefined;
   exportBtn: HTMLButtonElement | undefined;
@@ -233,6 +237,7 @@ function queryControlRefs(root: HTMLElement): ControlRefs {
   return {
     pauseBtn: root.querySelector<HTMLButtonElement>('[data-reticle-pause]') ?? undefined,
     endBtn: root.querySelector<HTMLButtonElement>('[data-reticle-end]') ?? undefined,
+    doneBtn: root.querySelector<HTMLButtonElement>('[data-reticle-done]') ?? undefined,
     banner: root.querySelector<HTMLElement>('[data-reticle-banner]') ?? undefined,
     copyBtn: root.querySelector<HTMLButtonElement>('[data-reticle-copy]') ?? undefined,
     exportBtn: root.querySelector<HTMLButtonElement>('[data-reticle-export]') ?? undefined,
@@ -260,6 +265,7 @@ export class ControlPanel {
   #refs: ControlRefs = {
     pauseBtn: undefined,
     endBtn: undefined,
+    doneBtn: undefined,
     banner: undefined,
     copyBtn: undefined,
     exportBtn: undefined,
@@ -304,6 +310,16 @@ export class ControlPanel {
     }
     this.#refs.pauseBtn?.addEventListener('click', () => this.#onPauseToggle(), { signal });
     this.#refs.endBtn?.addEventListener('click', () => this.#onEnd(), { signal });
+    // The person finished their turn: the agent reads the same message from a page and a screen.
+    this.#refs.doneBtn?.addEventListener(
+      'click',
+      () => {
+        this.#host.emit(HumanControlKind.MESSAGE, HUMAN_DONE);
+        // The agent's turn again, as Pause and End apply their state on the click.
+        this.setState(SessionState.ACTIVE);
+      },
+      { signal },
+    );
     // One ▶ click on the Saved flows page re-runs that flow, no agent. Delegated over every row.
     const onReplay = (e: Event): void => {
       const target = e.target;
@@ -534,6 +550,9 @@ export class ControlPanel {
       refs.pauseBtn.hidden = ended;
     }
     if (refs.endBtn !== undefined) refs.endBtn.hidden = ended;
+    if (refs.doneBtn !== undefined) {
+      refs.doneBtn.hidden = !(ended && tone === PresenterTone.ASK);
+    }
     if (refs.copyBtn !== undefined) {
       if (ended) refs.copyBtn.removeAttribute('hidden');
       else refs.copyBtn.setAttribute('hidden', '');

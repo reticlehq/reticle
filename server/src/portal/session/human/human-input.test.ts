@@ -26,6 +26,12 @@ describe('inboxEntryFor: what the agent is told when a person acts', () => {
     expect(inboxEntryFor({ kind: HumanControlKind.ANSWER, value: 'yes' })).toBeUndefined();
   });
 
+  it('says a secret was filled without ever carrying its value', () => {
+    const entry = inboxEntryFor({ kind: HumanControlKind.ANSWER, askId: 'ask-9', text: 'filled' });
+    expect(entry?.answer).toEqual({ askId: 'ask-9' });
+    expect(entry?.text).toMatch(/filled the field/);
+  });
+
   it('tells the agent the person took over, so it waits instead of driving through them', () => {
     expect(inboxEntryFor({ kind: HumanControlKind.TAKEOVER })?.text).toMatch(/took over/i);
   });

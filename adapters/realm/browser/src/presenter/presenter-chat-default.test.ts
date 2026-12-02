@@ -7,7 +7,10 @@ const storeSettings = (partial: Record<string, unknown>): void =>
   localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(partial));
 
 /**
- * The chat IS the HUD's content, so it should be there without being asked for.
+ * 4.0: the panel no longer opens by itself. The pointer tip says what happens beside the agent's
+ * pointer, and an ask arrives as a card there, so the panel does not cover the app to be followed.
+ * The history below is why the setting exists; the default is now off, and a stored choice in
+ * either direction is still never overwritten.
  *
  * `expand()` has always opened it — a toolbar with nothing above it made the agent's log something
  * you had to know to go looking for. What stayed off was the OTHER half: whether the chat appears at
@@ -20,13 +23,13 @@ const storeSettings = (partial: Record<string, unknown>): void =>
  * arrives by default, AND collapsing still gets you a FAB and keeps it.
  */
 
-describe('the chat panel is open by default', () => {
+describe('the chat panel opens only when asked', () => {
   beforeEach(() => {
     localStorage.clear();
   });
 
-  it('ships ON, so a first-run HUD shows the chat with no click', () => {
-    expect(loadPresenterSettings().autoOpenChat).toBe(true);
+  it('ships OFF, so a first-run HUD leaves the app uncovered', () => {
+    expect(loadPresenterSettings().autoOpenChat).toBe(false);
   });
 
   /**
@@ -56,7 +59,7 @@ describe('the chat panel is open by default', () => {
   it('adopts the new default for a profile that predates the setting entirely', () => {
     storeSettings({ showTally: true });
     const loaded = loadPresenterSettings();
-    expect(loaded.autoOpenChat).toBe(true);
+    expect(loaded.autoOpenChat).toBe(false);
     expect(loaded.showTally).toBe(true);
   });
 });

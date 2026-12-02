@@ -6,6 +6,7 @@
  * this realm cannot read is an error, not a guess. A check that cannot be decided must come back
  * as "not known". A wrong `yes` costs more than a missing one.
  */
+import { HUMAN_DONE } from '@reticlehq/core';
 import { basename } from 'node:path';
 
 import { ChangeKind as FileKind, diffSnapshots } from '@reticlehq/terminal';
@@ -15,7 +16,6 @@ import {
   DRAG_TO_REF_ARG,
   ElementState,
   EventType,
-  HumanControlKind,
   QueryBy,
   ReticleCommand,
 } from '@reticlehq/core';
@@ -161,9 +161,8 @@ const Field = { VALUE: 'value', STATES: 'states' } as const;
  * again with the same bytes is `file.written` too, with `kind: "rewritten"`. The data is the file name,
  * its path and its size.
  */
-/** What the agent reads when the person presses "Done" on the HUD at the end of their turn. */
-export const HUMAN_DONE =
-  'Done: the person finished what you asked for on the HUD. Read the screen again.';
+/** What the agent reads when the person presses "Done" on the HUD: one text for both realms. */
+export { HUMAN_DONE };
 
 export const FILE_SIGNAL_PREFIX = 'file.';
 
@@ -236,9 +235,10 @@ export class PeerCommands {
   constructor(deps: PeerCommandsDeps) {
     this.#deps = deps;
     deps.hud?.app(deps.driver.subject().app);
-    // The person ends their turn on the HUD: the agent gets it as their message.
-    deps.hud?.onDone?.(() => {
-      deps.emit(EventType.HUMAN_CONTROL, { kind: HumanControlKind.MESSAGE, text: HUMAN_DONE });
+    // What the person pressed on the HUD. "Done" ends their turn: the agent gets it as their
+    // message. Pause, Resume and End also reach the pages whose HUD this one stands for.
+    deps.hud?.onControl?.((control) => {
+      deps.emit(EventType.HUMAN_CONTROL, { ...control });
     });
     // The first look. A file that is there now is not a change.
     this.sendFileChanges();

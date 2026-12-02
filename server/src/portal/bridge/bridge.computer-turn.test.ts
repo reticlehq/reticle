@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { LOOPBACK_HOST, PresenterTone, RETICLE_WS_PATH, ReticleTool } from '@reticlehq/core';
+import {
+  HumanControlKind,
+  LOOPBACK_HOST,
+  PresenterTone,
+  RETICLE_WS_PATH,
+  ReticleTool,
+} from '@reticlehq/core';
 import { HUMAN_DONE, UiRole, connectPeer } from '@reticlehq/computer';
 import type { Peer, UiDriver, UiRead } from '@reticlehq/computer';
 import { Bridge } from './bridge.js';
@@ -78,8 +84,10 @@ describe("the person's turn on a desktop session", () => {
         stopped: () => false,
         close: () => undefined,
         turn: (turn) => turns.push(turn),
-        onDone: (listener) => {
-          pressDone = listener;
+        onControl: (listener) => {
+          pressDone = () => {
+            listener({ kind: HumanControlKind.MESSAGE, text: HUMAN_DONE });
+          };
         },
       },
     });

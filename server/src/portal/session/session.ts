@@ -918,8 +918,8 @@ export class Session implements HandshakeFacts {
   #impactTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** `mirror: false` for a notice about THIS page (its SDK is behind), which every tab says itself. */
-  pushNarration(text: string, mirror = true, by?: NarrationBy): void {
-    const args = narrationArgs(text, by);
+  pushNarration(text: string, mirror = true, by?: NarrationBy, level?: string): void {
+    const args = narrationArgs(text, by, level);
     if (mirror) this.#post(ReticleCommand.NARRATE, args);
     else this.#send(ReticleCommand.NARRATE, args);
   }

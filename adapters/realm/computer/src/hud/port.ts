@@ -3,6 +3,8 @@
  * window that says what the realm does and what that did. The port has no window in it: the
  * macOS one starts a program that draws, and a test gives a list.
  */
+import type { HumanControlData } from '@reticlehq/core';
+
 export const HudEffect = { OK: 'ok', NONE: 'none', REFUSED: 'refused' } as const;
 export type HudEffect = (typeof HudEffect)[keyof typeof HudEffect];
 
@@ -30,8 +32,14 @@ export interface HudPort {
    * in `text`. Absent: this HUD shows no turn.
    */
   turn?(turn: HudTurn): void;
-  /** Calls `listener` when the person presses "Done" at the end of their turn. */
-  onDone?(listener: () => void): void;
+  /**
+   * Calls `listener` with what the person pressed: Pause, Resume, End, or "Done" at the end of
+   * their turn (a message with `HUMAN_DONE`). The daemon gives Pause, Resume and End to the pages
+   * whose HUD this one stands for.
+   */
+  onControl?(listener: (control: HumanControlData) => void): void;
+  /** Where the HUD last drew the pointer, as it reported: for a check. Absent: not drawn yet. */
+  pointer?(): readonly [number, number] | undefined;
 }
 
 /** The state of the session, as the agent's `yield` set it. */

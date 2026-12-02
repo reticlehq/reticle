@@ -4,6 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { HUMAN_DONE, HumanControlKind } from '@reticlehq/core';
+
 import { GLIDE_LONGEST, GLIDE_SHORTEST, glideMs, macHud } from './mac-hud.js';
 
 /** A real program starts and writes files: a generous ceiling, not a duration under test. */
@@ -111,6 +113,56 @@ describe('the glide of the pointer', () => {
       expect(hud.lines().map((l) => JSON.parse(l) as unknown)).toEqual([
         { t: 'move', x: 0, y: 0, ms: 0 },
         { t: 'move', x: 300, y: 400, ms: glideMs([0, 0], [300, 400]) },
+      ]);
+    },
+    HUD_PROGRAM_TIMEOUT_MS,
+  );
+});
+
+// The person pressed Pause, Resume or End in the HUD, and only this process knew it. The daemon
+// hid the HUD of every page while the desktop HUD was up, so those pages had no Pause or End.
+describe('what the person presses in the HUD', () => {
+  /** A program that says the given lines, and then stays open. */
+  function saying(lines: string[]): string {
+    const dir = mkdtempSync(join(tmpdir(), 'reticle-hud-'));
+    dirs.push(dir);
+    const path = join(dir, 'hud');
+    writeFileSync(path, `#!/bin/sh\nprintf '${lines.join('\\n')}\\n'\nexec cat > /dev/null\n`);
+    chmodSync(path, 0o755);
+    return path;
+  }
+
+  // A `/bin/sh` program, as above: Windows has no shell to run it, and the wait timed out there.
+  it.skipIf(NO_SHELL)(
+    'is told as a human control: pause, resume, done, then end before the stop',
+    async () => {
+      const heard: unknown[] = [];
+      const hud = macHud(
+        saying([
+          '{"paused":true}',
+          '{"paused":true}',
+          '{"paused":false}',
+          '{"done":true}',
+          '{"stopped":true}',
+        ]),
+        () => heard.push('stop'),
+      );
+      hud.onControl?.((control) => heard.push(control));
+      await new Promise<void>((resolve) => {
+        const tick = setInterval(() => {
+          if (heard.includes('stop')) {
+            clearInterval(tick);
+            resolve();
+          }
+        }, 20);
+      });
+      hud.close();
+      expect(heard).toEqual([
+        { kind: HumanControlKind.PAUSE },
+        { kind: HumanControlKind.RESUME },
+        { kind: HumanControlKind.MESSAGE, text: HUMAN_DONE },
+        { kind: HumanControlKind.END },
+        'stop',
       ]);
     },
     HUD_PROGRAM_TIMEOUT_MS,

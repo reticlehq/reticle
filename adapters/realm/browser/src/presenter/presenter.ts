@@ -1,6 +1,5 @@
 import { type HarnessDrive, type PresenterTone } from '@reticlehq/core';
 import {
-  ActionType,
   HudCorner,
   HudVisibility,
   HUD_RELOAD_TO_RESTORE,
@@ -17,6 +16,7 @@ import { actionVerb } from './chrome/presenter-verbs.js';
 import { nativeSetTimeout, nativeClearTimeout, nativeNow } from '@/timers/native/native-timers.js';
 import {
   LOG_KIND,
+  LOG_RESULT,
   CHIP_LABEL,
   LOG_ACTOR,
   DATA_RETICLE_LOG,
@@ -73,7 +73,13 @@ import {
   type PresenterOptions,
 } from './presenter-config.js';
 import { buildRunState, type PresenterRunState } from './presenter-run-state.js';
-import { moveCursor, ringAround, spawnRipple, pace } from './chrome/presenter-effects.js';
+import {
+  moveCursor,
+  pointerHtml,
+  ringAround,
+  rippleIfClick,
+  pace,
+} from './chrome/presenter-effects.js';
 import { GlowController } from './presenter-glow.js';
 import { PresenterIcon, PRESENTER_ICON_SIZE, hiIcon } from './icons/presenter-icons.js';
 import { renderTally } from './chrome/presenter-tally.js';
@@ -106,6 +112,8 @@ import {
   type RememberedRow,
 } from './chrome/log-memory.js';
 import { trustedHtml } from '../dom/trusted-html.js';
+import { fillSecret } from '@/actions/value-input.js';
+import { ASK_CSS, AskCard, PointerTip, TakeoverCard, TIP_CSS } from './ask/ask-card.js';
 
 /** How long the copy button shows it worked. */
 const COPIED_FLASH_MS = 1600;
@@ -121,6 +129,9 @@ type RunLogEntry = { at: number; kind: LogKind; text: string; result?: LogResult
 // active, a synthetic cursor that flies to targets, click/hover/type effects, and a HUD that
 // shows the current action + the agent's narrated intent. All nodes carry data-reticle-* attrs
 // so they're excluded from snapshots/observers (see dom-ignore.ts).
+/** On the overlay while the computer realm's HUD shows the run. */
+const ELSEWHERE_ATTR = 'data-reticle-elsewhere';
+
 export class Presenter {
   #paceMs: number;
   #root: HTMLElement | undefined;
@@ -170,6 +181,12 @@ export class Presenter {
   /** Steps of the Harness run driving now, so the header says the Harness is testing. */
   #harnessSteps: number | undefined;
   #plan = new PlanBoard();
+  #tip = new PointerTip();
+  #ask = new AskCard({
+    emit: (intent) => this.#onControl?.(intent),
+    fillSecret: (ref, value) => fillSecret((r) => refs.resolve(r), ref, value),
+  });
+  #takeover = new TakeoverCard({ emit: (i) => this.#onControl?.(i), tip: this.#tip });
   /** The rows on screen, as they are kept across a reload. */
   #remembered: RememberedRow[] = [];
   /** now of the first row, the baseline for the +elapsed timestamps. */
@@ -258,10 +275,8 @@ export class Presenter {
   /** Drive the panel's live-control visual state (server-push / agent path; never emits). */
   setState(state: SessionState, text?: string, tone?: PresenterTone): void {
     this.#panel.setState(state, text, tone);
+    this.#tip.follow(state, tone);
   }
-  /** Apply a bridge→browser presenter push: PRESENTER (state echo) or FLOWS (replay list, the human's
-   * no-agent replay surface). Owns the wire parsing so the SDK dispatcher stays a thin router;
-   * setState-only so an echo can't re-emit. */
   /** Re-scope the replay-flow chips to the current page (called by the SDK on route change). */
   refilterFlows() {
     this.#panel.refilterFlows();
@@ -270,10 +285,14 @@ export class Presenter {
   showSdkVersion(version: string | undefined): void {
     if (this.#root !== undefined) paintSdkVersion(this.#root, version);
   }
+  /** Apply a bridge→browser push. Owns the wire parsing; setState-only, so an echo never re-emits. */
   handlePush(command: { name: string; args: Record<string, unknown> }): void {
     const a = command.args;
     if (command.name === ReticleCommand.FLOWS) return void this.#panel.setFlows(a['flows']);
     if (command.name === ReticleCommand.FLOW_PROGRESS) return void this.#panel.setFlowProgress(a);
+    if (command.name === ReticleCommand.ASK) {
+      return void this.#ask.show(a);
+    }
     if (command.name === ReticleCommand.PLAN) {
       const view = parsePlanView(a);
       if (view !== undefined) this.#plan.paint(view);
@@ -325,19 +344,16 @@ export class Presenter {
     if (this.#root !== undefined || 'undefined' === typeof document) return;
     const style = document.createElement('style');
     style.setAttribute('data-reticle-overlay', '');
-    style.textContent = PRESENTER_CSS;
+    style.textContent = PRESENTER_CSS + ASK_CSS + TIP_CSS;
     document.head.appendChild(style);
     const root = document.createElement('div');
     root.setAttribute('data-reticle-overlay', '');
-    // The mode rides ON the status row, next to the dot and the elapsed time it already reports.
-    // A sibling BELOW the strip, hidden except while reading or acting, would pop a block into the
-    // panel and take it away again on every tool call — which reads as a second UI flashing in rather
-    // than as the one status line changing what it says.
+    // The mode rides ON the status row: a sibling below it would flash a second UI on every call.
     const actStrip = `<div class="reticle-act-strip" data-liveness="idle"><span class="reticle-act-dot" aria-hidden="true"></span><span class="reticle-act" data-reticle-act-line>${ACT_STRIP.READY}</span>${CONTROLS_BANNER_HTML}<span class="reticle-chip" data-reticle-chip></span><div class="reticle-act-actions">${CONTROLS_STATUS_HTML}</div></div>`;
     root.innerHTML = trustedHtml(`
       ${blockerHtml()}
       <div data-reticle-glow></div>
-      <div data-reticle-cursor></div>
+      <div data-reticle-cursor>${pointerHtml()}</div>
       <div data-reticle-ring></div>
       ${HudShell.dockHtml(actStrip, '', DATA_RETICLE_LOG, CONTROLS_MARKS_HTML, CONTROLS_FOOT_HTML)}`);
     document.body.appendChild(root);
@@ -362,6 +378,9 @@ export class Presenter {
     // The panel queries its refs, binds listeners, and paints the initial active state.
     this.#panel.mount(root, this.#glow);
     this.#plan.mount(root);
+    this.#ask.mount(root, this.#cursor);
+    this.#tip.mount(this.#cursor);
+    this.#takeover.mount(root);
     if (this.#onHudUse !== undefined) {
       this.#hudTelemetryTeardown = installHudTelemetry(document, root, this.#onHudUse);
     }
@@ -445,6 +464,7 @@ export class Presenter {
     if (this.#heartbeatTimer !== undefined) nativeClearTimeout(this.#heartbeatTimer);
     this.#heartbeatTimer = undefined;
     this.#hudTelemetryTeardown?.();
+    this.#takeover.unmount();
     this.#hudTelemetryTeardown = undefined;
     this.#shell.teardown();
     this.#panel.teardown();
@@ -539,6 +559,7 @@ export class Presenter {
   sessionEnd() {
     if (!this.#sessionActive) return;
     this.#sessionActive = false;
+    this.#tip.clear();
     if (this.#heartbeatTimer !== undefined) {
       nativeClearTimeout(this.#heartbeatTimer);
       this.#heartbeatTimer = undefined;
@@ -708,11 +729,9 @@ export class Presenter {
     this.#endMs = this.#now();
     // The one place the panel says nothing is coming. It says STOPPED rather than "idle", because
     // by this point it is not a pause — the session has ended.
-    this.#panel.setState(
-      SessionState.ENDED,
-      `${ACT_STRIP.STOPPED_PREFIX}${humanDuration(idleMs)} quiet`,
-    );
+    this.setState(SessionState.ENDED, `${ACT_STRIP.STOPPED_PREFIX}${humanDuration(idleMs)} quiet`);
     this.#paintActStrip(ACT_STRIP.STOPPED, false);
+    this.#tip.clear(); // the run went quiet; nobody ended it, so the tip does not say "Run ended"
     if (this.#heartbeatTimer !== undefined) {
       nativeClearTimeout(this.#heartbeatTimer);
       this.#heartbeatTimer = undefined;
@@ -764,6 +783,22 @@ export class Presenter {
   }
 
   /** Agent-tunable idle-end window (reticle_session). Floored so it can't be set uselessly small. */
+  /**
+   * The run is shown elsewhere: the computer realm's HUD is on the screen, so this page shows no
+   * HUD, no pointer and no glow, until the daemon says it may again (hud-owner.ts).
+   */
+  setElsewhere(elsewhere: unknown): void {
+    // Only a boolean says anything: an older daemon sends no such field.
+    if ('boolean' !== typeof elsewhere) {
+      return;
+    }
+    if (elsewhere) {
+      this.#root?.setAttribute(ELSEWHERE_ATTR, '1');
+    } else {
+      this.#root?.removeAttribute(ELSEWHERE_ATTR);
+    }
+  }
+
   setIdleEndMs(ms: number): void {
     if (!Number.isFinite(ms)) return;
     this.#idleEndMs = Math.max(IDLE_END_MIN_MS, Math.floor(ms));
@@ -885,6 +920,7 @@ export class Presenter {
     return {
       result: (r: LogResult) => {
         handle.result(r);
+        this.#tip.result(LOG_RESULT.PASS === r);
         entry.result = r;
         kept.result = r;
         rememberLog(this.#remembered);
@@ -920,6 +956,7 @@ export class Presenter {
     actor: LogActor = LOG_ACTOR.AGENT,
     summary = false,
   ): LogHandle | undefined {
+    this.#tip.heard(level, text);
     const line = 'info' === level ? text : `[${level}] ${text}`;
     return this.log(LOG_KIND.NARRATION, line, undefined, actor, summary);
   }
@@ -944,6 +981,7 @@ export class Presenter {
   async beforeAct(refId: string, action: string, label: string): Promise<void> {
     const el = refs.resolve(refId);
     this.status(`${actionVerb(action)} ${label}`);
+    this.#tip.act(`${actionVerb(action)} ${label}`);
     if (!(el instanceof HTMLElement)) {
       await pace(this.#paceMs);
       return;
@@ -954,11 +992,6 @@ export class Presenter {
     moveCursor(this.#cursor, cx, cy);
     ringAround(this.#ring, rect);
     await pace(this.#paceMs);
-    if (
-      ActionType.CLICK === action ||
-      ActionType.DBLCLICK === action ||
-      ActionType.SUBMIT === action
-    )
-      spawnRipple(this.#root, cx, cy);
+    rippleIfClick(this.#root, action, cx, cy);
   }
 }

@@ -52,6 +52,62 @@ See [`reticle_session { action: "review" }` in the usage guide](/usage) for the 
 
 When paused, every action tool short-circuits with the human's guidance, so the agent learns of the pause on its very next action. The agent's expected behavior: **read the guidance, adjust the plan, then call `reticle_session { action: "resume" }`** (or wait for the human to click Resume). The agent can also end the run itself with `reticle_session({ action: "end", summary })` when it's done. Either path shows the same "ended" state.
 
+## Ask the person a question
+
+An agent that needs a choice, a confirmation or a secret asks with `yield`. The question shows as a card next to the agent's pointer, and the answer comes back to the agent.
+
+```js
+reticle_session({
+  action: 'yield',
+  ask: {
+    kind: 'choice',
+    question: 'Which plan should the test account use?',
+    options: ['Monthly', 'Yearly'],
+  },
+});
+// → { yielded: true, mode: "ask", askId: "ask-3f2a9c1e" }
+```
+
+| `kind` | The card shows | The answer |
+| --- | --- | --- |
+| `text` | a text box | the text |
+| `choice` | 2 to 9 options, numbered 1 to 9 | the label picked |
+| `multi` | 2 to 9 options to tick | the labels picked |
+| `confirm` | Allow once, Deny | `allow` or `deny` |
+| `secret` | a password box, and `target`: the ref of the field to fill | only that the field was filled. The agent never sees the value |
+
+Add `why` to say why you ask. The person can always skip. The answer arrives in `control.answers` on the next result (and as text in `control.guidance`), matched by `askId`:
+
+```jsonc
+{
+  "control": {
+    "answers": [{ "askId": "ask-3f2a9c1e", "value": ["Yearly"] }],
+    "guidance": ["The person answered ask-3f2a9c1e: Yearly"],
+  },
+}
+```
+
+## The pointer tip
+
+One line next to the agent's pointer says what happens now:
+
+- the step while it runs: **Clicking "Save"**. Give `why` on `reticle_act` or `reticle_act_and_wait` to add a second line: **Your request ends at payment**.
+- ✓ or ✗ when the step answers.
+- **Agent working** while the agent decides its next step, and from one minute the time: **Agent working · 1m 20s**. Reticle sees tool calls, not thought, so it never says "Thinking".
+- **❚❚ Paused. The agent waits.** while the run is paused, and **◉ Run ended** when the agent ends it.
+
+The pointer stays on screen while the tip shows. The tip leaves after 90 seconds of quiet, and at once when the agent yields.
+
+## When you use the page during a run
+
+If you click or type in the page while the agent drives, a card opens at your cursor: **You are in the agent's window**, with **Pause agent** and **Keep going**. Your click still goes through.
+
+- **Pause agent**, or going on working for 3 seconds, pauses the agent. The card says **You have the controls**. The agent is told "the person took over", and its actions wait.
+- **Resume agent** gives the controls back, and the agent is told so. The agent never resumes by itself.
+- **Keep going** closes the card for 2 minutes.
+
+Input that Reticle makes for the agent never opens the card.
+
 ## Piggybacked guidance
 
 Even without a pause, any Reticle tool result carries a `control` block when there's something to tell the agent:

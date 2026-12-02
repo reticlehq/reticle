@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import type { ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 
+import { HUMAN_DONE, HumanControlKind, type HumanControlData } from '@reticlehq/core';
 import { z } from 'zod';
 
 import type { HudEffect, HudPort } from '../hud/port.js';
@@ -23,6 +24,7 @@ const SaidSchema = z.object({
   paused: z.boolean().optional(),
   stopped: z.boolean().optional(),
   done: z.boolean().optional(),
+  pointer: z.tuple([z.number(), z.number()]).optional(),
 });
 
 /** The glide of the pointer to a near control, and the longest one, across the screen. */
@@ -58,19 +60,30 @@ export function macHud(program: string, onStop?: () => void): HudPort {
   let app: string | undefined;
   /** Where the pointer is. Absent: it is not on the screen yet. */
   let at: [number, number] | undefined;
-  const onDone: (() => void)[] = [];
+  const onControl: ((control: HumanControlData) => void)[] = [];
+  const tell = (control: HumanControlData): void => {
+    onControl.forEach((listener) => {
+      listener(control);
+    });
+  };
+  /** Where the HUD says it drew the pointer. */
+  let drawn: readonly [number, number] | undefined;
   const hear = (line: string): void => {
     try {
       const said = SaidSchema.safeParse(JSON.parse(line));
       if (said.success) {
-        paused = said.data.paused ?? paused;
+        const pause = said.data.paused;
+        if (pause !== undefined && pause !== paused) {
+          paused = pause;
+          tell({ kind: pause ? HumanControlKind.PAUSE : HumanControlKind.RESUME });
+        }
+        drawn = said.data.pointer ?? drawn;
         if (true === said.data.done) {
-          onDone.forEach((listener) => {
-            listener();
-          });
+          tell({ kind: HumanControlKind.MESSAGE, text: HUMAN_DONE });
         }
         if (true === said.data.stopped && !stopped) {
           stopped = true;
+          tell({ kind: HumanControlKind.END });
           onStop?.();
         }
       }
@@ -141,9 +154,10 @@ export function macHud(program: string, onStop?: () => void): HudPort {
         ...(text === undefined ? {} : { text }),
       });
     },
-    onDone: (listener) => {
-      onDone.push(listener);
+    onControl: (listener) => {
+      onControl.push(listener);
     },
+    pointer: () => drawn,
     paused: () => paused,
     stopped: () => stopped,
     close: () => {
