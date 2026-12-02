@@ -58,16 +58,25 @@ function liveAnimations(el: Element): readonly Animation[] {
 }
 
 /**
- * Whether a live animation on `el` changes its opacity: a CSS transition, a CSS animation or
- * `el.animate()`. A transition of `all` is one animation per property, so it is found too.
+ * Whether a live animation on `el` brings its opacity up: a CSS transition, a CSS animation or
+ * `el.animate()`. A transition of `all` is one animation per property, so it is found too. A fade
+ * that ends below `FAINT_OPACITY` (a menu fading out as it closes) is leaving the screen, so it does
+ * not count.
  */
-function fadesNow(el: Element): boolean {
+function fadesIn(el: Element): boolean {
   return liveAnimations(el).some((a) => {
     const effect = a.effect as KeyframeEffect | null;
-    return (
-      'function' === typeof effect?.getKeyframes &&
-      effect.getKeyframes().some((frame) => 'opacity' in frame)
-    );
+    if ('function' !== typeof effect?.getKeyframes) {
+      return false;
+    }
+    const frames = effect.getKeyframes().filter((frame) => 'opacity' in frame);
+    const direction = effect.getTiming?.().direction;
+    const last = 'reverse' === direction ? frames[0] : frames.at(-1);
+    if (last === undefined) {
+      return false;
+    }
+    const end = Number.parseFloat(String(last.opacity));
+    return Number.isNaN(end) || end >= FAINT_OPACITY;
   });
 }
 
@@ -90,12 +99,40 @@ function composedOpacity(el: Element, memo: Map<Element, VisibilityInfo>): numbe
   return opacity;
 }
 
+// Computed styles for one `hiddenOnlyByFade` pass, keyed by the caller's boolean memo like
+// `visibilityInfoMemos`. The visibility memo cannot serve here: below an element that opacity 0 hides
+// it keeps no style, and that element is the fading one.
+const fadeStyleMemos = new WeakMap<
+  Map<Element, boolean>,
+  Map<Element, CSSStyleDeclaration | null>
+>();
+
+function fadeStyle(el: Element, memo?: Map<Element, boolean>): CSSStyleDeclaration | null {
+  let styles = memo === undefined ? undefined : fadeStyleMemos.get(memo);
+  if (memo !== undefined && styles === undefined) {
+    styles = new Map();
+    fadeStyleMemos.set(memo, styles);
+  }
+  let style = styles?.get(el);
+  if (style === undefined) {
+    style = el.ownerDocument.defaultView?.getComputedStyle(el) ?? null;
+    styles?.set(el, style);
+  }
+  return style;
+}
+
 /**
- * Whether `el` is not painted ONLY because a fade is running: on `el`, or on an ancestor below
- * `root`. A fading element counts as opaque; any other hiding (`display: none`, `visibility`,
- * `hidden`, a static opacity of 0) still hides. Without a fade, false.
+ * Whether `el` is not painted ONLY because a fade-in is running: on `el`, or on an ancestor below
+ * `root`. A fading element counts as opaque; any other hiding (`display: none`, `hidden`, a static
+ * opacity of 0, `visibility` on `el` itself) still hides. Only `el`'s own visibility is read, as in
+ * `isHiddenByAriaOrCss`: visibility is inherited, and a child that sets `visible` inside a hidden
+ * parent is painted. Without a fade, false. Pass the caller's memo to share styles across a pass.
  */
-export function hiddenOnlyByFade(el: Element, root: Element): boolean {
+export function hiddenOnlyByFade(
+  el: Element,
+  root: Element,
+  memo?: Map<Element, boolean>,
+): boolean {
   let fading = false;
   let opacity = 1;
   for (
@@ -103,11 +140,11 @@ export function hiddenOnlyByFade(el: Element, root: Element): boolean {
     null !== node && root !== node;
     node = parentAcrossShadowBoundary(node)
   ) {
-    const style = node.ownerDocument.defaultView?.getComputedStyle(node) ?? null;
-    if (selfCssHidden(node, style, true, false)) {
+    const style = fadeStyle(node, memo);
+    if (selfCssHidden(node, style, node === el, false)) {
       return false;
     }
-    if (fadesNow(node)) {
+    if (fadesIn(node)) {
       fading = true;
     } else {
       const alpha = Number.parseFloat(style?.opacity ?? '');
