@@ -534,6 +534,17 @@ describe('live-control: agent tools', () => {
     expect(session.__pushed.at(-1)?.text).toContain('Which Delete?');
   });
 
+  it('reticle_yield with an ask points the panel at the card, not at the terminal', async () => {
+    const session = fakeSession({ state: SessionState.ACTIVE });
+    await tool(ReticleTool.SESSION).handler(fakeDeps(session), {
+      action: 'yield',
+      ask: { kind: 'choice', question: 'Which plan?', options: ['Monthly', 'Yearly'] },
+    });
+    const text = session.__pushed.at(-1)?.text ?? '';
+    expect(text).toContain('answer on the card');
+    expect(text).not.toContain('terminal');
+  });
+
   it('reticle_yield refuses a malformed ask with the field to fix, and draws no card', async () => {
     const session = fakeSession({ state: SessionState.ACTIVE });
     const res = (await tool(ReticleTool.SESSION).handler(fakeDeps(session), {

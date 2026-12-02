@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { noteEmptyRead } from '@/surface/tools/gaps/observed-nothing.js';
 import {
+  AGENT_ASK_CARD_NOTICE,
   AGENT_ASK_NOTICE,
   AGENT_WAITING_NOTICE,
   PresenterTone,
@@ -130,8 +131,10 @@ function withNote(first: string | undefined, second: string | undefined): string
 }
 
 /** The panel line for a yield: the notice, and the agent's note or summary when it sent one. */
-function yieldPanelText(ask: boolean, note: string | undefined): string {
-  const notice = ask ? AGENT_ASK_NOTICE : AGENT_WAITING_NOTICE;
+function yieldPanelText(ask: boolean, note: string | undefined, card = false): string {
+  // A card on the page takes the answer, so the panel must not send the person to a terminal.
+  const askNotice = card ? AGENT_ASK_CARD_NOTICE : AGENT_ASK_NOTICE;
+  const notice = ask ? askNotice : AGENT_WAITING_NOTICE;
   const said = note?.trim() ?? '';
   return 0 < said.length ? `${notice}: ${said}` : notice;
 }
@@ -573,7 +576,7 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
         prepared?.ask.spec.question ?? asString(args['note']) ?? asString(args['summary']);
       const tone = ask ? PresenterTone.ASK : PresenterTone.WAITING;
       // autoEnd = revivable end: the panel reflects the handoff now, the agent's next call revives it.
-      session.autoEnd(yieldPanelText(ask, note), tone);
+      session.autoEnd(yieldPanelText(ask, note, prepared !== undefined), tone);
       if (prepared !== undefined) {
         session.pushView(ReticleCommand.ASK, { askId: prepared.ask.askId, ...prepared.ask.spec });
       }

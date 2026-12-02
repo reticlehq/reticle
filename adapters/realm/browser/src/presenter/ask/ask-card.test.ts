@@ -161,4 +161,24 @@ describe('cardPosition', () => {
   it('goes above the bottom-right corner when no pointer shows', () => {
     expect(cardPosition(undefined, viewport, size)).toEqual({ left: 844, top: 508 });
   });
+
+  // Seen in a live run: the agent yielded, the HUD panel opened at the bottom right, and the card
+  // sat under it with its question cut off.
+  it('moves left of the HUD when it would sit under it', () => {
+    const hud = { left: 900, top: 180, right: 1180, bottom: 780 };
+    const at = cardPosition(undefined, viewport, size, hud);
+    expect(at.left + size.width).toBeLessThanOrEqual(hud.left);
+    expect(at.top).toBe(508);
+  });
+
+  it('goes above the HUD when there is no room to its left', () => {
+    const hud = { left: 100, top: 600, right: 1180, bottom: 780 };
+    const at = cardPosition(undefined, viewport, size, hud);
+    expect(at.top + size.height).toBeLessThanOrEqual(hud.top);
+  });
+
+  it('stays where it is when the HUD is elsewhere', () => {
+    const hud = { left: 20, top: 20, right: 200, bottom: 100 };
+    expect(cardPosition(undefined, viewport, size, hud)).toEqual({ left: 844, top: 508 });
+  });
 });

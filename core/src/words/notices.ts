@@ -149,6 +149,8 @@ export const AGENT_WAITING_NOTICE =
 
 /** Panel notice prefix when the agent is blocked on you (reticle_yield mode:'ask'); the question follows. */
 export const AGENT_ASK_NOTICE = 'Agent needs your input — answer in your terminal';
+/** The same, when the agent's question is on a card in the page: the answer goes there. */
+export const AGENT_ASK_CARD_NOTICE = 'The agent asked you a question — answer on the card';
 
 /**
  * Returned by `reticle_session` yield/end when the turn ends with no browser session connected.
