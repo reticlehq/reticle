@@ -271,6 +271,29 @@ await settle();
   check('  a refused green says WHY it was refused', reasoned.some((e) => e.properties.verification_reason === 'contradicted' && e.properties.verification_falseGreenCaught === true));
 }
 
+// ── 3c. recording_completed: counts off a release that stopped a recording ───
+// The answer carries the recording's folder, which names a person and a project: never on the wire.
+// Named as an agent reaches it: the merged tool, with action release.
+const recordedRelease = { name: 'reticle_lease', description: '', inputSchema: {}, handler: async () => ({
+  released: true,
+  leased: 0,
+  recording: {
+    dir: '/Users/RECORDINGMARKER/app/.reticle/recordings/lease-1',
+    frames: 52,
+    chapters: 4,
+    dropped: { overCap: 0, unconfirmed: 3, throttled: 239 },
+    redacted: { fields: 1, shown: 3, rules: 2 },
+  },
+}) };
+await runTool(recordedRelease, deps, { action: 'release' });
+await settle(() => find('recording_completed').length >= 1);
+{
+  const rec = find('recording_completed')[0]?.properties;
+  check('recording_completed fires on a release that stopped a recording', rec !== undefined);
+  check('  with the counts', rec?.recording_frames === 52 && rec?.recording_droppedThrottled === 239 && rec?.recording_blurredByRules === 2 && rec?.recording_chapters === 4, JSON.stringify(rec));
+  check('  and never the folder', !JSON.stringify(find('recording_completed')).includes('RECORDINGMARKER'));
+}
+
 // ── 4. Tool errors → fingerprints ─────────────────────────────────────────────
 // The MCP boundary records these; call the same recorder it calls.
 metrics.recordToolError("no baseline named 'checkout-v3'", 'reticle_baseline');
@@ -727,9 +750,9 @@ await daemon.shutdown('idle');
   // the thing that broke is exactly the failure this file was written to catch.
   const p = s?.properties ?? {};
   check('  marked final', arrived && p.session_final === true);
-  check('  counted tool calls', arrived && p.session_toolCalls === 12, String(p.session_toolCalls));
+  check('  counted tool calls', arrived && p.session_toolCalls === 13, String(p.session_toolCalls));
   // Windowed like every other event, so the session total rides beside it under its own name.
-  check('  carries the session total under its own name', arrived && p.session_lifetimeToolCalls === 12, String(p.session_lifetimeToolCalls));
+  check('  carries the session total under its own name', arrived && p.session_lifetimeToolCalls === 13, String(p.session_lifetimeToolCalls));
   check('  histogram by tool name', arrived && JSON.stringify(p.session_toolCounts ?? {}).includes('reticle_act'));
   check('  counted verifications', arrived && p.session_verifications === 4, String(p.session_verifications));
   check('  counted tool errors', arrived && p.session_toolErrors === 3, String(p.session_toolErrors));
@@ -752,7 +775,7 @@ await daemon.shutdown('idle');
   // unit test, and the data is simply, permanently absent.
   check('  reports whether an app ever connected (zero is the finding)', arrived && typeof p.session_appConnects === 'number', String(p.session_appConnects));
   // No app connected in this spec, so every call came before one.
-  check('  counts the tool calls made before an app connected', arrived && p.session_toolCallsBeforeApp === 12, String(p.session_toolCallsBeforeApp));
+  check('  counts the tool calls made before an app connected', arrived && p.session_toolCallsBeforeApp === 13, String(p.session_toolCallsBeforeApp));
   check('  reports WHY the daemon exited, so a designed idle exit is not an outage', arrived && p.session_exit === 'idle', String(p.session_exit));
   const params = p.session_toolParams ?? {};
   check('  recorded tool PARAM names', arrived && JSON.stringify(params).includes('ref'));

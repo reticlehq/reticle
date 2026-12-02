@@ -1,7 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { VIDEO_FILE, encodeVideo } from './recording-video.js';
 import { z } from 'zod';
 import {
+  CHAPTER_TEXT_MAX,
+  JournalVerdictEffectSchema,
   RECORDING_MANIFEST_VERSION,
   RedactCountsSchema,
   type RecordingChapter,
@@ -60,7 +63,12 @@ const ACTION_NAME = /^[a-z][a-z_-]{0,23}$/;
 export interface ChapterSource {
   elapsed(): number;
   readJournalActions(): Promise<
-    readonly { tool: string; args: Record<string, unknown>; tRange: { from: number } }[]
+    readonly {
+      tool: string;
+      args: Record<string, unknown>;
+      tRange: { from: number };
+      effect?: unknown;
+    }[]
   >;
 }
 
@@ -79,18 +87,39 @@ export async function chaptersOf(
   const actions = await session.readJournalActions().catch(() => []);
   return actions.map((a) => {
     const action = a.args['action'];
+    const verdict = JournalVerdictEffectSchema.safeParse(a.effect);
     return {
       at: startedAt + a.tRange.from,
       tool: a.tool,
       ...('string' === typeof action && ACTION_NAME.test(action) ? { action } : {}),
+      ...(verdict.success ? verdictOf(verdict.data) : {}),
     };
   });
+}
+
+/** The verdict fields of a chapter, each cut to the manifest's bound (rule 11: the cut is in the length). */
+function verdictOf(v: {
+  claim: string;
+  verified: Chapter['verified'] & string;
+  source?: string | undefined;
+}): Pick<Chapter, 'verified' | 'claim' | 'source'> {
+  return {
+    verified: v.verified,
+    claim: v.claim.slice(0, CHAPTER_TEXT_MAX),
+    ...(v.source === undefined ? {} : { source: v.source.slice(0, CHAPTER_TEXT_MAX) }),
+  };
 }
 
 /** What a stopped recording answers, for the agent. The frames themselves stay on disk. */
 export interface RecordingSummary {
   dir: string;
   frames: number;
+  /** The agent's steps marked in the manifest. */
+  chapters: number;
+  /** `recording.mp4` in the folder, when ffmpeg made one. */
+  video?: string;
+  /** Why there is no video (no ffmpeg, or it failed). The frames are complete either way. */
+  videoSkipped?: string;
   dropped: RecordingManifest['dropped'];
   redacted: RedactCounts;
 }
@@ -105,6 +134,12 @@ export interface RecordingDeps {
   mkdir: (dir: string) => Promise<void>;
   write: (path: string, data: Uint8Array | string) => Promise<void>;
   maxFrames?: number;
+  /** Make `recording.mp4` from the frames, or say why not. Absent: no video is tried. */
+  encode?: (
+    dir: string,
+    frames: readonly { file: string; at: number }[],
+    endedAt: number,
+  ) => Promise<{ video: string } | { videoSkipped: string }>;
 }
 
 const NO_BLUR =
@@ -211,6 +246,9 @@ export class LeaseRecording {
     this.#flushPending();
     await Promise.all(this.#writes);
     const endedAt = this.#deps.now();
+    const video = await this.#deps.encode?.(this.#deps.dir, this.#frames, endedAt);
+    const made: Pick<RecordingManifest, 'video'> =
+      video !== undefined && 'video' in video ? { video: VIDEO_FILE } : {};
     const manifest: RecordingManifest = {
       version: RECORDING_MANIFEST_VERSION,
       startedAt: this.#startedAt,
@@ -219,6 +257,7 @@ export class LeaseRecording {
       dropped: this.#dropped,
       redacted: this.#redacted,
       chapters: chapters.filter((c) => c.at >= this.#startedAt && c.at <= endedAt),
+      ...made,
     };
     await this.#deps.write(
       join(this.#deps.dir, 'manifest.json'),
@@ -227,8 +266,10 @@ export class LeaseRecording {
     return {
       dir: this.#deps.dir,
       frames: this.#frames.length,
+      chapters: manifest.chapters.length,
       dropped: { ...this.#dropped },
       redacted: this.#redacted,
+      ...(video ?? {}),
     };
   }
 }
@@ -240,8 +281,10 @@ const RUNNING = new Map<string, LeaseRecording>();
 export interface LeaseRecordingSource {
   sessionId: string;
   cast: RecordingCast | undefined;
-  /** Send `screen_redact { on: true }` to the tab; its answer's `result`, or undefined. */
-  redact: () => Promise<unknown>;
+  /** Send `screen_redact { on: true, rules }` to the tab; its answer's `result`, or undefined. */
+  redact: (rules: readonly string[]) => Promise<unknown>;
+  /** The project's `recording` setting in `.reticle.json`: `{ blur: string[] }`, or anything. */
+  setting: unknown;
   /** The project's `.reticle` directory. */
   root: string;
   now: () => number;
@@ -249,11 +292,38 @@ export interface LeaseRecordingSource {
 
 const NOT_READY = 'not recorded: the tab is not ready, so it cannot confirm its blur.';
 
+/** At most this many `recording.blur` selectors, each at most this long. */
+const BLUR_RULES = { MAX: 50, MAX_LENGTH: 200 } as const;
+
+/**
+ * The CSS selectors `.reticle.json` says to blur in every recording (`"recording": { "blur": [...] }`),
+ * the third layer of the page's blur: a project or an admin names what the patterns cannot know.
+ * A selector that is not a short string is ignored and counted (rule 11), never a reason to fail.
+ */
+export function blurRulesOf(setting: unknown): { rules: string[]; ignored: number } {
+  const blur = (setting as { blur?: unknown } | null | undefined)?.blur;
+  if (blur === undefined) {
+    return { rules: [], ignored: 0 };
+  }
+  if (!Array.isArray(blur)) {
+    return { rules: [], ignored: 1 };
+  }
+  const valid = blur.filter(
+    (rule): rule is string =>
+      'string' === typeof rule && 0 < rule.length && rule.length <= BLUR_RULES.MAX_LENGTH,
+  );
+  const rules = valid.slice(0, BLUR_RULES.MAX);
+  return { rules, ignored: blur.length - rules.length };
+}
+
 /** Start recording a lease. The answer goes on acquire's result as it is. */
 export async function recordLease(
   source: LeaseRecordingSource,
   ready: boolean,
-): Promise<{ recording: { dir: string } } | { recordingRefused: string }> {
+): Promise<
+  | { recording: { dir: string; blurRules: number; blurRulesIgnored?: number } }
+  | { recordingRefused: string }
+> {
   if (!ready) {
     return { recordingRefused: NOT_READY };
   }
@@ -261,20 +331,28 @@ export async function recordLease(
     return { recordingRefused: NO_CAST };
   }
   const name = `${source.sessionId.replace(/[^a-zA-Z0-9_-]/g, '-')}-${String(source.now())}`;
+  const blur = blurRulesOf(source.setting);
   const started = await LeaseRecording.start({
     cast: source.cast,
     dir: join(source.root, ReticleDir.RECORDINGS_SUBDIR, name),
-    redact: async () => redactCountsOf(await source.redact().catch(() => undefined)),
+    redact: async () => redactCountsOf(await source.redact(blur.rules).catch(() => undefined)),
     now: source.now,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     mkdir: async (dir) => void (await mkdir(dir, { recursive: true })),
     write: (path, data) => writeFile(path, data),
+    encode: encodeVideo,
   });
   if ('string' === typeof started) {
     return { recordingRefused: started };
   }
   RUNNING.set(source.sessionId, started);
-  return { recording: { dir: join(source.root, ReticleDir.RECORDINGS_SUBDIR, name) } };
+  return {
+    recording: {
+      dir: join(source.root, ReticleDir.RECORDINGS_SUBDIR, name),
+      blurRules: blur.rules.length,
+      ...(0 === blur.ignored ? {} : { blurRulesIgnored: blur.ignored }),
+    },
+  };
 }
 
 /** Stop a lease's recording, if one runs, with its session's steps as chapters. */
@@ -301,6 +379,9 @@ export const RECORDING_SUMMARY_OUTPUT = z
   .object({
     dir: z.string(),
     frames: z.number(),
+    chapters: z.number(),
+    video: z.string().optional().describe('recording.mp4 in the folder, when ffmpeg is installed.'),
+    videoSkipped: z.string().optional().describe('Why there is no video. The frames are complete.'),
     dropped: z.object({ overCap: z.number(), unconfirmed: z.number(), throttled: z.number() }),
     redacted: z.object({ fields: z.number(), shown: z.number(), rules: z.number() }),
   })
@@ -308,3 +389,21 @@ export const RECORDING_SUMMARY_OUTPUT = z
   .describe(
     'A lease acquired with record: true. `dropped` counts frames left out: past the cap, or from a page that had not yet confirmed its blur. `redacted` counts what the page blurred.',
   );
+
+/** The `.reticle.json` key that holds recording settings: `{ "recording": { "blur": [".patient-name"] } }`. */
+export const RECORDING_SETTING = 'recording';
+
+/** What acquire answers about a recording it started. */
+export const RECORDING_STARTED_OUTPUT = z
+  .object({
+    dir: z.string(),
+    blurRules: z
+      .number()
+      .describe('How many recording.blur selectors from .reticle.json the page blurs.'),
+    blurRulesIgnored: z
+      .number()
+      .optional()
+      .describe('recording.blur entries that were not used: not a short string, or past 50.'),
+  })
+  .optional()
+  .describe('record: where the frames go.');

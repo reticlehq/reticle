@@ -184,6 +184,32 @@ export const GateCompletedSchema = z.object({
 export type GateCompleted = z.infer<typeof GateCompletedSchema>;
 
 /**
+ * `recording_completed`: a recorded lease was released, with what the recording kept and hid. Counts
+ * only: never the folder, the URL, a frame or a selector. The unit is one recording.
+ */
+export const RecordingCompletedSchema = z.object({
+  /** Frames kept on disk. */
+  frames: z.number().int().nonnegative(),
+  /** Frames left out because the cap was reached. */
+  droppedOverCap: z.number().int().nonnegative(),
+  /** Frames left out because the page had not confirmed its blur (after a navigation). */
+  droppedUnconfirmed: z.number().int().nonnegative(),
+  /** Frames left out by the frame-rate limit. */
+  droppedThrottled: z.number().int().nonnegative(),
+  /** Typed secrets the page blurred, at its last count. */
+  blurredFields: z.number().int().nonnegative(),
+  /** Private data shown on the page that it blurred (email, card, phone, IBAN). */
+  blurredShown: z.number().int().nonnegative(),
+  /** Elements that the `.reticle.json` blur rules matched. */
+  blurredByRules: z.number().int().nonnegative(),
+  /** Chapters: the agent's steps during the recording. */
+  chapters: z.number().int().nonnegative(),
+  /** A recording.mp4 was made (ffmpeg is installed). Absent from an older sender. */
+  video: z.boolean().optional(),
+});
+export type RecordingCompleted = z.infer<typeof RecordingCompletedSchema>;
+
+/**
  * The envelope fields and blocks this file adds to `TelemetryEventSchema`, spread into it there.
  * Every one optional: an older sender has none of them.
  */
@@ -209,6 +235,8 @@ export const SIGNAL_FIELDS = {
   harness: HarnessRunSchema.optional(),
   /** Only on `gate_completed`. */
   gate: GateCompletedSchema.optional(),
+  /** Only on `recording_completed`. */
+  recording: RecordingCompletedSchema.optional(),
 };
 
 // ── Transport: what happens to the MCP proxy and its daemon when the link fails ──

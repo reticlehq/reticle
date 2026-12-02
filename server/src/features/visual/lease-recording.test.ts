@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LeaseRecording,
   RECORDING_LIMITS,
+  blurRulesOf,
   chaptersOf,
   type RecordingCast,
   type RecordingDeps,
@@ -212,7 +213,92 @@ describe('chaptersOf: the steps in the journal, as times a viewer can jump to', 
     expect(JSON.stringify(chapters)).not.toContain('hunter2');
   });
 
+  it('a chapter carries the verdict of its step: the claim, how it came out, and the source', async () => {
+    const session = {
+      elapsed: () => 5000,
+      readJournalActions: () =>
+        Promise.resolve([
+          {
+            tool: 'reticle_act_and_wait',
+            args: { action: 'click' },
+            tRange: { from: 1200 },
+            effect: { claim: 'the receipt shows', verified: 'no', source: 'src/Pay.tsx:41' },
+          },
+          {
+            tool: 'reticle_act',
+            args: { action: 'click' },
+            tRange: { from: 1500 },
+            effect: { dispatched: true },
+          },
+        ]),
+    };
+    const [proved, plain] = await chaptersOf(session, () => 105_000);
+    expect(proved).toEqual({
+      at: 101_200,
+      tool: 'reticle_act_and_wait',
+      action: 'click',
+      verified: 'no',
+      claim: 'the receipt shows',
+      source: 'src/Pay.tsx:41',
+    });
+    expect(plain).toEqual({ at: 101_500, tool: 'reticle_act', action: 'click' });
+  });
+
   it('no session, no chapters', async () => {
     expect(await chaptersOf(undefined, () => 0)).toEqual([]);
+  });
+});
+
+describe('blurRulesOf: the CSS selectors .reticle.json says to blur in every recording', () => {
+  it('reads recording.blur, a list of selectors', () => {
+    expect(blurRulesOf({ blur: ['.patient-name', '[data-ssn]'] })).toEqual({
+      rules: ['.patient-name', '[data-ssn]'],
+      ignored: 0,
+    });
+  });
+
+  it('a missing or malformed setting is no rules and never throws, and what it ignored is counted', () => {
+    expect(blurRulesOf(undefined)).toEqual({ rules: [], ignored: 0 });
+    expect(blurRulesOf({ blur: '.one' })).toEqual({ rules: [], ignored: 1 });
+    expect(blurRulesOf({ blur: [1, '.two', ''] })).toEqual({ rules: ['.two'], ignored: 2 });
+  });
+
+  it('keeps at most 50 selectors of at most 200 characters', () => {
+    const many = Array.from({ length: 60 }, (_, i) => `.r${String(i)}`);
+    expect(blurRulesOf({ blur: many })).toMatchObject({ ignored: 10 });
+    expect(blurRulesOf({ blur: many }).rules).toHaveLength(50);
+    expect(blurRulesOf({ blur: ['x'.repeat(201)] })).toEqual({ rules: [], ignored: 1 });
+  });
+});
+
+describe('LeaseRecording: the video beside the frames', () => {
+  it('names the video in the manifest and the answer when one was made', async () => {
+    const h = harness({
+      encode: () => Promise.resolve({ video: 'recording.mp4' }),
+    });
+    const rec = await LeaseRecording.start(h.deps);
+    if ('string' === typeof rec) {
+      throw new Error(rec);
+    }
+    h.frame(2);
+    const summary = await rec.stop();
+    expect(summary).toMatchObject({ video: 'recording.mp4' });
+    expect(JSON.parse(String(h.written.get(MANIFEST)))).toMatchObject({ video: 'recording.mp4' });
+  });
+
+  it('says why there is no video, and the manifest names none', async () => {
+    const h = harness({
+      encode: () => Promise.resolve({ videoSkipped: 'no video: ffmpeg is not installed.' }),
+    });
+    const rec = await LeaseRecording.start(h.deps);
+    if ('string' === typeof rec) {
+      throw new Error(rec);
+    }
+    h.frame(1);
+    const summary = await rec.stop();
+    expect(summary).toMatchObject({ videoSkipped: 'no video: ffmpeg is not installed.' });
+    expect(
+      (JSON.parse(String(h.written.get(MANIFEST))) as { video?: string }).video,
+    ).toBeUndefined();
   });
 });
