@@ -4,6 +4,13 @@ import { HookRouter, hudEventsFromHook, placeOf } from './hud-hook-events.js';
 import { HudRealm, StepResult, initialHudState, reduceHud, reduceKeyed } from './hud-state.js';
 import { capsuleView } from './capsule.js';
 
+/** A payload as the daemon sends it: every one has `at`, and a step or a verdict names its tool. */
+const real = (p: Record<string, unknown>): Record<string, unknown> => ({
+  at: 't',
+  tool: 'reticle_act',
+  ...p,
+});
+
 describe('the hook stream, as the control panel reads it', () => {
   it('a step says where it happens, in every realm', () => {
     expect(placeOf('http://localhost:3000/checkout')).toEqual({
@@ -20,22 +27,22 @@ describe('the hook stream, as the control panel reads it', () => {
 
   it('a verdict is a pass, a fail, or not proved', () => {
     const v = (verified: string) =>
-      hudEventsFromHook({ event: HookEvent.VERDICT, verified, because: 'b' }, 0)[0];
+      hudEventsFromHook(real({ event: HookEvent.VERDICT, verified, because: 'b' }), 0)[0];
     expect(v('yes')).toEqual({ type: 'effect', text: 'b', result: StepResult.PASS });
     expect(v('no')).toMatchObject({ result: StepResult.FAIL });
     expect(v('unknown')).toMatchObject({ result: StepResult.NONE });
     expect(v('no-fault')).toMatchObject({ result: StepResult.NONE });
-    expect(hudEventsFromHook({ event: HookEvent.VERDICT, verified: 'maybe' }, 0)).toEqual([]);
+    expect(hudEventsFromHook(real({ event: HookEvent.VERDICT, verified: 'maybe' }), 0)).toEqual([]);
   });
 
   it('one run across a browser and an application, as the panel shows it', () => {
     const payloads = [
-      { event: HookEvent.PLAN, steps: ['Pay', 'Check the receipt in Mail'] },
-      { event: HookEvent.STEP, text: 'click "Pay"', url: 'http://localhost:3000/checkout' },
-      { event: HookEvent.VERDICT, verified: 'yes' },
-      { event: HookEvent.STEP, text: 'open "Receipt"', url: 'app://Mail/' },
-      { event: HookEvent.VERDICT, verified: 'no', because: 'No VAT line' },
-      { event: HookEvent.TURN, state: 'ended' },
+      real({ event: HookEvent.PLAN, steps: ['Pay', 'Check the receipt in Mail'] }),
+      real({ event: HookEvent.STEP, text: 'click "Pay"', url: 'http://localhost:3000/checkout' }),
+      real({ event: HookEvent.VERDICT, verified: 'yes' }),
+      real({ event: HookEvent.STEP, text: 'open "Receipt"', url: 'app://Mail/' }),
+      real({ event: HookEvent.VERDICT, verified: 'no', because: 'No VAT line' }),
+      real({ event: HookEvent.TURN, state: 'ended' }),
     ];
     const state = payloads
       .flatMap((p, i) => hudEventsFromHook(p, i * 1000))
@@ -50,16 +57,22 @@ describe('the hook stream, as the control panel reads it', () => {
   it('an ask and a turn the panel knows; anything else is not shown', () => {
     expect(
       hudEventsFromHook(
-        { event: HookEvent.ASK, askId: 'a', question: 'Q?', kind: 'choice', options: ['x', 1] },
+        real({
+          event: HookEvent.ASK,
+          askId: 'a',
+          question: 'Q?',
+          kind: 'choice',
+          options: ['x'],
+        }),
         0,
       ),
     ).toEqual([
       { type: 'ask', ask: { askId: 'a', question: 'Q?', kind: 'choice', options: ['x'] } },
     ]);
-    expect(hudEventsFromHook({ event: HookEvent.TURN, state: 'paused' }, 7)).toEqual([
+    expect(hudEventsFromHook(real({ event: HookEvent.TURN, state: 'paused' }), 7)).toEqual([
       { type: 'session', state: 'paused', now: 7 },
     ]);
-    expect(hudEventsFromHook({ event: HookEvent.SYNC_COMPLETED, ok: true }, 0)).toEqual([]);
+    expect(hudEventsFromHook(real({ event: HookEvent.SYNC_COMPLETED, ok: true }), 0)).toEqual([]);
     expect(hudEventsFromHook('junk', 0)).toEqual([]);
   });
 });
@@ -77,29 +90,29 @@ describe('two agents at once: one daemon, one panel, two runs kept apart', () =>
       }
     };
     feed(
-      {
+      real({
         event: HookEvent.STEP,
         agent: 'A',
         sessionId: 'page',
         text: 'click "Pay"',
         url: 'http://localhost:3000/checkout',
-      },
+      }),
       1,
     );
     feed(
-      {
+      real({
         event: HookEvent.STEP,
         agent: 'B',
         sessionId: 'mail',
         text: 'open "Inbox"',
         url: 'app://Mail/',
-      },
+      }),
       2,
     );
-    feed({ event: HookEvent.VERDICT, agent: 'B', verified: 'no', because: 'Empty inbox' }, 3);
-    feed({ event: HookEvent.VERDICT, agent: 'A', verified: 'yes' }, 4);
+    feed(real({ event: HookEvent.VERDICT, agent: 'B', verified: 'no', because: 'Empty inbox' }), 3);
+    feed(real({ event: HookEvent.VERDICT, agent: 'A', verified: 'yes' }), 4);
     // A turn names only its session: the router knows the session is A's.
-    feed({ event: HookEvent.TURN, sessionId: 'page', state: 'ended' }, 5);
+    feed(real({ event: HookEvent.TURN, sessionId: 'page', state: 'ended' }), 5);
     expect(state.runKey).toBe('A');
     expect(state.run?.steps.map((s) => [s.text, s.result])).toEqual([['click "Pay"', 'pass']]);
     expect(state.others['B']?.run?.steps.map((s) => [s.text, s.result])).toEqual([
@@ -112,16 +125,16 @@ describe('two agents at once: one daemon, one panel, two runs kept apart', () =>
     const router = new HookRouter();
     let state = initialHudState(HudRealm.COMPUTER, 0);
     for (const p of [
-      { event: HookEvent.STEP, agent: 'A', sessionId: 's1', text: 'step A' },
-      { event: HookEvent.STEP, agent: 'B', sessionId: 's2', text: 'step B' },
-      {
+      real({ event: HookEvent.STEP, agent: 'A', sessionId: 's1', text: 'step A' }),
+      real({ event: HookEvent.STEP, agent: 'B', sessionId: 's2', text: 'step B' }),
+      real({
         event: HookEvent.ASK,
         sessionId: 's2',
         askId: 'q',
         question: 'Which inbox?',
         kind: 'text',
         options: [],
-      },
+      }),
     ]) {
       const routed = router.route(p, 0);
       for (const event of routed.events) {
@@ -155,5 +168,28 @@ describe('one agent across realms is one run, whatever came first', () => {
     expect(state.runKey).toBe('A');
     expect(steps(state)).toEqual(['app step', 'page step']);
     expect(state.others).toEqual({});
+  });
+});
+
+// Found in review: the panel read raw keys, and each test wrote its own payload, so a field the
+// server renamed would have emptied the panel with every test green. The panel reads the contract.
+describe('the panel reads only the hook contract', () => {
+  it('shows nothing for a payload that is not the contract', () => {
+    // A step with no tool, an ask whose options are not all text: not what the daemon sends.
+    expect(hudEventsFromHook({ event: HookEvent.STEP, at: 't', text: 'click "Pay"' }, 0)).toEqual(
+      [],
+    );
+    expect(
+      hudEventsFromHook(
+        real({
+          event: HookEvent.ASK,
+          askId: 'a',
+          question: 'Q?',
+          kind: 'choice',
+          options: ['x', 1],
+        }),
+        0,
+      ),
+    ).toEqual([]);
   });
 });

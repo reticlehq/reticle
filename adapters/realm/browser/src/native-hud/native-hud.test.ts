@@ -8,6 +8,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { HumanControlKind } from '@reticlehq/core';
 import { mountNativeHud, type NativeHud } from './native-hud.js';
 
+/** A payload as the daemon sends it: every one has `at`, and a step or a verdict names its tool. */
+const real = (p: Record<string, unknown>): Record<string, unknown> => ({
+  at: 't',
+  tool: 'reticle_act',
+  ...p,
+});
+
 let hud: NativeHud | undefined;
 afterEach(() => {
   hud?.destroy();
@@ -144,9 +151,12 @@ describe('the control panel of the computer realm', () => {
     h.receive({ t: 'act', text: 'open "Receipt"' });
     h.receive({
       t: 'event',
-      payload: { event: 'step', text: 'click "Pay"', url: 'http://localhost:3000/checkout' },
+      payload: real({ event: 'step', text: 'click "Pay"', url: 'http://localhost:3000/checkout' }),
     });
-    h.receive({ t: 'event', payload: { event: 'verdict', verified: 'yes', tool: 'x', at: 'y' } });
+    h.receive({
+      t: 'event',
+      payload: real({ event: 'verdict', verified: 'yes', tool: 'x', at: 'y' }),
+    });
     expect(capsule()).toContain('click "Pay"');
     expect(capsule()).toContain('in localhost:3000/checkout');
     expect(h.hud.state.run?.steps.map((s) => s.result)).toEqual([undefined, 'pass']);
@@ -156,16 +166,16 @@ describe('the control panel of the computer realm', () => {
   it('the panel alone shows a run that comes only from the stream', () => {
     const h = mount();
     const base = { at: 'x', agent: 'claude-code', sessionId: 'tab-1' };
-    h.receive({ t: 'event', payload: { ...base, event: 'turn', state: 'active' } });
+    h.receive({ t: 'event', payload: real({ ...base, event: 'turn', state: 'active' }) });
     h.receive({
       t: 'event',
-      payload: {
+      payload: real({
         ...base,
         event: 'step',
         tool: 'reticle_act',
         text: 'click "Pay"',
         url: 'http://localhost:3000/checkout',
-      },
+      }),
     });
     expect(h.hud.state.run?.steps.map((s) => s.text)).toEqual(['click "Pay"']);
     expect(capsule()).toContain('click "Pay"');
@@ -175,7 +185,10 @@ describe('the control panel of the computer realm', () => {
     const h = mount();
     h.receive({ t: 'app', name: 'Mail' });
     h.receive({ t: 'act', text: 'open "Receipt"' });
-    h.receive({ t: 'event', payload: { event: 'step', text: 'click e4', url: 'app://Mail/' } });
+    h.receive({
+      t: 'event',
+      payload: real({ event: 'step', text: 'click e4', url: 'app://Mail/' }),
+    });
     expect(h.hud.state.run?.steps.map((s) => s.text)).toEqual(['open "Receipt"']);
   });
 
@@ -185,13 +198,13 @@ describe('the control panel of the computer realm', () => {
     h.receive({ t: 'act', text: 'open "Receipt"' });
     h.receive({
       t: 'event',
-      payload: {
+      payload: real({
         event: 'step',
         text: 'open "Sheet"',
         url: 'app://Numbers/',
         agent: 'B',
         sessionId: 's2',
-      },
+      }),
     });
     expect(h.hud.state.others['B']?.run?.steps.map((s) => s.text)).toEqual(['open "Sheet"']);
     expect(capsule()).toContain('+1 agent');
@@ -203,7 +216,7 @@ describe('the control panel of the computer realm', () => {
     expect(h.hud.state.flows).toEqual([{ name: 'checkout-eu' }]);
     h.receive({ t: 'narrate', text: 'click "Pay"' });
     expect(h.hud.state.run?.steps.map((s) => s.text)).toEqual(['click "Pay"']);
-    h.receive({ t: 'event', payload: { event: 'turn', state: 'active', at: 'x' } });
+    h.receive({ t: 'event', payload: real({ event: 'turn', state: 'active', at: 'x' }) });
     h.receive({ t: 'narrate', text: 'click "Pay" again' });
     expect(h.hud.state.run?.steps.map((s) => s.text)).toEqual(['click "Pay"']);
   });
@@ -213,12 +226,12 @@ describe('the control panel of the computer realm', () => {
     const h = mount();
     h.receive({
       t: 'event',
-      payload: {
+      payload: real({
         event: 'step',
         text: 'click "Pay"',
         url: 'http://localhost:3000/',
         sessionId: 'tab-7',
-      },
+      }),
     });
     click('panel');
     const input = q<HTMLInputElement>('form[data-hud-form="send-note"] input');
