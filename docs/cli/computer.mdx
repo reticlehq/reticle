@@ -7,7 +7,7 @@ icon: desktop
 `reticle computer` is the start of Reticle on a machine. It starts the daemon when it is not running, then opens the control panel. The panel shows what an agent does in a desktop app, a browser or a terminal: each step, the plan, the agent's questions and each verdict, with **Pause** and **Stop**.
 
 ```bash
-npx @reticlehq/server computer [--app <name> | --command <cmd> | --list] [--port N]
+npx @reticlehq/server computer [--app <name> | --command <json> | --list] [--port N]
 ```
 
 ## Arguments and flags
@@ -16,7 +16,7 @@ npx @reticlehq/server computer [--app <name> | --command <cmd> | --list] [--port
 | --- | --- |
 | none | Open the control panel. It joins no application. It shows the run of every agent on this daemon |
 | `--app <name>` | Join a desktop application as a session, with the panel |
-| `--command <cmd>` | Join a command-line program as a terminal session |
+| `--command <json>` | Join a command-line program as a terminal session. Give the command as a JSON list of words: `--command '["npm","test"]'` |
 | `--list` | List the applications that can be joined, as JSON, and exit |
 | `--port N` | The daemon port. Default `4400`, or `RETICLE_PORT` |
 

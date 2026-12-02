@@ -2,7 +2,7 @@
  * `reticle computer`: the start of Reticle on a machine. It makes sure the daemon runs, then opens
  * `reticle-computer` on it. With no words after it, that is the control panel, which shows what an
  * agent does in every realm. Words after it go to `reticle-computer` as they are: `--app Mail`
- * joins an application, `--command "npm test"` joins a terminal, `--list` lists applications.
+ * joins an application, `--command '["npm","test"]'` joins a terminal, `--list` lists applications.
  */
 import { spawn as nodeSpawn } from 'node:child_process';
 
