@@ -40,6 +40,8 @@ const PR_JOBS_OUTSIDE_THE_AGGREGATE: Record<string, string> = {
   'dependabot-auto-merge.yml':
     'not a gate: enables auto-merge on Dependabot patch/minor PRs, which the queue still gates',
   'welcome.yml': 'not a gate: greets a first issue or PR',
+  'panel.yml':
+    'builds and smoke-checks the Windows/Linux control panel when its files change; blocks only if branch protection requires it',
 };
 
 /**
