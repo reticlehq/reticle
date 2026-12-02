@@ -111,7 +111,25 @@ function flowFiles() {
  * saved a flow that clicks `testid`. Its own session, because a blocked write keeps its whole
  * journey out of the save, and the control must not be dropped with it.
  */
+// The blocked-write case is judged only on a drive whose click verdict is `yes`: before the fix
+// (#2437) such a drive was auto-saved, and that is what the case must catch. A drive whose verdict
+// came back `unknown` is never saved, fixed or not, so judging it would let the case pass on the
+// release with the defect. In CI the bench app's own churn sometimes closed the window early
+// ("unknown"), so the drive is retried until its precondition holds. The attempts are recorded.
+const PRECONDITION_TRIES = 3;
+
 async function driveWriteAndEnd(testid, text) {
+  let last;
+  for (let attempt = 1; attempt <= PRECONDITION_TRIES; attempt += 1) {
+    last = { ...(await driveWriteAndEndOnce(testid, text)), attempts: attempt };
+    if ('yes' === last.click.verified) {
+      break;
+    }
+  }
+  return last;
+}
+
+async function driveWriteAndEndOnce(testid, text) {
   const before = new Set(flowFiles());
   const b = new ReticleAdapter(URL);
   await b.start();
