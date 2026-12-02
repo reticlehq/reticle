@@ -59,6 +59,7 @@
   "bugs": "https://github.com/reticlehq/reticle/issues",
   "files": [
     "dist",
+    "!dist/native-hud.js",
     "README.md",
     "NOTICE"
   ],
