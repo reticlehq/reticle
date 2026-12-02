@@ -28,7 +28,12 @@ import {
 } from '@reticlehq/core/page';
 import { getAccessibleName, getRole } from '@/dom/a11y.js';
 import { type ActionTarget, isElement, isHtmlElement } from '@/dom/realm.js';
-import { isHiddenByAriaOnly, isHiddenSubtree, isPainted } from '@/dom/visibility.js';
+import {
+  hiddenOnlyByFade,
+  isHiddenByAriaOnly,
+  isHiddenSubtree,
+  isPainted,
+} from '@/dom/visibility.js';
 
 /**
  * Input types whose `value` IS the visible label rather than data the user put there.
@@ -93,15 +98,26 @@ export const DangerSource = {
 } as const;
 export type DangerSource = (typeof DangerSource)[keyof typeof DangerSource];
 
-/** The text nodes under `el` that are painted on the screen, in document order. */
-function paintedText(el: Element, memo: Map<Element, boolean>): readonly string[] {
-  const painted = isPainted(el, memo);
+/**
+ * The text nodes under `el` that are painted on the screen, in document order. Text that a running
+ * fade holds at opacity 0 counts too: a "Delete" label that fades in as the click lands is on the
+ * screen a moment later, and an `aria-label` can keep it out of the accessible name.
+ */
+function paintedText(
+  el: Element,
+  control: Element,
+  memo: Map<Element, boolean>,
+): readonly string[] {
+  const painted = isPainted(el, memo) || hiddenOnlyByFade(el, control);
   const parts: string[] = [];
   for (const node of el.childNodes) {
     if (Node.TEXT_NODE === node.nodeType && painted) {
       parts.push(node.textContent ?? '');
-    } else if (isElement(node) && (!isHiddenSubtree(node, memo) || isHiddenByAriaOnly(node))) {
-      parts.push(...paintedText(node, memo));
+    } else if (
+      isElement(node) &&
+      (!isHiddenSubtree(node, memo) || isHiddenByAriaOnly(node) || hiddenOnlyByFade(node, control))
+    ) {
+      parts.push(...paintedText(node, control, memo));
     }
   }
   return parts;
@@ -121,7 +137,7 @@ function shownText(el: ActionTarget): string {
   if (!isPainted(el, memo)) {
     return el.textContent ?? '';
   }
-  const parts = paintedText(el, memo);
+  const parts = paintedText(el, el, memo);
   return `${parts.join(' ')} ${parts.join('')}`;
 }
 

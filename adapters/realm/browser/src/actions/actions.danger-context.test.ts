@@ -472,3 +472,71 @@ describe('a button is classified by the text a person can see', () => {
     await expect(executeAction(refTo('#b'), 'click')).rejects.toThrow(/confirmDangerous/);
   });
 });
+
+/**
+ * A "Delete" label that fades in as the click lands sits at opacity 0 for that moment. Read as not
+ * painted, it passed the guard on a button whose `aria-label` keeps it out of the accessible name.
+ * Text that a running fade holds at opacity 0 is the control's own text; at rest it is still hidden.
+ */
+describe('text that is fading in still counts as the control text', () => {
+  interface StubAnimation {
+    readonly playState: string;
+    readonly pending: boolean;
+    readonly effect: { readonly getKeyframes: () => Record<string, string>[] };
+  }
+  const animation = (property: string, playState = 'running'): StubAnimation => ({
+    playState,
+    pending: false,
+    effect: { getKeyframes: () => [{ [property]: '0' }, { [property]: '1' }] },
+  });
+  const animate = (selector: string, animations: readonly StubAnimation[]): void => {
+    const el = document.querySelector(selector);
+    if (null === el) {
+      throw new Error(`no element for ${selector}`);
+    }
+    (el as unknown as { getAnimations: () => readonly StubAnimation[] }).getAnimations = () =>
+      animations;
+  };
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it.each([
+    ['at opacity 0', '<span id="f" style="opacity:0">Delete</span>', '#f'],
+    ['at a faint opacity', '<span id="f" style="opacity:0.01">Delete</span>', '#f'],
+    ['inside a fading wrapper', '<span id="f" style="opacity:0"><b>Delete</b> chat</span>', '#f'],
+  ])('blocks a button whose "Delete" is fading in %s', async (_how, label, fading) => {
+    document.body.innerHTML = `<button id="b" aria-label="Ask the agent">${label}</button>`;
+    animate(fading, [animation('opacity')]);
+    await expect(executeAction(refTo('#b'), 'click')).rejects.toThrow(/confirmDangerous/);
+  });
+
+  it.each([
+    ['no animation', '<span id="f" style="opacity:0">Delete</span>', []],
+    [
+      'an animation that does not change opacity',
+      '<span id="f" style="opacity:0">Delete</span>',
+      [animation('transform')],
+    ],
+    [
+      'a fade that has finished',
+      '<span id="f" style="opacity:0">Delete</span>',
+      [animation('opacity', 'finished')],
+    ],
+    [
+      'a fade inside display:none',
+      '<span style="display:none"><span id="f" style="opacity:0">Delete</span></span>',
+      [animation('opacity')],
+    ],
+    [
+      'a fade around text that is itself at opacity 0',
+      '<span id="f" style="opacity:0"><b style="opacity:0">Delete</b></span>',
+      [animation('opacity')],
+    ],
+  ])('does not block a button for "Delete" at opacity 0 with %s', async (_how, label, anims) => {
+    document.body.innerHTML = `<button id="b" aria-label="Ask the agent">Ask ${label}</button>`;
+    animate('#f', anims);
+    await expect(executeAction(refTo('#b'), 'click')).resolves.toBeDefined();
+  });
+});
