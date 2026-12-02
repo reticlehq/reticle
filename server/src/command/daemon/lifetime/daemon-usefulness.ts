@@ -120,9 +120,12 @@ export function buildIdlePredicate(
   sessions: IdleSessions,
   pool: IdlePool,
   now: () => number = () => Date.now(),
+  /** A control panel reads the run: the person is watching, so the daemon stays (hook-stream.ts). */
+  panelOpen: () => boolean = () => false,
 ): () => boolean {
   // An agent that attached recently counts as attached: see DAEMON_AGENT_RECENT_MS.
   return () =>
+    !panelOpen() &&
     !setupHolding(now()) &&
     (!(agentConnected() || agentRecent(now())) ||
       isUselessDaemon({

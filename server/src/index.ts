@@ -773,7 +773,14 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     ...(security.token !== undefined ? { token: security.token } : {}),
     // Nobody is using this daemon — self-shuts-down once it holds for the grace window. See
     // daemon-usefulness.ts for the two ways that can be true.
-    isIdle: buildIdlePredicate(() => agentConnected, bridge.sessions, pool),
+    // The control panel on the computer keeps the daemon: it is what the person is looking at.
+    isIdle: buildIdlePredicate(
+      () => agentConnected,
+      bridge.sessions,
+      pool,
+      () => Date.now(),
+      panelConnected,
+    ),
     // Exposed so the shutdown watcher can give an ATTACHED daemon a longer grace. The predicate above
     // says WHETHER it is idle; this says how long that quiet should be tolerated — see idle-grace.
     agentAttached: () => agentConnected,
