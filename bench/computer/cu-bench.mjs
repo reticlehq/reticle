@@ -924,9 +924,21 @@ const finderWindowIds = () =>
  * window that an agent opened during the run (a new window shows Recents) is closed after it: it
  * is not the person's, and it kept the next run from starting.
  */
+/**
+ * The TextEdit documents open now, by name and file. Empty when TextEdit is not running: asking it
+ * would start it.
+ */
+const textEditDocuments = () =>
+  jxa(
+    'Application("TextEdit").running() ? Application("TextEdit").documents().map((d) => d.name() + "|" + d.path()).join("\\n") : ""',
+  )
+    .split('\n')
+    .filter((d) => d !== '');
+
 async function runOne(arm, task) {
   taskPids = new Map();
   const before = new Set(finderWindowIds());
+  const documentsBefore = new Set(textEditDocuments());
   const cua = MCP_ARMS[arm] === undefined ? undefined : mcpArm(MCP_ARMS[arm]);
   try {
     return await (OPENAI ? runOpenAI(arm, task, cua) : runArm(arm, task, cua));
@@ -936,6 +948,14 @@ async function runOne(arm, task) {
     if (opened.length > 0) {
       jxa(
         `for (const w of Application("Finder").finderWindows()) { if (${JSON.stringify(opened)}.includes(String(w.id()))) w.close(); }`,
+      );
+    }
+    // A document an agent made during the run (a copy, a new one) is closed without saving. One
+    // left open kept every later run from starting, as a document of the person would.
+    const made = textEditDocuments().filter((d) => !documentsBefore.has(d));
+    if (made.length > 0) {
+      jxa(
+        `for (const d of Application("TextEdit").documents()) { if (${JSON.stringify(made)}.includes(d.name() + "|" + d.path())) d.close({ saving: "no" }); }`,
       );
     }
   }
