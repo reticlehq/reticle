@@ -20,7 +20,7 @@ import {
   bundledPlaywrightVersion,
 } from '@/command/cli/doctor/browser/chromium-hint.js';
 import type { Launcher, PooledBrowser, PooledContext, PooledPage } from './browser-pool.js';
-import type { ScreenshotOptions } from './pool-contract.js';
+import type { PooledScreencast, ScreenshotOptions } from './pool-contract.js';
 import { installNetworkMocks } from '@/portal/input/network-mock.js';
 import {
   performGesture,
@@ -241,6 +241,7 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
               take: () =>
                 covering.has(page) ? takeJsCoverage(page, covering) : Promise.resolve(undefined),
             },
+            screencast: screencastOf(page),
             bringToFront: () => page.bringToFront(),
             onCrash: (handler) => page.on('crash', handler),
             onConsole: (handler) => page.on('console', (msg) => handler(msg.text())),
@@ -415,4 +416,50 @@ export function resolveMaxContexts(envValue: string | undefined, cpuCount: numbe
   }
   const byCpu = Math.max(MAX_CONTEXTS_FLOOR, cpuCount - 1);
   return Math.min(MAX_CONTEXTS_CEILING, byCpu);
+}
+
+/** How the screencast encodes a frame. JPEG at this quality keeps text readable at a fraction of PNG. */
+const SCREENCAST = { format: 'jpeg', quality: 70, maxWidth: 1600, maxHeight: 1600 } as const;
+
+/**
+ * The page's screencast through its own CDP session. Navigations come from that session too, not
+ * from Playwright's `framenavigated`: events on one CDP session arrive in order, so the recorder
+ * hears of a new document before any frame of it. Across two sessions that order is not promised.
+ */
+function screencastOf(page: Page): PooledScreencast {
+  let cdp: Awaited<ReturnType<ReturnType<Page['context']>['newCDPSession']>> | undefined;
+  return {
+    start: async (on) => {
+      try {
+        const session = await page.context().newCDPSession(page);
+        cdp = session;
+        session.on('Page.frameNavigated', (event) => {
+          if (event.frame.parentId === undefined) {
+            on.navigated();
+          }
+        });
+        session.on('Page.screencastFrame', (event) => {
+          on.frame(Buffer.from(event.data, 'base64'), (event.metadata.timestamp ?? 0) * 1000);
+          session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {
+            // The page closed between the frame and its ack: nothing more will come.
+          });
+        });
+        await session.send('Page.enable');
+        await session.send('Page.startScreencast', SCREENCAST);
+        return true;
+      } catch {
+        return false; // not Chromium, or the page closed: the lease cannot record
+      }
+    },
+    stop: async () => {
+      const session = cdp;
+      cdp = undefined;
+      try {
+        await session?.send('Page.stopScreencast');
+        await session?.detach();
+      } catch {
+        // The page closed first: the cast ended with it.
+      }
+    },
+  };
 }
