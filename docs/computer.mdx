@@ -132,6 +132,7 @@ Each action reports what it changed on the screen. An action that changed nothin
 - **The screen must not be locked.** A locked macOS screen gives no window of any application. The realm says that the screen is locked.
 - **Only the Space in front.** An application on another Space reads as an application with no window. Bring it to the front.
 - **The menu bar needs the application in front.** Use `focus` first.
+- **The control panel on Linux needs WebKitGTK 4.1.** Install `libwebkit2gtk-4.1-0` (Debian, Ubuntu) or `webkit2gtk4.1` (Fedora). Without it the panel does not start, says so, and each page keeps its own HUD.
 - **Linux on Wayland.** A Wayland session takes no input from a program. The realm still reads and acts through the accessibility interface (press, fill), and refuses a step that needs the real pointer, with the reason.
 - **An application with no elements** (a canvas, a game) is read as a picture. On macOS the picture comes with the words in it and their boxes, read on the machine.
 - **The tree is the application's own word.** Watch a folder and name the file when the action writes one.

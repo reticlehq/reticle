@@ -25,6 +25,7 @@ export {
   helperLaunch,
   makeRunnable,
   mustBuild,
+  panelMissingMessage,
   panelProgram,
   WINDOWS_HELPER_SCRIPT,
 } from './win/helper-launch.js';

@@ -43,6 +43,7 @@ import {
   macHud,
   followHookStream,
   sendPanelControl,
+  panelMissingMessage,
   pickApp,
   servingHelper,
   withOwnerLimits,
@@ -161,6 +162,12 @@ if (PANEL) {
   }
   const bridge = panelPlan(process.argv.slice(2), process.env, homedir(), read);
   const panel = macHud(program, () => process.exit(0));
+  // The pages give their HUD to a panel that reads the stream. A program that cannot start must
+  // not read it: then there would be no panel and no page HUD.
+  if (!(await panel.started)) {
+    say(panelMissingMessage(process.platform));
+    process.exit(2);
+  }
   const stop = followHookStream(bridge.url, bridge.token, (payload) => panel.event?.(payload));
   // No session is here: every control goes to the daemon, which gives it to the session it is for.
   panel.onControl?.((control, target) => {
@@ -342,7 +349,7 @@ try {
 }
 // One panel for every realm: the daemon's hook stream brings the steps an agent takes in a browser
 // or a terminal to this screen's panel too. An older daemon has no stream: the panel shows this realm.
-if (hud?.event !== undefined) {
+if (hud?.event !== undefined && (await hud.started)) {
   followHookStream(plan.url, plan.token, (payload) => hud.event(payload));
   // A control for another session's run (a note, a pause, an answer) goes to the daemon.
   hud.onControl?.((control, target) => {

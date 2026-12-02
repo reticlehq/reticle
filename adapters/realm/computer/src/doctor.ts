@@ -43,7 +43,7 @@ export function doctorReport(facts: DoctorFacts): DoctorReport {
 
   if ('darwin' !== facts.platform) {
     return stop(
-      `These checks are for macOS. On ${facts.platform} the realm reads applications through the system's own accessibility (UI Automation on Windows, AT-SPI on Linux): run reticle-computer --list to see the applications it can join.`,
+      `These checks are for macOS. On ${facts.platform} the realm reads applications through the system's own accessibility (UI Automation on Windows, AT-SPI on Linux): run reticle-computer --list to see the applications it can join.${'linux' === facts.platform ? ' The control panel needs WebKitGTK 4.1 (libwebkit2gtk-4.1-0 on Debian and Ubuntu).' : ''}`,
     );
   }
   lines.push(`${OK}macOS`);

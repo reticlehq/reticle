@@ -199,3 +199,19 @@ describe('what the person presses in the HUD', () => {
     HUD_PROGRAM_TIMEOUT_MS,
   );
 });
+
+// Found in review: on Linux without WebKitGTK the panel program cannot start, and the pages still
+// gave their HUD to a panel that was not there. The caller now waits for `started`.
+describe('a panel program that cannot start', () => {
+  it('is not started; a program that runs is', async () => {
+    const missing = macHud(join(tmpdir(), 'no-such-panel-program'));
+    const ends = macHud('/usr/bin/false');
+    const runs = macHud('/bin/cat');
+    expect(await missing.started).toBe(false);
+    expect(await ends.started).toBe(false);
+    expect(await runs.started).toBe(true);
+    missing.close();
+    ends.close();
+    runs.close();
+  });
+});

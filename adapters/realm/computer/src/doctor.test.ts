@@ -46,6 +46,8 @@ describe('doctorReport', () => {
     // runs on Windows and Linux, which it does. Say what is true, and where to look instead.
     expect(report.lines[0]).not.toContain('macOS only');
     expect(report.lines[0]).toContain('--list');
+    expect(report.lines[0]).toContain('WebKitGTK');
+    expect(doctorReport({ ...ready, platform: 'win32' }).lines[0]).not.toContain('WebKitGTK');
     const closed = doctorReport({ ...ready, appOpen: false, windows: undefined });
     expect(closed.lines.join('\n')).toContain('Open Notes');
   });

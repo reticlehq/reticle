@@ -4,7 +4,13 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { helperLaunch, makeRunnable, mustBuild, panelProgram } from './helper-launch.js';
+import {
+  helperLaunch,
+  makeRunnable,
+  mustBuild,
+  panelMissingMessage,
+  panelProgram,
+} from './helper-launch.js';
 
 // The realm ran only on macOS: every path to the helper was the Swift program.
 describe('the helper for each operating system', () => {
@@ -113,5 +119,14 @@ describe('the control panel program on Windows and Linux', () => {
   it('has none when no program is there, or on macOS, which runs reticle-hud', () => {
     expect(panelProgram('linux', 'arm64', '/n', () => false)).toBeUndefined();
     expect(panelProgram('darwin', 'arm64', '/n', () => true)).toBeUndefined();
+  });
+});
+
+describe('a control panel that did not start', () => {
+  it('says so, and on Linux names the library to install', () => {
+    expect(panelMissingMessage('linux')).toMatch(/WebKitGTK.*libwebkit2gtk-4\.1-0/);
+    expect(panelMissingMessage('win32')).toBe(
+      'The control panel did not start. The page shows the run.',
+    );
   });
 });

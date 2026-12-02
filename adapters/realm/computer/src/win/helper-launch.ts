@@ -105,3 +105,12 @@ export function panelProgram(
   const built = join(nativeDir, 'panel', 'target', 'release', `${PANEL_PROGRAM}${ext}`);
   return [packaged, built].find((file) => exists(file));
 }
+
+/** What to say when the control panel program did not start, with the fix for this system. */
+export function panelMissingMessage(platform: string): string {
+  const why =
+    'linux' === platform
+      ? ' On Linux it needs WebKitGTK 4.1: install libwebkit2gtk-4.1-0 (Debian, Ubuntu) or webkit2gtk4.1 (Fedora).'
+      : '';
+  return `The control panel did not start.${why} The page shows the run.`;
+}
