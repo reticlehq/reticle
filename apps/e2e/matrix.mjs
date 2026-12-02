@@ -12,15 +12,20 @@
 //
 // So a record here is EVIDENCE, not an assertion. Two halves, and the split is the honest part:
 //
-//   MACHINE (client-compat.mjs)  the entry init wrote is where the client documents it, parses under
-//                                that client's own key, and the command inside it starts and
-//                                advertises tools. Reproducible by anyone, no client installed.
+//   MACHINE (client-compat.mjs)  the entry init or setup wrote is where the client documents it,
+//                                parses under that client's own key, and the command inside it
+//                                starts and advertises tools. Reproducible by anyone, no client
+//                                installed.
 //   HUMAN                        the client actually READS it: tools visible in that client's UI,
 //                                and the link survives a daemon restart. Nothing short of running
 //                                the real client shows this, and most of them are GUI apps.
 //
 // A record that carries only the machine half is `runnable-unverified`, and the matrix says so
 // rather than rounding it up to a tick.
+//
+// NOTE: This file must import only Node builtins so CI's `matrix-records` job can run it without
+// `pnpm install` or `pnpm build`. `client-compat.test.mjs` asserts that `SUPPORTED_CLIENT_IDS` stays
+// in sync with `MCP_CLIENTS` + `AGENT_CLIENTS`.
 import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +46,39 @@ export const Verdict = {
   BROKEN: 'broken',
 };
 
+/**
+ * Every MCP client target that Reticle configures across `init` (`MCP_CLIENTS`) and `setup`
+ * (`AGENT_CLIENTS`). Verified against the real lists in `client-compat.test.mjs`.
+ */
+export const SUPPORTED_CLIENT_IDS = [
+  'claude-code',
+  'cursor',
+  'windsurf',
+  'gemini',
+  'vscode',
+  'vscode-user',
+  'opencode',
+  'antigravity',
+  'codex',
+  'zed',
+  'copilot-cli',
+  'warp',
+  'factory-droid',
+  'kiro',
+  'amazon-q',
+  'cline-cli',
+  'amp',
+  'cline',
+  'roo-code',
+  'continue',
+];
+
 const REQUIRED = ['reticle', 'client', 'host', 'checks', 'verdict'];
+
+/** Sort semver strings numerically, newest first (2.11.0 before 2.5.0). */
+export function compareVersionsDesc(a, b) {
+  return String(b).localeCompare(String(a), undefined, { numeric: true });
+}
 
 /**
  * Validate a submitted record.
@@ -54,9 +91,13 @@ const REQUIRED = ['reticle', 'client', 'host', 'checks', 'verdict'];
 export function validateRecord(record) {
   const problems = [];
   for (const key of REQUIRED) {
-    if (record?.[key] === undefined) problems.push(`missing '${key}'`);
+    if (record?.[key] === undefined) {
+      problems.push(`missing '${key}'`);
+    }
   }
-  if (problems.length > 0) return problems;
+  if (problems.length > 0) {
+    return problems;
+  }
 
   if (typeof record.reticle.version !== 'string' || record.reticle.version === '') {
     problems.push('reticle.version must be a non-empty string');
@@ -65,7 +106,9 @@ export function validateRecord(record) {
     problems.push('client.id must be a non-empty string');
   }
   if (!Object.values(Verdict).includes(record.verdict)) {
-    problems.push(`verdict '${String(record.verdict)}' is not one of: ${Object.values(Verdict).join(', ')}`);
+    problems.push(
+      `verdict '${String(record.verdict)}' is not one of: ${Object.values(Verdict).join(', ')}`,
+    );
   }
   if (typeof record.host?.os !== 'string' || record.host.os === '') {
     problems.push('host.os must be a non-empty string — a cell nobody can place is decoration');
@@ -75,25 +118,33 @@ export function validateRecord(record) {
   if (record.verdict === Verdict.WORKS) {
     const tools = record.checks?.toolsVisible;
     if (typeof tools !== 'number' || tools <= 0) {
-      problems.push("verdict 'works' requires checks.toolsVisible > 0 — how many tools the client listed");
+      problems.push(
+        "verdict 'works' requires checks.toolsVisible > 0 — how many tools the client listed",
+      );
     }
   }
   // A failure with no error text cannot be acted on, and is the record most worth getting right.
   if (record.verdict === Verdict.BROKEN) {
     const text = record.checks?.clientError;
     if (typeof text !== 'string' || text.trim() === '') {
-      problems.push("verdict 'broken' requires checks.clientError — the client's own words, verbatim");
+      problems.push(
+        "verdict 'broken' requires checks.clientError — the client's own words, verbatim",
+      );
     }
   }
   return problems;
 }
 
-function loadRecords() {
-  if (!existsSync(MATRIX_DIR)) return [];
+export function loadRecords() {
+  if (!existsSync(MATRIX_DIR)) {
+    return [];
+  }
   const found = [];
   for (const version of readdirSync(MATRIX_DIR)) {
     const dir = join(MATRIX_DIR, version);
-    if (!statSync(dir).isDirectory()) continue;
+    if (!statSync(dir).isDirectory()) {
+      continue;
+    }
     for (const file of readdirSync(dir).filter((f) => f.endsWith('.json'))) {
       try {
         found.push({ version, file, record: JSON.parse(readFileSync(join(dir, file), 'utf8')) });
@@ -112,8 +163,49 @@ const MARK = {
   [Verdict.BROKEN]: '❌',
 };
 
-function render(entries) {
-  const versions = [...new Set(entries.map((e) => e.version))].sort().reverse();
+function isHumanVerdict(verdict) {
+  return verdict === Verdict.WORKS || verdict === Verdict.BROKEN;
+}
+
+function isMachineVerdict(verdict) {
+  return verdict === Verdict.RUNNABLE_UNVERIFIED || verdict === Verdict.MANUAL_SNIPPET;
+}
+
+function formatHumanSummary(entry) {
+  if (entry === undefined) {
+    return 'unverified';
+  }
+  const { version, record } = entry;
+  const mark = MARK[record.verdict] ?? '?';
+  const os = record.host?.os ?? 'unknown os';
+  if (record.verdict === Verdict.WORKS) {
+    const tools = record.checks?.toolsVisible;
+    return `${mark} works (${version}, ${String(tools)} tools, ${os})`;
+  }
+  return `${mark} broken (${version}, ${os})`;
+}
+
+function formatMachineSummary(entry) {
+  if (entry === undefined) {
+    return 'none';
+  }
+  const mark = MARK[entry.record.verdict] ?? '?';
+  return `${mark} ${entry.version}`;
+}
+
+function formatToolsCell(record) {
+  if (record.checks?.toolsVisible !== undefined) {
+    return String(record.checks.toolsVisible);
+  }
+  if (record.checks?.tools !== undefined) {
+    return `${String(record.checks.tools)} (mcp)`;
+  }
+  return 'n/a';
+}
+
+export function render(entries, supportedClientIds = SUPPORTED_CLIENT_IDS) {
+  const validEntries = entries.filter((e) => e.record !== null);
+  const versions = [...new Set(validEntries.map((e) => e.version))].sort(compareVersionsDesc);
   const lines = [
     '# Client matrix',
     '',
@@ -123,8 +215,8 @@ function render(entries) {
     '| | meaning |',
     '| --- | --- |',
     `| ${MARK[Verdict.WORKS]} | a human ran the real client and the tools were usable |`,
-    `| ${MARK[Verdict.RUNNABLE_UNVERIFIED]} | \`init\` wrote a runnable entry where the client documents it, but **nobody has run that client** |`,
-    `| ${MARK[Verdict.MANUAL_SNIPPET]} | \`init\` will not write this format (TOML); the user pastes a block |`,
+    `| ${MARK[Verdict.RUNNABLE_UNVERIFIED]} | \`init\` or \`setup\` wrote a runnable entry where the client documents it, but **nobody has run that client** |`,
+    `| ${MARK[Verdict.MANUAL_SNIPPET]} | \`init\` will not write this format (TOML); the user pastes a block or uses the client CLI |`,
     `| ${MARK[Verdict.BROKEN]} | somebody ran it and it did not work; the most useful row here |`,
     '',
     '**◐ is not a tick.** It means the half a machine can check passed. Only ✅ means somebody saw',
@@ -132,22 +224,57 @@ function render(entries) {
     '',
   ];
 
-  if (entries.length === 0) {
+  if (validEntries.length === 0) {
     lines.push('_No records submitted yet._', '');
     return lines.join('\n');
   }
 
+  const allClientIds = [
+    ...supportedClientIds,
+    ...validEntries
+      .map((e) => e.record.client.id)
+      .filter((id) => !supportedClientIds.includes(id))
+      .sort(),
+  ];
+  const uniqueClients = [...new Set(allClientIds)];
+  const sortedNewestFirst = [...validEntries].sort((a, b) =>
+    compareVersionsDesc(a.version, b.version),
+  );
+
+  lines.push(
+    '## Coverage across supported clients',
+    '',
+    '| client | latest human verdict | latest machine check |',
+    '| --- | --- | --- |',
+  );
+  for (const clientId of uniqueClients) {
+    const forClient = sortedNewestFirst.filter((e) => e.record.client.id === clientId);
+    const latestHuman = forClient.find((e) => isHumanVerdict(e.record.verdict));
+    const latestMachine = forClient.find((e) => isMachineVerdict(e.record.verdict));
+    lines.push(
+      `| ${clientId} | ${formatHumanSummary(latestHuman)} | ${formatMachineSummary(latestMachine)} |`,
+    );
+  }
+  lines.push('');
+
   for (const version of versions) {
-    const forVersion = entries.filter((e) => e.version === version);
-    lines.push(`## ${version}`, '', '| client | verdict | tools | os | submitted by |', '| --- | --- | --- | --- | --- |');
+    const forVersion = validEntries.filter((e) => e.version === version);
+    lines.push(
+      `## ${version}`,
+      '',
+      '| client | verdict | tools | os | submitted by |',
+      '| --- | --- | --- | --- | --- |',
+    );
     for (const { record } of forVersion.sort((a, b) =>
       String(a.record?.client?.id).localeCompare(String(b.record?.client?.id)),
     )) {
-      if (record === null) continue;
       const mark = MARK[record.verdict] ?? '?';
+      const clientLabel = record.client.version
+        ? `${record.client.id} ${record.client.version}`
+        : record.client.id;
       lines.push(
-        `| ${record.client.id}${record.client.version ? ` ${record.client.version}` : ''} ` +
-          `| ${mark} ${record.verdict} | ${record.checks?.toolsVisible ?? 'n/a'} | ${record.host?.os ?? 'n/a'} ` +
+        `| ${clientLabel} ` +
+          `| ${mark} ${record.verdict} | ${formatToolsCell(record)} | ${record.host?.os ?? 'n/a'} ` +
           `| ${record.by ?? 'n/a'} |`,
       );
     }
@@ -204,30 +331,42 @@ function selfCheck() {
   console.log('matrix self-check: ok (the validator refuses unplaceable and unevidenced records)');
 }
 
-if (process.argv.includes('--self-check')) {
-  selfCheck();
-} else if (process.argv.includes('--validate')) {
-  const path = process.argv[process.argv.indexOf('--validate') + 1];
-  if (path === undefined) {
-    console.error('usage: --validate <record.json>');
-    process.exit(1);
+function main() {
+  if (process.argv.includes('--self-check')) {
+    selfCheck();
+    return;
   }
-  let record;
-  try {
-    record = JSON.parse(readFileSync(path, 'utf8'));
-  } catch (err) {
-    console.error(`${path}: not valid JSON — ${String(err).slice(0, 120)}`);
-    process.exit(1);
+  if (process.argv.includes('--validate')) {
+    const path = process.argv[process.argv.indexOf('--validate') + 1];
+    if (path === undefined) {
+      console.error('usage: --validate <record.json>');
+      process.exit(1);
+    }
+    let record;
+    try {
+      record = JSON.parse(readFileSync(path, 'utf8'));
+    } catch (err) {
+      console.error(`${path}: not valid JSON — ${String(err).slice(0, 120)}`);
+      process.exit(1);
+    }
+    const problems = validateRecord(record);
+    if (problems.length > 0) {
+      console.error(
+        `${path} is not a submittable record:\n${problems.map((p) => `  - ${p}`).join('\n')}`,
+      );
+      process.exit(1);
+    }
+    console.log(`${path}: valid (${record.client.id} → ${record.verdict})`);
+    return;
   }
-  const problems = validateRecord(record);
-  if (problems.length > 0) {
-    console.error(`${path} is not a submittable record:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
-    process.exit(1);
-  }
-  console.log(`${path}: valid (${record.client.id} → ${record.verdict})`);
-} else {
   const entries = loadRecords();
   mkdirSync(MATRIX_DIR, { recursive: true });
   writeFileSync(OUT, render(entries));
   console.log(`wrote ${OUT} — ${entries.length} record(s)`);
+}
+
+const isMain =
+  process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  main();
 }
