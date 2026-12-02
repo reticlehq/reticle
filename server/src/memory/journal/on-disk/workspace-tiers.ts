@@ -61,6 +61,8 @@ export const WORKSPACE_TIERS: Readonly<Record<string, WorkspaceTier>> = {
   // A dev server's output, written here only when the state home cannot be written.
   [ReticleDir.LOGS_SUBDIR]: localDir,
   [ReticleDir.VISUAL_SUBDIR]: localDir,
+  // Screenshots of the app, blurred but not proven clean: never in a repository, swept by age.
+  [ReticleDir.RECORDINGS_SUBDIR]: localDir,
   // Write-only: a local copy of what was already sent. The outbox is the record.
   [ReticleDir.FEEDBACK_SUBDIR]: localDir,
   // What the Harness planned on this machine, and how it went. The platform keeps the team's copy.

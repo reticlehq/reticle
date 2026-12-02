@@ -52,6 +52,18 @@ const PROMPT_FILES: readonly string[] = [
 const MERGED_NOTE = '# Added by Reticle: the prompts you typed, kept on this machine.';
 
 /**
+ * Screen recordings of the app (4.0). Blurred, but blur is not proof that nothing private shows,
+ * and an ignore file written by 3.x has no line for them. Added like the prompt files.
+ */
+const RECORDINGS_ENTRY = `${ReticleDir.RECORDINGS_SUBDIR}/`;
+const RECORDINGS_NOTE = '# Added by Reticle: screen recordings of your app, kept on this machine.';
+
+function has(lines: ReadonlySet<string>, entry: string): boolean {
+  const bare = entry.replace(/\/$/, '');
+  return [entry, bare, `/${entry}`, `/${bare}`].some((form) => lines.has(form));
+}
+
+/**
  * The ignore file `.reticle/` should hold, given the one it holds now (`undefined`: none). Returns
  * `undefined` when nothing needs to change. A new file gets every local entry. An existing file
  * keeps every line it has, and gets only the prompt files it lacks, appended at the end.
@@ -59,10 +71,14 @@ const MERGED_NOTE = '# Added by Reticle: the prompts you typed, kept on this mac
 export function workspaceGitignore(existing: string | undefined): string | undefined {
   if (existing === undefined) return `${[...HEADER, '', ...TRANSIENT].join('\n')}\n`;
   const lines = new Set(existing.split(/\r?\n/).map((line) => line.trim()));
-  const missing = PROMPT_FILES.filter((name) => !lines.has(name) && !lines.has(`/${name}`));
-  if (0 === missing.length) return undefined;
+  const missing = PROMPT_FILES.filter((name) => !has(lines, name));
+  const added = [
+    ...(0 === missing.length ? [] : [MERGED_NOTE, ...missing]),
+    ...(has(lines, RECORDINGS_ENTRY) ? [] : [RECORDINGS_NOTE, RECORDINGS_ENTRY]),
+  ];
+  if (0 === added.length) return undefined;
   const base = existing.endsWith('\n') || '' === existing ? existing : `${existing}\n`;
-  return `${base}${[MERGED_NOTE, ...missing].join('\n')}\n`;
+  return `${base}${added.join('\n')}\n`;
 }
 
 /**
