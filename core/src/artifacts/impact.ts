@@ -299,6 +299,11 @@ export const ImpactSnapshotSchema = z.object({
    */
   notices: z.array(z.unknown()).max(8).optional(),
   /**
+   * Spotlight lines the platform pushes: team news and sponsored lines. Loose for the same reason as
+   * `notices`; each line is checked with `SpotlightLineSchema` from `@reticlehq/core/hud`.
+   */
+  spotlight: z.array(z.unknown()).max(6).optional(),
+  /**
    * Reticle Coverage: each level's percentage from the project's coverage ledger (`reached` routes,
    * `proved` controls, `executed` code, ...). Numbers only. Absent until something was measured.
    */

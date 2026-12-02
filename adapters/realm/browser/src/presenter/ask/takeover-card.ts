@@ -209,6 +209,11 @@ export class TakeoverCard {
     this.#show(Tone.YOU, card);
   }
 
+  /** Whether a takeover card is on screen: nothing else speaks over it. */
+  showing(): boolean {
+    return this.#card !== undefined;
+  }
+
   #show(tone: Tone, card: HTMLElement): void {
     this.#hide();
     this.#root?.appendChild(card);

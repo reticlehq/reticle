@@ -180,6 +180,7 @@ export class Presenter {
   #harnessRunId: string | undefined;
   /** Steps of the Harness run driving now, so the header says the Harness is testing. */
   #harnessSteps: number | undefined;
+  #sdkVersion: string | undefined;
   #plan = new PlanBoard();
   #tip = new PointerTip();
   #ask = new AskCard({
@@ -283,6 +284,7 @@ export class Presenter {
   }
   /** Name the SDK version this page runs, in settings. Called by the SDK, which holds it. */
   showSdkVersion(version: string | undefined): void {
+    this.#sdkVersion = version;
     if (this.#root !== undefined) paintSdkVersion(this.#root, version);
   }
   /** Apply a bridge→browser push. Owns the wire parsing; setState-only, so an echo never re-emits. */
@@ -302,12 +304,8 @@ export class Presenter {
       const snapshot = parseImpactSnapshot(a['snapshot']);
       if (snapshot !== undefined) {
         this.#shell.report.setSnapshot(snapshot);
-        // The toolbar capsule too, from the same push. Signing in happens in a terminal while this
-        // page stays open, so the chrome has to learn about it from the next snapshot rather than
-        // from the mount it missed.
-        // The menu's detail rows come from the SAME snapshot as the avatar, so the two can never
-        // describe different moments. Project counts, not machine-wide: the question the menu answers
-        // is "what has happened HERE".
+        // The capsule and menu learn sign-in from the next snapshot (it happens in a terminal), and
+        // from the SAME snapshot as the avatar, so they never disagree. Project counts, not machine.
         this.#shell.paintNotices(snapshot.notices);
         // Same snapshot, same moment: the switch cannot disagree with the card above it.
         this.#shell.paintHarness(snapshot.harnessConfig);
@@ -315,6 +313,7 @@ export class Presenter {
         this.#paintHarnessRun(snapshot.harnessDrive);
         this.#shell.paintAgent(snapshot.agent);
         this.#tip.agents(snapshot.agent?.agents.length);
+        this.#tip.spotlightFrom(snapshot.project, snapshot.spotlight, this.#sdkVersion);
         this.#shell.paintImpact(snapshot.project.counts.verdicts);
         const owner = true === snapshot.account?.signedIn ? snapshot.account.email : undefined;
         if (claimLog(owner)) this.#clearRunLog();
@@ -381,6 +380,7 @@ export class Presenter {
     this.#plan.mount(root);
     this.#ask.mount(root, this.#cursor);
     this.#tip.mount(this.#cursor);
+    this.#tip.spotlight(() => this.#ask.showing() !== undefined || this.#takeover.showing());
     this.#takeover.mount(root);
     if (this.#onHudUse !== undefined) {
       this.#hudTelemetryTeardown = installHudTelemetry(document, root, this.#onHudUse);
