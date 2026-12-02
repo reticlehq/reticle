@@ -8,6 +8,7 @@ import {
   type RecordingManifest,
   type RedactCounts,
 } from '@reticlehq/core/artifacts';
+import { ReticleDir } from '@reticlehq/core';
 
 /**
  * A recording of a leased tab: its screencast frames on disk, and a manifest that says what was
@@ -262,7 +263,7 @@ export async function recordLease(
   const name = `${source.sessionId.replace(/[^a-zA-Z0-9_-]/g, '-')}-${String(source.now())}`;
   const started = await LeaseRecording.start({
     cast: source.cast,
-    dir: join(source.root, 'recordings', name),
+    dir: join(source.root, ReticleDir.RECORDINGS_SUBDIR, name),
     redact: async () => redactCountsOf(await source.redact().catch(() => undefined)),
     now: source.now,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -273,7 +274,7 @@ export async function recordLease(
     return { recordingRefused: started };
   }
   RUNNING.set(source.sessionId, started);
-  return { recording: { dir: join(source.root, 'recordings', name) } };
+  return { recording: { dir: join(source.root, ReticleDir.RECORDINGS_SUBDIR, name) } };
 }
 
 /** Stop a lease's recording, if one runs, with its session's steps as chapters. */
