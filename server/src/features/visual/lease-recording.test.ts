@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LeaseRecording,
   RECORDING_LIMITS,
+  chaptersOf,
   type RecordingCast,
   type RecordingDeps,
 } from './lease-recording.js';
@@ -157,5 +158,56 @@ describe('LeaseRecording: a recording only keeps frames the page confirmed blurr
     const m = manifestOf(h.written);
     expect(m.frames.map((f) => f.at)).toEqual([0, 50, 1000, 1140]);
     expect(m.dropped.throttled).toBe(6);
+  });
+
+  it('writes the steps of the agent as chapters, inside the recording, with no values', async () => {
+    const h = harness();
+    const rec = await LeaseRecording.start(h.deps);
+    if ('string' === typeof rec) {
+      throw new Error(rec);
+    }
+    await rec.stop([
+      { at: 900, tool: 'reticle_act', action: 'click' },
+      { at: 1000, tool: 'reticle_act', action: 'fill' },
+      { at: 1000, tool: 'reticle_navigate' },
+    ]);
+    const m = JSON.parse(String(h.written.get('/p/.reticle/recordings/r1/manifest.json'))) as {
+      chapters: unknown[];
+    };
+    expect(m.chapters).toEqual([
+      { at: 1000, tool: 'reticle_act', action: 'fill' },
+      { at: 1000, tool: 'reticle_navigate' },
+    ]);
+  });
+});
+
+describe('chaptersOf: the steps in the journal, as times a viewer can jump to', () => {
+  it('turns each action into a chapter at its start, and keeps only an action name', async () => {
+    const session = {
+      elapsed: () => 5000,
+      readJournalActions: () =>
+        Promise.resolve([
+          {
+            tool: 'reticle_act',
+            args: { action: 'fill', value: 'hunter2' },
+            tRange: { from: 1200, to: 1300 },
+          },
+          {
+            tool: 'reticle_act',
+            args: { action: 'Click me now, with spaces' },
+            tRange: { from: 2000, to: 2100 },
+          },
+        ]),
+    };
+    const chapters = await chaptersOf(session, () => 105_000);
+    expect(chapters).toEqual([
+      { at: 101_200, tool: 'reticle_act', action: 'fill' },
+      { at: 102_000, tool: 'reticle_act' },
+    ]);
+    expect(JSON.stringify(chapters)).not.toContain('hunter2');
+  });
+
+  it('no session, no chapters', async () => {
+    expect(await chaptersOf(undefined, () => 0)).toEqual([]);
   });
 });

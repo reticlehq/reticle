@@ -103,6 +103,9 @@ try {
   check('every frame it counted is on disk', frames.length === rec?.frames, `${String(frames.length)} files`);
   const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'));
   check('the manifest lists the frames in order, with times', manifest.frames.length === frames.length && manifest.frames.every((f, i) => 0 === i || f.at >= manifest.frames[i - 1].at));
+  const steps = manifest.chapters ?? [];
+  check('the manifest marks the agent steps as chapters, inside the recording', 4 <= steps.length && steps.every((c) => c.at >= manifest.startedAt && c.at <= manifest.endedAt && 'string' === typeof c.tool), JSON.stringify(steps.map((c) => `${c.tool}${c.action ? ':' + c.action : ''}`)));
+  check('and no chapter holds a value typed into the page', !JSON.stringify(steps).includes('hunter2'));
   const first = await readFile(join(dir, frames[0] ?? 'missing'));
   check('a frame is a JPEG', 0xff === first[0] && 0xd8 === first[1]);
   const lastAt = manifest.frames.at(-1)?.at ?? 0;
