@@ -234,22 +234,39 @@ func mainWindow(_ pid: pid_t) -> (id: Int, rect: CGRect)? {
 let pictureWidth = 240
 /// Waits for async work on a thread that has nothing else to do. The helper answers one command
 /// at a time, so a blocked thread costs nothing.
-func waitFor<T>(_ work: @escaping () async -> T?) -> T? {
+/// The answer of `work`, or nil when it has none within `seconds`. A picture left unanswered made
+/// the helper wait for ever on its main thread, every later command
+/// queued behind it, and every click at a point of a picture timed out. With no answer in time the
+/// caller takes the picture another way.
+final class Answered<T>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored: T?
+  var value: T? {
+    get { lock.lock(); defer { lock.unlock() }; return stored }
+    set { lock.lock(); stored = newValue; lock.unlock() }
+  }
+}
+func waitFor<T>(seconds: Double = 2, _ work: @escaping () async -> T?) -> T? {
   let done = DispatchSemaphore(value: 0)
-  var out: T?
-  Task {
-    out = await work()
+  let out = Answered<T>()
+  // Detached: a task made here belongs to the main actor, whose thread waits below, so the work
+  // never ran and the picture never came.
+  Task.detached {
+    out.value = await work()
     done.signal()
   }
-  done.wait()
-  return out
+  guard done.wait(timeout: .now() + seconds) == .success else { return nil }
+  return out.value
 }
 /// The filter of the last window drawn, kept: to find a window again costs more than the picture.
 var pictureFilter: (id: Int, filter: Any)?
 /// A small picture of a window, drawn by the window server in this process: about 35 ms, where a
 /// run of `screencapture` and a PNG to decode took 90 ms or more.
+/// ScreenCaptureKit gave no picture in time once: this process takes its pictures with
+/// `screencapture` from then on, and does not wait two seconds for each one again.
+var screenCaptureKitSilent = false
 func windowImage(_ id: Int) -> CGImage? {
-  if #available(macOS 14.0, *) {
+  if #available(macOS 14.0, *), !screenCaptureKitSilent {
     var filter = pictureFilter?.id == id ? pictureFilter?.filter as? SCContentFilter : nil
     if filter == nil {
       filter = waitFor {
@@ -258,7 +275,7 @@ func windowImage(_ id: Int) -> CGImage? {
         return content?.windows.first { $0.windowID == CGWindowID(id) }
           .map { SCContentFilter(desktopIndependentWindow: $0) }
       }
-      if let filter { pictureFilter = (id, filter) }
+      if let filter { pictureFilter = (id, filter) } else { screenCaptureKitSilent = true }
     }
     if let filter {
       let config = SCStreamConfiguration()
@@ -271,6 +288,7 @@ func windowImage(_ id: Int) -> CGImage? {
       }) {
         return image
       }
+      screenCaptureKitSilent = true
     }
   }
   let path = NSTemporaryDirectory() + "reticle-pixels-\(getpid())-\(id).png"
@@ -279,7 +297,13 @@ func windowImage(_ id: Int) -> CGImage? {
   shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
   shot.arguments = ["-x", "-o", "-l", String(id), "-t", "png", path]
   try? shot.run()
-  shot.waitUntilExit()
+  // The same bound: a picture that does not come is no picture, not a helper that stops answering.
+  let limit = Date().addingTimeInterval(3)
+  while shot.isRunning && Date() < limit { Thread.sleep(forTimeInterval: 0.02) }
+  if shot.isRunning {
+    shot.terminate()
+    return nil
+  }
   guard shot.terminationStatus == 0 else { return nil }
   return NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
 }
