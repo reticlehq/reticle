@@ -144,3 +144,23 @@ export async function arrangeWindow(
     name: target.node.name,
   };
 }
+
+/**
+ * What a look says about windows it could not read. Not `next`: the server says a `next` line once
+ * in a session, and this is a state. Not readable only when no window was read: a look that read
+ * the window in front says only what it left out.
+ */
+export function elsewhere(windows: number, away: number): { readable?: false; why?: string } {
+  if (0 === away) {
+    return {};
+  }
+  if (0 === windows) {
+    return {
+      readable: false,
+      why: `${String(away)} window(s) of this application are on another Space or made small. They cannot be read from here. Ask the person to bring the application to this Space.`,
+    };
+  }
+  return {
+    why: `${String(away)} more window(s) of this application are on another Space or made small, and are not in this tree.`,
+  };
+}
