@@ -37,12 +37,15 @@ export const SPOTLIGHT_LIMITS = {
   NEAR_LIMIT_LEFT: 2,
 } as const;
 
-/** The order own lines are preferred in: a real limit first, a tip last. */
+/**
+ * The order own lines are preferred in: a real limit first, then what this run saved (it is about
+ * this run, and said once), then the month, the team, what is new, and a tip last.
+ */
 const OWN_ORDER: readonly SpotlightKind[] = [
   SpotlightKind.LIMIT,
+  SpotlightKind.MEMORY,
   SpotlightKind.IMPACT,
   SpotlightKind.TEAM,
-  SpotlightKind.MEMORY,
   SpotlightKind.NEW,
   SpotlightKind.TIP,
 ];
@@ -124,6 +127,8 @@ export interface SpotlightSources {
   pushed?: readonly PushedSpotlight[];
   /** This SDK's release: what is new is said once per release. */
   version?: string;
+  /** A flow saved during this run (it appeared after the page's first flow list). */
+  saved?: string;
 }
 
 /** What is new in this release, said once. Change it with each release that has news. */
@@ -139,15 +144,35 @@ const TIPS: readonly { id: string; text: string }[] = [
 const PUSHED_KINDS: ReadonlySet<string> = new Set([SpotlightKind.TEAM, SpotlightKind.SPONSORED]);
 
 const WORDS = {
+  // Failed checks, not bugs: an agent that checks unfinished work, a flaky check and a wrong check
+  // all fail too, and nothing on the page can tell those from a real break. So the line says what
+  // was counted, and that the agent saw each one.
   impact: (n: number) =>
-    `Reticle caught ${String(n)} break${1 === n ? '' : 's'} for you this month`,
+    `${String(n)} failed check${1 === n ? '' : 's'} this month, each one seen by your agent`,
   limit: (left: number, limit: number) =>
     `${String(left)} of ${String(limit)} Harness runs left this month`,
   LIMIT_SUB: 'Upgrade keeps it going',
+  saved: (flow: string) => `Saved as flow ${flow}`,
+  SAVED_SUB: 'Your agent replays it after a change',
 } as const;
 
 /** The lines this page can say now, from what it already knows. Order does not matter. */
 export function spotlightCandidates(from: SpotlightSources): SpotlightCandidate[] {
+  const memory: SpotlightCandidate[] =
+    from.saved === undefined
+      ? []
+      : [
+          {
+            kind: SpotlightKind.MEMORY,
+            id: `memory-${from.saved.slice(0, 64)}`,
+            text: WORDS.saved(from.saved),
+            sub: WORDS.SAVED_SUB,
+          },
+        ];
+  return [...memory, ...ownAndPushed(from)];
+}
+
+function ownAndPushed(from: SpotlightSources): SpotlightCandidate[] {
   const lines: SpotlightCandidate[] = [];
   const today = new Date(from.now);
   const month = `${String(today.getFullYear())}-${String(today.getMonth() + 1).padStart(2, '0')}`;
@@ -230,6 +255,8 @@ export class SpotlightSlot {
   readonly #now: () => number;
   #sources: Omit<SpotlightSources, 'now'> = { days: [] };
   #shownThisRun = false;
+  #knownFlows: Set<string> | undefined;
+  #saved: string | undefined;
 
   constructor(options: { store?: SpotlightStore; now: () => number }) {
     this.#store = options.store ?? browserStore;
@@ -238,6 +265,21 @@ export class SpotlightSlot {
 
   setSources(sources: Omit<SpotlightSources, 'now'>): void {
     this.#sources = sources;
+  }
+
+  /**
+   * The project's flow names now (the HUD's flow list). The first list a page gets is what was
+   * already saved; a name that appears after it was saved during this run, so Spotlight can say so.
+   */
+  flowsNow(names: readonly string[]): void {
+    const known = this.#knownFlows;
+    if (known !== undefined) {
+      const fresh = names.find((name) => !known.has(name));
+      if (fresh !== undefined) {
+        this.#saved = fresh;
+      }
+    }
+    this.#knownFlows = new Set(names);
   }
 
   newRun(): void {
@@ -249,9 +291,15 @@ export class SpotlightSlot {
     tone: string | undefined;
     quietMs: number;
     blocked: boolean;
+    /** The person turned sponsored lines on (Settings). Off by default: none is offered. */
+    sponsored?: boolean;
   }): SpotlightCandidate | undefined {
     const memory = this.#read();
-    const line = pickSpotlight(spotlightCandidates({ now: this.#now(), ...this.#sources }), {
+    const saved = this.#saved === undefined ? {} : { saved: this.#saved };
+    const candidates = spotlightCandidates({ now: this.#now(), ...this.#sources, ...saved }).filter(
+      (c) => true === at.sponsored || SpotlightKind.SPONSORED !== c.kind,
+    );
+    const line = pickSpotlight(candidates, {
       ...at,
       shownThisRun: this.#shownThisRun,
       shownToday: memory.count,

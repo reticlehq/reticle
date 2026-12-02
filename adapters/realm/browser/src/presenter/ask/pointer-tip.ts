@@ -147,6 +147,8 @@ export class PointerTip {
   #spotKind: SpotlightKind | undefined;
   #slot: SpotlightSlot;
   #blocked: () => boolean = () => false;
+  /** Whether the person turned sponsored lines on. Off unless the presenter says so. */
+  #sponsored: () => boolean = () => false;
   /** Off until `spotlight()`: a tip with no HUD around it (a test, a replay) says no Spotlight. */
   #spotOn = false;
   readonly #timing: Record<keyof typeof TIP_TIMING, number>;
@@ -190,10 +192,27 @@ export class PointerTip {
    * Let the tip say Spotlight lines. `blocked` says an ask card or the takeover card is on screen:
    * nothing shows over them. A test passes its own slot (its own storage and clock).
    */
-  spotlight(blocked: () => boolean, slot: SpotlightSlot = this.#slot): void {
+  spotlight(
+    blocked: () => boolean,
+    slot: SpotlightSlot = this.#slot,
+    sponsored: () => boolean = () => false,
+  ): void {
     this.#blocked = blocked;
+    this.#sponsored = sponsored;
     this.#slot = slot;
     this.#spotOn = true;
+  }
+
+  /** The HUD's flow list arrived (`flows` push): Spotlight says when one was saved in this run. */
+  flowsFrom(raw: unknown): void {
+    if (!Array.isArray(raw)) {
+      return;
+    }
+    const names = raw.flatMap((flow: unknown) => {
+      const name = (flow as { name?: unknown } | null)?.name;
+      return 'string' === typeof name ? [name] : [];
+    });
+    this.#slot.flowsNow(names);
   }
 
   /** What the lines can say, from the impact snapshot: this project, and the lines pushed. */
@@ -372,13 +391,19 @@ export class PointerTip {
   /** Keep, drop or start the Spotlight line for what the tip now says. */
   #offerSpot(tone: TipTone): void {
     const blocked = this.#blocked();
-    if (this.#spotKind !== undefined && (blocked || !spotlightMayStay(this.#spotKind, tone))) {
+    const sponsored = this.#sponsored();
+    const turnedOff = SpotlightKind.SPONSORED === this.#spotKind && !sponsored;
+    if (
+      this.#spotKind !== undefined &&
+      (blocked || turnedOff || !spotlightMayStay(this.#spotKind, tone))
+    ) {
       this.#hideSpot();
     }
     if (!this.#spotOn || this.#spotKind !== undefined) {
       return;
     }
-    const line = this.#slot.consider({ tone, quietMs: this.#now() - this.#stepAt, blocked });
+    const quietMs = this.#now() - this.#stepAt;
+    const line = this.#slot.consider({ tone, quietMs, blocked, sponsored });
     if (line !== undefined) {
       this.#showSpot(line);
     }

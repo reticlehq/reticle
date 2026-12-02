@@ -121,6 +121,8 @@ export interface PresenterSettings {
   reduceMotion: boolean;
   /** One line from Reticle under the pointer (Spotlight). Off hides Reticle's own and sponsored lines. */
   showSpotlight: boolean;
+  /** Sponsored Spotlight lines a platform pushes. Opt-in: off until the person turns it on. */
+  showSponsored: boolean;
 }
 
 const OUTPUT_DETAIL_OPTIONS: { value: OutputDetail; label: string }[] = [
@@ -147,6 +149,7 @@ const DEFAULT_SETTINGS: PresenterSettings = {
   autoOpenChat: false,
   reduceMotion: false,
   showSpotlight: true,
+  showSponsored: false,
 };
 
 let activeSettings: PresenterSettings = loadPresenterSettings();
@@ -196,6 +199,10 @@ export function loadPresenterSettings(): PresenterSettings {
         'boolean' === typeof o['showSpotlight']
           ? o['showSpotlight']
           : DEFAULT_SETTINGS.showSpotlight,
+      showSponsored:
+        'boolean' === typeof o['showSponsored']
+          ? o['showSponsored']
+          : DEFAULT_SETTINGS.showSponsored,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -240,6 +247,7 @@ const SETTING_TEXT = {
   showTimestamps: ['Show timestamps', 'Shows how long ago each log row happened.'],
   showTally: ['Show pass/fail count', 'A score pill for this session in the toolbar.'],
   showSpotlight: ['Spotlight', 'One line from Reticle under the pointer. Three a day at most.'],
+  showSponsored: ['Sponsored lines', 'Lets Spotlight show a sponsored line. Off by default.'],
   reactComponents: ['React component names', 'Adds component names to copied runs.'],
   blockPageInteractions: [
     'Block page while adding notes',
@@ -409,7 +417,9 @@ export function settingsPanelHtml(): string {
     'On by default. Opens the agent chat by itself when a session starts and when you expand the HUD. Off leaves the toolbar bare until you ask for the chat.';
   const motionHelp = 'Reduce HUD animations for accessibility';
   const spotlightHelp =
-    'On by default. Shows one short line under the agent pointer: Reticle news, a tip, or a sponsored line. Off shows none of them.';
+    'On by default. Shows one short line under the agent pointer: Reticle news or a tip. Off shows none, sponsored lines included.';
+  const sponsoredHelp =
+    'Off by default. When on, Spotlight may show a sponsored line that your Reticle platform sends. It is always labelled Sponsored.';
   const glowHelp =
     'Glow the page edges in the status colour while a session is live. Off keeps the HUD signals and leaves your app alone.';
   return `<div ${SETTINGS_PANEL_ATTR} class="reticle-settings ${HUD_SURFACE_CLASS}" role="region" aria-label="Reticle settings" aria-hidden="true">
@@ -428,6 +438,7 @@ export function settingsPanelHtml(): string {
         ${settingsToggleRow('showTimestamps', timestampsHelp)}
         ${settingsToggleRow('showTally', tallyHelp)}
         ${settingsToggleRow('showSpotlight', spotlightHelp)}
+        ${settingsToggleRow('showSponsored', sponsoredHelp)}
         <div class="reticle-settings-section">Inspector</div>
         ${settingsToggleRow('reactComponents', reactHelp, 'data-reticle-settings-react-row')}
         <div class="reticle-settings-section">Interaction</div>
@@ -611,6 +622,8 @@ export class PresenterSettingsPanel {
           this.#update({ showTimestamps: !activeSettings.showTimestamps });
         } else if ('showSpotlight' === key) {
           this.#update({ showSpotlight: !activeSettings.showSpotlight });
+        } else if ('showSponsored' === key) {
+          this.#update({ showSponsored: !activeSettings.showSponsored });
         } else if ('reduceMotion' === key) {
           this.#update({ reduceMotion: !activeSettings.reduceMotion });
         } else if ('ambientGlow' === key) {

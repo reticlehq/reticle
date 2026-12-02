@@ -72,7 +72,11 @@ describe('ask, takeover and Spotlight buttons carry a HUD control id', () => {
       days: [],
       pushed: [{ kind: 'sponsored', id: 'ad-1', text: 'Ship faster', url: 'https://acme.test' }],
     });
-    tip.spotlight(() => false, slot);
+    tip.spotlight(
+      () => false,
+      slot,
+      () => true,
+    );
     tip.act('Clicking "Save"');
     expect(pointer.querySelectorAll('button, a[href]').length).toBe(2);
     expect(unnamed(pointer)).toEqual([]);

@@ -98,10 +98,10 @@ describe('spotlightCandidates: the lines this page can say, from what it already
   });
   const now = Date.UTC(2026, 11, 2, 10);
 
-  it('counts the breaks caught this month', () => {
+  it('counts the failed checks this month, and calls them checks, not bugs', () => {
     const lines = spotlightCandidates({ now, days: [day(0, 3), day(1, 4), day(40, 9)] });
     expect(lines.find((l) => SpotlightKind.IMPACT === l.kind)?.text).toBe(
-      'Reticle caught 7 breaks for you this month',
+      '7 failed checks this month, each one seen by your agent',
     );
   });
 
@@ -218,5 +218,41 @@ describe('SpotlightSlot: the counts and memory behind pickSpotlight', () => {
     });
     slot.setSources({ days: [], version: '4.0.0' });
     expect(() => slot.consider(at)).not.toThrow();
+  });
+
+  it('a sponsored line shows only when the person allowed sponsored lines (off by default)', () => {
+    const pushed = [{ kind: 'sponsored', id: 'ad-1', text: 'Ship faster with Acme CI' }];
+    const act = { tone: 'act', quietMs: 0, blocked: false };
+    const off = new SpotlightSlot({ store: store(), now: () => Date.UTC(2026, 11, 2, 10) });
+    off.setSources({ days: [], pushed });
+    expect(off.consider(act)).toBeUndefined();
+    const on = new SpotlightSlot({ store: store(), now: () => Date.UTC(2026, 11, 2, 10) });
+    on.setSources({ days: [], pushed });
+    expect(on.consider({ ...act, sponsored: true })?.kind).toBe(SpotlightKind.SPONSORED);
+  });
+
+  it('says a flow saved in this run, once, as "Saved as flow X"', () => {
+    const s = store();
+    const slot = new SpotlightSlot({ store: s, now: () => Date.UTC(2026, 11, 2, 10) });
+    slot.setSources({ days: [] });
+    slot.flowsNow(['login']); // the flows the page found: not this run's
+    slot.flowsNow(['login', 'checkout']);
+    expect(slot.consider(at)).toMatchObject({
+      kind: SpotlightKind.MEMORY,
+      text: 'Saved as flow checkout',
+      sub: 'Your agent replays it after a change',
+    });
+    const later = new SpotlightSlot({ store: s, now: () => Date.UTC(2026, 11, 3, 10) });
+    later.setSources({ days: [] });
+    later.flowsNow(['login']);
+    later.flowsNow(['login', 'checkout']);
+    expect(later.consider(at)?.kind).not.toBe(SpotlightKind.MEMORY);
+  });
+
+  it('the first flow list a page gets is never announced', () => {
+    const slot = new SpotlightSlot({ store: store(), now: () => 0 });
+    slot.setSources({ days: [] });
+    slot.flowsNow(['login', 'checkout']);
+    expect(slot.consider(at)?.kind).not.toBe(SpotlightKind.MEMORY);
   });
 });

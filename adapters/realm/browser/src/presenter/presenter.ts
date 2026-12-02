@@ -301,7 +301,10 @@ export class Presenter {
   /** Apply a bridge→browser push. Owns the wire parsing; setState-only, so an echo never re-emits. */
   handlePush(command: { name: string; args: Record<string, unknown> }): void {
     const a = command.args;
-    if (command.name === ReticleCommand.FLOWS) return void this.#panel.setFlows(a['flows']);
+    if (command.name === ReticleCommand.FLOWS) {
+      this.#tip.flowsFrom(a['flows']);
+      return void this.#panel.setFlows(a['flows']);
+    }
     if (command.name === ReticleCommand.FLOW_PROGRESS) return void this.#panel.setFlowProgress(a);
     if (command.name === ReticleCommand.ASK) {
       return void this.#ask.show(a);
@@ -394,8 +397,10 @@ export class Presenter {
     this.#plan.mount(root);
     this.#ask.mount(root, this.#cursor);
     this.#tip.mount(this.#cursor);
-    const quiet = (): boolean => !getPresenterSettings().showSpotlight || this.#takeover.showing();
-    this.#tip.spotlight(() => quiet() || this.#ask.showing() !== undefined);
+    const s = getPresenterSettings;
+    const quiet = (): boolean => !s().showSpotlight || this.#takeover.showing();
+    const gate = (): boolean => quiet() || this.#ask.showing() !== undefined;
+    this.#tip.spotlight(gate, undefined, () => s().showSponsored);
     this.#takeover.mount(root);
     this.#bar.mount(root, root.querySelector(`[${DOCK_ATTR}]`), MARK_SVG);
     if (this.#onHudUse !== undefined) {
@@ -584,9 +589,8 @@ export class Presenter {
     }
   }
   /**
-   * Record agent activity. Idempotent while busy - only the first activity from idle/fading flips
-   * the glow on, so a burst never restarts the reticle-pulse animation (no strobe). Subsequent calls
-   * just refresh the last-activity timestamp and re-arm the idle check.
+   * Record agent activity. Only the first activity from idle/fading flips the glow on (no strobe);
+   * later calls refresh the last-activity time and re-arm the idle check.
    */
   markActivity() {
     this.#glowCtl.markActivity();
@@ -679,10 +683,8 @@ export class Presenter {
     }
   }
   /**
-   * Liveness heartbeat (native 1s timer - never rAF, so it ticks in a foreground tab regardless of
-   * agent activity). Once the agent has been quiet for IDLE_NOTICE_MS, the act strip shows a LIVE,
-   * growing "◌ idle · {duration} since last action" - the signal that was missing when a stopped
-   * agent left the panel frozen and indistinguishable from one still thinking.
+   * Liveness heartbeat (native 1s timer, never rAF). After IDLE_NOTICE_MS of quiet the act strip
+   * shows a growing "◌ idle · {duration}", so a stopped agent never looks like one still thinking.
    */
   #startHeartbeat() {
     if (this.#heartbeatTimer !== undefined) nativeClearTimeout(this.#heartbeatTimer);
@@ -741,10 +743,8 @@ export class Presenter {
     }
   }
   /**
-   * Hide, remove, restore or move the HUD, for an agent whose test it is in the way of.
-   *
-   * The person can drag it or hide it from Settings; an agent had no way at all, so a HUD sitting
-   * over the control under test made that control untestable. Returns what was applied.
+   * Hide, remove, restore or move the HUD for an agent whose test it is in the way of: a HUD over the
+   * control under test made that control untestable. Returns what was applied.
    */
   placeHud(visibility: HudVisibility | undefined, corner: HudCorner | undefined): string[] {
     const root = this.#root;

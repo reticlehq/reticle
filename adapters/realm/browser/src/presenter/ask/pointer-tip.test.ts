@@ -251,7 +251,7 @@ describe('PointerTip: Spotlight, one line under the tip when Reticle may speak',
     t.mount(pointer);
     const slot = new SpotlightSlot({ store: memory(), now: () => Date.UTC(2026, 11, 2, 10) });
     slot.setSources({ days: [{ date: '2026-12-02', counts: { failed: 3 } }], pushed });
-    t.spotlight(blocked, slot);
+    t.spotlight(blocked, slot, () => true);
     return { t, advance: (ms: number) => void (at += ms) };
   }
 
@@ -261,7 +261,9 @@ describe('PointerTip: Spotlight, one line under the tip when Reticle may speak',
     expect(shown()).toBeNull();
     advance(9000);
     await until(() => null !== shown());
-    expect(shown()?.textContent).toContain('Reticle caught 3 breaks for you this month');
+    expect(shown()?.textContent).toContain(
+      '3 failed checks this month, each one seen by your agent',
+    );
     shown()?.querySelector('button')?.click();
     expect(shown()).toBeNull();
   });
@@ -296,5 +298,28 @@ describe('PointerTip: Spotlight, one line under the tip when Reticle may speak',
     const link = shown()?.querySelector('a');
     expect(link?.target).toBe('_blank');
     expect(link?.rel).toContain('noopener');
+  });
+
+  it('a sponsored line stays hidden while sponsored lines are off', () => {
+    const ad = { kind: 'sponsored', id: 'ad-2', text: 'Ship faster with Acme CI' };
+    let at = 0;
+    const t = new PointerTip({ WORKING_AFTER_MS: 5, TICK_MS: 5 }, () => at);
+    t.mount(pointer);
+    const slot = new SpotlightSlot({ store: memory(), now: () => Date.UTC(2026, 11, 2, 10) });
+    slot.setSources({ days: [], pushed: [ad] });
+    t.spotlight(() => false, slot);
+    t.act('Clicking "Save"');
+    at += 1;
+    expect(shown()).toBeNull();
+  });
+
+  it('says "Saved as flow X" when the flows push brings a flow saved in this run', async () => {
+    const { t, advance } = spotTip();
+    t.flowsFrom([{ name: 'login' }]); // what the page found
+    t.flowsFrom([{ name: 'login' }, { name: 'checkout', start: 'pay' }, 'not a flow']);
+    t.act('Clicking "Save"');
+    advance(9000);
+    await until(() => null !== shown());
+    expect(shown()?.textContent).toContain('Saved as flow checkout');
   });
 });

@@ -105,6 +105,7 @@ const KEYED_CONTROLS = {
     'showTimestamps',
     'showTally',
     'showSpotlight',
+    'showSponsored',
     'reactComponents',
     'hideUntilRestart',
     'harnessEnabled',
