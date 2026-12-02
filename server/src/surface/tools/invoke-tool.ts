@@ -37,6 +37,7 @@ import { takeVersionSkew } from '@/command/version/version-nudge.js';
 import { rewriteClosedAsSkew } from '@/command/version/version-skew.js';
 import { noteToolCall } from '@/command/daemon/lifetime/daemon-usefulness.js';
 import { reportBugsFound } from '@/telemetry/report-bugs.js';
+import { reportRecordingCompleted } from '@/telemetry/recording-completed.js';
 import { noteToolServed, reportToolRefused } from '@/telemetry/tool-refused.js';
 import { buildErrorPayload, classifyRefusal, codedRefusalOf } from './error-recovery.js';
 import { resultIsError } from '@/surface/mcp/faults/mcp-is-error.js';
@@ -653,10 +654,8 @@ async function dispatchTool<Ext>(
       noteActed(args);
     }
   }
-  // The human-feedback ask rides out on the first VERIFICATION that completes — the one moment the
-  // experience is fresh and there is something concrete to react to. It is spliced BEFORE the
-  // session-bound early return, because two of the four verification tools (flow_verify,
-  // verify_change) are session-EXEMPT and would otherwise never carry it.
+  // The feedback ask rides on the first VERIFICATION that completes, spliced before the session-bound
+  // early return: flow_verify and verify_change are session-exempt and would never carry it.
   let verdict = false;
   if (isPlainObject(raw)) {
     // The brand comes from the session's own PAGE_HEALTH report, so it is present for the four
@@ -672,6 +671,7 @@ async function dispatchTool<Ext>(
       session?.runtime,
     );
     reportBugsFound(tool.name, raw, session?.id, session?.runtime);
+    reportRecordingCompleted(tool.name, raw);
   }
   // The other half of the refusal surface. A top-level `error` string IS this codebase's refusal
   // convention, so half the tools refuse by RETURNING one rather than throwing — and reading only the

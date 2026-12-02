@@ -227,6 +227,8 @@ export const TelemetryEventKind = {
   HARNESS_RUN: 'harness_run',
   /** `reticle gate` ended: how, and over how many flows. A one-shot CLI event. */
   GATE_COMPLETED: 'gate_completed',
+  /** A recorded lease was released: what the recording kept, left out and blurred, as counts. */
+  RECORDING_COMPLETED: 'recording_completed',
 } as const;
 export type TelemetryEventKind = (typeof TelemetryEventKind)[keyof typeof TelemetryEventKind];
 
@@ -256,6 +258,7 @@ const SESSION_SCOPED: ReadonlySet<string> = new Set([
   TelemetryEventKind.HUD_VIEWED,
   TelemetryEventKind.HUD_SIGNIN_PROMPTED,
   TelemetryEventKind.HARNESS_RUN,
+  TelemetryEventKind.RECORDING_COMPLETED,
 ]);
 
 /** True when this event happened inside a daemon run, so a `sessionId` on it means something. */

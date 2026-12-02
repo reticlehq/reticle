@@ -13,7 +13,7 @@ import { ActionType, AskKind, ReticleCommand, ReticleTool } from '@reticlehq/cor
 import { sessionIdShape } from '@/surface/tools/tool-kit.js';
 import { asString } from '@reticlehq/core';
 import type { ToolDef } from '@/surface/tools/tool-kit.js';
-import { releaseLease } from '@/surface/tools/lease-tools.js';
+import { RECORDING_SUMMARY_OUTPUT, releaseLease } from '@/surface/tools/lease-tools.js';
 import type { Session } from './session.js';
 import { prepareAsk } from './human/yield-ask.js';
 import type { SessionManager } from './session-manager.js';
@@ -418,6 +418,7 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
         .describe(
           'True when the ended tab was your lease: its context is closed and its slot freed.',
         ),
+      recording: RECORDING_SUMMARY_OUTPUT,
       note: z.string().optional(),
       talk_to_us: z
         .string()
@@ -499,8 +500,12 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
         if (pool === undefined || !pool.heldBy(session.id, deps.attachId)) {
           return answer;
         }
-        await releaseLease(deps, pool, session.id);
-        return { ...answer, leaseReleased: true };
+        const { recording } = await releaseLease(deps, pool, session.id);
+        return {
+          ...answer,
+          leaseReleased: true,
+          ...(recording === undefined ? {} : { recording }),
+        };
       });
     },
   },

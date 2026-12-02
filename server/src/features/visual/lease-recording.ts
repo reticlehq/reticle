@@ -91,6 +91,8 @@ export async function chaptersOf(
 export interface RecordingSummary {
   dir: string;
   frames: number;
+  /** The agent's steps marked in the manifest. */
+  chapters: number;
   dropped: RecordingManifest['dropped'];
   redacted: RedactCounts;
 }
@@ -227,6 +229,7 @@ export class LeaseRecording {
     return {
       dir: this.#deps.dir,
       frames: this.#frames.length,
+      chapters: manifest.chapters.length,
       dropped: { ...this.#dropped },
       redacted: this.#redacted,
     };
@@ -337,6 +340,7 @@ export const RECORDING_SUMMARY_OUTPUT = z
   .object({
     dir: z.string(),
     frames: z.number(),
+    chapters: z.number(),
     dropped: z.object({ overCap: z.number(), unconfirmed: z.number(), throttled: z.number() }),
     redacted: z.object({ fields: z.number(), shown: z.number(), rules: z.number() }),
   })

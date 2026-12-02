@@ -150,6 +150,16 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   daemonDeath: { ageMs: 1 },
   wakeRefusal: { presence: 'foreign' },
   gate: { outcome: 'pass', flowsChecked: 2 },
+  recording: {
+    frames: 52,
+    droppedOverCap: 0,
+    droppedUnconfirmed: 3,
+    droppedThrottled: 239,
+    blurredFields: 1,
+    blurredShown: 3,
+    blurredByRules: 0,
+    chapters: 4,
+  },
 };
 
 async function propertiesFor(extra: TelemetryExtra): Promise<Record<string, unknown>> {

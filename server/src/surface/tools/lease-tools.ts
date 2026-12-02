@@ -56,6 +56,7 @@ import {
   RECORDING_SETTING,
   RECORDING_STARTED_OUTPUT,
   RECORDING_SUMMARY_OUTPUT,
+  type RecordingSummary,
   recordLease,
   stopLeaseRecording,
 } from '@/features/visual/lease-recording.js';
@@ -851,9 +852,7 @@ const LEASE_RELEASE_TOOL: ToolDef = {
           (0 === held.length ? 'No lease is held now.' : `Leases held now: ${held.join(', ')}.`),
       );
     }
-    const recording = await stopLeaseRecording(sessionId, deps.sessions.get(sessionId), deps.now);
-    const leased = await releaseLease(deps, pool, sessionId);
-    return { released: true, leased, ...(recording === undefined ? {} : { recording }) };
+    return { released: true, ...(await releaseLease(deps, pool, sessionId)) };
   },
 };
 
@@ -897,11 +896,12 @@ export async function releaseLease(
   deps: ToolDeps,
   pool: BrowserPool,
   sessionId: string,
-): Promise<number> {
+): Promise<{ leased: number; recording?: RecordingSummary }> {
   // Read the project BEFORE releasing: afterwards the session is gone and there is nothing to
   // ask which project it belonged to.
   const projectId = deps.sessions.get(sessionId)?.projectId;
-  await stopLeaseRecording(sessionId, deps.sessions.get(sessionId), deps.now); // before the page closes
+  // Before the page closes, so the last frames are written; returned, so each caller can say where.
+  const recording = await stopLeaseRecording(sessionId, deps.sessions.get(sessionId), deps.now);
   await pool.release(sessionId);
   dropArtifactRootClaim(sessionId);
   // Only once the LAST lease is gone. Announcing "live again" while another lease still drives
@@ -909,7 +909,7 @@ export async function releaseLease(
   if (0 === pool.activeCount()) {
     tellWatchers(deps, projectId, AGENT_DRIVING_HERE_AGAIN);
   }
-  return pool.activeCount();
+  return { leased: pool.activeCount(), ...(recording === undefined ? {} : { recording }) };
 }
 
 /**
@@ -994,3 +994,6 @@ export const LEASE_TOOLS: ToolDef[] = [
   OPEN_REALM_TOOL,
   CLOSE_REALM_TOOL,
 ];
+
+/** The release answer's recording, for `reticle_session { action: "end" }`, which releases too. */
+export { RECORDING_SUMMARY_OUTPUT };

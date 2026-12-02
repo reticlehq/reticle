@@ -690,6 +690,37 @@ Eligibility is on rows that exist. It needs no field of its own. Deduplicate on 
 }
 ```
 
+## recording_completed
+
+**When:** a lease acquired with `record: true` stops recording: on `reticle_lease { action: "release" }`, or on `reticle_session { action: "end" }` of that lease. Read off the tool's answer by `reportRecordingCompleted` in `server/src/telemetry/recording-completed.ts`, at the `runTool` chokepoint. **Why:** the 4.0 plan measures proof that is kept; this says how often a run is recorded, and whether the blur and the frame limits hold. **Unit:** one recording.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `frames` | int | Frames kept on disk. |
+| `droppedOverCap` | int | Frames left out because the recording reached 3000 frames. |
+| `droppedUnconfirmed` | int | Frames left out because the page had not confirmed its blur after a navigation. |
+| `droppedThrottled` | int | Frames left out by the frame-rate limit (about 10 a second). |
+| `blurredFields` | int | Typed secrets the page blurred, at its last count. |
+| `blurredShown` | int | Private data shown on the page that it blurred: email, card, phone, IBAN. |
+| `blurredByRules` | int | Elements that the `.reticle.json` `recording.blur` selectors matched. |
+| `chapters` | int | The agent's steps marked in the manifest. |
+
+> **Trap:** the tool's answer also holds the recording's folder, which names the person and the project. The reader takes the counts and nothing else; a test holds that the folder never reaches the event.
+
+```json
+{
+  "version": "4.0.0",
+  "recording_frames": 52,
+  "recording_droppedOverCap": 0,
+  "recording_droppedUnconfirmed": 3,
+  "recording_droppedThrottled": 239,
+  "recording_blurredFields": 1,
+  "recording_blurredShown": 3,
+  "recording_blurredByRules": 0,
+  "recording_chapters": 4
+}
+```
+
 ## version_changed
 
 **When:** a start of any `reticle` process runs a version that differs from the last version that ran on this machine, kept in `~/.reticle/last-version`. Also when `reticle update` or `reticle update --rollback` changes the version. Sent from `reportCliRun` in `server/src/telemetry/cli-telemetry.ts` and from `server/src/command/update/updater.ts`. The updater records the new version, so its move is not sent a second time. **Why:** upgrade adoption, and whether the update nudge caused it. **Unit:** one version move on one machine. The first start on a machine records the version and sends nothing.
