@@ -44,11 +44,31 @@ function hiddenInsideClosedDetails(el: Element): boolean {
  * on the element; at rest, opacity 0 is hidden. `unreadableText` asks the same of opacity.
  */
 export function stalledFade(el: Element): boolean {
-  return (
-    el.ownerDocument.hidden &&
-    'getAnimations' in el &&
-    el.getAnimations().some((a) => 'running' === a.playState || a.pending)
-  );
+  return el.ownerDocument.hidden && 0 < liveAnimations(el).length;
+}
+
+/**
+ * The animations on `el` that run now or are about to start. None where the DOM has no
+ * `getAnimations` (jsdom, happy-dom).
+ */
+function liveAnimations(el: Element): readonly Animation[] {
+  return 'getAnimations' in el
+    ? el.getAnimations().filter((a) => 'running' === a.playState || a.pending)
+    : [];
+}
+
+/**
+ * Whether a live animation on `el` changes its opacity: a CSS transition, a CSS animation or
+ * `el.animate()`. A transition of `all` is one animation per property, so it is found too.
+ */
+function fadesNow(el: Element): boolean {
+  return liveAnimations(el).some((a) => {
+    const effect = a.effect as KeyframeEffect | null;
+    return (
+      'function' === typeof effect?.getKeyframes &&
+      effect.getKeyframes().some((frame) => 'opacity' in frame)
+    );
+  });
 }
 
 /** Below this composed opacity an element is practically not painted, so it is not visible. */
@@ -68,6 +88,33 @@ function composedOpacity(el: Element, memo: Map<Element, VisibilityInfo>): numbe
     opacity *= Number.isNaN(alpha) ? 1 : alpha;
   }
   return opacity;
+}
+
+/**
+ * Whether `el` is not painted ONLY because a fade is running: on `el`, or on an ancestor below
+ * `root`. A fading element counts as opaque; any other hiding (`display: none`, `visibility`,
+ * `hidden`, a static opacity of 0) still hides. Without a fade, false.
+ */
+export function hiddenOnlyByFade(el: Element, root: Element): boolean {
+  let fading = false;
+  let opacity = 1;
+  for (
+    let node: Element | null = el;
+    null !== node && root !== node;
+    node = parentAcrossShadowBoundary(node)
+  ) {
+    const style = node.ownerDocument.defaultView?.getComputedStyle(node) ?? null;
+    if (selfCssHidden(node, style, true, false)) {
+      return false;
+    }
+    if (fadesNow(node)) {
+      fading = true;
+    } else {
+      const alpha = Number.parseFloat(style?.opacity ?? '');
+      opacity *= Number.isNaN(alpha) ? 1 : alpha;
+    }
+  }
+  return fading && opacity >= FAINT_OPACITY;
 }
 
 /**
@@ -152,6 +199,7 @@ function selfCssHidden(
   el: Element,
   style: CSSStyleDeclaration | null,
   includeVisibility = true,
+  includeOpacity = true,
 ): boolean {
   if (isHtmlElement(el) && el.hidden) {
     return true;
@@ -165,7 +213,7 @@ function selfCssHidden(
   return (
     'none' === style.display ||
     (includeVisibility && visibilityHidden(style)) ||
-    (0 === Number.parseFloat(style.opacity || '1') && !stalledFade(el)) ||
+    (includeOpacity && 0 === Number.parseFloat(style.opacity || '1') && !stalledFade(el)) ||
     clippedAway(style)
   );
 }
