@@ -50,3 +50,4 @@ bench/computer/transcripts/
 # Build output of the panel shell (Tauri).
 adapters/realm/computer/native/panel/target/
 adapters/realm/computer/native/panel/gen/
+adapters/realm/computer/native/panel/build/

@@ -61,8 +61,51 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The control panel on Windows and Linux (reticle-panel), built on each system. The page is built
+  # into the program, so the browser SDK is built first. Each program is named for its system, as
+  # panelProgram() in @reticlehq/computer looks for it.
+  panel-programs:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: reticle-panel-linux-x64, built: reticle-panel }
+          - { os: windows-latest, name: reticle-panel-win32-x64.exe, built: reticle-panel.exe }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "@reticlehq/computer..." build
+      - name: Linux packages for Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
+      - name: Build reticle-panel
+        working-directory: adapters/realm/computer/native/panel
+        shell: bash
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          cargo build --release
+          mkdir -p build
+          cp target/release/${{ matrix.built }} build/${{ matrix.name }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: computer-panel-${{ matrix.os }}
+          path: adapters/realm/computer/native/panel/build/
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
-    needs: mac-programs
+    needs: [mac-programs, panel-programs]
     runs-on: ubuntu-latest
     # This job re-runs the same build/lint/typecheck/test steps as CI's `verify`, so it inherits the
     # same failure mode: a test process that never exits parks the release behind it for the
@@ -148,6 +191,19 @@ jobs:
         run: |
           for program in reticle-ax reticle-hud; do
             file=adapters/realm/computer/native/mac/build/$program
+            test -s "$file" || { echo "missing $file"; exit 1; }
+            chmod +x "$file"
+          done
+      # The control panel programs for Windows and Linux, from the panel-programs job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: computer-panel-*
+          merge-multiple: true
+          path: adapters/realm/computer/native/panel/build/
+      - name: Put the panel programs into @reticlehq/computer
+        run: |
+          for program in reticle-panel-linux-x64 reticle-panel-win32-x64.exe; do
+            file=adapters/realm/computer/native/panel/build/$program
             test -s "$file" || { echo "missing $file"; exit 1; }
             chmod +x "$file"
           done
