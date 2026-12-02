@@ -111,9 +111,23 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function button(label: string, primary = false): HTMLButtonElement {
+/** The HUD telemetry name of each card button: `ask-btn.<key>`. Never the option's words. */
+const AskBtn = {
+  SKIP: 'skip',
+  SEND: 'send',
+  FILL: 'fill',
+  DONE: 'done',
+  DENY: 'deny',
+  ALLOW: 'allow',
+  OPTION: 'option',
+} as const;
+type AskBtn = (typeof AskBtn)[keyof typeof AskBtn];
+const ASK_BTN_ATTR = 'data-reticle-ask-btn';
+
+function button(label: string, key: AskBtn, primary = false): HTMLButtonElement {
   const b = el('button', 'reticle-ask-btn', label);
   b.type = 'button';
+  b.setAttribute(ASK_BTN_ATTR, key);
   if (primary) {
     b.setAttribute('data-primary', '');
   }
@@ -291,7 +305,7 @@ export class AskCard {
       card.append(el('div', 'reticle-ask-why', spec.why));
     }
     const foot = el('div', 'reticle-ask-foot');
-    const skip = button(TEXT.SKIP);
+    const skip = button(TEXT.SKIP, AskBtn.SKIP);
     skip.addEventListener('click', () => this.#close(answerIntent.skipped(askId)));
     foot.append(skip);
     this.#body(card, foot, askId, spec);
@@ -326,7 +340,11 @@ export class AskCard {
         input.setAttribute('aria-label', spec.question);
         card.append(input);
         const secret = AskKind.SECRET === spec.kind;
-        const send = button(secret ? TEXT.FILL : TEXT.SEND, true);
+        const send = button(
+          secret ? TEXT.FILL : TEXT.SEND,
+          secret ? AskBtn.FILL : AskBtn.SEND,
+          true,
+        );
         const submit = (): void => {
           if (!secret) {
             this.#close(answerIntent.value(askId, input.value));
@@ -346,7 +364,7 @@ export class AskCard {
         });
         if (secret && this.#options.fillSecret === undefined) {
           card.append(el('div', 'reticle-ask-why', TEXT.TYPE_IN_APP));
-          const done = button(TEXT.DONE, true);
+          const done = button(TEXT.DONE, AskBtn.DONE, true);
           done.addEventListener('click', () => this.#close(answerIntent.secret(askId, false)));
           foot.append(done);
           return;
@@ -360,6 +378,7 @@ export class AskCard {
         const chosen = new Set<string>();
         (spec.options ?? []).forEach((label, i) => {
           const opt = el('button', 'reticle-ask-opt');
+          opt.setAttribute(ASK_BTN_ATTR, AskBtn.OPTION);
           opt.type = 'button';
           opt.setAttribute('aria-pressed', 'false');
           opt.append(el('span', undefined, label), el('span', 'reticle-ask-key', String(i + 1)));
@@ -378,18 +397,18 @@ export class AskCard {
           card.append(opt);
         });
         if (multi) {
-          const done = button(TEXT.DONE, true);
+          const done = button(TEXT.DONE, AskBtn.DONE, true);
           done.addEventListener('click', () => this.#close(answerIntent.value(askId, [...chosen])));
           foot.append(done);
         }
         return;
       }
       case AskKind.CONFIRM: {
-        const deny = button(TEXT.DENY);
+        const deny = button(TEXT.DENY, AskBtn.DENY);
         deny.addEventListener('click', () =>
           this.#close(answerIntent.value(askId, TEXT.DENY_VALUE)),
         );
-        const allow = button(TEXT.ALLOW, true);
+        const allow = button(TEXT.ALLOW, AskBtn.ALLOW, true);
         allow.addEventListener('click', () =>
           this.#close(answerIntent.value(askId, TEXT.ALLOW_VALUE)),
         );

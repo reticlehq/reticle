@@ -101,9 +101,19 @@ function cardElement(
   return card;
 }
 
-function button(label: string, primary: boolean, onClick: () => void): HTMLButtonElement {
+/** The HUD telemetry name of each takeover button: `takeover-btn.<key>`. */
+const TakeoverBtn = { KEEP: 'keep', PAUSE: 'pause', RESUME: 'resume' } as const;
+type TakeoverBtn = (typeof TakeoverBtn)[keyof typeof TakeoverBtn];
+
+function button(
+  label: string,
+  key: TakeoverBtn,
+  primary: boolean,
+  onClick: () => void,
+): HTMLButtonElement {
   const b = document.createElement('button');
   b.type = 'button';
+  b.setAttribute('data-reticle-takeover-btn', key);
   b.className = 'reticle-ask-btn';
   b.textContent = label;
   if (primary) {
@@ -178,11 +188,11 @@ export class TakeoverCard {
     }
     this.#askedAt = now;
     const card = cardElement(Tone.ASK, TEXT.KICKER, TEXT.ASK, [
-      button(TEXT.KEEP, false, () => {
+      button(TEXT.KEEP, TakeoverBtn.KEEP, false, () => {
         this.#quietUntil = this.#now() + TAKEOVER_TIMING.KEEP_GOING_MS;
         this.#hide();
       }),
-      button(TEXT.PAUSE, true, () => this.#pause()),
+      button(TEXT.PAUSE, TakeoverBtn.PAUSE, true, () => this.#pause()),
     ]);
     const { x, y } = inputPoint(ev);
     const at = cardAt(x, y);
@@ -199,7 +209,7 @@ export class TakeoverCard {
     this.#options.emit({ kind: HumanControlKind.TAKEOVER });
     this.#options.tip.clear(); // the person holds the controls: no line says the agent works
     const card = cardElement(Tone.YOU, TEXT.YOU_KICKER, TEXT.YOU, [
-      button(TEXT.RESUME, true, () => this.handBack()),
+      button(TEXT.RESUME, TakeoverBtn.RESUME, true, () => this.handBack()),
     ]);
     card.style.left = at?.left ?? '';
     card.style.top = at?.top ?? '';

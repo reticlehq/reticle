@@ -25,6 +25,9 @@ import {
 export const TIP_ATTR = 'data-reticle-tip';
 /** The Spotlight row under the tip's words (spotlight.ts holds the rules for when it shows). */
 export const SPOT_ATTR = 'data-reticle-spot';
+/** The HUD telemetry name of the Spotlight's link and ×: `spotlight-btn.<key>`. Never its words. */
+const SPOT_BTN_ATTR = 'data-reticle-spotlight-btn';
+const SpotBtn = { OPEN: 'open', CLOSE: 'close' } as const;
 
 /** How the tip is drawn: the edge colour and the glyph before the words. */
 export const TipTone = {
@@ -404,6 +407,7 @@ export class PointerTip {
       link.href = line.url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
+      link.setAttribute(SPOT_BTN_ATTR, SpotBtn.OPEN);
       parts.push(link);
     }
     if (line.sub !== undefined) {
@@ -413,6 +417,7 @@ export class PointerTip {
     close.type = 'button';
     close.textContent = WORDS.CLOSE_GLYPH;
     close.setAttribute('aria-label', WORDS.CLOSE);
+    close.setAttribute(SPOT_BTN_ATTR, SpotBtn.CLOSE);
     close.addEventListener('click', () => {
       this.#slot.close(line.id);
       this.#hideSpot();
