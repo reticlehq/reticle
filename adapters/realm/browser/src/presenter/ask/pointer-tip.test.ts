@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { PresenterTone, SessionState } from '@reticlehq/core';
+import { NARRATION_ELSEWHERE, NARRATION_HERE, PresenterTone, SessionState } from '@reticlehq/core';
 import { PointerTip, SPOT_ATTR, TIP_ATTR, TipTone } from './pointer-tip.js';
 import { SpotlightSlot, type PushedSpotlight } from './spotlight.js';
 import { until } from '../presenter.test-helpers.js';
@@ -321,5 +321,16 @@ describe('PointerTip: Spotlight, one line under the tip when Reticle may speak',
     advance(9000);
     await until(() => null !== shown());
     expect(shown()?.textContent).toContain('Saved as flow checkout');
+  });
+});
+
+describe('PointerTip: where the agent works', () => {
+  it("remembers that the agent drives Reticle's own browser until it comes back", () => {
+    const t = tip();
+    expect(t.elsewhere()).toBe(false);
+    t.heard(NARRATION_ELSEWHERE, 'An agent is driving a separate leased context');
+    expect(t.elsewhere()).toBe(true);
+    t.heard(NARRATION_HERE, 'this tab is live again');
+    expect(t.elsewhere()).toBe(false);
   });
 });

@@ -59,7 +59,7 @@ import { projectSetting } from '@/memory/intent/record-request.js';
 import { dirname } from 'node:path';
 import { HOST_STUB_NOTE, type ToolDef, type ToolDeps } from './tool-kit.js';
 import { type BrowserPool, PoolAtCapacityError } from '@/portal/pool/browser-pool.js';
-import { asNumber, asString } from '@reticlehq/core';
+import { NARRATION_ELSEWHERE, asNumber, asString } from '@reticlehq/core';
 import { timeoutMsSchema } from './args/numeric-bounds.js';
 import { chromiumPreflightRefusal } from '@/command/cli/doctor/browser/chromium-hint.js';
 import {
@@ -723,7 +723,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       // The lease now exists, so any HUD a human is watching has just gone dark. Say so. A lease whose
       // reader failed is already released, so there is nothing to say.
       if (readerFailure === undefined) {
-        tellWatchers(deps, projectId, AGENT_DRIVING_ELSEWHERE);
+        tellWatchers(deps, projectId, AGENT_DRIVING_ELSEWHERE, NARRATION_ELSEWHERE);
       }
       // ready means the SDK answers — not that contracts match. Carry the skew warning on acquire
       // so the agent does not learn it only after a CDP tool invents a closed page (#688).

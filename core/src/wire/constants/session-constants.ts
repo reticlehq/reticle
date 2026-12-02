@@ -140,6 +140,14 @@ export type SecretAnswer = (typeof SecretAnswer)[keyof typeof SecretAnswer];
  */
 export const NARRATION_WHY = 'why';
 
+/**
+ * The narration levels that tell a watching tab the agent went to drive Reticle's own browser (a
+ * lease), and came back. The run bar of that tab says where the work is; an older SDK shows the
+ * words as a plain note, as it always did.
+ */
+export const NARRATION_ELSEWHERE = 'elsewhere';
+export const NARRATION_HERE = 'here';
+
 /** Bounds of an ask: what a card at the pointer can show, and a person can answer with one key. */
 export const ASK_LIMITS = {
   MAX_QUESTION_LENGTH: 300,

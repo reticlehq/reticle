@@ -1,4 +1,10 @@
-import { NARRATION_WHY, SessionState, type PresenterTone } from '@reticlehq/core';
+import {
+  NARRATION_ELSEWHERE,
+  NARRATION_HERE,
+  NARRATION_WHY,
+  SessionState,
+  type PresenterTone,
+} from '@reticlehq/core';
 import { nativeClearTimeout, nativeNow, nativeSetTimeout } from '@/timers/native/native-timers.js';
 import { readSpotlightLines } from '@reticlehq/core/hud';
 import {
@@ -129,6 +135,8 @@ export class PointerTip {
   #why: HTMLElement | undefined;
   /** The agent's reason for its next step, shown under it once that step starts. */
   #pendingWhy = '';
+  /** The daemon said the agent drives a lease, and has not said it came back. */
+  #elsewhere = false;
   #timer: number | undefined;
   /** Runs while no agent is connected: when it fires, the agent is lost. */
   #lostTimer: number | undefined;
@@ -235,7 +243,16 @@ export class PointerTip {
   heard(level: string, text: string): void {
     if (NARRATION_WHY === level) {
       this.#pendingWhy = text;
+    } else if (NARRATION_ELSEWHERE === level) {
+      this.#elsewhere = true;
+    } else if (NARRATION_HERE === level) {
+      this.#elsewhere = false;
     }
+  }
+
+  /** The agent drives Reticle's own browser (a lease), not this tab. */
+  elsewhere(): boolean {
+    return this.#elsewhere;
   }
 
   /** What the tip says now, or undefined when hidden. */

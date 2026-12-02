@@ -64,7 +64,12 @@ export function liveTabFor(
  * some unrelated tab. `pushNarration` is already fire-and-forget; the try/catch covers a session
  * that disconnects between listing it and posting to it.
  */
-export function tellWatchers(deps: ToolDeps, projectId: string | undefined, text: string): void {
+export function tellWatchers(
+  deps: ToolDeps,
+  projectId: string | undefined,
+  text: string,
+  level: string,
+): void {
   const pool = deps.pool;
   if (pool === undefined) {
     return;
@@ -74,7 +79,7 @@ export function tellWatchers(deps: ToolDeps, projectId: string | undefined, text
       .all()
       .map((session) => ({ id: session.id, projectId: session.projectId }));
     for (const id of watchersToNotify(candidates, pool.leasedSessionIds(), projectId)) {
-      deps.sessions.get(id)?.pushNarration(text);
+      deps.sessions.get(id)?.pushNarration(text, true, undefined, level);
     }
   } catch {
     // A HUD that missed one line is a smaller problem than a lease reported as broken.

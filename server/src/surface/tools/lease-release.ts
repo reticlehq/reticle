@@ -1,7 +1,7 @@
 // Releasing a lease: the release tool, and the one release path `reticle_session { action: "end" }` shares.
 
 import { z } from 'zod';
-import { ReticleTool, asString } from '@reticlehq/core';
+import { NARRATION_HERE, ReticleTool, asString } from '@reticlehq/core';
 import { AGENT_DRIVING_HERE_AGAIN } from '@/portal/session/lease-visibility.js';
 import { dropArtifactRootClaim } from '@/memory/project/root-claims.js';
 import {
@@ -97,7 +97,7 @@ export async function releaseLease(
   // Only once the LAST lease is gone. Announcing "live again" while another lease still drives
   // would be a lie, and a HUD that says the wrong thing is worse than one that says nothing.
   if (0 === pool.activeCount()) {
-    tellWatchers(deps, projectId, AGENT_DRIVING_HERE_AGAIN);
+    tellWatchers(deps, projectId, AGENT_DRIVING_HERE_AGAIN, NARRATION_HERE);
   }
   return { leased: pool.activeCount(), ...(recording === undefined ? {} : { recording }) };
 }

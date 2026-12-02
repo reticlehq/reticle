@@ -18,6 +18,7 @@ import type { Server } from 'node:http';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   AGENT_DETACH_GRACE_MS,
+  NARRATION_ELSEWHERE,
   RETICLE_DEFAULT_PORT,
   ReticleCommand,
   ReticleDir,
@@ -329,7 +330,12 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
       const leasedIds = leasePool.leasedSessionIds();
       const leasedProjects = leasedIds.map((id) => bridge.sessions.get(id)?.projectId);
       if (shouldGreetWithLeaseNotice(session, leasedIds, leasedProjects)) {
-        session.pushNarration(AGENT_ALREADY_DRIVING_ELSEWHERE);
+        session.pushNarration(
+          AGENT_ALREADY_DRIVING_ELSEWHERE,
+          true,
+          undefined,
+          NARRATION_ELSEWHERE,
+        );
       }
     });
     const deps = {

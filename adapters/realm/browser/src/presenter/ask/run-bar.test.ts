@@ -18,6 +18,7 @@ const input = (over: Partial<RunBarInput> = {}): RunBarInput => ({
   steps: 4,
   plan: 9,
   quietMs: 0,
+  elsewhere: false,
   ...over,
 });
 
@@ -88,6 +89,22 @@ describe('runBarView: the dock during a run, from what is already on screen', ()
     expect(runBarView(input({ tip: undefined }))).toBeUndefined();
   });
 
+  it("offscreen: the agent works in Reticle's own browser, so this tab says where, with no controls", () => {
+    const view = runBarView(input({ tip: undefined, elsewhere: true }));
+    expect(view).toMatchObject({
+      mode: RunBarMode.OFFSCREEN,
+      text: "Working in Reticle's browser",
+      pause: false,
+      resume: false,
+      end: false,
+    });
+    expect(view?.cta).toBeUndefined();
+  });
+
+  it('a run in this tab comes before the offscreen line', () => {
+    expect(runBarView(input({ elsewhere: true }))?.mode).toBe(RunBarMode.ACTING);
+  });
+
   it('names the browser for the realm chip', () => {
     expect(browserName('Mozilla/5.0 AppleWebKit/537.36 Chrome/131.0 Safari/537.36')).toBe('Chrome');
     expect(browserName('Mozilla/5.0 Chrome/131.0 Safari/537.36 Edg/131.0')).toBe('Edge');
@@ -108,7 +125,7 @@ describe('RunBar: the buttons do what they say', () => {
     let tip: { tone: string; text: string } | undefined = { tone: 'act', text: 'Clicking "Save"' };
     const bar = new RunBar({
       state: () => SessionState.ACTIVE,
-      tip: { now: () => tip, steps: () => 2, quietMs: () => 0 },
+      tip: { now: () => tip, steps: () => 2, quietMs: () => 0, elsewhere: () => false },
       ask: { question: () => undefined, focus: () => undefined },
       takeover: { holding: () => false, handBack: () => void (handedBack += 1) },
       open: () => void (opened += 1),

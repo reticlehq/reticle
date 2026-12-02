@@ -23,6 +23,8 @@ export const RunBarMode = {
   PAUSED: 'paused',
   TAKEOVER: 'takeover',
   ENDED: 'ended',
+  /** The agent works in Reticle's own browser (a lease); this tab only says where. */
+  OFFSCREEN: 'offscreen',
 } as const;
 export type RunBarMode = (typeof RunBarMode)[keyof typeof RunBarMode];
 
@@ -31,6 +33,7 @@ const WORDS = {
   PAUSED: 'Paused by you',
   TAKEOVER: 'You have the controls',
   ENDED: 'Run ended',
+  OFFSCREEN: "Working in Reticle's browser",
   ANSWER: 'Answer',
   RESUME_AGENT: 'Resume agent',
   SEE_RESULT: 'See result',
@@ -58,6 +61,8 @@ export interface RunBarInput {
   plan: number | undefined;
   /** Time since the agent's last step. */
   quietMs: number;
+  /** The agent drives Reticle's own browser (a lease), not this tab. */
+  elsewhere: boolean;
 }
 
 export interface RunBarView {
@@ -113,7 +118,18 @@ export function runBarView(input: RunBarInput): RunBarView | undefined {
   }
   const tip = input.tip;
   if (tip === undefined) {
-    return undefined;
+    // No Pause or End here: they would act on this tab's session, not on the agent's lease. No
+    // Show either: a page cannot bring another browser to the front.
+    return input.elsewhere
+      ? {
+          mode: RunBarMode.OFFSCREEN,
+          text: WORDS.OFFSCREEN,
+          progress: '',
+          pause: false,
+          resume: false,
+          end: false,
+        }
+      : undefined;
   }
   if (TipTone.DONE === tip.tone) {
     return {
@@ -181,6 +197,7 @@ export const RUNBAR_CSS: string = `
 [data-reticle-overlay] [${RUNBAR_ATTR}][data-mode="takeover"] .reticle-rb-dot{background:var(--reticle-hud-pass)}
 [data-reticle-overlay] [${RUNBAR_ATTR}][data-mode="takeover"] button.reticle-rb-cta{color:var(--reticle-hud-pass);border-color:var(--reticle-hud-pass)}
 [data-reticle-overlay] [${RUNBAR_ATTR}][data-mode="ended"] .reticle-rb-dot{background:var(--reticle-hud-text-faint)}
+[data-reticle-overlay] [${RUNBAR_ATTR}][data-mode="offscreen"]{border-color:color-mix(in srgb,var(--reticle-c-active,#3b82f6) 35%,transparent)}
 @media (prefers-reduced-motion:no-preference){[data-reticle-overlay] [${RUNBAR_ATTR}][data-mode="acting"] .reticle-rb-dot{animation:reticle-rb-pulse 1.2s ease-in-out infinite}}
 @keyframes reticle-rb-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 `;
@@ -195,7 +212,12 @@ const ICON = {
 
 export interface RunBarSources {
   state: () => SessionState | undefined;
-  tip: { now(): { tone: string; text: string } | undefined; steps(): number; quietMs(): number };
+  tip: {
+    now(): { tone: string; text: string } | undefined;
+    steps(): number;
+    quietMs(): number;
+    elsewhere(): boolean;
+  };
   ask: { question(): string | undefined; focus(): void };
   takeover: { holding(): boolean; handBack(): void };
   /** Open the panel: the logo, and See result. */
@@ -271,6 +293,7 @@ export class RunBar {
       steps: s.tip.steps(),
       plan: this.#plan,
       quietMs: s.tip.quietMs(),
+      elsewhere: s.tip.elsewhere(),
     });
     const key = JSON.stringify(view ?? null);
     if (key === this.#last) {
