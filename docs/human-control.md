@@ -95,8 +95,53 @@ One line next to the agent's pointer says what happens now:
 - ✓ or ✗ when the step answers.
 - **Agent working** while the agent decides its next step, and from one minute the time: **Agent working · 1m 20s**. Reticle sees tool calls, not thought, so it never says "Thinking".
 - **❚❚ Paused. The agent waits.** while the run is paused, and **◉ Run ended** when the agent ends it.
+- **✗ Agent stopped answering · 30 s** when no coding agent was connected for 30 seconds. The run does not end: the agent can connect again and go on. A note you write in the panel waits until an agent connects.
 
 The pointer stays on screen while the tip shows. The tip leaves after 90 seconds of quiet, and at once when the agent yields.
+
+## The run bar
+
+When the panel is closed, the round logo grows into a bar while a run is on screen. From left to right:
+
+- the logo, which opens the panel
+- the browser the run is in, for example **Chrome**
+- a dot for the state: blue while a step runs, grey while the agent works, orange when it asks you, yellow while paused, green while you have the controls
+- what happens now, the same words as the pointer tip
+- the step: **Step 4**, or **4 of 9** when the agent sent a plan
+- **Answer** when the agent asks you a question (it takes you to the card), or **Resume agent** when you have the controls
+- **Pause** or **Resume**, and **End**
+
+The bar reads the pointer tip and the cards, so the bar and the pointer always agree.
+
+An agent sends its plan with `reticle_intent`:
+
+```json
+{
+  "tool": "reticle_intent",
+  "args": {
+    "action": "declare",
+    "plan": ["Open checkout", "Pay with the test card", "See the receipt"]
+  }
+}
+```
+
+The answer says `plan: { steps, shown }`. `shown` is false when no tab could take the plan. A plan is not stored: it belongs to one run.
+
+## Spotlight
+
+Spotlight is one line under the pointer tip, from Reticle. It shows only when nothing else talks: after the agent worked 8 seconds with no step, or when the run ended. It never shows over an ask card or the takeover card.
+
+It can say:
+
+- a flow saved during the run: **Saved as flow checkout**
+- how many checks failed this month: **5 failed checks this month, each one seen by your agent**. These are failed checks, not bugs: a check also fails when an agent checks unfinished work.
+- that your Harness runs are near their limit
+- what is new in this release, or a tip, each once
+
+At most one line shows in a run, and three in a day. Close a line with ×, and that line does not come back.
+
+- **Settings → Spotlight** turns every line off.
+- **Settings → Sponsored lines** lets Spotlight show a sponsored line that your Reticle platform sends. It is off by default. A sponsored line always says **Sponsored**.
 
 ## When you use the page during a run
 
