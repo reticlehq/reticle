@@ -190,9 +190,14 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
   var paused = false
   var stopped = false
   var screen = NSRect.zero
+  /// Where the panel may be: the screen without the Dock and the menu bar. The panel's window is a
+  /// floating window, which is under the Dock, so a panel at the bottom of the whole screen was
+  /// drawn behind the Dock and could not be seen.
+  var area = NSRect.zero
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     screen = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    area = NSScreen.main?.visibleFrame ?? screen
     let around: NSWindow.CollectionBehavior = [
       .canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary,
     ]
@@ -212,7 +217,7 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     hudWindow.contentView = content
     let config = WKWebViewConfiguration()
     config.userContentController.add(self, name: "reticle")
-    web = WKWebView(frame: NSRect(origin: .zero, size: screen.size), configuration: config)
+    web = WKWebView(frame: NSRect(origin: .zero, size: area.size), configuration: config)
     web.setValue(false, forKey: "drawsBackground")
     web.navigationDelegate = self
     content.addSubview(web)
@@ -358,6 +363,11 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
       }
     case "hide":
       pointer.animator().alphaValue = 0
+    case "event":
+      // The panel alone (`--panel`) joins no application, so no "app" line brings its window:
+      // a run's first event from any realm does.
+      toPage(line)
+      if !hudWindow.isVisible { hudWindow.orderFrontRegardless() }
     default:
       toPage(line)
     }
@@ -386,8 +396,8 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
   func place(_ box: [Double]) {
     let (x, y, w, h) = (CGFloat(box[0]), CGFloat(box[1]), CGFloat(box[2]), CGFloat(box[3]))
     hudWindow.setFrame(
-      NSRect(x: screen.minX + x, y: screen.maxY - y - h, width: w, height: h), display: true)
-    web.setFrameOrigin(NSPoint(x: -x, y: -(screen.height - y - h)))
+      NSRect(x: area.minX + x, y: area.maxY - y - h, width: w, height: h), display: true)
+    web.setFrameOrigin(NSPoint(x: -x, y: -(area.height - y - h)))
   }
 }
 

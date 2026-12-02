@@ -152,6 +152,25 @@ describe('the control panel of the computer realm', () => {
     expect(h.hud.state.run?.steps.map((s) => s.result)).toEqual([undefined, 'pass']);
   });
 
+  // `reticle-computer --panel`: no application is joined, and the run comes only from the stream.
+  it('the panel alone shows a run that comes only from the stream', () => {
+    const h = mount();
+    const base = { at: 'x', agent: 'claude-code', sessionId: 'tab-1' };
+    h.receive({ t: 'event', payload: { ...base, event: 'turn', state: 'active' } });
+    h.receive({
+      t: 'event',
+      payload: {
+        ...base,
+        event: 'step',
+        tool: 'reticle_act',
+        text: 'click "Pay"',
+        url: 'http://localhost:3000/checkout',
+      },
+    });
+    expect(h.hud.state.run?.steps.map((s) => s.text)).toEqual(['click "Pay"']);
+    expect(capsule()).toContain('click "Pay"');
+  });
+
   it("does not show this realm's own step twice when the stream says it too", () => {
     const h = mount();
     h.receive({ t: 'app', name: 'Mail' });
