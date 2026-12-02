@@ -16,7 +16,14 @@ Use it to prove a change in a desktop application, and also for any other task i
 
 ## Install and run
 
-The package holds the command `reticle-computer`. Run it with `npx`:
+`reticle computer` starts the daemon and opens the control panel. Words after it go to `reticle-computer`:
+
+```bash
+npx @reticlehq/server computer
+npx @reticlehq/server computer --app "TextEdit"
+```
+
+The package `@reticlehq/computer` holds the command `reticle-computer`. Run it with `npx`:
 
 ```bash
 npx -p @reticlehq/computer reticle-computer --list
