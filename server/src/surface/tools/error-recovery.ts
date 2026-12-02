@@ -132,6 +132,11 @@ function isSelfRecovering(message: string): boolean {
 
 /** The recovery hints, named so they are not free strings and can be asserted in tests. */
 export const RECOVERY = {
+  OWNER_LIMIT:
+    'This is the person at the machine, not a defect: a limit they set (background-only in ' +
+    '~/.reticle/computer.json, or Pause or Stop in the Reticle window), or they are using the ' +
+    'keyboard or the pointer now. Do not work around it. Tell the person at the machine what you ' +
+    'were about to do, and wait for them.',
   NO_SESSION:
     "No app is connected to Reticle. If nothing is serving the app, start the project's own dev " +
     'script (from its package.json) in the BACKGROUND yourself and tell the human in one line that ' +
@@ -374,6 +379,8 @@ export const RECOVERY = {
  * fact.
  */
 const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
+  // Reticle refuses on purpose: the person at the machine set the limit.
+  OWNER_LIMIT: RefusalReason.UNSUPPORTED,
   NO_SESSION: RefusalReason.NO_SESSION,
   MULTIPLE_SESSIONS: RefusalReason.NO_SESSION,
   UNKNOWN_SESSION: RefusalReason.NO_SESSION,
@@ -419,6 +426,7 @@ const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
  * recovery (`NO_POOL` covers three causes with one hint).
  */
 const DETAIL_OF: Record<keyof typeof RECOVERY, RefusalDetail> = {
+  OWNER_LIMIT: RefusalDetail.OWNER_LIMIT,
   NO_SESSION: RefusalDetail.NO_SESSION,
   MULTIPLE_SESSIONS: RefusalDetail.MULTIPLE_SESSIONS,
   UNKNOWN_SESSION: RefusalDetail.UNKNOWN_SESSION,
@@ -481,6 +489,12 @@ const RULES: readonly RecoveryRule[] = [
   // its call failed the schema. Not anchored, so a launch error that wraps it is still caught. The
   // prefix has no regex metacharacters, so it is used as is.
   { match: new RegExp(CHROMIUM_PATH_REFUSAL_PREFIX), hint: RECOVERY.CHROMIUM_PATH },
+  // The computer realm's own words for a limit the person set (peer/commands.ts).
+  {
+    match:
+      /joined with --background-only|the person at the machine (?:paused|stopped|is using)|did not keep the keyboard/,
+    hint: RECOVERY.OWNER_LIMIT,
+  },
   { match: /no browser session connected/i, hint: RECOVERY.NO_SESSION },
   { match: /multiple sessions connected/i, hint: RECOVERY.MULTIPLE_SESSIONS },
   { match: /no connected session with id/i, hint: RECOVERY.UNKNOWN_SESSION },
@@ -561,6 +575,8 @@ const RULES: readonly RecoveryRule[] = [
     hint: RECOVERY.CONFIRM_DANGEROUS,
   },
   { match: /^click refused: .* covers the target/i, hint: RECOVERY.COVERED_TARGET },
+  // The computer realm's words for the same refusal (peer/commands.ts).
+  { match: /^a person cannot reach .* is over it\.?$/, hint: RECOVERY.COVERED_TARGET },
   // Split in two because `^` binds to the FIRST alternative only. As one pattern this read as though
   // the anchor governed all four spellings; it never did, and the next person to add a fifth would
   // have had a coin-flip's chance of getting the behaviour they intended. The anchored spelling is

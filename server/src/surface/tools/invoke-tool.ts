@@ -43,7 +43,7 @@ import { noteToolServed, reportToolRefused } from '@/telemetry/tool-refused.js';
 import { buildErrorPayload, classifyRefusal, codedRefusalOf } from './error-recovery.js';
 import { resultIsError } from '@/surface/mcp/faults/mcp-is-error.js';
 import { verificationOf } from '@/telemetry/verification-of.js';
-import { emitVerdictHook } from '@/hooks/hook-emit.js';
+import { emitStepHook, emitVerdictHook } from '@/hooks/hook-emit.js';
 import {
   noteActed,
   noteFirstVerdict,
@@ -507,6 +507,11 @@ async function dispatchTool<Ext>(
   // One identity for the whole call: the handler drives the session everything above is attributed
   // to, rather than resolving again against a registry that can have changed underneath it.
   const dispatchArgs = pinnedArgs(args, rawSessionId, session);
+  // The control panel shows each step, in every realm (hook-stream.ts), in the session it runs in.
+  // Never a typed value (stepText).
+  if (ACTION_TOOLS.has(tool.name)) {
+    emitStepHook(tool.name, args, { id: session?.id, url: session?.url }, deps.attachId);
+  }
   if (session !== undefined) {
     seen.session = session;
     seen.from = safeRoot(() => session?.elapsed());

@@ -217,3 +217,49 @@ describe('presenter dock layout', () => {
     expect(dock.getAttribute(SETTINGS_PLACEMENT_ATTR)).toBe(Placement.BELOW);
   });
 });
+
+/**
+ * Caught by the e2e battery (ask-card, live-control): the run bar replaces the HUD bar, and the HUD
+ * bar is `display:none`. The layout read the hidden bar's box (all zeros), found no room above, and
+ * opened the chat below the screen; the page's Resume button could not be clicked. The bar the
+ * person sees is the run bar, so the layout reads that one.
+ */
+describe('the run bar is the bar while it is on', () => {
+  it('opens chat above the run bar at the bottom of the screen', () => {
+    const { overlay, dock, hud } = mountDockFixture();
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 720 });
+    hud.style.display = 'none';
+    hud.getBoundingClientRect = (): DOMRect => ({
+      left: 0,
+      top: 0,
+      right: 0,
+      bottom: 0,
+      width: 0,
+      height: 0,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    const runbar = document.createElement('div');
+    runbar.setAttribute('data-reticle-runbar', '');
+    runbar.style.display = 'flex';
+    runbar.getBoundingClientRect = (): DOMRect => ({
+      left: 1146,
+      top: 676,
+      right: 1276,
+      bottom: 716,
+      width: 130,
+      height: 40,
+      x: 1146,
+      y: 676,
+      toJSON: () => ({}),
+    });
+    dock.append(runbar);
+    overlay.setAttribute(CHAT_ATTR, '1');
+
+    syncDockLayout(dock, overlay);
+
+    expect(dock.getAttribute(CHAT_PLACEMENT_ATTR)).toBe(Placement.ABOVE);
+  });
+});

@@ -2035,13 +2035,72 @@ describe('PeerCommands', () => {
       const { commands, shown } = watched();
       await commands.answer(ReticleCommand.NARRATE, { text: 's1 \u2192 click button "Save"' });
       expect(shown).toContainEqual(['act', 's1 \u2192 click button "Save"']);
-      for (const name of [
-        ReticleCommand.IMPACT,
-        ReticleCommand.FLOW_PROGRESS,
-        ReticleCommand.PLAN,
-      ]) {
+      for (const name of [ReticleCommand.FLOW_PROGRESS, ReticleCommand.PLAN]) {
         await expect(commands.answer(name, {})).resolves.toEqual({ ok: true });
       }
+      // A HUD with no panel takes the impact quietly: nothing to show it on.
+      await expect(commands.answer(ReticleCommand.IMPACT, {})).resolves.toEqual({
+        ok: true,
+        shown: false,
+      });
+    });
+
+    // A control the panel aimed at another session (a run it shows from the hook stream) is not
+    // this session's: given to it too, a note would land in two inboxes.
+    it('leaves a control aimed at another session to the daemon', () => {
+      const said: unknown[] = [];
+      let control: ((c: HumanControlData, target?: string) => void) | undefined;
+      new PeerCommands({
+        driver: fakeDriver(),
+        emit: (type, data) => said.push([type, data]),
+        hud: {
+          app: () => undefined,
+          move: () => undefined,
+          glow: () => undefined,
+          act: () => undefined,
+          effect: () => undefined,
+          paused: () => false,
+          stopped: () => false,
+          close: () => undefined,
+          onControl: (listener) => {
+            control = listener;
+          },
+        },
+      });
+      control?.({ kind: HumanControlKind.MESSAGE, text: 'for the page' }, 'tab-7');
+      control?.({ kind: HumanControlKind.PAUSE });
+      expect(said).toEqual([[EventType.HUMAN_CONTROL, { kind: HumanControlKind.PAUSE }]]);
+    });
+
+    // The control panel shows what the page HUD showed: the project's impact and the saved
+    // flows. Dropped before, so a Mac user lost Replay and the account when the panel came.
+    it('gives the panel the impact, the saved flows, and the narration as its own line', async () => {
+      const pushed: unknown[][] = [];
+      const said: string[] = [];
+      const commands = new PeerCommands({
+        driver: fakeDriver(),
+        emit: () => undefined,
+        hud: {
+          app: () => undefined,
+          move: () => undefined,
+          glow: () => undefined,
+          act: () => undefined,
+          effect: () => undefined,
+          paused: () => false,
+          stopped: () => false,
+          close: () => undefined,
+          push: (name, args) => pushed.push([name, args]),
+          narrate: (text) => said.push(text),
+        },
+      });
+      await commands.answer(ReticleCommand.IMPACT, { snapshot: { x: 1 } });
+      await commands.answer(ReticleCommand.FLOWS, { flows: ['checkout-eu'] });
+      await commands.answer(ReticleCommand.NARRATE, { text: 'click "Pay"' });
+      expect(pushed).toEqual([
+        [ReticleCommand.IMPACT, { snapshot: { x: 1 } }],
+        [ReticleCommand.FLOWS, { flows: ['checkout-eu'] }],
+      ]);
+      expect(said).toEqual(['click "Pay"']);
     });
 
     // A long task stops for the person: a 2FA code, a captcha. `yield` with mode "ask" sends the
@@ -2484,5 +2543,79 @@ describe('an agent asks the person during a desktop run', () => {
       ok: true,
       shown: false,
     });
+  });
+});
+
+// Seen in a live run on Dia: pressing `c` showed `key window "…"` on the panel. A key press says its key.
+describe('the step the panel shows for a key press', () => {
+  it('says the key, not the window it was sent to', async () => {
+    const said: string[] = [];
+    const commands = new PeerCommands({
+      driver: {
+        subject: () => ({ app: 'Notes', pid: 7 }),
+        read: () => Promise.resolve(read('Ready')),
+        reach: () => Promise.resolve({ reach: 'yes' } as ReachAnswer),
+        act: () =>
+          Promise.resolve({
+            delivered: true,
+            reachable: true,
+            settled: true,
+            before: read('Ready'),
+            after: read('Saved'),
+          }),
+      },
+      emit: () => undefined,
+      hud: {
+        app: () => undefined,
+        move: () => undefined,
+        glow: () => undefined,
+        act: (text) => {
+          said.push(text);
+        },
+        effect: () => undefined,
+        paused: () => false,
+        stopped: () => false,
+        close: () => undefined,
+      },
+    });
+    await commands.answer(ReticleCommand.ACT, {
+      ref: await refOf(commands, 'Notes'),
+      action: ActionType.PRESS,
+      args: { text: 'c' },
+    });
+    expect(said).toEqual(['press c']);
+  });
+});
+
+// Seen live: a person took the keyboard while the agent typed 400 characters with the real keys.
+// The realm stopped after 339, and the agent was told that no real key was sent. 339 were.
+describe('a keyboard taken away in the middle of a text', () => {
+  it('says how many characters went in, and does not say that none did', async () => {
+    const commands = new PeerCommands({
+      driver: {
+        subject: () => ({ app: 'Notes', pid: 7 }),
+        read: () => Promise.resolve(read('Ready')),
+        reach: () => Promise.resolve({ reach: 'yes' } as ReachAnswer),
+        act: () =>
+          Promise.resolve({
+            delivered: false,
+            reachable: true,
+            settled: true,
+            refused: ActRefusal.NO_KEYBOARD,
+            detail: 'the application lost the keyboard after 339 of 400 characters',
+            before: read('Ready'),
+            after: read('Ready'),
+          }),
+      },
+      emit: () => undefined,
+    });
+    // The same refusal for every action; a key sent to the application needs no ref.
+    const typed = commands.answer(ReticleCommand.ACT, {
+      ref: '',
+      action: ActionType.PRESS,
+      args: { text: 'c', foreground: true },
+    });
+    await expect(typed).rejects.toThrow(/339 of 400/);
+    await expect(typed).rejects.not.toThrow(/no real key was sent/);
   });
 });

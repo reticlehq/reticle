@@ -58,6 +58,17 @@ enum Token {
   static let tip = NSPoint(x: 20, y: 20)
   /// Room between the HUD and the edge of the screen when it moves out of the realm's way.
   static let edge: CGFloat = 20
+  /// The tip beside the pointer, as the page draws it (pointer-tip.ts): ground, strong border,
+  /// radius-md, 13 px medium type, 22 px right of and 24 px below the point of the arrow.
+  static let tipGround = hex(0x0b0b0c)
+  static let tipBorder = hex(0x3a3941)
+  static let tipRadius: CGFloat = 10
+  static let tipOffset = NSPoint(x: 22, y: 24)
+  static let tipPad = NSSize(width: 10, height: 6)
+  static let tipMaxWidth: CGFloat = 340
+  static let tipFont: CGFloat = 13
+  /// How long a finished step stays beside the pointer before the tip goes.
+  static let tipRest = 1.6
 }
 
 /// The arrow of a mouse: a black body with an edge that goes from orange to blue, and the colours
@@ -184,15 +195,24 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
   let glowView = GlowView()
   var rippling: Timer?
   var glowRest: Timer?
+  /// The tip beside the pointer: what the step does, then whether it worked.
+  var tip: NSWindow!
+  let tipLabel = NSTextField(labelWithString: "")
+  var tipRest: Timer?
   /// Messages that came before the page was ready, shown in order when it is.
   var waiting: [String] = []
   var ready = false
   var paused = false
   var stopped = false
   var screen = NSRect.zero
+  /// Where the panel may be: the screen without the Dock and the menu bar. The panel's window is a
+  /// floating window, which is under the Dock, so a panel at the bottom of the whole screen was
+  /// drawn behind the Dock and could not be seen.
+  var area = NSRect.zero
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     screen = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    area = NSScreen.main?.visibleFrame ?? screen
     let around: NSWindow.CollectionBehavior = [
       .canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary,
     ]
@@ -212,7 +232,7 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     hudWindow.contentView = content
     let config = WKWebViewConfiguration()
     config.userContentController.add(self, name: "reticle")
-    web = WKWebView(frame: NSRect(origin: .zero, size: screen.size), configuration: config)
+    web = WKWebView(frame: NSRect(origin: .zero, size: area.size), configuration: config)
     web.setValue(false, forKey: "drawsBackground")
     web.navigationDelegate = self
     content.addSubview(web)
@@ -230,6 +250,29 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     pointer.collectionBehavior = around
     pointer.contentView = arrow
     pointer.alphaValue = 0
+
+    // The tip: its own window over every window, beside the point of the arrow. A click goes through.
+    tip = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+    tip.isOpaque = false
+    tip.backgroundColor = .clear
+    tip.hasShadow = true
+    tip.ignoresMouseEvents = true
+    tip.level = .screenSaver
+    tip.collectionBehavior = around
+    tip.alphaValue = 0
+    let tipBox = NSView()
+    tipBox.wantsLayer = true
+    tipBox.layer?.backgroundColor = Token.tipGround.cgColor
+    tipBox.layer?.borderColor = Token.tipBorder.cgColor
+    tipBox.layer?.borderWidth = 1
+    tipBox.layer?.cornerRadius = Token.tipRadius
+    tipLabel.font =
+      NSFont(name: "Hanken Grotesk Medium", size: Token.tipFont)
+      ?? NSFont.systemFont(ofSize: Token.tipFont, weight: .medium)
+    tipLabel.textColor = Token.text
+    tipLabel.lineBreakMode = .byTruncatingTail
+    tipBox.addSubview(tipLabel)
+    tip.contentView = tipBox
 
     glow = NSWindow(
       contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
@@ -285,6 +328,48 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     }
   }
 
+  /// Where the tip goes for the pointer at `frame`: beside the point of the arrow.
+  func tipFrame(for frame: NSRect) -> NSRect {
+    let size = tipLabel.fittingSize
+    let width = min(size.width + 2 * Token.tipPad.width, Token.tipMaxWidth)
+    let height = size.height + 2 * Token.tipPad.height
+    let point = NSPoint(x: frame.minX + Token.tip.x, y: frame.maxY - Token.tip.y)
+    return NSRect(
+      x: point.x + Token.tipOffset.x, y: point.y - Token.tipOffset.y - height, width: width,
+      height: height)
+  }
+
+  /// Say what the step does beside the pointer. It stays until the step is done.
+  func showTip(_ text: String) {
+    guard !text.isEmpty, pointer.alphaValue > 0 else { return }
+    tipRest?.invalidate()
+    tipLabel.stringValue = text
+    let frame = tipFrame(for: pointer.frame)
+    tip.setFrame(frame, display: true)
+    tipLabel.frame = NSRect(
+      x: Token.tipPad.width, y: Token.tipPad.height,
+      width: frame.width - 2 * Token.tipPad.width, height: frame.height - 2 * Token.tipPad.height)
+    tip.orderFrontRegardless()
+    tip.animator().alphaValue = 1
+  }
+
+  /// The step is done: say so for a moment, then the tip goes.
+  func endTip(_ mark: String) {
+    guard tip.alphaValue > 0 else { return }
+    showTip("\(mark) \(tipLabel.stringValue)")
+    tipRest = Timer.scheduledTimer(withTimeInterval: Token.tipRest, repeats: false) { _ in
+      self.hideTip()
+    }
+  }
+
+  func hideTip() {
+    tipRest?.invalidate()
+    NSAnimationContext.runAnimationGroup { fade in
+      fade.duration = Token.glowIn
+      tip.animator().alphaValue = 0
+    }
+  }
+
   func show(_ line: String) {
     // Only JSON objects are shown, and as data: a line that does not parse is dropped.
     guard let data = line.data(using: .utf8),
@@ -325,6 +410,11 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         // setFrameOrigin does nothing.
         pointer.animator().setFrame(NSRect(origin: to, size: pointer.frame.size), display: true)
         pointer.animator().alphaValue = 1
+        // The tip goes with the pointer.
+        if tip.alphaValue > 0 {
+          tip.animator().setFrame(
+            tipFrame(for: NSRect(origin: to, size: pointer.frame.size)), display: true)
+        }
       }
       say(["pointer": [x, y]])
     case "glow":
@@ -343,10 +433,12 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
       toPage(line)
       guard !paused, !stopped else { return }
       ripple(Token.text)
+      showTip(message["text"] as? String ?? "")
     case "effect":
       toPage(line)
       let refused = message["kind"] as? String == "refused"
       if refused { ripple(Token.ended) }
+      endTip(refused ? "✗" : "✓")
       // The glow says what the action did, and then goes: it lies over the person's application.
       glowView.color = refused ? Token.ended : Token.active
       glowRest?.invalidate()
@@ -358,6 +450,12 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
       }
     case "hide":
       pointer.animator().alphaValue = 0
+      hideTip()
+    case "event":
+      // The panel alone (`--panel`) joins no application, so no "app" line brings its window:
+      // a run's first event from any realm does.
+      toPage(line)
+      if !hudWindow.isVisible { hudWindow.orderFrontRegardless() }
     default:
       toPage(line)
     }
@@ -372,9 +470,13 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
       place(box)
       return
     }
-    if let pause = body["paused"] as? Bool { paused = pause }
+    if let pause = body["paused"] as? Bool {
+      paused = pause
+      if pause { hideTip() }
+    }
     if body["stopped"] as? Bool == true {
       stopped = true
+      hideTip()
       pointer.animator().alphaValue = 0
       glow.animator().alphaValue = 0
     }
@@ -386,8 +488,8 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
   func place(_ box: [Double]) {
     let (x, y, w, h) = (CGFloat(box[0]), CGFloat(box[1]), CGFloat(box[2]), CGFloat(box[3]))
     hudWindow.setFrame(
-      NSRect(x: screen.minX + x, y: screen.maxY - y - h, width: w, height: h), display: true)
-    web.setFrameOrigin(NSPoint(x: -x, y: -(screen.height - y - h)))
+      NSRect(x: area.minX + x, y: area.maxY - y - h, width: w, height: h), display: true)
+    web.setFrameOrigin(NSPoint(x: -x, y: -(area.height - y - h)))
   }
 }
 

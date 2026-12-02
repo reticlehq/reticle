@@ -542,7 +542,9 @@ const REACHES_FOR: Record<string, readonly string[]> = {
   input: ['args', 'pool', 'telemetry', 'tools'],
   // `telemetry` for the one free-text redactor (credentials and personal data out of what a person
   // wrote), shared with feedback reports: a relayed user request is the same kind of text.
-  intent: ['dir', 'fs', 'machine', 'project', 'telemetry', 'tools'],
+  // `hooks`: the intent tool says the agent's plan on the hook bus, which the control panel reads in
+  // every realm (`emitPlanHook`). The tool is where the plan is known; the bus reaches nothing back.
+  intent: ['dir', 'fs', 'hooks', 'machine', 'project', 'telemetry', 'tools'],
   /**
    * `reticle hook prompt`: the agent's prompt hook. It finds the project from the folder the
    * prompt was sent in (`config`), and keeps the prompt with the one recorder `reticle_intent`

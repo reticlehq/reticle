@@ -9,6 +9,7 @@
 //   reticle-computer --sandbox linux --app <name> --open "<command>"   (a Linux desktop of its own)
 //   reticle-computer --sandbox stop
 //   reticle-computer --command '["npm","run","migrate"]' [--cwd <folder>]   (a command-line program)
+//   reticle-computer --panel [--port <port>]  (the control panel alone: every realm's run, no app joined)
 //   reticle-computer --list                   (the applications that are open, as JSON)
 //   reticle-computer --app <name> --doctor     (checks that it can work, and says what to do)
 //
@@ -24,6 +25,8 @@ import { nodeWorkspace } from '@reticlehq/terminal';
 import {
   MacDriver,
   attachPlan,
+  panelPlan,
+  wantsPanel,
   inCoworkVm,
   COWORK_VM_MESSAGE,
   connectPeer,
@@ -37,6 +40,8 @@ import {
   isElectron,
   joinedAnswer,
   macHud,
+  followHookStream,
+  sendPanelControl,
   pickApp,
   servingHelper,
   withOwnerLimits,
@@ -77,7 +82,8 @@ const plan =
         stoppedPath,
       );
 const LIST = process.argv.includes('--list');
-if ('error' in plan && !LIST) {
+const PANEL = wantsPanel(process.argv);
+if ('error' in plan && !LIST && !PANEL) {
   say(plan.error);
   process.exit(2);
 }
@@ -132,6 +138,27 @@ const buildOne = (program, from, stdio) => {
     return false;
   }
 };
+// The control panel alone: it shows what an agent does in any realm and joins no application.
+// It reads the daemon's stream as a panel, so the pages show only the pointer while it is open.
+if (PANEL) {
+  if ('darwin' !== process.platform || !buildOne(hudProgram, `${native}hud.swift`, 'ignore')) {
+    say('The control panel runs on macOS for now. On this system the page shows the run.');
+    process.exit(2);
+  }
+  const bridge = panelPlan(process.argv.slice(2), process.env, homedir(), read);
+  const panel = macHud(hudProgram, () => process.exit(0));
+  const stop = followHookStream(bridge.url, bridge.token, (payload) => panel.event?.(payload));
+  // No session is here: every control goes to the daemon, which gives it to the session it is for.
+  panel.onControl?.((control, target) => {
+    void sendPanelControl(bridge.url, bridge.token, control, target);
+  });
+  say(`The control panel follows ${bridge.url}. Press Ctrl-C to close it.`);
+  process.on('SIGINT', () => {
+    stop();
+    process.exit(0);
+  });
+  await new Promise(() => undefined);
+}
 // Only macOS builds: the helper of Windows and of Linux is a script.
 const buildHelper = (stdio) => 'darwin' !== process.platform || buildOne(helper, source, stdio);
 const answers = (url) =>
@@ -297,6 +324,17 @@ try {
 } catch (error) {
   say(`Could not reach the bridge at ${plan.url}: ${String(error)}. Start it with: reticle serve`);
   process.exit(1);
+}
+// One panel for every realm: the daemon's hook stream brings the steps an agent takes in a browser
+// or a terminal to this screen's panel too. An older daemon has no stream: the panel shows this realm.
+if (hud?.event !== undefined) {
+  followHookStream(plan.url, plan.token, (payload) => hud.event(payload));
+  // A control for another session's run (a note, a pause, an answer) goes to the daemon.
+  hud.onControl?.((control, target) => {
+    if (target !== undefined) {
+      void sendPanelControl(plan.url, plan.token, control, target);
+    }
+  });
 }
 // Only after the bridge answered: a command that ends before this leaves the application as it was.
 const switched = plan.electronSwitch && electron;

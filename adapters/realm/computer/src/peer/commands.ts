@@ -70,6 +70,7 @@ import type { Picture } from './pointer.js';
 import { WHEEL_AT, scrollBy } from './scroll.js';
 import { selectChoice } from './select.js';
 import type { Seen } from './seen.js';
+import { stepLabel } from '../hud/step-label.js';
 import { UiRole, isAddressable, place, quoted } from '../ui-node.js';
 import type { UiNode } from '../ui-node.js';
 
@@ -215,7 +216,12 @@ export class PeerCommands {
     deps.hud?.app(deps.driver.subject().app);
     // What the person pressed on the HUD. "Done" ends their turn: the agent gets it as their
     // message. Pause, Resume and End also reach the pages whose HUD this one stands for.
-    deps.hud?.onControl?.((control) => {
+    deps.hud?.onControl?.((control, target) => {
+      // A control for another session (a run the panel shows from the hook stream) is not this
+      // session's: the command that started the HUD gives it to the daemon (`/control`).
+      if (target !== undefined) {
+        return;
+      }
       deps.emit(EventType.HUMAN_CONTROL, { ...control });
     });
     // The first look. A file that is there now is not a change.
@@ -331,7 +337,12 @@ export class PeerCommands {
       case ReticleCommand.NARRATE:
         // What the agent did in a page, or what it is about to do here, in the log the person reads
         // while computer use is live. It is declared in COMMANDS: the bridge refused it before.
-        this.#deps.hud?.act(text(args['text']) ?? '');
+        // Its own line, not a step here: the panel takes a page's steps from the hook stream.
+        if (this.#deps.hud?.narrate !== undefined) {
+          this.#deps.hud.narrate(text(args['text']) ?? '');
+        } else {
+          this.#deps.hud?.act(text(args['text']) ?? '');
+        }
         return { ok: true, shown: this.#deps.hud !== undefined };
       case ReticleCommand.ASK:
         // The agent asks the person. The desktop HUD draws the card the page HUD draws; the answer
@@ -340,10 +351,15 @@ export class PeerCommands {
         this.#deps.hud?.push?.(name, args);
         return { ok: true, shown: this.#deps.hud?.push !== undefined };
       case ReticleCommand.IMPACT:
+      case ReticleCommand.FLOWS:
+        // The control panel shows them: the project's impact, the account, the Harness, and the
+        // saved flows to replay. The old desktop HUD had no place for them; the page HUD did.
+        this.#deps.hud?.push?.(name, args);
+        return { ok: true, shown: this.#deps.hud?.push !== undefined };
       case ReticleCommand.FLOW_PROGRESS:
       case ReticleCommand.PLAN:
       case ReticleCommand.AGENT_PLAN:
-        // Reports that a page HUD draws. The desktop HUD has no place for them.
+        // The plan reaches the panel on the hook stream; these pictures are for a page HUD.
         return { ok: true };
       default:
         throw new Error(`the computer realm does not answer ${name}`);
@@ -609,7 +625,7 @@ export class PeerCommands {
     if (target.windowFrame !== undefined) {
       hud?.glow(target.windowFrame);
     }
-    hud?.act(`${kind} ${target.node.role} "${target.node.name}"`);
+    hud?.act(stepLabel(kind, target.node.role, target.node.name, value));
     // What changed before this action is not its effect: say it first, on its own.
     this.sendFileChanges();
     this.#acting += 1;
@@ -650,7 +666,7 @@ export class PeerCommands {
     }
     if (outcome.refused === ActRefusal.NO_KEYBOARD) {
       throw new Error(
-        `${this.#deps.driver.subject().app} did not take the keyboard, so no real key was sent: a real key goes to whatever application has the keyboard. Send the keys without the foreground, or bring the application to the front first with the action ${ActionType.FOCUS}.`,
+        `${this.#deps.driver.subject().app} did not keep the keyboard (${outcome.detail ?? 'no real key was sent'}): a real key goes to whatever application has the keyboard. Send the keys without the foreground, or bring the application to the front first with the action ${ActionType.FOCUS}.`,
       );
     }
     if (outcome.refused === ActRefusal.PERSON_ACTIVE) {

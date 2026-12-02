@@ -187,6 +187,21 @@ chk('the agent\'s end says the run ended', 'done' === done.tone && /Run ended/.t
 await sleep(6500);
 chk('and then the tip leaves', null === (await tipNow()).tone);
 
+// 8. The agent goes to drive Reticle's own browser (a lease): this tab's bar says where, and leaves
+// when it comes back. The same narration levels the daemon sends on acquire and release.
+const mine = server.bridge.sessions.get('next-smoke');
+mine.pushNarration('An agent is driving a separate leased context.', true, undefined, 'elsewhere');
+await sleep(900);
+const away = (await p.locator('[data-reticle-runbar]').textContent().catch(() => '')) ?? '';
+chk("while the agent drives Reticle's browser, this tab's bar says so", /Working in Reticle's browser/.test(away) && (await p.locator('[data-reticle-runbar]').isVisible()), away);
+if (process.env.RUNBAR_SHOT) await p.screenshot({ path: process.env.RUNBAR_SHOT.replace('.png', '-offscreen.png') });
+mine.pushNarration('The agent released its separate context.', true, undefined, 'here');
+await sleep(900);
+// The run bar is the HUD in 4.0 and stays: what leaves is the "Reticle's browser" state.
+const home = (await p.locator('[data-reticle-runbar]').textContent().catch(() => '')) ?? '';
+const backMode = await p.locator('[data-reticle-runbar]').getAttribute('data-mode').catch(() => null);
+chk('and the bar stops saying so when it comes back', !/Working in Reticle's browser/.test(home) && 'offscreen' !== backMode, `${backMode} ${home}`);
+
 console.log(`\n${fail === 0 ? '✅ ASK CARD VERIFIED' : '❌ FAILED'} (${pass} passed, ${fail} failed)`);
 await b.close();
 await server.close();

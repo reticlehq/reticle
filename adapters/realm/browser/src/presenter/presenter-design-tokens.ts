@@ -37,6 +37,33 @@ export const PRESENTER_DESIGN_TOKENS_CSS: string = `
   --reticle-hud-brand-soft:#2a1b0d;
   /* Design system "pass" on the dark ground: proved, done, and the person holding the controls. */
   --reticle-hud-pass:#35d495;
+  /* Design system fail, partial and running on the dark ground: a break, not proved or paused, and
+     Reticle's own agent driving. Status always also carries a glyph, never colour alone. */
+  --reticle-hud-fail:#ff6f5e;
+  --reticle-hud-fail-soft:#5a2a24;
+  --reticle-hud-partial:#eeb033;
+  --reticle-hud-running:#a78bfa;
+  /* The one capsule (HUD mock, one size scale): 40 px high, 28 px buttons, 24 px from the edge. */
+  --reticle-hud-capsule-height:40px;
+  --reticle-hud-capsule-button:28px;
+  --reticle-hud-capsule-edge:24px;
+  /* Every sheet over the page: 360 px wide, at most half the viewport, 8 px above the capsule. */
+  --reticle-hud-sheet-width:360px;
+  --reticle-hud-sheet-max-height:50vh;
+  --reticle-hud-sheet-gap:8px;
+  /* Type: Hanken Grotesk and Geist Mono (design system); a page that does not load them falls back. */
+  --reticle-hud-font-sans:'Hanken Grotesk',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;
+  --reticle-hud-font-mono:'Geist Mono','SF Mono',ui-monospace,Menlo,Consolas,monospace;
+  /* The display cut (design system display-xl): bold with tight tracking, for a verdict. */
+  --reticle-hud-display-weight:700;
+  --reticle-hud-display-tracking:-0.03em;
+  --reticle-hud-size-verdict:18px;
+  --reticle-hud-size-md:14px;
+  --reticle-hud-active:#3b82f6;
+  --reticle-hud-shadow:0 28px 64px -18px rgba(0,0,0,.72);
+  /* Motion: short, and none at all with reduced motion. */
+  --reticle-hud-duration-fast:120ms;
+  --reticle-hud-duration:200ms;
   /* The pointer: the computer realm's arrow (hud.swift Token.pointer*), the same in a page. */
   --reticle-pointer-fill:#0b0b0c;
   --reticle-pointer-edge-a:#f0872e;

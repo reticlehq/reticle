@@ -1,4 +1,5 @@
 import { type ComponentStateResult, type ElementQuery, type ElementState } from '@reticlehq/core';
+import { setRedacting } from '../dom/redaction-state.js';
 import {
   ANIMATION_TARGET_ARG,
   ComponentStateReason,
@@ -515,7 +516,11 @@ export function createCommandRegistry(): Map<string, CommandHandler> {
   reg.set(ReticleCommand.RENDER, () => import('../dom/render-page.js').then((m) => m.renderPage()));
   // Lazy for the same reason: only a recorded run blurs, and most pages are never recorded.
   reg.set(ReticleCommand.SCREEN_REDACT, (args) =>
-    import('../dom/screen-redaction.js').then((m) => m.screenRedact(args)),
+    import('../dom/screen-redaction.js').then((m) => {
+      const counts = m.screenRedact(args);
+      setRedacting(true === args['on']);
+      return counts;
+    }),
   );
   reg.set(ReticleCommand.SCROLL, (args) => {
     const dy = args['dy'];

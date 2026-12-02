@@ -26,6 +26,10 @@ const Say = {
   TURN: 'turn',
   /** A push the browser HUD draws (an agent's ask): `{ t, name, args }`. */
   PUSH: 'push',
+  /** One payload of the daemon's hook stream: `{ t, payload }` (native-hud.ts). */
+  EVENT: 'event',
+  /** What the agent said in a page: `{ t, text }` (native-hud.ts). */
+  NARRATE: 'narrate',
 } as const;
 const SaidSchema = z.object({
   paused: z.boolean().optional(),
@@ -34,6 +38,8 @@ const SaidSchema = z.object({
   pointer: z.tuple([z.number(), z.number()]).optional(),
   /** A control the browser HUD made, such as the person's answer to an ask. */
   control: z.unknown().optional(),
+  /** The session a control is for, when the panel named one: a run in another realm. */
+  sessionId: z.string().optional(),
 });
 
 /** The glide of the pointer to a near control, and the longest one, across the screen. */
@@ -69,10 +75,10 @@ export function macHud(program: string, onStop?: () => void): HudPort {
   let app: string | undefined;
   /** Where the pointer is. Absent: it is not on the screen yet. */
   let at: [number, number] | undefined;
-  const onControl: ((control: HumanControlData) => void)[] = [];
-  const tell = (control: HumanControlData): void => {
+  const onControl: ((control: HumanControlData, sessionId?: string) => void)[] = [];
+  const tell = (control: HumanControlData, sessionId?: string): void => {
     onControl.forEach((listener) => {
-      listener(control);
+      listener(control, sessionId);
     });
   };
   /** Where the HUD says it drew the pointer. */
@@ -89,7 +95,7 @@ export function macHud(program: string, onStop?: () => void): HudPort {
         drawn = said.data.pointer ?? drawn;
         const control = HumanControlDataSchema.safeParse(said.data.control);
         if (said.data.control !== undefined && control.success) {
-          tell(control.data);
+          tell(control.data, said.data.sessionId);
         }
         if (true === said.data.done) {
           tell({ kind: HumanControlKind.MESSAGE, text: HUMAN_DONE });
@@ -166,6 +172,12 @@ export function macHud(program: string, onStop?: () => void): HudPort {
         ...(tone === undefined ? {} : { tone }),
         ...(text === undefined ? {} : { text }),
       });
+    },
+    event: (payload) => {
+      send({ t: Say.EVENT, payload });
+    },
+    narrate: (text) => {
+      send({ t: Say.NARRATE, text });
     },
     push: (name, args) => {
       send({ t: Say.PUSH, name, args });

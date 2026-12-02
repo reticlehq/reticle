@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { EventType, HUMAN_DONE, HumanControlKind, ReticleCommand } from '@reticlehq/core';
 import { attachHudOwner } from '@/start-wiring.js';
+import { rememberAskOwner, resetAskOwners } from '@/portal/session/human/ask-owners.js';
 
 interface Fake {
   id: string;
@@ -131,5 +132,53 @@ describe('one HUD for a run', () => {
     await b.leave(later);
     later.emit(EventType.HUMAN_CONTROL, { kind: HumanControlKind.PAUSE });
     expect(page.controls).toHaveLength(3);
+  });
+
+  // One panel for every realm: the agent asked on a page, and the person answered on the
+  // panel. The answer reached the desktop session's inbox, and the agent, which reads the page's,
+  // waited for an answer it had been given.
+  it("gives an answer on the panel to the session that asked, not to the panel's own", () => {
+    resetAskOwners();
+    const b = bridge();
+    attachHudOwner(b as never);
+    const page = fake('tab-1', 'http://localhost:5173/');
+    b.join(page);
+    const app = fake('cu-Mail-1', 'app://Mail/');
+    b.join(app);
+    rememberAskOwner('a1', 'tab-1');
+    const answer = { kind: HumanControlKind.ANSWER, askId: 'a1', value: ['Yearly'] };
+    app.emit(EventType.HUMAN_CONTROL, answer);
+    expect(page.controls).toEqual([answer]);
+    // An answer to the panel's own ask stays with the panel's session.
+    rememberAskOwner('a2', 'cu-Mail-1');
+    app.emit(EventType.HUMAN_CONTROL, { kind: HumanControlKind.ANSWER, askId: 'a2', value: 'x' });
+    expect(page.controls).toHaveLength(1);
+  });
+});
+
+describe('one panel for a run: the control panel', () => {
+  it('tells every page to stand down while a panel reads the run, and to come back after', () => {
+    const b = bridge();
+    let connected = false;
+    let changed: (c: boolean) => void = () => undefined;
+    const panel = {
+      connected: () => connected,
+      onChange: (l: (c: boolean) => void) => {
+        changed = l;
+      },
+    };
+    attachHudOwner(b as never, panel);
+    const page = fake('tab-1', 'http://localhost:5173/');
+    b.join(page);
+    expect(page.sent).toEqual([]);
+    connected = true;
+    changed(true);
+    expect(page.sent).toEqual([{ elsewhere: true }]);
+    const late = fake('tab-2', 'http://localhost:3000/');
+    b.join(late);
+    expect(late.sent).toEqual([{ elsewhere: true }]);
+    connected = false;
+    changed(false);
+    expect(page.sent).toEqual([{ elsewhere: true }, { elsewhere: false }]);
   });
 });

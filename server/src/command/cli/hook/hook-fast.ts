@@ -10,7 +10,10 @@
  * Kept free of `@reticlehq/*` imports on purpose: every import here is paid on every tool call.
  */
 import { spawn } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { codexStopAnswer } from './codex-verify-nudge.js';
 
 /** The actions the detached writers run. Not for people: `hook tool` and `hook prompt` are. */
 export const TOOL_WRITE_ACTION = 'tool-write';
@@ -23,6 +26,8 @@ const WINDOWS = 'win32';
 const CURSOR = 'cursor';
 const GEMINI = 'gemini';
 const CODEX = 'codex';
+const STATE_DIR_ENV = 'RETICLE_STATE_DIR';
+const STATE_DIR = '.reticle';
 /** Read without parsing: the fast path pays for every byte of work on every call. */
 const CODEX_STOP = /"hook_event_name"\s*:\s*"Stop"/;
 /** The payload is a few kilobytes. More than this is not a hook payload, and is not read. */
@@ -46,12 +51,20 @@ export function hookBinFor(home: string, platform: string, bin: string = BIN): s
 }
 
 /** What the hook prints. Cursor and Gemini CLI read stdout as JSON; the rest need nothing. */
-export function toolHookAck(agent: string, payload = ''): string {
+export function toolHookAck(
+  agent: string,
+  payload = '',
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
   if (CURSOR === agent || GEMINI === agent) {
     return '{}\n';
   }
-  // Codex's Stop rejects plain text and wants JSON when it exits 0; its other hooks need nothing.
-  return CODEX === agent && CODEX_STOP.test(payload) ? '{}\n' : '';
+  if (CODEX !== agent || !CODEX_STOP.test(payload)) {
+    return '';
+  }
+  // Codex's Stop wants JSON when it exits 0: `{}`, or the one-time ask to verify a UI change.
+  const stateDir = env[STATE_DIR_ENV] ?? join(homedir(), STATE_DIR);
+  return codexStopAnswer(payload, stateDir, env);
 }
 
 /** What the prompt hook prints. Cursor reads `{ continue }`, Gemini CLI any JSON; the rest nothing. */

@@ -18,6 +18,7 @@ import type { Server } from 'node:http';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
   AGENT_DETACH_GRACE_MS,
+  NARRATION_ELSEWHERE,
   RETICLE_DEFAULT_PORT,
   ReticleCommand,
   ReticleDir,
@@ -26,6 +27,8 @@ import {
 } from '@reticlehq/core';
 import { replayFromHud } from './language/flows/replay-from-hud.js';
 import { createSharedServer } from './surface/http-server.js';
+import { onPanelChange, panelConnected, startHookStream } from './hooks/hook-stream.js';
+import { routePanelControl } from './portal/session/human/panel-control.js';
 import { openLoopbackAlias } from './command/daemon/binding/loopback-alias.js';
 import { reportAppInstrumented } from './telemetry/app-instrumented.js';
 import { resolveBridgeSecurityWithAutoToken } from './portal/bridge/bridge-security.js';
@@ -266,7 +269,7 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
   // registered here; the pool gets the sink at its creation below.
   const pageErrorJournal = attachPageErrorJournal(bridge);
   // One HUD for a run: while a desktop app is joined, the pages stand down (start-wiring.ts).
-  attachHudOwner(bridge);
+  attachHudOwner(bridge, { connected: panelConnected, onChange: onPanelChange });
   const { realInput, owned } = await resolveRealInput(
     options,
     () => bridge.close(),
@@ -329,7 +332,12 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
       const leasedIds = leasePool.leasedSessionIds();
       const leasedProjects = leasedIds.map((id) => bridge.sessions.get(id)?.projectId);
       if (shouldGreetWithLeaseNotice(session, leasedIds, leasedProjects)) {
-        session.pushNarration(AGENT_ALREADY_DRIVING_ELSEWHERE);
+        session.pushNarration(
+          AGENT_ALREADY_DRIVING_ELSEWHERE,
+          true,
+          undefined,
+          NARRATION_ELSEWHERE,
+        );
       }
     });
     const deps = {
@@ -504,7 +512,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
   // entry points cannot drift.
   const pageErrorJournal = attachPageErrorJournal(bridge);
   // One HUD for a run: while a desktop app is joined, the pages stand down (start-wiring.ts).
-  attachHudOwner(bridge);
+  attachHudOwner(bridge, { connected: panelConnected, onChange: onPanelChange });
   const { realInput, owned } = await resolveRealInput(
     options,
     () => shared.close(),
@@ -657,6 +665,11 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     ),
   );
   shared.attachDrive(leaseUrl); // `reticle drive <url>` — see cli/drive/drive-attach.ts.
+  // The hook bus over HTTP: the control panel reads every realm's run from it (hook-stream.ts).
+  const hookStream = startHookStream();
+  shared.attachEvents((req, res) => hookStream.serve(req, res));
+  // What the person did on the panel, given to the session it is for (panel-control.ts).
+  shared.attachControl((c) => routePanelControl(bridge.sessions.all(), c.control, c.sessionId));
   // The platform chat's apps and drives, run here. See chat-drives.ts.
   const chatDrives = startChatDrives(
     effectiveDeps,
@@ -768,6 +781,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     onShutdownRequest: (handler) => shared.attachShutdown(handler),
     close: async () => {
       reaper.stop();
+      hookStream.stop();
       await cleanupCaptureDirectories();
       const vh = verifyHttp;
       if (vh !== undefined) {

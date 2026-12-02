@@ -46,6 +46,8 @@ export {
   OWNER_SETTINGS_FILE,
   STOPPED_FILE,
   attachPlan,
+  panelPlan,
+  wantsPanel,
   inCoworkVm,
   COWORK_VM_MESSAGE,
   electronWarning,
@@ -60,3 +62,4 @@ export type { DoctorFacts, DoctorReport } from './doctor.js';
 export { HudEffect } from './hud/port.js';
 export type { HudPort } from './hud/port.js';
 export { macHud } from './mac/mac-hud.js';
+export { followHookStream, sendPanelControl } from './hud/hook-feed.js';

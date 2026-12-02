@@ -171,16 +171,6 @@
       "count": 1
     }
   },
-  "src/command/cli/hook/agent-tables.test.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
-  "src/command/cli/hook/hook-command.test.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
   "src/command/cli/keep-alive-turn.test.ts": {
     "curly": {
       "count": 1
@@ -2449,11 +2439,6 @@
   "src/portal/session/session-manager.scope.test.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/portal/session/session-reaper.ts": {
-    "curly": {
-      "count": 12
     }
   },
   "src/portal/session/session-rebind.test.ts": {

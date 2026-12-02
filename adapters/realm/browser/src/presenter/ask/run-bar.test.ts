@@ -18,6 +18,15 @@ const input = (over: Partial<RunBarInput> = {}): RunBarInput => ({
   steps: 4,
   plan: 9,
   quietMs: 0,
+  elsewhere: false,
+  tally: { passes: 0, fails: 0 },
+  askKind: undefined,
+  harness: false,
+  unreachable: undefined,
+  notes: undefined,
+  recording: false,
+  runMs: 0,
+  finished: false,
   ...over,
 });
 
@@ -76,7 +85,7 @@ describe('runBarView: the dock during a run, from what is already on screen', ()
   });
 
   it('ended: See result, no Pause or End', () => {
-    expect(runBarView(input({ tip: { tone: 'done', text: 'Run ended' } }))).toMatchObject({
+    expect(runBarView(input({ finished: true }))).toMatchObject({
       mode: RunBarMode.ENDED,
       cta: 'See result',
       pause: false,
@@ -84,8 +93,114 @@ describe('runBarView: the dock during a run, from what is already on screen', ()
     });
   });
 
-  it('no run on screen: no bar', () => {
-    expect(runBarView(input({ tip: undefined }))).toBeUndefined();
+  it('the tip saying "Run ended" alone does not bring back a result already seen', () => {
+    expect(runBarView(input({ tip: { tone: 'done', text: 'Run ended' } })).mode).toBe(
+      RunBarMode.REST,
+    );
+  });
+
+  // The capsule never goes away (mock board 10, state 1): a HUD that vanishes between runs left
+  // the person with no way to open the panel but a toolbar of its own, and no way to tell "Reticle
+  // is here and idle" from "Reticle is not on this page".
+  it('no run on screen: the capsule rests, with the key that opens the panel', () => {
+    expect(runBarView(input({ tip: undefined }))).toMatchObject({
+      mode: RunBarMode.REST,
+      text: 'Ready',
+      progress: '⌥R',
+      pause: false,
+      resume: false,
+      end: false,
+    });
+  });
+
+  it('done: the verdict first, with counts and time', () => {
+    const done = { tip: undefined, finished: true, runMs: 108_000 };
+    expect(runBarView(input({ ...done, tally: { passes: 9, fails: 0 } }))).toMatchObject({
+      mode: RunBarMode.ENDED,
+      result: 'pass',
+      text: '✓ 9 passed',
+      progress: '1:48',
+    });
+    expect(runBarView(input({ ...done, tally: { passes: 5, fails: 1 } }))).toMatchObject({
+      result: 'fail',
+      text: '✗ 1 broke',
+      progress: '✓ 5 · 1:48',
+    });
+  });
+
+  // A run that ended without one verdict proved nothing. Saying "Run ended" in the colour of a
+  // pass let a person read it as one.
+  it('a finished run shows its verdict even when the pointer tip already left', () => {
+    const view = runBarView(
+      input({ tip: undefined, finished: true, tally: { passes: 2, fails: 0 }, runMs: 30_000 }),
+    );
+    expect(view).toMatchObject({ mode: RunBarMode.ENDED, text: '✓ 2 passed', cta: 'See result' });
+  });
+
+  it('done with no verdict says nothing was proved, never a pass', () => {
+    expect(runBarView(input({ tip: undefined, finished: true, runMs: 4000 }))).toMatchObject({
+      result: 'none',
+      text: '◐ Nothing proved',
+      progress: '0:04',
+    });
+  });
+
+  it("Reticle's own agent drives: its own mode, and End stops the Harness", () => {
+    expect(runBarView(input({ harness: true }))).toMatchObject({
+      mode: RunBarMode.HARNESS,
+      text: 'Clicking "Pay $96"',
+      pause: false,
+      end: true,
+    });
+  });
+
+  it('a secret ask says where to type, and a confirm ask says what to allow', () => {
+    expect(runBarView(input({ ask: 'The card number', askKind: 'secret' }))).toMatchObject({
+      mode: RunBarMode.ASK,
+      cta: 'Show field',
+    });
+    expect(runBarView(input({ ask: 'Delete 3 test users?', askKind: 'confirm' }))?.cta).toBe(
+      'Allow or skip',
+    );
+  });
+
+  it('cannot reach Reticle: says the address it tried, and Fix opens the panel', () => {
+    expect(runBarView(input({ tip: undefined, unreachable: ':4400' }))).toMatchObject({
+      mode: RunBarMode.UNREACHABLE,
+      text: 'Cannot reach Reticle on :4400',
+      cta: 'Fix',
+      end: false,
+    });
+  });
+
+  it('notes mode: how many notes are pinned, and Done leaves it', () => {
+    expect(runBarView(input({ tip: undefined, notes: 2 }))).toMatchObject({
+      mode: RunBarMode.NOTES,
+      text: 'Click to pin a note',
+      progress: '2 pinned',
+      cta: 'Done',
+    });
+  });
+
+  it('REC shows while a recording runs, in every mode that has a run', () => {
+    expect(runBarView(input({ recording: true }))?.rec).toBe(true);
+    expect(runBarView(input({ recording: false }))?.rec).toBe(false);
+  });
+
+  it("offscreen: the agent works in Reticle's own browser, so this tab says where, with no controls", () => {
+    const view = runBarView(input({ tip: undefined, elsewhere: true }));
+    expect(view).toMatchObject({
+      mode: RunBarMode.OFFSCREEN,
+      text: "Working in Reticle's browser",
+      pause: false,
+      resume: false,
+      end: false,
+    });
+    expect(view?.cta).toBeUndefined();
+  });
+
+  it('a run in this tab comes before the offscreen line', () => {
+    expect(runBarView(input({ elsewhere: true }))?.mode).toBe(RunBarMode.ACTING);
   });
 
   it('names the browser for the realm chip', () => {
@@ -106,11 +221,23 @@ describe('RunBar: the buttons do what they say', () => {
     let opened = 0;
     let handedBack = 0;
     let tip: { tone: string; text: string } | undefined = { tone: 'act', text: 'Clicking "Save"' };
+    let state: SessionState = SessionState.ACTIVE;
+    let fails = 0;
+    let ran = true;
+    let clockMs = 0;
     const bar = new RunBar({
-      state: () => SessionState.ACTIVE,
-      tip: { now: () => tip, steps: () => 2, quietMs: () => 0 },
-      ask: { question: () => undefined, focus: () => undefined },
+      state: () => state,
+      tip: { now: () => tip, steps: () => 2, quietMs: () => 0, elsewhere: () => false },
+      ask: { question: () => undefined, kind: () => undefined, focus: () => undefined },
       takeover: { holding: () => false, handBack: () => void (handedBack += 1) },
+      tally: () => ({ passes: 1, fails }),
+      runMs: () => 0,
+      harness: () => false,
+      unreachable: () => undefined,
+      notes: { count: () => undefined, done: () => undefined },
+      recording: () => false,
+      ran: () => ran,
+      now: () => clockMs,
       open: () => void (opened += 1),
       emit: (i) => void sent.push(i.kind),
     });
@@ -126,10 +253,17 @@ describe('RunBar: the buttons do what they say', () => {
       opened: () => opened,
       handedBack: () => handedBack,
       setTip: (t: typeof tip) => void (tip = t),
+      end: (f = 0) => {
+        state = SessionState.ENDED;
+        fails = f;
+        tip = undefined;
+      },
+      later: (ms: number) => void (clockMs += ms),
+      nothingRan: () => void (ran = false),
     };
   }
 
-  it('shows while a run is on screen, and steps aside when it is not', () => {
+  it('shows the run while one is on screen, and rests when none is: it never steps aside', () => {
     const { root, bar, setTip } = mounted();
     expect(root.getAttribute(RUNBAR_ON_ATTR)).toBe('1');
     expect(root.querySelector(`[${RUNBAR_ATTR}] .reticle-rb-text`)?.textContent).toBe(
@@ -137,7 +271,45 @@ describe('RunBar: the buttons do what they say', () => {
     );
     setTip(undefined);
     bar.refresh();
-    expect(root.getAttribute(RUNBAR_ON_ATTR)).toBe('0');
+    expect(root.getAttribute(RUNBAR_ON_ATTR)).toBe('1');
+    expect(root.querySelector(`[${RUNBAR_ATTR}]`)?.getAttribute('data-mode')).toBe('rest');
+    bar.unmount();
+  });
+
+  // Mock board 10, states 16 and 17: a pass goes back to rest; a break waits for the person.
+  it('a passed run shows for 12 s, then the capsule rests', () => {
+    const { root, bar, end, later } = mounted();
+    const mode = (): string | null | undefined =>
+      root.querySelector(`[${RUNBAR_ATTR}]`)?.getAttribute('data-mode');
+    end();
+    bar.refresh();
+    expect(mode()).toBe('ended');
+    later(12_000);
+    bar.refresh();
+    expect(mode()).toBe('rest');
+    bar.unmount();
+  });
+
+  it('a broken run stays until the person opens the panel', () => {
+    const { root, bar, end, later, el } = mounted();
+    const mode = (): string | null | undefined =>
+      root.querySelector(`[${RUNBAR_ATTR}]`)?.getAttribute('data-mode');
+    end(1);
+    bar.refresh();
+    later(60_000);
+    bar.refresh();
+    expect(mode()).toBe('ended');
+    el('cta')?.click();
+    expect(mode()).toBe('rest');
+    bar.unmount();
+  });
+
+  it('a session that ends with nothing done does not claim a result', () => {
+    const { root, bar, end, nothingRan } = mounted();
+    nothingRan();
+    end();
+    bar.refresh();
+    expect(root.querySelector(`[${RUNBAR_ATTR}]`)?.getAttribute('data-mode')).toBe('rest');
     bar.unmount();
   });
 

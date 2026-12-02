@@ -1034,3 +1034,31 @@ describe('a page whose SDK predates insertText (issue 2399)', () => {
     expect(recoveryFor(message)).toBe(RECOVERY.UNSUPPORTED_SURFACE);
   });
 });
+
+// Seen in a live run on Dia: the person's own limit (`backgroundOnly` in ~/.reticle/computer.json)
+// came back to the agent as "may be a defect in Reticle". It is a limit the person set.
+describe('a limit the person at the machine set is not a defect', () => {
+  it.each([
+    'this session was joined with --background-only: the realm does not take the pointer or bring Dia to the front.',
+    'the person at the machine paused Reticle in its window. No action is done while it is paused.',
+    'the person at the machine stopped Reticle in its window. The realm does no more actions on this application.',
+    'TextEdit did not keep the keyboard (the application lost the keyboard after 339 of 400 characters): a real key goes to whatever application has the keyboard.',
+    'the person at the machine is using the keyboard or the pointer, so the realm did not take the pointer for button "Save". It waited five seconds.',
+  ])('%s', (message) => {
+    const payload = buildErrorPayload(message);
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toContain('the person at the machine');
+  });
+});
+
+// Seen in a live run on TextEdit: the computer realm's own words for a covered target came back
+// with "may be a defect". It is the same deliberate refusal as a covered click in a page.
+describe('a covered target on the desktop is a known refusal', () => {
+  it('gets the covered-target hint, not the feedback ask', () => {
+    const payload = buildErrorPayload(
+      'a person cannot reach textbox "": AXTextArea "" of TextEdit; front window: Dock layer 20 is over it.',
+    );
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toBe(RECOVERY.COVERED_TARGET);
+  });
+});

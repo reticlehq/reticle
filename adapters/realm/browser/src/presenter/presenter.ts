@@ -34,15 +34,8 @@ import {
 import { PRESENTER_CSS } from './presenter-styles.js';
 import { HudShell } from './presenter-shell.js';
 import { HARNESS_LOG_ATTR } from './presenter-harness-row.js';
-import { platformDetails } from './presenter-account.js';
 import { parseImpactSnapshot } from './chrome/presenter-report-copy.js';
-import { scheduleSyncDockLayout } from './presenter-dock-layout.js';
-import {
-  applyHudPosition,
-  clampHudPosition,
-  hudLayoutBox,
-  resetHudDockPosition,
-} from './presenter-hud-position.js';
+import { placeDockAtCorner } from './presenter-dock-layout.js';
 import {
   BorderMode,
   DEFAULT_BORDER_MODE,
@@ -64,15 +57,10 @@ import {
   GLOW_OFF,
   DATA_ON,
   THROTTLED_ATTR,
-  LIVENESS_ATTR,
-  MARKERS_BTN_ATTR,
-  CLEAR_MARKS_ATTR,
-  COPY_MARKS_ATTR,
-  MARKS_ROW_ATTR,
-  MARK_COUNT_ATTR,
   type PresenterOptions,
 } from './presenter-config.js';
-import { buildRunState, type PresenterRunState } from './presenter-run-state.js';
+import { buildRunState, runStateFor, type PresenterRunState } from './presenter-run-state.js';
+import { paintActStrip } from './presenter-act-strip.js';
 import {
   moveCursor,
   pointerHtml,
@@ -82,7 +70,7 @@ import {
 } from './chrome/presenter-effects.js';
 import { GlowController } from './presenter-glow.js';
 import { PresenterIcon, PRESENTER_ICON_SIZE, hiIcon } from './icons/presenter-icons.js';
-import { renderTally } from './chrome/presenter-tally.js';
+import { countVerdicts, renderTally } from './chrome/presenter-tally.js';
 import {
   CONTROLS_BANNER_HTML,
   CONTROLS_MARKS_HTML,
@@ -96,29 +84,26 @@ import {
   statusTheme,
   blockerHtml,
   getPresenterSettings,
-  OutputDetail,
   syncPageBlocker,
   type PresenterSettings,
   paintSdkVersion,
 } from './presenter-settings.js';
-import { Annotator, type AnnotatorChrome } from '@/review/annotator.js';
+import { type Annotator } from '@/review/annotator.js';
+import { wireNotes } from './presenter-notes.js';
 import { shouldAutoOpenChat, shouldReopenPanel } from './presenter-shell.js';
 import { installHudTelemetry } from './hud-telemetry.js';
 import { PlanBoard, parsePlanView } from './presenter-plan.js';
-import {
-  claimLog,
-  readRememberedLog,
-  rememberLog,
-  type RememberedRow,
-} from './chrome/log-memory.js';
+import { readRememberedLog, rememberLog, type RememberedRow } from './chrome/log-memory.js';
 import { trustedHtml } from '../dom/trusted-html.js';
 import { fillSecret } from '@/actions/value-input.js';
 import { ASK_CSS, AskCard, PointerTip, TakeoverCard, TIP_CSS } from './ask/ask-card.js';
 import { RUNBAR_CSS, RunBar } from './ask/run-bar.js';
 import { MARK_SVG } from './chrome/presenter-brand.js';
+import { isRedacting } from '@/dom/redaction-state.js';
+import { reachedFor } from './ask/run-bar.js';
+import { LivenessStep, livenessStep } from './presenter-liveness.js';
+import { applyImpact } from './presenter-impact.js';
 
-/** How long the copy button shows it worked. */
-const COPIED_FLASH_MS = 1600;
 // Re-export the config surface so the public import path (`./presenter.js`) is unchanged.
 export { GlowPhase } from './presenter-config.js';
 export type { PresenterOptions } from './presenter-config.js';
@@ -196,9 +181,26 @@ export class Presenter {
     tip: this.#tip,
     ask: this.#ask,
     takeover: this.#takeover,
+    // From the run log, not the header pill: the pill counts only while its setting is on.
+    tally: () => countVerdicts(this.#runLog),
+    runMs: () => (this.#endMs ?? this.#now()) - (this.#startMs ?? this.#now()),
+    harness: () => this.#harnessSteps !== undefined,
+    unreachable: () => this.#unreachableAt,
+    notes: {
+      count: () => (this.#notesLive() ? (this.#annotator?.markCount ?? 0) : undefined),
+      done: () => {
+        this.#shell.setAnnotateOn(false);
+        this.#syncAnnotator();
+      },
+    },
+    recording: isRedacting,
+    ran: () => 0 < this.#runLog.length,
+    now: () => this.#now(),
     open: () => this.#shell.expand(),
     emit: (i) => this.#onControl?.(i),
   });
+  /** Where the page tried to reach Reticle, while it cannot: the capsule names it. */
+  #unreachableAt: string | undefined;
   /** The rows on screen, as they are kept across a reload. */
   #remembered: RememberedRow[] = [];
   /** now of the first row, the baseline for the +elapsed timestamps. */
@@ -259,7 +261,9 @@ export class Presenter {
       onHarnessLink: () => this.#onControl?.({ kind: HumanControlKind.HARNESS_LINK }),
       settings: {
         onBeforeOpen: () => {
-          if (this.#shell.isCollapsed()) this.#shell.expand();
+          if (this.#shell.isCollapsed()) {
+            this.#shell.expand();
+          }
         },
         onHideUntilRestart: () => this.#applyHideUntilRestart(),
         onKill: () => options.onKill?.(),
@@ -296,16 +300,22 @@ export class Presenter {
   /** Name the SDK version this page runs, in settings. Called by the SDK, which holds it. */
   showSdkVersion(version: string | undefined): void {
     this.#sdkVersion = version;
-    if (this.#root !== undefined) paintSdkVersion(this.#root, version);
+    if (this.#root !== undefined) {
+      paintSdkVersion(this.#root, version);
+    }
   }
-  /** Apply a bridge→browser push. Owns the wire parsing; setState-only, so an echo never re-emits. */
+  /** Apply a bridge→browser presenter push: PRESENTER (state echo) or FLOWS (replay list, the human's
+   * no-agent replay surface). Owns the wire parsing so the SDK dispatcher stays a thin router;
+   * setState-only so an echo can't re-emit. */
   handlePush(command: { name: string; args: Record<string, unknown> }): void {
     const a = command.args;
     if (command.name === ReticleCommand.FLOWS) {
       this.#tip.flowsFrom(a['flows']);
       return void this.#panel.setFlows(a['flows']);
     }
-    if (command.name === ReticleCommand.FLOW_PROGRESS) return void this.#panel.setFlowProgress(a);
+    if (command.name === ReticleCommand.FLOW_PROGRESS) {
+      return void this.#panel.setFlowProgress(a);
+    }
     if (command.name === ReticleCommand.ASK) {
       return void this.#ask.show(a);
     }
@@ -314,32 +324,20 @@ export class Presenter {
     }
     if (command.name === ReticleCommand.PLAN) {
       const view = parsePlanView(a);
-      if (view !== undefined) this.#plan.paint(view);
+      if (view !== undefined) {
+        this.#plan.paint(view);
+      }
       return;
     }
     if (command.name === ReticleCommand.IMPACT) {
       const snapshot = parseImpactSnapshot(a['snapshot']);
       if (snapshot !== undefined) {
-        this.#shell.report.setSnapshot(snapshot);
-        // The capsule and menu learn sign-in from the next snapshot (it happens in a terminal), and
-        // from the SAME snapshot as the avatar, so they never disagree. Project counts, not machine.
-        this.#shell.paintNotices(snapshot.notices);
-        // Same snapshot, same moment: the switch cannot disagree with the card above it.
-        this.#shell.paintHarness(snapshot.harnessConfig);
-        this.#shell.paintHarnessDrive(snapshot.harnessDrive, snapshot.lastDrive);
-        this.#paintHarnessRun(snapshot.harnessDrive);
-        this.#shell.paintAgent(snapshot.agent);
-        this.#tip.agents(snapshot.agent?.agents.length);
-        this.#tip.spotlightFrom(snapshot.project, snapshot.spotlight, this.#sdkVersion);
-        this.#shell.paintImpact(snapshot.project.counts.verdicts);
-        const owner = true === snapshot.account?.signedIn ? snapshot.account.email : undefined;
-        if (claimLog(owner)) this.#clearRunLog();
-        this.#shell.paintAccount(snapshot.account, snapshot.dashboardUrl, {
-          projectName: snapshot.projectName,
-          dashboardUrl: snapshot.dashboardUrl,
-          verdicts: snapshot.project.counts.verdicts,
-          defects: snapshot.project.counts.failed,
-          ...platformDetails(snapshot.harnessConfig, snapshot.sync),
+        applyImpact(snapshot, {
+          shell: this.#shell,
+          tip: this.#tip,
+          sdkVersion: this.#sdkVersion,
+          paintHarnessRun: (drive) => this.#paintHarnessRun(drive),
+          clearRunLog: () => this.#clearRunLog(),
         });
       }
       return;
@@ -347,7 +345,9 @@ export class Presenter {
     const state = a['state'];
     const tone = a['tone'];
     const text = 'string' === typeof a['text'] && a['text'].length > 0 ? a['text'] : undefined;
-    if (isSessionState(state)) this.setState(state, text, isPresenterTone(tone) ? tone : undefined);
+    if (isSessionState(state)) {
+      this.setState(state, text, isPresenterTone(tone) ? tone : undefined);
+    }
   }
   /** Current cap on accumulated log rows. */
   get logMax() {
@@ -358,14 +358,19 @@ export class Presenter {
     this.#pruneLog();
   }
   mount() {
-    if (this.#root !== undefined || 'undefined' === typeof document) return;
+    if (this.#root !== undefined || 'undefined' === typeof document) {
+      return;
+    }
     const style = document.createElement('style');
     style.setAttribute('data-reticle-overlay', '');
     style.textContent = PRESENTER_CSS + ASK_CSS + TIP_CSS + RUNBAR_CSS;
     document.head.appendChild(style);
     const root = document.createElement('div');
     root.setAttribute('data-reticle-overlay', '');
-    // The mode rides ON the status row: a sibling below it would flash a second UI on every call.
+    // The mode rides ON the status row, next to the dot and the elapsed time it already reports.
+    // A sibling BELOW the strip, hidden except while reading or acting, would pop a block into the
+    // panel and take it away again on every tool call — which reads as a second UI flashing in rather
+    // than as the one status line changing what it says.
     const actStrip = `<div class="reticle-act-strip" data-liveness="idle"><span class="reticle-act-dot" aria-hidden="true"></span><span class="reticle-act" data-reticle-act-line>${ACT_STRIP.READY}</span>${CONTROLS_BANNER_HTML}<span class="reticle-chip" data-reticle-chip></span><div class="reticle-act-actions">${CONTROLS_STATUS_HTML}</div></div>`;
     root.innerHTML = trustedHtml(`
       ${blockerHtml()}
@@ -412,11 +417,15 @@ export class Presenter {
   }
   /** Repaint the rows this tab showed before the page reloaded. */
   #restoreLog(): void {
-    if (this.#log === undefined || 0 < this.#remembered.length) return;
+    if (this.#log === undefined || 0 < this.#remembered.length) {
+      return;
+    }
     for (const row of readRememberedLog().slice(-this.#logMax)) {
       for (const log of this.#logsFor(row.actor, true === row.summary)) {
         const handle = appendLogRow(log, row.kind, row.text, row.ts, this.#logMax, row.actor);
-        if (row.result !== undefined) handle.result(row.result);
+        if (row.result !== undefined) {
+          handle.result(row.result);
+        }
       }
       this.#logBaseMs = this.#now() - row.at;
       this.#runLog.push({
@@ -432,42 +441,14 @@ export class Presenter {
   bindAnnotator(annotator: Annotator): void {
     this.#annotator = annotator;
     const root = this.#root;
-    if (root === undefined) return;
-    const markers = root.querySelector(`[${MARKERS_BTN_ATTR}]`);
-    const clear = root.querySelector(`[${CLEAR_MARKS_ATTR}]`);
-    const count = root.querySelector(`[${MARK_COUNT_ATTR}]`);
-    const copy = root.querySelector(`[${COPY_MARKS_ATTR}]`);
-    const row = root.querySelector(`[${MARKS_ROW_ATTR}]`);
-    const chrome: AnnotatorChrome = {};
-    if (row instanceof HTMLElement) chrome.copyRow = row;
-    // The first note brings the Notes page forward, where the list, copy and clear live. It used to
-    // open the chat, which pulled somebody adding several notes off the page they were working in.
-    let marks = annotator.markCount;
-    chrome.onCount = (n) => {
-      if (0 === marks && n > 0) this.#shell.openView('annotations');
-      marks = n;
-    };
-    chrome.onMarksChange = (items) => this.#shell.paintAnnotations(items);
-    if (copy instanceof HTMLElement) {
-      copy.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.#copyMarks(annotator, copy);
-      });
+    if (root === undefined) {
+      return;
     }
-    if (markers instanceof HTMLElement) chrome.markersBtn = markers;
-    if (clear instanceof HTMLElement) chrome.clearBtn = clear;
-    if (count instanceof HTMLElement) chrome.countEl = count;
-    annotator.attachChrome(chrome);
-    annotator.setAccent(statusTheme(getPresenterSettings().statusThemeId).active);
+    wireNotes(root, annotator, {
+      openNotes: () => this.#shell.openView('annotations'),
+      paint: (items) => this.#shell.paintAnnotations(items),
+    });
     this.#syncAnnotator();
-  }
-  /** Copy every mark as a prompt, flash the button, and honour "Clear on copy/send". */
-  #copyMarks(annotator: Annotator, btn: HTMLElement): void {
-    const text = annotator.agentPrompt(window.location.href);
-    void navigator.clipboard?.writeText(text).catch(() => undefined);
-    btn.setAttribute('data-copied', '1');
-    nativeSetTimeout(() => btn.removeAttribute('data-copied'), COPIED_FLASH_MS);
-    if (getPresenterSettings().clearOnCopy) annotator.clearAll();
   }
   /** Annotate whenever the HUD is open and the person asked for it - agent or no agent. */
   #syncAnnotator(): void {
@@ -475,15 +456,21 @@ export class Presenter {
     // on. NOT session state - that refuses the mode the moment the agent disconnects, which is
     // precisely when someone opens the HUD to record what they just saw. The button still lights up,
     // so the refusal is invisible: no outline, no composer, no reason.
-    const live = !this.#shell.isCollapsed() && this.#shell.isAnnotateOn();
+    const live = this.#notesLive();
     this.#annotator?.toggle(live);
     if (this.#root !== undefined) {
       syncPageBlocker(this.#root, getPresenterSettings(), live);
     }
   }
+  /** Notes mode: the HUD is open and the person switched annotate on. */
+  #notesLive(): boolean {
+    return !this.#shell.isCollapsed() && this.#shell.isAnnotateOn();
+  }
   destroy() {
     this.#glowCtl.teardown();
-    if (this.#heartbeatTimer !== undefined) nativeClearTimeout(this.#heartbeatTimer);
+    if (this.#heartbeatTimer !== undefined) {
+      nativeClearTimeout(this.#heartbeatTimer);
+    }
     this.#heartbeatTimer = undefined;
     this.#hudTelemetryTeardown?.();
     this.#takeover.unmount();
@@ -512,13 +499,17 @@ export class Presenter {
       this.#revive();
       return;
     }
-    if (this.#sessionActive) return;
+    if (this.#sessionActive) {
+      return;
+    }
     // A bridge that answered supersedes whatever the failed connect left on screen.
-    if (UNREACHABLE_STATE === this.#root?.getAttribute(STATE_ATTR))
+    if (UNREACHABLE_STATE === this.#root?.getAttribute(STATE_ATTR)) {
       this.#root.removeAttribute(STATE_ATTR);
+    }
     this.#sessionActive = true;
     this.#startMs ??= this.#now();
     this.#endMs = undefined;
+    this.#unreachableAt = undefined;
     this.#showSession();
     this.#glowCtl.resetActivity(this.#now());
     this.#startHeartbeat();
@@ -529,11 +520,22 @@ export class Presenter {
     }
   }
   /**
-   * The bridge never answered: say so, with the URL it tried, rather than show nothing. Silence
-   * looked like a page with no Reticle at all. Not modal: the same capsule, marked unreachable.
+   * The bridge never answered: show that, rather than showing nothing.
+   *
+   * Silence makes an instrumented page with a dead bridge indistinguishable from a page with no
+   * Reticle in it — overlay mounted, dock off, nothing on screen — so the user cannot tell "I forgot
+   * to start the daemon" from "the install did not work". The commonest cause is the cheapest to say:
+   * the port. So the HUD appears, states the URL it tried, and marks itself unreachable so it is
+   * never mistaken for a live session.
+   *
+   * Not an error dialog and not modal: the page is the user's, and a dev overlay that shouts is one
+   * they turn off. It is the same capsule they would have had, saying the one thing it knows.
    */
   showUnreachable(url: string, attempts: number): void {
-    if (this.#sessionActive) return;
+    if (this.#sessionActive) {
+      return;
+    }
+    this.#unreachableAt = reachedFor(url);
     this.#root?.setAttribute(STATE_ATTR, UNREACHABLE_STATE);
     // Dock and HUD, but NOT the border glow: the glow means the agent is working, and nothing is.
     const dock = this.#root?.querySelector('[data-reticle-dock]');
@@ -557,7 +559,9 @@ export class Presenter {
     dock?.setAttribute(DATA_ON, GLOW_ON);
     this.#hud?.setAttribute(DATA_ON, GLOW_ON);
     // Base border persists in 'session' mode; 'busy' mode leaves it to the busy machine.
-    if (this.#borderMode === BorderMode.SESSION) this.#glow?.setAttribute(DATA_ON, GLOW_ON);
+    if (this.#borderMode === BorderMode.SESSION) {
+      this.#glow?.setAttribute(DATA_ON, GLOW_ON);
+    }
   }
   /** Revive after an ended session (new agent activity): clear the ended state + glow back on. */
   #revive() {
@@ -572,7 +576,9 @@ export class Presenter {
    * no-op without a prior sessionStart or when unmounted.
    */
   sessionEnd() {
-    if (!this.#sessionActive) return;
+    if (!this.#sessionActive) {
+      return;
+    }
     this.#sessionActive = false;
     this.#tip.clear();
     if (this.#heartbeatTimer !== undefined) {
@@ -589,8 +595,9 @@ export class Presenter {
     }
   }
   /**
-   * Record agent activity. Only the first activity from idle/fading flips the glow on (no strobe);
-   * later calls refresh the last-activity time and re-arm the idle check.
+   * Record agent activity. Idempotent while busy - only the first activity from idle/fading flips
+   * the glow on, so a burst never restarts the reticle-pulse animation (no strobe). Subsequent calls
+   * just refresh the last-activity timestamp and re-arm the idle check.
    */
   markActivity() {
     this.#glowCtl.markActivity();
@@ -625,7 +632,9 @@ export class Presenter {
             : mode === PresenterMode.ACTING
               ? PresenterIcon.POINTER
               : undefined;
-        if (icon !== undefined) this.#chip.appendChild(hiIcon(icon, PRESENTER_ICON_SIZE.CHIP));
+        if (icon !== undefined) {
+          this.#chip.appendChild(hiIcon(icon, PRESENTER_ICON_SIZE.CHIP));
+        }
         const labelEl = document.createElement('span');
         labelEl.className = 'reticle-chip-label';
         labelEl.textContent = label;
@@ -633,11 +642,15 @@ export class Presenter {
       }
     }
     // READING has no real pointer to show (synthetic-hover pointer is native-only) - hide the cursor.
-    if (mode === PresenterMode.READING) this.#cursor?.setAttribute(DATA_ON, GLOW_OFF);
+    if (mode === PresenterMode.READING) {
+      this.#cursor?.setAttribute(DATA_ON, GLOW_OFF);
+    }
   }
   status(text: string): void {
     this.markActivity();
-    if (this.#chatPillTime !== undefined) this.#chatPillTime.textContent = ACT_STRIP.NOW;
+    if (this.#chatPillTime !== undefined) {
+      this.#chatPillTime.textContent = ACT_STRIP.NOW;
+    }
     this.#lastActionText = text;
     this.#paintActStrip(text, false);
   }
@@ -649,45 +662,40 @@ export class Presenter {
     const log = this.#harnessLog;
     if (drive !== undefined && drive.runId !== this.#harnessRunId) {
       this.#harnessRunId = drive.runId;
-      if (log !== undefined) clearLogRows(log);
+      if (log !== undefined) {
+        clearLogRows(log);
+      }
     }
     // The daemon keeps the drive's lines: a page reopened or reloaded mid-run shows them again.
-    if (log !== undefined && 0 === log.childElementCount)
-      for (const line of drive?.lines ?? [])
+    if (log !== undefined && 0 === log.childElementCount) {
+      for (const line of drive?.lines ?? []) {
         appendLogRow(log, LOG_KIND.NARRATION, line, '', this.#logMax, LOG_ACTOR.HARNESS);
+      }
+    }
     const was = this.#harnessSteps;
     this.#harnessSteps = drive?.steps;
-    if (drive !== undefined) this.#paintActStrip(this.#lastActionText, false);
-    else if (was !== undefined) this.#paintActStrip(ACT_STRIP.READY, true);
+    if (drive !== undefined) {
+      this.#paintActStrip(this.#lastActionText, false);
+    } else if (was !== undefined) {
+      this.#paintActStrip(ACT_STRIP.READY, true);
+    }
   }
   #paintActStrip(raw: string, idle: boolean): void {
-    // While the Harness drives, the header names it: "Testing · Harness · 7 steps".
-    const text =
-      this.#harnessSteps === undefined ? raw : ACT_STRIP.harnessTesting(this.#harnessSteps);
-    if (this.#actLine !== undefined) {
-      this.#actLine.textContent = text;
-      this.#actLine.removeAttribute('title');
-    }
-    const liveness = idle ? 'idle' : 'active';
-    if (this.#actStrip !== undefined) this.#actStrip.setAttribute('data-liveness', liveness);
-    this.#root?.setAttribute(LIVENESS_ATTR, liveness);
-    if (this.#chatPillText !== undefined) {
-      // The capsule reads "logo | what the agent did | how long ago | expand", so it takes the
-      // ACTION, never the composed "idle · 12s since last action" line the strip shows: the age
-      // lives in its own slot next to it.
-      this.#chatPillText.textContent = idle
-        ? this.#lastActionText !== ''
-          ? this.#lastActionText
-          : ACT_STRIP.READY
-        : text;
-    }
+    paintActStrip(
+      { line: this.#actLine, strip: this.#actStrip, root: this.#root, pill: this.#chatPillText },
+      { raw, idle, harnessSteps: this.#harnessSteps, lastAction: this.#lastActionText },
+    );
   }
   /**
-   * Liveness heartbeat (native 1s timer, never rAF). After IDLE_NOTICE_MS of quiet the act strip
-   * shows a growing "◌ idle · {duration}", so a stopped agent never looks like one still thinking.
+   * Liveness heartbeat (native 1s timer - never rAF, so it ticks in a foreground tab regardless of
+   * agent activity). Once the agent has been quiet for IDLE_NOTICE_MS, the act strip shows a LIVE,
+   * growing "◌ idle · {duration} since last action" - the signal that was missing when a stopped
+   * agent left the panel frozen and indistinguishable from one still thinking.
    */
   #startHeartbeat() {
-    if (this.#heartbeatTimer !== undefined) nativeClearTimeout(this.#heartbeatTimer);
+    if (this.#heartbeatTimer !== undefined) {
+      nativeClearTimeout(this.#heartbeatTimer);
+    }
     const tick = () => {
       this.#tickLiveness();
       this.#heartbeatTimer = nativeSetTimeout(tick, this.#heartbeatMs);
@@ -695,39 +703,30 @@ export class Presenter {
     this.#heartbeatTimer = nativeSetTimeout(tick, this.#heartbeatMs);
   }
   #tickLiveness() {
-    if (!this.#sessionActive || this.#actLine === undefined) return;
-    if (this.state === SessionState.ENDED) return; // already ended - leave the summary
+    if (!this.#sessionActive || this.#actLine === undefined) {
+      return;
+    }
     const idleMs = this.#now() - this.#glowCtl.lastActivityMs();
-    if (idleMs >= this.#idleEndMs) {
-      this.#endIdle(idleMs); // crossed the idle-end window → auto-end (glow off, panel kept)
-      return;
-    }
-    if (idleMs < this.#idleNoticeMs) return; // still active (or a brief think) - keep the action text
-    /*
-     * Nothing has acted in this session yet, so there is no NEXT action being planned.
-     *
-     * A page that has just connected and has no agent attached sat there counting — "planning next
-     * action · 8s" — which invents an agent and then reports on its thinking. It is the first thing
-     * a person sees on their first run, next to a tour explaining that Reticle does not make things
-     * up. `Ready` is already on screen and is exactly true: connected, waiting.
-     *
-     * `#lastActionText` is the right test because it is set on every path that paints an action and
-     * on nothing else, so "still empty" means no action has ever been painted in this session.
-     */
-    if ('' === this.#lastActionText) return;
-    // The Harness is the one driving: "planning next action" would describe an agent that is waiting.
-    if (this.#harnessSteps !== undefined) return;
-    // The Harness acted last and is not driving: its run is over (a run that ended on a reload never
-    // told this page so), and no agent is planning anything. Ready is what is true.
-    if (LOG_ACTOR.HARNESS === this.#lastActor) {
+    const step = livenessStep({
+      ended: this.state === SessionState.ENDED,
+      idleMs,
+      idleEndMs: this.#idleEndMs,
+      idleNoticeMs: this.#idleNoticeMs,
+      acted: '' !== this.#lastActionText,
+      harnessDriving: this.#harnessSteps !== undefined,
+      harnessActedLast: LOG_ACTOR.HARNESS === this.#lastActor,
+    });
+    if (LivenessStep.END === step) {
+      this.#endIdle(idleMs);
+    } else if (LivenessStep.READY === step) {
       this.#paintActStrip(ACT_STRIP.READY, true);
-      return;
+    } else if (LivenessStep.PLANNING === step) {
+      const since = ACT_STRIP.SINCE_LAST;
+      this.#paintActStrip(`${ACT_STRIP.PLANNING_PREFIX}${humanDuration(idleMs)}${since}`, true);
+      if (this.#chatPillTime !== undefined) {
+        this.#chatPillTime.textContent = humanDuration(idleMs);
+      }
     }
-    const since = ACT_STRIP.SINCE_LAST;
-    // Alive and between actions — NOT idle. The session is still running and the next action is
-    // being decided; `#endIdle` below is the only path that says nothing more is coming.
-    this.#paintActStrip(`${ACT_STRIP.PLANNING_PREFIX}${humanDuration(idleMs)}${since}`, true);
-    if (this.#chatPillTime !== undefined) this.#chatPillTime.textContent = humanDuration(idleMs);
   }
   /** Auto-end after the idle window: stamp the end, drive the panel to ENDED, stop the heartbeat. */
   #endIdle(idleMs: number): void {
@@ -743,13 +742,17 @@ export class Presenter {
     }
   }
   /**
-   * Hide, remove, restore or move the HUD for an agent whose test it is in the way of: a HUD over the
-   * control under test made that control untestable. Returns what was applied.
+   * Hide, remove, restore or move the HUD, for an agent whose test it is in the way of.
+   *
+   * The person can drag it or hide it from Settings; an agent had no way at all, so a HUD sitting
+   * over the control under test made that control untestable. Returns what was applied.
    */
   placeHud(visibility: HudVisibility | undefined, corner: HudCorner | undefined): string[] {
     const root = this.#root;
     if (root === undefined) {
-      if (this.#removed) return [HUD_RELOAD_TO_RESTORE];
+      if (this.#removed) {
+        return [HUD_RELOAD_TO_RESTORE];
+      }
       return [];
     }
     const applied: string[] = [];
@@ -758,34 +761,22 @@ export class Presenter {
       this.destroy();
       return [visibility];
     }
-    if (HudVisibility.HIDDEN === visibility) root.setAttribute(HIDDEN_UNTIL_RESTART_ATTR, '1');
-    if (HudVisibility.SHOWN === visibility) root.removeAttribute(HIDDEN_UNTIL_RESTART_ATTR);
-    if (visibility !== undefined) applied.push(visibility);
+    if (HudVisibility.HIDDEN === visibility) {
+      root.setAttribute(HIDDEN_UNTIL_RESTART_ATTR, '1');
+    }
+    if (HudVisibility.SHOWN === visibility) {
+      root.removeAttribute(HIDDEN_UNTIL_RESTART_ATTR);
+    }
+    if (visibility !== undefined) {
+      applied.push(visibility);
+    }
     const dock = root.querySelector(`[${DOCK_ATTR}]`);
     if (corner !== undefined && dock instanceof HTMLElement) {
-      if (HudCorner.BOTTOM_RIGHT === corner) resetHudDockPosition(dock);
-      else {
-        const box = hudLayoutBox(dock);
-        const left = corner.endsWith('left') ? 0 : window.innerWidth;
-        const top = corner.startsWith('top') ? 0 : window.innerHeight;
-        const at = clampHudPosition(
-          left,
-          top,
-          box.width,
-          box.height,
-          window.innerWidth,
-          window.innerHeight,
-        );
-        applyHudPosition(dock, at.left, at.top);
-      }
+      placeDockAtCorner(dock, root, corner);
       applied.push(corner);
-      // Which side the panel opens on follows where the HUD now sits, as it does after a drag.
-      scheduleSyncDockLayout(dock, root);
     }
     return applied;
   }
-
-  /** Agent-tunable idle-end window (reticle_session). Floored so it can't be set uselessly small. */
   /**
    * The run is shown elsewhere: the computer realm's HUD is on the screen, so this page shows no
    * HUD, no pointer and no glow, until the daemon says it may again (hud-owner.ts).
@@ -801,9 +792,11 @@ export class Presenter {
       this.#root?.removeAttribute(ELSEWHERE_ATTR);
     }
   }
-
+  /** Agent-tunable idle-end window (reticle_session). Floored so it can't be set uselessly small. */
   setIdleEndMs(ms: number): void {
-    if (!Number.isFinite(ms)) return;
+    if (!Number.isFinite(ms)) {
+      return;
+    }
     this.#idleEndMs = Math.max(IDLE_END_MIN_MS, Math.floor(ms));
   }
   /**
@@ -820,29 +813,19 @@ export class Presenter {
       now: this.#now(),
       runLog: this.#runLog,
     });
-    const settings = getPresenterSettings();
-    if (settings.outputDetail === OutputDetail.MINIMAL) {
-      return {
-        session: base.session,
-        url: base.url,
-        state: base.state,
-        startedMs: base.startedMs,
-        durationMs: base.durationMs,
-        counts: base.counts,
-      };
-    }
-    if (settings.outputDetail === OutputDetail.VERBOSE && settings.reactComponents) {
-      return { ...base, includeReactComponents: true };
-    }
-    return base;
+    return runStateFor(base, getPresenterSettings());
   }
   #clearRunLog(): void {
     this.#runLog = [];
     this.#remembered = [];
     rememberLog([]);
     this.#tallied = { passes: 0, fails: 0 };
-    if (this.#log !== undefined) clearLogRows(this.#log);
-    if (this.#harnessLog !== undefined) clearLogRows(this.#harnessLog);
+    if (this.#log !== undefined) {
+      clearLogRows(this.#log);
+    }
+    if (this.#harnessLog !== undefined) {
+      clearLogRows(this.#harnessLog);
+    }
     this.#renderTally();
   }
   #applyHideUntilRestart(): void {
@@ -873,8 +856,9 @@ export class Presenter {
   #logsFor(actor: LogActor | undefined, summary: boolean): HTMLElement[] {
     const agent = this.#log;
     const harness = this.#harnessLog;
-    if (LOG_ACTOR.HARNESS !== actor || harness === undefined)
+    if (LOG_ACTOR.HARNESS !== actor || harness === undefined) {
       return agent === undefined ? [] : [agent];
+    }
     return summary && agent !== undefined ? [agent, harness] : [harness];
   }
   log(
@@ -887,9 +871,13 @@ export class Presenter {
     const ms = this.#now();
     this.#glowCtl.markActivity(ms);
     this.#lastActor = actor;
-    if (this.#log === undefined) return undefined;
+    if (this.#log === undefined) {
+      return undefined;
+    }
     const trimmed = text.trim();
-    if (0 === trimmed.length) return undefined;
+    if (0 === trimmed.length) {
+      return undefined;
+    }
     this.#logBaseMs ??= ms;
     // Structured run-log entry (mirrors the DOM row) for the exported run state, capped like the DOM.
     const entry =
@@ -897,13 +885,17 @@ export class Presenter {
         ? { at: ms - this.#logBaseMs, kind, text: trimmed, result }
         : { at: ms - this.#logBaseMs, kind, text: trimmed };
     this.#runLog.push(entry);
-    while (this.#runLog.length > this.#logMax) this.#runLog.shift();
+    while (this.#runLog.length > this.#logMax) {
+      this.#runLog.shift();
+    }
     const ts = formatElapsed(ms - this.#logBaseMs);
     const handles = this.#logsFor(actor, summary).map((log) =>
       appendLogRow(log, kind, trimmed, ts, this.#logMax, actor),
     );
     const handle: LogHandle = { result: (r: LogResult) => handles.forEach((h) => h.result(r)) };
-    if (result !== undefined) handle.result(result);
+    if (result !== undefined) {
+      handle.result(result);
+    }
     const kept: RememberedRow = {
       kind,
       text: trimmed,
@@ -914,10 +906,14 @@ export class Presenter {
       ...(result === undefined ? {} : { result }),
     };
     this.#remembered.push(kept);
-    while (this.#remembered.length > this.#logMax) this.#remembered.shift();
+    while (this.#remembered.length > this.#logMax) {
+      this.#remembered.shift();
+    }
     rememberLog(this.#remembered);
     this.#openForAgent(kind);
-    if (this.#shell.isCollapsed()) this.#shell.pulseFab(true);
+    if (this.#shell.isCollapsed()) {
+      this.#shell.pulseFab(true);
+    }
     this.#renderTally();
     // Wrap the handle so a later outcome stamp updates BOTH the DOM glyph and the run-log entry.
     return {
@@ -964,9 +960,13 @@ export class Presenter {
     return this.log(LOG_KIND.NARRATION, line, undefined, actor, summary);
   }
   #pruneLog(): void {
-    if (this.#log === undefined) return;
+    if (this.#log === undefined) {
+      return;
+    }
     trimLogRows(this.#log, this.#logMax);
-    if (this.#harnessLog !== undefined) trimLogRows(this.#harnessLog, this.#logMax);
+    if (this.#harnessLog !== undefined) {
+      trimLogRows(this.#harnessLog, this.#logMax);
+    }
   }
   /**
    * Mirror the server's session.throttled state onto the HUD border. When throttled (tab
