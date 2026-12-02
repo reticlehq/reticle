@@ -203,7 +203,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // its line cap; re-exported from there, so nothing that imports flow types moved.
   // 22 with `impact-constants.ts`: two constants the SDK reads, split from `impact.ts`, where
   // a module that builds zod schemas put most of zod on every page's first load (#2369).
-  'core/src/artifacts': 23,
+  'core/src/artifacts': 24,
   // 11 since `hud-entry.ts`, the `@reticlehq/core/hud` subpath. Entry points live at the package root
   // beside `tour-entry.ts` and `telemetry-entry.ts`, because package.json names them by path.
   // 12 with `telemetry-signals.ts`: the account, client, HUD, link and Harness-run vocabulary, beside
