@@ -26,7 +26,7 @@ const CHAT_PANEL = 'data-reticle-chat-panel';
 const STATE = 'data-reticle-state';
 const TONE = 'data-reticle-tone';
 
-export const SHELL_CSS = `
+export const SHELL_CSS: string = `
 /**
  * ONE colour says what the session is doing, and the user picks all three.
  *

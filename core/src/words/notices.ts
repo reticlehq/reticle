@@ -130,13 +130,6 @@ export const CONSOLE_ATTACH_NOTE =
   'anything was watching; drive the page and re-check, or assert on what the error produces';
 
 /**
- * Pushed to the panel when the last agent's MCP connection drops — the agent (any of
- * Codex/OpenCode/Claude/Hermes) has stopped or is waiting on you. Tells the human, who is
- * on the browser, that control is back on the terminal so a typed prompt isn't silently lost.
- */
-export const AGENT_STOPPED_NOTICE = 'Agent stopped — switch to your terminal to continue.';
-
-/**
  * Prefixes any human notes typed into the panel but not yet read when the session ends — folded into
  * the end banner so a prompt sent in the death-race (agent stops mid-keystroke) is surfaced back to
  * the human, copyable, instead of vanishing into a dead inbox.

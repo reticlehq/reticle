@@ -17,7 +17,6 @@ import { liveCheckoutSource, servingDirectoryOf } from './portal/session/serving
 import type { Server } from 'node:http';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
-  AGENT_STOPPED_NOTICE,
   AGENT_DETACH_GRACE_MS,
   RETICLE_DEFAULT_PORT,
   ReticleCommand,
@@ -482,10 +481,11 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
   });
   // Called when an agent connects. The pages already up are the ones a restart would skew (#1709).
   shared.attachPageSdkVersions(() => bridge.sessions.all().map((session) => session.sdkVersion));
-  // Agent-independent presence: the daemon outlives any single agent, so when the LAST agent's MCP
-  // connection drops (it stopped, or is waiting on the human), end every session and push a clear
-  // "go to your terminal" notice to the panel — the human is on the browser and must not lose a typed
-  // prompt into a dead session. A returning agent's next tool call revives the auto-ended session.
+  // Agent-independent presence: the daemon outlives any single agent. When the LAST agent's MCP
+  // connection drops, the run STAYS OPEN (4.0): the HUD hears it from the connected-agents list and
+  // says "Agent stopped answering" after 30 s, and the note box says a note waits for an agent. It
+  // used to end every session here, which took the run away from the person mid-task; the reaper
+  // still ends a session that stays quiet for its idle window.
   // Track agent presence for the idle-shutdown predicate (below): the daemon is "idle" only when no
   // agent is attached AND no browser tab is connected AND no pool lease is active.
   // The detach waits a short grace: a proxy that reconnects inside it keeps the sessions.
@@ -494,9 +494,6 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     withDetachGrace((connected) => {
       agentConnected = connected;
       noteAgentPresence(Date.now());
-      if (!connected) {
-        endAllSessions(bridge.sessions, AGENT_STOPPED_NOTICE);
-      }
     }, AGENT_DETACH_GRACE_MS),
   );
 

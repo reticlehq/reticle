@@ -91,7 +91,7 @@ export const LOG_EMPTY_TEXT = {
 const LOG_SETTLE_MS = 160;
 
 /** CSS for the log feed (injected with the rest of the presenter stylesheet; vars inherit from the card). */
-export const LOG_CSS = `
+export const LOG_CSS: string = `
 [data-reticle-log]{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;pointer-events:auto;touch-action:pan-y;
   display:flex;flex-direction:column;
   gap:4px;padding:8px 10px 10px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.16) transparent;

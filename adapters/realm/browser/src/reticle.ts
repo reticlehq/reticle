@@ -906,6 +906,7 @@ export class Reticle {
       command.name === ReticleCommand.FLOW_PROGRESS ||
       command.name === ReticleCommand.PLAN ||
       command.name === ReticleCommand.ASK ||
+      command.name === ReticleCommand.AGENT_PLAN ||
       command.name === ReticleCommand.IMPACT
     ) {
       if (this.#presenter === undefined) {

@@ -39,7 +39,7 @@ const TEXT = {
   DENY_VALUE: 'deny',
 } as const;
 
-export const ASK_CSS = `
+export const ASK_CSS: string = `
 [data-reticle-overlay] [${ASK_ATTR}]{position:fixed;z-index:2147483646;width:340px;box-sizing:border-box;padding:12px;border-radius:var(--reticle-hud-radius-lg);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid var(--reticle-hud-brand);box-shadow:0 24px 56px -16px rgba(0,0,0,.72);font:13px/1.45 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;display:flex;flex-direction:column;gap:10px;pointer-events:auto}
 [data-reticle-overlay] [${ASK_ATTR}] .reticle-ask-kicker{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--reticle-hud-brand)}
 [data-reticle-overlay] [${ASK_ATTR}] .reticle-ask-q{font-size:14px;font-weight:600;line-height:1.35}
@@ -111,9 +111,23 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function button(label: string, primary = false): HTMLButtonElement {
+/** The HUD telemetry name of each card button: `ask-btn.<key>`. Never the option's words. */
+const AskBtn = {
+  SKIP: 'skip',
+  SEND: 'send',
+  FILL: 'fill',
+  DONE: 'done',
+  DENY: 'deny',
+  ALLOW: 'allow',
+  OPTION: 'option',
+} as const;
+type AskBtn = (typeof AskBtn)[keyof typeof AskBtn];
+const ASK_BTN_ATTR = 'data-reticle-ask-btn';
+
+function button(label: string, key: AskBtn, primary = false): HTMLButtonElement {
   const b = el('button', 'reticle-ask-btn', label);
   b.type = 'button';
+  b.setAttribute(ASK_BTN_ATTR, key);
   if (primary) {
     b.setAttribute('data-primary', '');
   }
@@ -191,6 +205,16 @@ export class AskCard {
   /** The ask on screen now, for tests and for the presenter to know a person is being asked. */
   showing(): string | undefined {
     return this.#card?.getAttribute(ASK_ATTR) ?? undefined;
+  }
+
+  /** The question on the card now, for the run bar. */
+  question(): string | undefined {
+    return this.#card?.querySelector('.reticle-ask-q')?.textContent ?? undefined;
+  }
+
+  /** Bring the person's focus to the card: the run bar's Answer. */
+  focus(): void {
+    this.#card?.querySelector<HTMLElement>('input, button')?.focus();
   }
 
   show(args: Record<string, unknown>): void {
@@ -281,7 +305,7 @@ export class AskCard {
       card.append(el('div', 'reticle-ask-why', spec.why));
     }
     const foot = el('div', 'reticle-ask-foot');
-    const skip = button(TEXT.SKIP);
+    const skip = button(TEXT.SKIP, AskBtn.SKIP);
     skip.addEventListener('click', () => this.#close(answerIntent.skipped(askId)));
     foot.append(skip);
     this.#body(card, foot, askId, spec);
@@ -316,7 +340,11 @@ export class AskCard {
         input.setAttribute('aria-label', spec.question);
         card.append(input);
         const secret = AskKind.SECRET === spec.kind;
-        const send = button(secret ? TEXT.FILL : TEXT.SEND, true);
+        const send = button(
+          secret ? TEXT.FILL : TEXT.SEND,
+          secret ? AskBtn.FILL : AskBtn.SEND,
+          true,
+        );
         const submit = (): void => {
           if (!secret) {
             this.#close(answerIntent.value(askId, input.value));
@@ -336,7 +364,7 @@ export class AskCard {
         });
         if (secret && this.#options.fillSecret === undefined) {
           card.append(el('div', 'reticle-ask-why', TEXT.TYPE_IN_APP));
-          const done = button(TEXT.DONE, true);
+          const done = button(TEXT.DONE, AskBtn.DONE, true);
           done.addEventListener('click', () => this.#close(answerIntent.secret(askId, false)));
           foot.append(done);
           return;
@@ -350,6 +378,7 @@ export class AskCard {
         const chosen = new Set<string>();
         (spec.options ?? []).forEach((label, i) => {
           const opt = el('button', 'reticle-ask-opt');
+          opt.setAttribute(ASK_BTN_ATTR, AskBtn.OPTION);
           opt.type = 'button';
           opt.setAttribute('aria-pressed', 'false');
           opt.append(el('span', undefined, label), el('span', 'reticle-ask-key', String(i + 1)));
@@ -368,18 +397,18 @@ export class AskCard {
           card.append(opt);
         });
         if (multi) {
-          const done = button(TEXT.DONE, true);
+          const done = button(TEXT.DONE, AskBtn.DONE, true);
           done.addEventListener('click', () => this.#close(answerIntent.value(askId, [...chosen])));
           foot.append(done);
         }
         return;
       }
       case AskKind.CONFIRM: {
-        const deny = button(TEXT.DENY);
+        const deny = button(TEXT.DENY, AskBtn.DENY);
         deny.addEventListener('click', () =>
           this.#close(answerIntent.value(askId, TEXT.DENY_VALUE)),
         );
-        const allow = button(TEXT.ALLOW, true);
+        const allow = button(TEXT.ALLOW, AskBtn.ALLOW, true);
         allow.addEventListener('click', () =>
           this.#close(answerIntent.value(askId, TEXT.ALLOW_VALUE)),
         );

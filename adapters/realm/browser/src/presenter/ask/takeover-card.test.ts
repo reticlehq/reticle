@@ -61,10 +61,10 @@ describe('TakeoverCard: the person uses the page while the agent drives (design:
     expect(shown()?.textContent).toContain('Pause agent');
   });
 
-  it('does not say the agent drives while the tip says paused or that the run ended', () => {
+  it('does not say the agent drives while the tip says paused, lost, or that the run ended', () => {
     setup();
     driving = true;
-    for (const quiet of [TipTone.PAUSED, TipTone.DONE]) {
+    for (const quiet of [TipTone.PAUSED, TipTone.LOST, TipTone.DONE]) {
       tone = quiet;
       press(page);
       expect(shown(), quiet).toBeNull();

@@ -125,6 +125,33 @@ chk('between steps the tip says the agent works', /Agent working/.test((await wo
 // isVisible() counts opacity 0 as visible, so read the pointer's own opacity.
 const shownOpacity = await p.evaluate(() => getComputedStyle(document.querySelector('[data-reticle-cursor]')).opacity);
 chk('and a person can see it: the pointer stays', '0' !== shownOpacity, `opacity ${shownOpacity}`);
+// 5b. After 8 s with no step, Reticle may say one line of its own under the tip (Spotlight).
+await sleep(4200);
+const spot = await p.evaluate(() => document.querySelector('[data-reticle-spot]')?.textContent ?? '');
+chk('after 8 s with no step, the tip says one Spotlight line', /★/.test(spot), spot);
+if (process.env.SPOT_SHOT) await p.screenshot({ path: process.env.SPOT_SHOT });
+// 5c. With the panel closed, the dock grows into the run bar: Pause and Resume on it reach the daemon.
+const minBtn = p.locator('[data-reticle-min-btn]');
+if (await minBtn.isVisible().catch(() => false)) await minBtn.click();
+await sleep(700);
+const bar = p.locator('[data-reticle-runbar]');
+chk('with the panel closed, the run bar shows the run', await bar.isVisible(), await bar.textContent().catch(() => ''));
+chk('and names the browser and the step', /Chrome/.test((await bar.textContent()) ?? '') && /Step \d/.test((await bar.textContent()) ?? ''), await bar.textContent());
+if (process.env.RUNBAR_SHOT) await p.screenshot({ path: process.env.RUNBAR_SHOT });
+const planned = await T('reticle_intent', { action: 'declare', plan: ['Open the modal', 'Add a task', 'Pause and resume', 'End the run'] });
+chk('plan on reticle_intent reaches the tab', true === planned?.plan?.shown, JSON.stringify(planned?.plan));
+await sleep(700);
+chk('and the run bar says "N of 4"', / of 4/.test((await bar.textContent()) ?? ''), await bar.textContent());
+await p.locator('[data-reticle-runbar-btn="pause"]').click();
+await sleep(600);
+chk('Pause on the bar pauses the run', /Paused by you/.test((await bar.textContent()) ?? '') && 'paused' === server.bridge.sessions.get('next-smoke')?.getState(), `${await bar.textContent()} / ${server.bridge.sessions.get('next-smoke')?.getState()}`);
+if (process.env.RUNBAR_SHOT) await p.screenshot({ path: process.env.RUNBAR_SHOT.replace('.png', '-paused.png') });
+await p.locator('[data-reticle-runbar-btn="resume"]').click();
+await sleep(600);
+chk('Resume on the bar resumes it', 'active' === server.bridge.sessions.get('next-smoke')?.getState(), server.bridge.sessions.get('next-smoke')?.getState());
+await T('reticle_act', { ref: addTask?.ref, action: 'click' });
+await sleep(200);
+chk('and the next step takes it away', '' === (await p.evaluate(() => document.querySelector('[data-reticle-spot]')?.textContent ?? '')));
 
 // 6. After the agent hands the tab back, the person's click is just the person: no card.
 await T('reticle_act', { ref: ping, action: 'click' });
@@ -156,7 +183,8 @@ await T('reticle_session', { action: 'end' });
 await sleep(300);
 const done = await tipNow();
 chk('the agent\'s end says the run ended', 'done' === done.tone && /Run ended/.test(done.text ?? ''), JSON.stringify(done));
-await sleep(1800);
+// A Spotlight line under "Run ended" keeps it up longer (6 s), so it can be read.
+await sleep(6500);
 chk('and then the tip leaves', null === (await tipNow()).tone);
 
 console.log(`\n${fail === 0 ? '✅ ASK CARD VERIFIED' : '❌ FAILED'} (${pass} passed, ${fail} failed)`);

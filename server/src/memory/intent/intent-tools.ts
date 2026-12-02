@@ -6,7 +6,7 @@ import { IntentStore } from './intent-store.js';
 import { IntentShardStore } from './intent-shard-store.js';
 import { IntentStatus } from './intent-shard.js';
 import { UNSORTED_SUBJECT } from './intent-subject.js';
-import { ReticleTool } from '@reticlehq/core';
+import { AgentPlanSchema, ReticleCommand, ReticleTool } from '@reticlehq/core';
 import { sessionIdShape } from '@/surface/tools/tool-kit.js';
 import { PredicateSchema } from '@reticlehq/engine/question/predicate/predicate.js';
 import { sessionRoot } from '@/memory/project/session-root.js';
@@ -94,6 +94,11 @@ export const INTENT_TOOLS: ToolDef[] = [
         .optional()
         .describe('declare only. Batchable — declare every intent for a feature in one call.'),
       request: z.string().optional().describe("declare: the user's words, verbatim."),
+      plan: AgentPlanSchema.shape.steps
+        .optional()
+        .describe(
+          'declare: the steps you plan, in order, one short line each. The HUD shows "step 4 of 9". Send it again when the plan changes.',
+        ),
       id: z
         .string()
         .optional()
@@ -128,6 +133,10 @@ export const INTENT_TOOLS: ToolDef[] = [
         .optional()
         .describe('declare only: statements not stored, and why.'),
       path: z.string().optional().describe('Where the ledger was written.'),
+      plan: z
+        .object({ steps: z.number(), shown: z.boolean() })
+        .optional()
+        .describe('declare with `plan`: how many steps, and whether a tab got them.'),
       filesNotFound: z.array(z.string()).optional().describe('surface.files not in the project'),
       noSubject: z
         .object({ ids: z.array(z.string()), fix: z.string() })
@@ -207,12 +216,16 @@ export const INTENT_TOOLS: ToolDef[] = [
         return { intents: await store.open() };
       }
       const raw = args['intents'];
+      const plan = showPlan(deps, args);
       const request = asString(args['request']);
       if (request !== undefined && 0 < request.trim().length) {
         await recordRequest(deps, root, request, Array.isArray(raw) ? raw : []);
         if (!Array.isArray(raw) || 0 === raw.length) {
-          return { request: 'recorded', path: root };
+          return { request: 'recorded', ...plan, path: root };
         }
+      }
+      if (plan.plan !== undefined && (!Array.isArray(raw) || 0 === raw.length)) {
+        return { ...plan, path: root };
       }
       // Refused, not read as an empty list: `declare` with nothing to declare stored nothing and
       // answered `{ intents: [] }`, which an agent reads as a declaration that worked (#1118).
@@ -239,6 +252,7 @@ export const INTENT_TOOLS: ToolDef[] = [
         .map((intent) => intent.id);
       return {
         intents: declared,
+        ...plan,
         ...(0 === refused.length ? {} : { refused }),
         // Named, never kept as a fact's source: a path that is not in the project is a guess.
         ...(0 === missing.length ? {} : { filesNotFound: missing }),
@@ -278,6 +292,26 @@ async function withExistingFiles<T extends { surface?: unknown }>(
     }),
   );
   return { entries: kept, missing };
+}
+
+/**
+ * Send the agent's plan to its tab, so the run bar says "4 of 9". Not stored: a plan belongs to one
+ * run. `shown: false` when no tab could take it (none open, or more than one and no sessionId).
+ */
+function showPlan(
+  deps: ToolDeps,
+  args: Record<string, unknown>,
+): { plan?: { steps: number; shown: boolean } } {
+  if (args['plan'] === undefined) {
+    return {};
+  }
+  const plan = AgentPlanSchema.parse({ steps: args['plan'] });
+  try {
+    deps.sessions.resolve(asString(args['sessionId'])).pushView(ReticleCommand.AGENT_PLAN, plan);
+    return { plan: { steps: plan.steps.length, shown: true } };
+  } catch {
+    return { plan: { steps: plan.steps.length, shown: false } };
+  }
 }
 
 const NO_SUBJECT_FIX =

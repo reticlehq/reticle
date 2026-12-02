@@ -24,8 +24,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
  *
  * Set 2026-10-12 as a budget for about a year of work. Measured 1,488,024 B at 81e046201. Review
  * it once a year, not per change; a sudden jump inside it is still worth a look in review.
+ *
+ * Raised 2026-12-02 by the founder for 4.0 (2,200,000 -> 2,600,000): the run bar, Spotlight and the
+ * ask and takeover cards reached the old budget after dist/*.js already shipped without comments.
  */
-const BROWSER_MAX_BYTES = 2_200_000;
+const BROWSER_MAX_BYTES = 2_600_000;
 
 /*
  * Nobody installs @reticlehq/server as a dependency; an agent runs it with `npx`, which downloads

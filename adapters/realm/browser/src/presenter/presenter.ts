@@ -114,6 +114,8 @@ import {
 import { trustedHtml } from '../dom/trusted-html.js';
 import { fillSecret } from '@/actions/value-input.js';
 import { ASK_CSS, AskCard, PointerTip, TakeoverCard, TIP_CSS } from './ask/ask-card.js';
+import { RUNBAR_CSS, RunBar } from './ask/run-bar.js';
+import { MARK_SVG } from './chrome/presenter-brand.js';
 
 /** How long the copy button shows it worked. */
 const COPIED_FLASH_MS = 1600;
@@ -180,6 +182,7 @@ export class Presenter {
   #harnessRunId: string | undefined;
   /** Steps of the Harness run driving now, so the header says the Harness is testing. */
   #harnessSteps: number | undefined;
+  #sdkVersion: string | undefined;
   #plan = new PlanBoard();
   #tip = new PointerTip();
   #ask = new AskCard({
@@ -187,6 +190,15 @@ export class Presenter {
     fillSecret: (ref, value) => fillSecret((r) => refs.resolve(r), ref, value),
   });
   #takeover = new TakeoverCard({ emit: (i) => this.#onControl?.(i), tip: this.#tip });
+  /** The dock during a run: reads the tip, the ask card and the takeover card. */
+  #bar = new RunBar({
+    state: () => this.#panel.state,
+    tip: this.#tip,
+    ask: this.#ask,
+    takeover: this.#takeover,
+    open: () => this.#shell.expand(),
+    emit: (i) => this.#onControl?.(i),
+  });
   /** The rows on screen, as they are kept across a reload. */
   #remembered: RememberedRow[] = [];
   /** now of the first row, the baseline for the +elapsed timestamps. */
@@ -283,15 +295,22 @@ export class Presenter {
   }
   /** Name the SDK version this page runs, in settings. Called by the SDK, which holds it. */
   showSdkVersion(version: string | undefined): void {
+    this.#sdkVersion = version;
     if (this.#root !== undefined) paintSdkVersion(this.#root, version);
   }
   /** Apply a bridge→browser push. Owns the wire parsing; setState-only, so an echo never re-emits. */
   handlePush(command: { name: string; args: Record<string, unknown> }): void {
     const a = command.args;
-    if (command.name === ReticleCommand.FLOWS) return void this.#panel.setFlows(a['flows']);
+    if (command.name === ReticleCommand.FLOWS) {
+      this.#tip.flowsFrom(a['flows']);
+      return void this.#panel.setFlows(a['flows']);
+    }
     if (command.name === ReticleCommand.FLOW_PROGRESS) return void this.#panel.setFlowProgress(a);
     if (command.name === ReticleCommand.ASK) {
       return void this.#ask.show(a);
+    }
+    if (command.name === ReticleCommand.AGENT_PLAN) {
+      return void this.#bar.planFrom(a);
     }
     if (command.name === ReticleCommand.PLAN) {
       const view = parsePlanView(a);
@@ -302,18 +321,16 @@ export class Presenter {
       const snapshot = parseImpactSnapshot(a['snapshot']);
       if (snapshot !== undefined) {
         this.#shell.report.setSnapshot(snapshot);
-        // The toolbar capsule too, from the same push. Signing in happens in a terminal while this
-        // page stays open, so the chrome has to learn about it from the next snapshot rather than
-        // from the mount it missed.
-        // The menu's detail rows come from the SAME snapshot as the avatar, so the two can never
-        // describe different moments. Project counts, not machine-wide: the question the menu answers
-        // is "what has happened HERE".
+        // The capsule and menu learn sign-in from the next snapshot (it happens in a terminal), and
+        // from the SAME snapshot as the avatar, so they never disagree. Project counts, not machine.
         this.#shell.paintNotices(snapshot.notices);
         // Same snapshot, same moment: the switch cannot disagree with the card above it.
         this.#shell.paintHarness(snapshot.harnessConfig);
         this.#shell.paintHarnessDrive(snapshot.harnessDrive, snapshot.lastDrive);
         this.#paintHarnessRun(snapshot.harnessDrive);
         this.#shell.paintAgent(snapshot.agent);
+        this.#tip.agents(snapshot.agent?.agents.length);
+        this.#tip.spotlightFrom(snapshot.project, snapshot.spotlight, this.#sdkVersion);
         this.#shell.paintImpact(snapshot.project.counts.verdicts);
         const owner = true === snapshot.account?.signedIn ? snapshot.account.email : undefined;
         if (claimLog(owner)) this.#clearRunLog();
@@ -344,7 +361,7 @@ export class Presenter {
     if (this.#root !== undefined || 'undefined' === typeof document) return;
     const style = document.createElement('style');
     style.setAttribute('data-reticle-overlay', '');
-    style.textContent = PRESENTER_CSS + ASK_CSS + TIP_CSS;
+    style.textContent = PRESENTER_CSS + ASK_CSS + TIP_CSS + RUNBAR_CSS;
     document.head.appendChild(style);
     const root = document.createElement('div');
     root.setAttribute('data-reticle-overlay', '');
@@ -380,7 +397,12 @@ export class Presenter {
     this.#plan.mount(root);
     this.#ask.mount(root, this.#cursor);
     this.#tip.mount(this.#cursor);
+    const s = getPresenterSettings;
+    const quiet = (): boolean => !s().showSpotlight || this.#takeover.showing();
+    const gate = (): boolean => quiet() || this.#ask.showing() !== undefined;
+    this.#tip.spotlight(gate, undefined, () => s().showSponsored);
     this.#takeover.mount(root);
+    this.#bar.mount(root, root.querySelector(`[${DOCK_ATTR}]`), MARK_SVG);
     if (this.#onHudUse !== undefined) {
       this.#hudTelemetryTeardown = installHudTelemetry(document, root, this.#onHudUse);
     }
@@ -465,6 +487,7 @@ export class Presenter {
     this.#heartbeatTimer = undefined;
     this.#hudTelemetryTeardown?.();
     this.#takeover.unmount();
+    this.#bar.unmount();
     this.#hudTelemetryTeardown = undefined;
     this.#shell.teardown();
     this.#panel.teardown();
@@ -506,16 +529,8 @@ export class Presenter {
     }
   }
   /**
-   * The bridge never answered: show that, rather than showing nothing.
-   *
-   * Silence makes an instrumented page with a dead bridge indistinguishable from a page with no
-   * Reticle in it — overlay mounted, dock off, nothing on screen — so the user cannot tell "I forgot
-   * to start the daemon" from "the install did not work". The commonest cause is the cheapest to say:
-   * the port. So the HUD appears, states the URL it tried, and marks itself unreachable so it is
-   * never mistaken for a live session.
-   *
-   * Not an error dialog and not modal: the page is the user's, and a dev overlay that shouts is one
-   * they turn off. It is the same capsule they would have had, saying the one thing it knows.
+   * The bridge never answered: say so, with the URL it tried, rather than show nothing. Silence
+   * looked like a page with no Reticle at all. Not modal: the same capsule, marked unreachable.
    */
   showUnreachable(url: string, attempts: number): void {
     if (this.#sessionActive) return;
@@ -574,9 +589,8 @@ export class Presenter {
     }
   }
   /**
-   * Record agent activity. Idempotent while busy - only the first activity from idle/fading flips
-   * the glow on, so a burst never restarts the reticle-pulse animation (no strobe). Subsequent calls
-   * just refresh the last-activity timestamp and re-arm the idle check.
+   * Record agent activity. Only the first activity from idle/fading flips the glow on (no strobe);
+   * later calls refresh the last-activity time and re-arm the idle check.
    */
   markActivity() {
     this.#glowCtl.markActivity();
@@ -628,13 +642,6 @@ export class Presenter {
     this.#paintActStrip(text, false);
   }
   /**
-   * Sync act-strip text + the live/idle state.
-   *
-   * The liveness is mirrored onto the overlay root as well as the strip, because that is what the
-   * status COLOUR resolves against: the page glow, the collapsed FAB's halo and the minimised
-   * capsule all live outside the strip and still have to say whether the agent is working.
-   */
-  /**
    * A Harness run on this tab: a new one starts on a clean Harness log, and while it drives the
    * header says so on every page, whatever page the person is reading.
    */
@@ -676,10 +683,8 @@ export class Presenter {
     }
   }
   /**
-   * Liveness heartbeat (native 1s timer - never rAF, so it ticks in a foreground tab regardless of
-   * agent activity). Once the agent has been quiet for IDLE_NOTICE_MS, the act strip shows a LIVE,
-   * growing "◌ idle · {duration} since last action" - the signal that was missing when a stopped
-   * agent left the panel frozen and indistinguishable from one still thinking.
+   * Liveness heartbeat (native 1s timer, never rAF). After IDLE_NOTICE_MS of quiet the act strip
+   * shows a growing "◌ idle · {duration}", so a stopped agent never looks like one still thinking.
    */
   #startHeartbeat() {
     if (this.#heartbeatTimer !== undefined) nativeClearTimeout(this.#heartbeatTimer);
@@ -738,10 +743,8 @@ export class Presenter {
     }
   }
   /**
-   * Hide, remove, restore or move the HUD, for an agent whose test it is in the way of.
-   *
-   * The person can drag it or hide it from Settings; an agent had no way at all, so a HUD sitting
-   * over the control under test made that control untestable. Returns what was applied.
+   * Hide, remove, restore or move the HUD for an agent whose test it is in the way of: a HUD over the
+   * control under test made that control untestable. Returns what was applied.
    */
   placeHud(visibility: HudVisibility | undefined, corner: HudCorner | undefined): string[] {
     const root = this.#root;

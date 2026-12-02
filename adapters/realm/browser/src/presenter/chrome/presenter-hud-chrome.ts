@@ -25,7 +25,7 @@ export const HUD_GLASS_PAINT: string = [
   `box-shadow:${HUD_DROP_SHADOW},0 0 64px -12px color-mix(in srgb,var(--reticle-c-active) 75%,transparent);`,
 ].join('');
 
-export const HUD_CHROME_CSS = `
+export const HUD_CHROME_CSS: string = `
 .${HUD_SURFACE_CLASS}{
   position:relative;overflow:hidden;
   contain:layout style paint;

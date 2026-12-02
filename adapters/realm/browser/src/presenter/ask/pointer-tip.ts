@@ -1,5 +1,13 @@
 import { NARRATION_WHY, SessionState, type PresenterTone } from '@reticlehq/core';
 import { nativeClearTimeout, nativeNow, nativeSetTimeout } from '@/timers/native/native-timers.js';
+import { readSpotlightLines } from '@reticlehq/core/hud';
+import {
+  SpotlightKind,
+  SpotlightSlot,
+  spotlightMayStay,
+  type SpotlightCandidate,
+  type SpotlightSources,
+} from './spotlight.js';
 
 /**
  * The pointer tip: one line next to the agent's pointer that says what happens now.
@@ -11,10 +19,15 @@ import { nativeClearTimeout, nativeNow, nativeSetTimeout } from '@/timers/native
  *
  * Reticle sees tool calls, not thought, so the idle line is "Agent working", never "Thinking", and
  * from a minute on it says for how long ("Agent working · 1m 20s"). A long think is not a lost
- * agent: "lost" needs a heartbeat that stopped, which the tip does not have yet. A step that
+ * agent: "lost" is only for an agent whose MCP link closed (`agents(0)`). A step that
  * answered is shown with the glyph of how it ended, never as "Done" before the effect was checked.
  */
 export const TIP_ATTR = 'data-reticle-tip';
+/** The Spotlight row under the tip's words (spotlight.ts holds the rules for when it shows). */
+export const SPOT_ATTR = 'data-reticle-spot';
+/** The HUD telemetry name of the Spotlight's link and ×: `spotlight-btn.<key>`. Never its words. */
+const SPOT_BTN_ATTR = 'data-reticle-spotlight-btn';
+const SpotBtn = { OPEN: 'open', CLOSE: 'close' } as const;
 
 /** How the tip is drawn: the edge colour and the glyph before the words. */
 export const TipTone = {
@@ -26,6 +39,8 @@ export const TipTone = {
   PAUSED: 'paused',
   /** The agent ended the run (design: "done"). Fades. */
   DONE: 'done',
+  /** No agent is connected: its MCP link closed, and the run is not ended (design: "lost"). */
+  LOST: 'lost',
 } as const;
 export type TipTone = (typeof TipTone)[keyof typeof TipTone];
 
@@ -42,6 +57,10 @@ export const TIP_TIMING = {
   TICK_MS: 1000,
   /** The design's "Run ended · fades in 1.5 s". */
   DONE_MS: 1500,
+  /** The design's "agent lost 30 s": no agent connected for this long. */
+  LOST_AFTER_MS: 30_000,
+  /** "Run ended" stays this long when a Spotlight line shows under it, so it can be read. */
+  SPOT_DONE_MS: 6000,
 } as const;
 export type TipTiming = Partial<Record<keyof typeof TIP_TIMING, number>>;
 
@@ -57,6 +76,11 @@ const WORDS = {
   workingFor: (ms: number) => `Agent working · ${since(ms)}`,
   PAUSED: 'Paused. The agent waits.',
   DONE: 'Run ended',
+  lost: (ms: number) => `Agent stopped answering · ${String(Math.round(ms / 1000))} s`,
+  STAR: '★',
+  SPONSORED: 'Sponsored',
+  CLOSE: 'Close',
+  CLOSE_GLYPH: '×',
 } as const;
 const GLYPH: Record<TipTone, string> = {
   act: '',
@@ -65,15 +89,25 @@ const GLYPH: Record<TipTone, string> = {
   work: '',
   paused: '❚❚',
   done: '◉',
+  lost: '✗',
 };
 
-export const TIP_CSS = `
+export const TIP_CSS: string = `
 [data-reticle-overlay] [${TIP_ATTR}]{position:absolute;left:22px;top:24px;display:none;align-items:center;gap:6px;max-width:340px;padding:6px 10px;border-radius:var(--reticle-hud-radius-md);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid var(--reticle-hud-border-strong);box-shadow:0 6px 18px rgba(0,0,0,.4);font:500 13px/18px 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone]{display:inline-flex}
 [data-reticle-overlay] [data-reticle-cursor]:has([${TIP_ATTR}][data-tone]){opacity:1}
 [data-reticle-overlay] [${TIP_ATTR}] .reticle-tip-text{overflow:hidden;text-overflow:ellipsis;min-width:0}
 [data-reticle-overlay] [${TIP_ATTR}] .reticle-tip-why{display:block;font-size:11.5px;line-height:15px;color:var(--reticle-hud-text-muted);overflow:hidden;text-overflow:ellipsis}
 [data-reticle-overlay] [${TIP_ATTR}] .reticle-tip-why:empty{display:none}
+[data-reticle-overlay] [${TIP_ATTR}] .reticle-tip-words{display:flex;flex-direction:column;min-width:0}
+[data-reticle-overlay] [${SPOT_ATTR}]{display:flex;align-items:center;gap:6px;margin-top:5px;padding-top:5px;border-top:1px solid var(--reticle-hud-border);font-size:12px;line-height:16px;color:var(--reticle-hud-text);min-width:0}
+[data-reticle-overlay] [${SPOT_ATTR}]:empty{display:none}
+[data-reticle-overlay] [${SPOT_ATTR}] .reticle-spot-star{color:var(--reticle-hud-brand)}
+[data-reticle-overlay] [${SPOT_ATTR}] .reticle-spot-text{overflow:hidden;text-overflow:ellipsis;min-width:0;color:inherit;text-decoration:none}
+[data-reticle-overlay] [${SPOT_ATTR}] a.reticle-spot-text{pointer-events:auto;text-decoration:underline;text-underline-offset:2px}
+[data-reticle-overlay] [${SPOT_ATTR}] .reticle-spot-sub,[data-reticle-overlay] [${SPOT_ATTR}] .reticle-spot-label{color:var(--reticle-hud-text-muted);font-size:11.5px}
+[data-reticle-overlay] [${SPOT_ATTR}] button{pointer-events:auto;margin-left:auto;padding:0 4px;border:0;background:none;color:var(--reticle-hud-text-muted);font:inherit;font-size:14px;line-height:16px;cursor:pointer}
+[data-reticle-overlay] [${SPOT_ATTR}] button:hover{color:var(--reticle-hud-text)}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="act"]{border-color:var(--reticle-c-active,#3b82f6)}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="ok"] .reticle-tip-glyph{color:#35d495}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="fail"]{border-color:#ff6f5e}
@@ -82,6 +116,8 @@ export const TIP_CSS = `
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="paused"]{border-color:var(--reticle-hud-brand)}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="paused"] .reticle-tip-glyph{color:var(--reticle-hud-brand)}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="done"] .reticle-tip-glyph{color:var(--reticle-hud-text-muted)}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="lost"]{border-color:#ff6f5e}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="lost"] .reticle-tip-glyph{color:#ff6f5e}
 @media (prefers-reduced-motion:no-preference){[data-reticle-overlay] [${TIP_ATTR}]{transition:opacity .18s ease}}
 `;
 
@@ -94,15 +130,34 @@ export class PointerTip {
   /** The agent's reason for its next step, shown under it once that step starts. */
   #pendingWhy = '';
   #timer: number | undefined;
+  /** Runs while no agent is connected: when it fires, the agent is lost. */
+  #lostTimer: number | undefined;
+  /**
+   * The agents connected at the last report. Lost is a DROP from some to none: a run with no agent
+   * ever (a CLI replay, the Harness) has no agent to lose, so it is never called lost.
+   */
+  #agentCount = 0;
   #lastStep = '';
   /** When the last step started: the working line counts from here. */
   #stepAt = 0;
+  /** Steps the agent took this run: the run bar's "4 of 9". Zero again when the run ends. */
+  #steps = 0;
+  #spot: HTMLElement | undefined;
+  /** The kind of the Spotlight line on screen, or undefined. */
+  #spotKind: SpotlightKind | undefined;
+  #slot: SpotlightSlot;
+  #blocked: () => boolean = () => false;
+  /** Whether the person turned sponsored lines on. Off unless the presenter says so. */
+  #sponsored: () => boolean = () => false;
+  /** Off until `spotlight()`: a tip with no HUD around it (a test, a replay) says no Spotlight. */
+  #spotOn = false;
   readonly #timing: Record<keyof typeof TIP_TIMING, number>;
   readonly #now: () => number;
 
   constructor(timing: TipTiming = {}, now: () => number = nativeNow) {
     this.#timing = { ...TIP_TIMING, ...timing };
     this.#now = now;
+    this.#slot = new SpotlightSlot({ now: wallNow });
   }
 
   mount(pointer: HTMLElement | undefined): void {
@@ -120,13 +175,60 @@ export class PointerTip {
     const why = document.createElement('span');
     why.className = 'reticle-tip-why';
     const words = document.createElement('span');
-    words.append(text, why);
+    words.className = 'reticle-tip-words';
+    const spot = document.createElement('span');
+    spot.setAttribute(SPOT_ATTR, '');
+    words.append(text, why, spot);
     el.append(glyph, words);
     pointer.append(el);
     this.#el = el;
     this.#glyph = glyph;
     this.#text = text;
     this.#why = why;
+    this.#spot = spot;
+  }
+
+  /**
+   * Let the tip say Spotlight lines. `blocked` says an ask card or the takeover card is on screen:
+   * nothing shows over them. A test passes its own slot (its own storage and clock).
+   */
+  spotlight(
+    blocked: () => boolean,
+    slot: SpotlightSlot = this.#slot,
+    sponsored: () => boolean = () => false,
+  ): void {
+    this.#blocked = blocked;
+    this.#sponsored = sponsored;
+    this.#slot = slot;
+    this.#spotOn = true;
+  }
+
+  /** The HUD's flow list arrived (`flows` push): Spotlight says when one was saved in this run. */
+  flowsFrom(raw: unknown): void {
+    if (!Array.isArray(raw)) {
+      return;
+    }
+    const names = raw.flatMap((flow: unknown) => {
+      const name = (flow as { name?: unknown } | null)?.name;
+      return 'string' === typeof name ? [name] : [];
+    });
+    this.#slot.flowsNow(names);
+  }
+
+  /** What the lines can say, from the impact snapshot: this project, and the lines pushed. */
+  spotlightFrom(
+    project: Omit<SpotlightSources, 'now' | 'pushed'>,
+    pushed: unknown,
+    version?: string,
+  ): void {
+    const sources: Omit<SpotlightSources, 'now'> = {
+      ...project,
+      pushed: readSpotlightLines(pushed),
+    };
+    if (version !== undefined) {
+      sources.version = version;
+    }
+    this.#slot.setSources(sources);
   }
 
   /** A narration reached the HUD. A `why` is the reason for the next step: kept until it starts. */
@@ -145,16 +247,62 @@ export class PointerTip {
     return { tone: tone as TipTone, text: this.#text?.textContent ?? '' };
   }
 
+  /** Steps the agent took this run. */
+  steps(): number {
+    return this.#steps;
+  }
+
+  /** Time since the agent's last step started. */
+  quietMs(): number {
+    return this.#now() - this.#stepAt;
+  }
+
   /** An action starts: name it. */
   act(text: string): void {
     this.#lastStep = text;
+    this.#steps += 1;
     this.#paint(TipTone.ACT, text);
     if (this.#why !== undefined) {
       this.#why.textContent = this.#pendingWhy;
     }
     this.#pendingWhy = '';
     this.#stepAt = this.#now();
+    this.#cancelLost();
     this.#after(this.#timing.WORKING_AFTER_MS, () => this.#working());
+  }
+
+  /**
+   * How many coding agents are connected to the daemon now (the HUD's "Connected: …" list), or
+   * undefined from a daemon that does not say. A closed MCP link is the agent's heartbeat stopping:
+   * after the lost window with none connected, the tip says so. The run is not ended.
+   */
+  agents(count: number | undefined): void {
+    if (count === undefined) {
+      return;
+    }
+    const before = this.#agentCount;
+    this.#agentCount = count;
+    if (0 < count) {
+      this.#cancelLost();
+      if (TipTone.LOST === this.now()?.tone) {
+        this.#working();
+      }
+      return;
+    }
+    if (0 === before || this.#lostTimer !== undefined || this.now() === undefined) {
+      return;
+    }
+    this.#lostTimer = nativeSetTimeout(() => {
+      this.#lostTimer = undefined;
+      if (this.now() === undefined) {
+        return;
+      }
+      this.#cancel();
+      this.#paint(TipTone.LOST, WORDS.lost(this.#timing.LOST_AFTER_MS));
+      if (this.#why !== undefined) {
+        this.#why.textContent = '';
+      }
+    }, this.#timing.LOST_AFTER_MS);
   }
 
   /** The action answered: its glyph for a moment, then "Agent working" while the agent thinks. */
@@ -174,6 +322,9 @@ export class PointerTip {
    */
   follow(state: SessionState, tone?: PresenterTone): void {
     const showing = this.now();
+    if (SessionState.ENDED === state) {
+      this.#steps = 0;
+    }
     if (SessionState.ACTIVE === state) {
       if (TipTone.PAUSED === showing?.tone) {
         this.#working();
@@ -195,13 +346,19 @@ export class PointerTip {
       return;
     }
     this.#paint(TipTone.DONE, WORDS.DONE);
-    this.#after(this.#timing.DONE_MS, () => this.clear());
+    const stay = this.#spotKind === undefined ? this.#timing.DONE_MS : this.#timing.SPOT_DONE_MS;
+    this.#after(stay, () => this.clear());
   }
 
   /** The run ended or the person took over: the tip leaves. */
   clear(): void {
     this.#cancel();
+    this.#cancelLost();
     this.#el?.removeAttribute('data-tone');
+    this.#hideSpot();
+    // ponytail: the tip clearing is the end of a run here (a takeover also clears, so a run can see
+    // two lines); the three-a-day cap still holds. Count runs from the session if that matters.
+    this.#slot.newRun();
   }
 
   /** Between steps: "Agent working", the time from a minute on, and gone after the wait. */
@@ -228,11 +385,88 @@ export class PointerTip {
     this.#glyph.textContent = GLYPH[tone];
     this.#glyph.hidden = 0 === GLYPH[tone].length;
     this.#text.textContent = text;
+    this.#offerSpot(tone);
+  }
+
+  /** Keep, drop or start the Spotlight line for what the tip now says. */
+  #offerSpot(tone: TipTone): void {
+    const blocked = this.#blocked();
+    const sponsored = this.#sponsored();
+    const turnedOff = SpotlightKind.SPONSORED === this.#spotKind && !sponsored;
+    if (
+      this.#spotKind !== undefined &&
+      (blocked || turnedOff || !spotlightMayStay(this.#spotKind, tone))
+    ) {
+      this.#hideSpot();
+    }
+    if (!this.#spotOn || this.#spotKind !== undefined) {
+      return;
+    }
+    const quietMs = this.#now() - this.#stepAt;
+    const line = this.#slot.consider({ tone, quietMs, blocked, sponsored });
+    if (line !== undefined) {
+      this.#showSpot(line);
+    }
+  }
+
+  #showSpot(line: SpotlightCandidate): void {
+    if (this.#spot === undefined) {
+      return;
+    }
+    const parts: HTMLElement[] = [];
+    const lead = document.createElement('span');
+    if (SpotlightKind.SPONSORED === line.kind) {
+      lead.className = 'reticle-spot-label';
+      lead.textContent = WORDS.SPONSORED;
+    } else {
+      lead.className = 'reticle-spot-star';
+      lead.textContent = WORDS.STAR;
+    }
+    parts.push(lead);
+    if (line.url === undefined) {
+      parts.push(spotSpan('reticle-spot-text', line.text));
+    } else {
+      const link = document.createElement('a');
+      link.className = 'reticle-spot-text';
+      link.textContent = line.text;
+      link.href = line.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.setAttribute(SPOT_BTN_ATTR, SpotBtn.OPEN);
+      parts.push(link);
+    }
+    if (line.sub !== undefined) {
+      parts.push(spotSpan('reticle-spot-sub', line.sub));
+    }
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = WORDS.CLOSE_GLYPH;
+    close.setAttribute('aria-label', WORDS.CLOSE);
+    close.setAttribute(SPOT_BTN_ATTR, SpotBtn.CLOSE);
+    close.addEventListener('click', () => {
+      this.#slot.close(line.id);
+      this.#hideSpot();
+    });
+    parts.push(close);
+    this.#spot.replaceChildren(...parts);
+    this.#spotKind = line.kind;
+  }
+
+  #hideSpot(): void {
+    this.#spot?.replaceChildren();
+    this.#spotKind = undefined;
   }
 
   #after(ms: number, then: () => void): void {
     this.#cancel();
     this.#timer = nativeSetTimeout(then, ms);
+  }
+
+  #cancelLost(): void {
+    if (this.#lostTimer !== undefined) {
+      nativeClearTimeout(this.#lostTimer);
+      this.#lostTimer = undefined;
+    }
   }
 
   #cancel(): void {
@@ -241,4 +475,19 @@ export class PointerTip {
       this.#timer = undefined;
     }
   }
+}
+
+/**
+ * The wall clock for the Spotlight's day count. Not `Date.now()`: a page under fake timers pins
+ * `Date`, and the day must still turn. `performance` is never patched (see clock.ts).
+ */
+function wallNow(): number {
+  return (globalThis.performance?.timeOrigin ?? 0) + nativeNow();
+}
+
+function spotSpan(className: string, text: string): HTMLElement {
+  const span = document.createElement('span');
+  span.className = className;
+  span.textContent = text;
+  return span;
 }

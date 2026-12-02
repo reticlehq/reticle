@@ -26,6 +26,8 @@ export const ReticleStorageKey = {
   PRESENTER_VIEW: 'reticle-presenter-view',
   CAROUSEL_DISMISSED: 'reticle.carousel.dismissed',
   ANNOTATION_HISTORY: 'reticle.annotations.history.v1',
+  /** Spotlight: how many lines showed today, and the ids closed with × or already said. */
+  SPOTLIGHT: 'reticle.spotlight.v1',
 } as const;
 
 /** The tour's per-project "seen" flags: one key per project, so a prefix. */

@@ -1,9 +1,4 @@
 {
-  "src/agent-presence.e2e.test.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/area-label-paths.test.ts": {
     "curly": {
       "count": 5

@@ -3,23 +3,17 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import {
-  AGENT_STOPPED_NOTICE,
-  RETICLE_WS_PATH,
-  ReticleCommand,
-  MessageKind,
-  SessionState,
-} from '@reticlehq/core';
+import { RETICLE_WS_PATH, ReticleCommand, MessageKind, SessionState } from '@reticlehq/core';
 import { MCP_SSE_PATH, PROXY_ID_PARAM } from '@reticlehq/core';
 import { withDetachGrace } from './surface/agent-presence-grace.js';
 import { createSharedServer, type SharedServer } from './surface/http-server.js';
 import { Bridge } from './portal/bridge/bridge.js';
-import { endAllSessions } from './portal/session/session-reaper.js';
 
 /**
- * End-to-end proof of the agent-independent presence chain through the REAL wiring:
- * agent's SSE drops → SharedServer presence(false) → endAllSessions → Session.autoEnd →
- * PRESENTER push over the WS bridge → the browser panel.
+ * End-to-end proof of the agent-independent presence chain through the REAL wiring: the agent's SSE
+ * drops → SharedServer presence(false), and the run STAYS OPEN (founder decision for 4.0, 2026-12-02).
+ * The HUD learns the agent left from the connected-agents list and says "Agent stopped answering"
+ * after 30 s; it used to end every session here, which also took the run away from the person.
  * No mocks in the path: a real Bridge, a real Session, a real WebSocket browser stand-in.
  */
 
@@ -51,11 +45,9 @@ async function startStack(graceMs = 0): Promise<number> {
   });
   const srv = shared.httpServer;
   bridge = new Bridge({ port: 0, server: srv });
-  const b = bridge;
   shared.attachAgentPresence(
     withDetachGrace((connected) => {
       presence.push(connected);
-      if (!connected) endAllSessions(b.sessions, AGENT_STOPPED_NOTICE);
     }, graceMs),
   );
   await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
@@ -160,27 +152,27 @@ const quietWindow = (ms = 250): Promise<void> => new Promise((r) => setTimeout(r
 const hasPresenterNotice = (browser: FakeBrowser): boolean =>
   browser.received.some((c) => c.name === ReticleCommand.PRESENTER);
 
-describe('agent presence → panel notice (end to end)', () => {
-  it('drops a clear ended notice to the browser when the last agent disconnects', async () => {
+const sessionState = (id: string): string | undefined => bridge?.sessions.get?.(id)?.getState?.();
+
+describe('agent presence (end to end)', () => {
+  it('keeps the run open when the last agent disconnects: no ended notice, the session stays', async () => {
     const port = await startStack();
     const browser = new FakeBrowser(port, 'sess-presence');
     await browser.open();
     await waitFor(() => 1 === bridge?.sessions.count(), 'the browser session to register');
 
-    // An agent attaches, then stops (its MCP connection drops).
     const agent = await openSse(port);
     await waitFor(() => true === presence.at(-1), 'the agent SSE to register as present');
     agent.destroy();
-    await waitFor(() => hasPresenterNotice(browser), 'the ended notice to reach the browser');
+    await waitFor(() => false === presence.at(-1), 'the agent to be counted gone');
+    await quietWindow(); // negative check: give it a window to wrongly end the session
 
-    const presenter = browser.received.find((c) => c.name === ReticleCommand.PRESENTER);
-    expect(presenter).toBeDefined();
-    expect(presenter?.args['state']).toBe(SessionState.ENDED);
-    expect(presenter?.args['text']).toBe(AGENT_STOPPED_NOTICE);
+    expect(hasPresenterNotice(browser)).toBe(false);
+    expect(sessionState('sess-presence')).toBe(SessionState.ACTIVE);
     browser.close();
   });
 
-  it('does NOT end the session while another agent is still attached', async () => {
+  it('counts the agents: present while one is still attached, gone after the last leaves', async () => {
     const port = await startStack();
     const browser = new FakeBrowser(port, 'sess-two-agents');
     await browser.open();
@@ -189,25 +181,21 @@ describe('agent presence → panel notice (end to end)', () => {
     const a = await openSse(port);
     const b = await openSse(port);
     await waitFor(() => true === presence.at(-1), 'both agent SSEs to register as present');
-    a.destroy(); // one agent leaves — the other is still driving
-    await quietWindow(); // negative check: give it a window to wrongly end the session
+    a.destroy();
+    await quietWindow();
+    expect(presence.at(-1)).toBe(true);
 
+    b.destroy();
+    await waitFor(() => false === presence.at(-1), 'the last agent to be counted gone');
     expect(hasPresenterNotice(browser)).toBe(false);
-
-    b.destroy(); // now the last agent leaves → the human gets the notice
-    await waitFor(
-      () => hasPresenterNotice(browser),
-      'the ended notice after the last agent leaves',
-    );
-    expect(hasPresenterNotice(browser)).toBe(true);
     browser.close();
   });
 
   /**
    * A proxy that reconnects is the same agent coming back. It closed one stream and opened another,
-   * and that ended the user's session: the agent's next call found "no connected session".
+   * and that used to end the user's session: the agent's next call found "no connected session".
    */
-  it('keeps the session and the agent identity when the same proxy reconnects in the grace', async () => {
+  it('keeps the agent identity, and its presence, when the same proxy reconnects in the grace', async () => {
     const graceMs = 400;
     const proxyId = '6f1c2a4e-8b0d-4c3e-9a7f-1d2e3f4a5b6c';
     const port = await startStack(graceMs);
@@ -219,14 +207,14 @@ describe('agent presence → panel notice (end to end)', () => {
     await waitFor(() => true === presence.at(-1), 'the agent SSE to register as present');
     first.destroy();
     const again = await openSse(port, proxyId);
-    await quietWindow(graceMs * 2); // negative check: past the grace, nothing may have ended
+    await quietWindow(graceMs * 2); // negative check: past the grace, nothing may have changed
 
-    expect(hasPresenterNotice(browser)).toBe(false);
     expect(presence).toEqual([true]);
     expect(builtFor).toEqual([proxyId, proxyId]);
 
-    again.destroy(); // now it is really gone: the session ends, as before, after the grace
-    await waitFor(() => hasPresenterNotice(browser), 'the ended notice after the grace');
+    again.destroy(); // now it is really gone: counted gone after the grace, and the run stays
+    await waitFor(() => false === presence.at(-1), 'the agent to be counted gone after the grace');
+    expect(hasPresenterNotice(browser)).toBe(false);
     browser.close();
   });
 });

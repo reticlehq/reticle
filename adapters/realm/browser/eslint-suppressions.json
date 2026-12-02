@@ -636,7 +636,7 @@
   },
   "src/presenter/presenter.ts": {
     "curly": {
-      "count": 56
+      "count": 55
     },
     "no-nested-ternary": {
       "count": 2
