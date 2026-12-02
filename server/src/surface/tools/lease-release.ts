@@ -1,7 +1,8 @@
 // Releasing a lease: the release tool, and the one release path `reticle_session { action: "end" }` shares.
 
 import { z } from 'zod';
-import { NARRATION_HERE, ReticleTool, asString } from '@reticlehq/core';
+import { NARRATION_HERE, ReticleTool, SessionState, asString } from '@reticlehq/core';
+import { emitTurnHook } from '@/hooks/hook-emit.js';
 import { AGENT_DRIVING_HERE_AGAIN } from '@/portal/session/lease-visibility.js';
 import { dropArtifactRootClaim } from '@/memory/project/root-claims.js';
 import {
@@ -94,6 +95,8 @@ export async function releaseLease(
   const recording = await stopLeaseRecording(sessionId, deps.sessions.get(sessionId), deps.now);
   await pool.release(sessionId);
   dropArtifactRootClaim(sessionId);
+  // The lease's session is gone, so its run ended: the control panel stops showing it as running.
+  emitTurnHook(SessionState.ENDED, undefined, sessionId);
   // Only once the LAST lease is gone. Announcing "live again" while another lease still drives
   // would be a lie, and a HUD that says the wrong thing is worse than one that says nothing.
   if (0 === pool.activeCount()) {
