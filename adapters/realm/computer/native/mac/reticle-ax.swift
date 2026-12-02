@@ -1364,7 +1364,13 @@ func run(_ args: [String]) throws {
   // A key to a window or to the page of a browser goes to what has the keyboard there, as to the
   // application: Slack's search shortcut was refused because its window was "covered" at its middle.
   let keyRoles: Set<String> = ["AXApplication", "AXWindow", "AXWebArea"]
-  let keyToApp = (action == "key" || action == "type") && keyRoles.contains(text(now[0]) ?? "")
+  // A key to the element that has the keyboard needs no click either: the filter of a command menu
+  // in VS Code has no size of its own and holds the keyboard, and it was refused as covered. A field
+  // that does not hold the keyboard keeps the test (a text area of a window under the Dock).
+  let holdsKeyboard = (now[6] as? Bool) == true
+  let keyToApp =
+    (action == "key" || action == "type")
+    && (keyRoles.contains(text(now[0]) ?? "") || holdsKeyboard)
   let needsReach = !direct && action != "raise" && !atPoint && !keyToApp
   var reached = frame(now[7], now[8]).map({ reach(target, $0) }) ?? .unknown(code: -1)
   // Stage Manager keeps a window in its strip at the side until its application comes to the

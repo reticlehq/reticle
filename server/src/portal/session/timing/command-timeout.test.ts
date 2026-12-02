@@ -214,3 +214,13 @@ describe('commandTimeoutMessage — an 8s timeout should say what to DO', () => 
     });
   });
 });
+
+// Seen in a live run on Dia: a first window capture of the desktop realm timed out, and the agent was
+// told about a backgrounded tab and a lease. A desktop app is neither: say what helps there.
+describe('a desktop app that did not answer in time', () => {
+  it('gets desktop advice, not the advice for a browser tab', () => {
+    const message = commandTimeoutMessage('capture', 8000, { url: 'app://Dia/', hidden: false });
+    expect(message).toContain('desktop app');
+    expect(message).not.toContain('tab');
+  });
+});

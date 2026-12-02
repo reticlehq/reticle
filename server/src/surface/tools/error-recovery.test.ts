@@ -14,6 +14,7 @@ import {
   recoveryFor,
   refusalReasonFor,
 } from './error-recovery.js';
+import { DESKTOP_TIMEOUT_LEAD } from '@/portal/session/timing/command-timeout.js';
 import {
   CHROMIUM_PATH_REFUSAL_PREFIX,
   ChromiumPathProblem,
@@ -1060,5 +1061,15 @@ describe('a covered target on the desktop is a known refusal', () => {
     );
     expect(payload.feedback).toBeUndefined();
     expect(payload.recovery).toBe(RECOVERY.COVERED_TARGET);
+  });
+});
+
+describe('a desktop app that did not answer in time', () => {
+  it('gets the desktop hint, not the advice for a backgrounded tab', () => {
+    const payload = buildErrorPayload(
+      `command 'capture' timed out after 8000ms. ${DESKTOP_TIMEOUT_LEAD} Retry once.`,
+    );
+    expect(payload.recovery).toBe(RECOVERY.DESKTOP_TIMEOUT);
+    expect(payload.recovery).not.toContain('backgrounded tab');
   });
 });
