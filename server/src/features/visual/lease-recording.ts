@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { VIDEO_FILE, encodeVideo } from './recording-video.js';
 import { z } from 'zod';
@@ -33,7 +33,11 @@ export interface RecordingCast {
 }
 
 export const RECORDING_LIMITS = {
-  /** Frames kept at most. A screencast sends a frame only when the page changes. */
+  /**
+   * Frames kept at most. A screencast sends a frame only when the page changes. At the cap, every
+   * other kept frame is removed and the interval doubles, so a long run keeps its end (where a
+   * failure usually is) at a lower rate. Each removed frame counts in `dropped.overCap`.
+   */
   MAX_FRAMES: 3000,
   /**
    * One frame kept per this many ms. An animating page paints about 50 a second, and the cap then
@@ -133,6 +137,8 @@ export interface RecordingDeps {
   sleep: (ms: number) => Promise<void>;
   mkdir: (dir: string) => Promise<void>;
   write: (path: string, data: Uint8Array | string) => Promise<void>;
+  /** Delete a frame file that thinning removed. */
+  remove: (path: string) => Promise<void>;
   maxFrames?: number;
   /** Make `recording.mp4` from the frames, or say why not. Absent: no video is tried. */
   encode?: (
@@ -154,7 +160,13 @@ export class LeaseRecording {
   /** The newest frame inside the interval: kept when the burst ends (the next frame, or stop). */
   #pending: { jpeg: Uint8Array; at: number } | undefined;
   #lastKeptAt = Number.NEGATIVE_INFINITY;
+  /** One kept frame per this many ms: doubles each time the cap thins the frames. */
+  #minFrameMs: number = RECORDING_LIMITS.MIN_FRAME_MS;
+  /** Numbers frame files. Never reused, so a file name stays unique after thinning. */
+  #seq = 0;
   readonly #writes: Promise<void>[] = [];
+  /** The write of each kept file: a removal waits for it, so a late write cannot bring a file back. */
+  readonly #written = new Map<string, Promise<void>>();
   #redacted: RedactCounts;
   /** True while the page on screen has confirmed its blur. */
   #confirmed = true;
@@ -191,7 +203,7 @@ export class LeaseRecording {
       this.#dropped.unconfirmed += 1;
       return;
     }
-    if (at - this.#lastKeptAt < RECORDING_LIMITS.MIN_FRAME_MS) {
+    if (at - this.#lastKeptAt < this.#minFrameMs) {
       if (this.#pending !== undefined) {
         this.#dropped.throttled += 1;
       }
@@ -213,12 +225,29 @@ export class LeaseRecording {
   #keep(jpeg: Uint8Array, at: number): void {
     this.#lastKeptAt = at;
     if (this.#frames.length >= (this.#deps.maxFrames ?? RECORDING_LIMITS.MAX_FRAMES)) {
-      this.#dropped.overCap += 1;
-      return;
+      this.#thin();
     }
-    const file = `frame-${String(this.#frames.length + 1).padStart(6, '0')}.jpg`;
+    this.#seq += 1;
+    const file = `frame-${String(this.#seq).padStart(6, '0')}.jpg`;
+    const path = join(this.#deps.dir, file);
+    const write = this.#deps.write(path, jpeg);
     this.#frames.push({ file, at });
-    this.#writes.push(this.#deps.write(join(this.#deps.dir, file), jpeg));
+    this.#written.set(file, write);
+    this.#writes.push(write);
+  }
+
+  /** Remove every other kept frame (the first stays) and double the interval. */
+  #thin(): void {
+    const kept = this.#frames.filter((_, i) => 0 === i % 2);
+    const gone = this.#frames.filter((_, i) => 1 === i % 2);
+    this.#frames.splice(0, this.#frames.length, ...kept);
+    this.#minFrameMs *= 2;
+    this.#dropped.overCap += gone.length;
+    for (const { file } of gone) {
+      const write = this.#written.get(file) ?? Promise.resolve();
+      this.#written.delete(file);
+      this.#writes.push(write.then(() => this.#deps.remove(join(this.#deps.dir, file))));
+    }
   }
 
   async #reconfirm(): Promise<void> {
@@ -340,6 +369,7 @@ export async function recordLease(
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     mkdir: async (dir) => void (await mkdir(dir, { recursive: true })),
     write: (path, data) => writeFile(path, data),
+    remove: (path) => rm(path, { force: true }),
     encode: encodeVideo,
   });
   if ('string' === typeof started) {

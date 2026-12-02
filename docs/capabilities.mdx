@@ -187,7 +187,7 @@ The folder holds the frames as JPEG files and `manifest.json`, which lists each 
 - A page that does not confirm its blur is not recorded. Acquire then answers `recordingRefused` and says why.
 - After a reload or a navigation, no frame is kept until the new page confirms its blur again. `dropped.unconfirmed` counts those frames.
 - At most about 10 frames a second are kept. The last frame of a burst is always kept, because it shows the page when it settled. `dropped.throttled` counts the rest.
-- A recording keeps 3000 frames at most. `dropped.overCap` counts the frames after that.
+- A recording keeps 3000 frames at most. At that cap, it removes every other frame and keeps half as many frames each second from then on. So a long run is still recorded to its end. `dropped.overCap` counts the removed frames.
 
 Chromium only. Recording is off by default. Only a leased tab can be recorded: a tab you opened yourself cannot.
 

@@ -44,6 +44,7 @@ function harness(over: Partial<RecordingDeps> = {}, castOk = true) {
       written.set(path, data);
       return Promise.resolve();
     },
+    remove: () => Promise.resolve(),
     ...over,
   };
   return {
@@ -137,17 +138,33 @@ describe('LeaseRecording: a recording only keeps frames the page confirmed blurr
     expect(manifestOf(h.written).dropped.unconfirmed).toBe(4);
   });
 
-  it('stops keeping frames at the cap, and says how many it dropped', async () => {
-    const h = harness();
-    const rec = await LeaseRecording.start({ ...h.deps, maxFrames: 2 });
+  // The cap used to stop the recording: on a busy page, a run longer than about 5 minutes lost its
+  // END, which is where a failure usually is. At the cap, every other kept frame goes instead, so
+  // the whole run stays covered at a lower rate.
+  it('at the cap, thins the kept frames so the end of a long run is still recorded', async () => {
+    const removed: string[] = [];
+    const h = harness({
+      remove: (path) => {
+        removed.push(path);
+        return Promise.resolve();
+      },
+    });
+    const rec = await LeaseRecording.start({ ...h.deps, maxFrames: 4 });
     if ('string' === typeof rec) {
       throw new Error(rec);
     }
-    h.frame(5);
+    h.frame(10, 0, 1000); // 10 frames, 1 s apart: 0 .. 9000
     await rec.stop();
     const m = manifestOf(h.written);
-    expect(m.frames).toHaveLength(2);
-    expect(m.dropped.overCap).toBe(3);
+    expect(m.frames.length).toBeLessThanOrEqual(4);
+    expect(m.frames[0]?.at).toBe(0);
+    expect(m.frames.at(-1)?.at).toBe(9000);
+    // Each frame left out says so, and its file is gone from the disk.
+    expect(m.dropped.overCap).toBe(6);
+    expect(removed).toHaveLength(6);
+    const kept = m.frames.map((f) => join(DIR, f.file));
+    expect(removed.some((path) => kept.includes(path))).toBe(false);
+    expect(new Set(m.frames.map((f) => f.file)).size).toBe(m.frames.length);
   });
 
   it('keeps at most one frame per interval, and always the last of a burst', async () => {
