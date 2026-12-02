@@ -8,7 +8,11 @@
  * verification, because a write is a buffered socket write and a reader that closed is dropped.
  */
 import type http from 'node:http';
-import { HOOK_STREAM_BACKLOG, type HookPayload } from '@reticlehq/core/hooks';
+import {
+  HOOK_STREAM_BACKLOG,
+  HOOK_STREAM_PANEL_PARAM,
+  type HookPayload,
+} from '@reticlehq/core/hooks';
 import { onHook } from './hook-bus.js';
 
 /** A comment line now and then, so a proxy or the OS does not close a quiet stream. */
@@ -20,6 +24,38 @@ export interface HookStream {
   /** The events kept for a new reader, oldest first. */
   backlog(): readonly HookPayload[];
   stop(): void;
+}
+
+/** The control panels that read the stream now: while there is one, the pages stand down. */
+const panels = new Set<http.ServerResponse>();
+const panelListeners = new Set<(connected: boolean) => void>();
+
+/** True while a control panel reads the stream. */
+export function panelConnected(): boolean {
+  return 0 < panels.size;
+}
+
+/** Be told when the first panel comes or the last one goes. */
+export function onPanelChange(listener: (connected: boolean) => void): () => void {
+  panelListeners.add(listener);
+  return () => panelListeners.delete(listener);
+}
+
+function isPanel(req: http.IncomingMessage): boolean {
+  const query = (req.url ?? '').split('?')[1] ?? '';
+  return new URLSearchParams(query).has(HOOK_STREAM_PANEL_PARAM);
+}
+
+function setPanel(res: http.ServerResponse, reading: boolean): void {
+  const was = panelConnected();
+  if (reading) {
+    panels.add(res);
+  } else {
+    panels.delete(res);
+  }
+  if (was !== panelConnected()) {
+    panelListeners.forEach((listener) => listener(panelConnected()));
+  }
 }
 
 const line = (payload: HookPayload): string => `data: ${JSON.stringify(payload)}\n\n`;
@@ -53,7 +89,13 @@ export function startHookStream(): HookStream {
         res.write(line(payload));
       }
       readers.add(res);
-      req.on('close', () => readers.delete(res));
+      if (isPanel(req)) {
+        setPanel(res, true);
+      }
+      req.on('close', () => {
+        readers.delete(res);
+        setPanel(res, false);
+      });
     },
     backlog: () => [...kept],
     stop() {
@@ -61,6 +103,7 @@ export function startHookStream(): HookStream {
       clearInterval(ping);
       for (const res of readers) {
         res.end();
+        setPanel(res, false);
       }
       readers.clear();
     },

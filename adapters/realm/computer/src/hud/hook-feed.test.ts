@@ -5,8 +5,10 @@ import { followHookStream, hookStreamUrl, readEvents, sendPanelControl } from '.
 
 describe('the hook stream, followed for the control panel', () => {
   it("is on the bridge's host and port", () => {
-    expect(hookStreamUrl('ws://127.0.0.1:4400/reticle?x=1')).toBe('http://127.0.0.1:4400/events');
-    expect(hookStreamUrl('wss://box:9/reticle')).toBe('https://box:9/events');
+    expect(hookStreamUrl('ws://127.0.0.1:4400/reticle?x=1')).toBe(
+      'http://127.0.0.1:4400/events?panel=1',
+    );
+    expect(hookStreamUrl('wss://box:9/reticle')).toBe('https://box:9/events?panel=1');
   });
 
   it('reads payloads across chunks, and skips comments and bad lines', () => {

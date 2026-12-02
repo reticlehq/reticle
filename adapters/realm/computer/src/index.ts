@@ -46,6 +46,8 @@ export {
   OWNER_SETTINGS_FILE,
   STOPPED_FILE,
   attachPlan,
+  panelPlan,
+  wantsPanel,
   inCoworkVm,
   COWORK_VM_MESSAGE,
   electronWarning,

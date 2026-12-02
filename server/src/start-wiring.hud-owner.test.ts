@@ -155,3 +155,30 @@ describe('one HUD for a run', () => {
     expect(page.controls).toHaveLength(1);
   });
 });
+
+describe('one panel for a run: the control panel', () => {
+  it('tells every page to stand down while a panel reads the run, and to come back after', () => {
+    const b = bridge();
+    let connected = false;
+    let changed: (c: boolean) => void = () => undefined;
+    const panel = {
+      connected: () => connected,
+      onChange: (l: (c: boolean) => void) => {
+        changed = l;
+      },
+    };
+    attachHudOwner(b as never, panel);
+    const page = fake('tab-1', 'http://localhost:5173/');
+    b.join(page);
+    expect(page.sent).toEqual([]);
+    connected = true;
+    changed(true);
+    expect(page.sent).toEqual([{ elsewhere: true }]);
+    const late = fake('tab-2', 'http://localhost:3000/');
+    b.join(late);
+    expect(late.sent).toEqual([{ elsewhere: true }]);
+    connected = false;
+    changed(false);
+    expect(page.sent).toEqual([{ elsewhere: true }, { elsewhere: false }]);
+  });
+});

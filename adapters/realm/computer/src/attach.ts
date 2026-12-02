@@ -17,6 +17,7 @@ const Flag = {
   BACKGROUND_ONLY: '--background-only',
   NO_HUD: '--no-hud',
   OPEN: '--open',
+  PANEL: '--panel',
 } as const;
 const Env = {
   TOKEN: 'RETICLE_TOKEN',
@@ -86,6 +87,33 @@ export interface AttachPlan {
   open: boolean;
 }
 
+/** True when the caller asked for the control panel alone: no application is joined. */
+export function wantsPanel(argv: readonly string[]): boolean {
+  return argv.includes(Flag.PANEL);
+}
+
+/** The bridge and its token: all the control panel needs, and the part of every plan that finds the daemon. */
+export function panelPlan(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+  home: string,
+  readFile: (path: string) => string | undefined,
+): { url: string; token?: string } {
+  const valuesOf = (flag: string): string[] =>
+    argv.flatMap((arg, index) => (arg === flag ? [argv[index + 1] ?? ''] : []));
+  const port = Number(valuesOf(Flag.PORT)[0] ?? env[Env.PORT] ?? RETICLE_DEFAULT_PORT);
+  // Another host when the agent's computer is a container or a virtual machine, and the daemon
+  // runs on the person's machine. The token then comes from RETICLE_TOKEN.
+  const host = valuesOf(Flag.HOST)[0] ?? env[Env.HOST];
+  const token =
+    env[Env.TOKEN] ??
+    readFile(join(env[Env.TOKEN_DIR] ?? join(home, STATE_DIR), TOKEN_FILE))?.trim();
+  return {
+    url: host === undefined || 0 === host.length ? bridgeWsUrl(port) : bridgeWsUrl(port, host),
+    ...(token === undefined || 0 === token.length ? {} : { token }),
+  };
+}
+
 export function attachPlan(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
@@ -110,17 +138,11 @@ export function attachPlan(
       };
     }
   }
-  const port = Number(valuesOf(Flag.PORT)[0] ?? env[Env.PORT] ?? RETICLE_DEFAULT_PORT);
-  // Another host when the agent's computer is a container or a virtual machine, and the daemon
-  // runs on the person's machine. The token then comes from RETICLE_TOKEN.
-  const host = valuesOf(Flag.HOST)[0] ?? env[Env.HOST];
-  const token =
-    env[Env.TOKEN] ??
-    readFile(join(env[Env.TOKEN_DIR] ?? join(home, STATE_DIR), TOKEN_FILE))?.trim();
+  const { url, token } = panelPlan(argv, env, home, readFile);
   return {
     app,
-    url: host === undefined || 0 === host.length ? bridgeWsUrl(port) : bridgeWsUrl(port, host),
-    ...(token === undefined || 0 === token.length ? {} : { token }),
+    url,
+    ...(token === undefined ? {} : { token }),
     watch: valuesOf(Flag.WATCH),
     ...(projectId === undefined ? {} : { projectId }),
     electronSwitch: !argv.includes(Flag.NO_ELECTRON_SWITCH),

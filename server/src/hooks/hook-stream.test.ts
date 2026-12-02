@@ -4,14 +4,20 @@
  * A step's text is shown on the screen and sent to anything that reads the bus, so it must never
  * carry what was typed: a fill value can be a password.
  */
+import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { HOOK_STREAM_PATH, HookEvent, type HookPayload } from '@reticlehq/core/hooks';
+import {
+  HOOK_STREAM_PANEL_PARAM,
+  HOOK_STREAM_PATH,
+  HookEvent,
+  type HookPayload,
+} from '@reticlehq/core/hooks';
 import { ReticleCommand } from '@reticlehq/core';
 import { emitHook, onHook, resetHooks } from './hook-bus.js';
 import { emitStepHook, hudViewHook, stepText } from './hook-emit.js';
-import { startHookStream } from './hook-stream.js';
+import { onPanelChange, panelConnected, startHookStream } from './hook-stream.js';
 
 afterEach(() => resetHooks());
 
@@ -126,6 +132,37 @@ describe('the hook stream: the bus as server-sent events', () => {
     }
     expect(stream.backlog()).toHaveLength(200);
     expect(stream.backlog()[0]?.at).toBe('50');
+    stream.stop();
+  });
+});
+
+/**
+ * Asked for: one panel for a run. While a control panel reads the stream (`?panel=1`), the run is
+ * shown there, so the pages stand down as they do for a desktop realm. A panel that goes away gives
+ * the pages their HUD back.
+ */
+describe('a panel that reads the stream', () => {
+  function reader(url: string) {
+    const req = new EventEmitter() as EventEmitter & { url: string };
+    req.url = url;
+    const res = { writeHead: () => undefined, write: () => true, end: () => undefined };
+    return { req, res };
+  }
+
+  it('is known while it reads, and gone when it closes; a plain reader is not a panel', () => {
+    const stream = startHookStream();
+    const seen: boolean[] = [];
+    const off = onPanelChange((connected) => seen.push(connected));
+    const plain = reader(HOOK_STREAM_PATH);
+    stream.serve(plain.req as never, plain.res as never);
+    expect(panelConnected()).toBe(false);
+    const panel = reader(`${HOOK_STREAM_PATH}?${HOOK_STREAM_PANEL_PARAM}=1`);
+    stream.serve(panel.req as never, panel.res as never);
+    expect(panelConnected()).toBe(true);
+    panel.req.emit('close');
+    expect(panelConnected()).toBe(false);
+    expect(seen).toEqual([true, false]);
+    off();
     stream.stop();
   });
 });

@@ -27,7 +27,7 @@ import {
 } from '@reticlehq/core';
 import { replayFromHud } from './language/flows/replay-from-hud.js';
 import { createSharedServer } from './surface/http-server.js';
-import { startHookStream } from './hooks/hook-stream.js';
+import { onPanelChange, panelConnected, startHookStream } from './hooks/hook-stream.js';
 import { routePanelControl } from './portal/session/human/panel-control.js';
 import { openLoopbackAlias } from './command/daemon/binding/loopback-alias.js';
 import { reportAppInstrumented } from './telemetry/app-instrumented.js';
@@ -269,7 +269,7 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
   // registered here; the pool gets the sink at its creation below.
   const pageErrorJournal = attachPageErrorJournal(bridge);
   // One HUD for a run: while a desktop app is joined, the pages stand down (start-wiring.ts).
-  attachHudOwner(bridge);
+  attachHudOwner(bridge, { connected: panelConnected, onChange: onPanelChange });
   const { realInput, owned } = await resolveRealInput(
     options,
     () => bridge.close(),
@@ -512,7 +512,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
   // entry points cannot drift.
   const pageErrorJournal = attachPageErrorJournal(bridge);
   // One HUD for a run: while a desktop app is joined, the pages stand down (start-wiring.ts).
-  attachHudOwner(bridge);
+  attachHudOwner(bridge, { connected: panelConnected, onChange: onPanelChange });
   const { realInput, owned } = await resolveRealInput(
     options,
     () => shared.close(),

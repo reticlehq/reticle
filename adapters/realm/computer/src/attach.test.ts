@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   attachPlan,
+  panelPlan,
+  wantsPanel,
   inCoworkVm,
   electronWarning,
   isElectron,
@@ -338,5 +340,19 @@ describe('inCoworkVm', () => {
   it('is false on a Mac, and on any other Linux machine', () => {
     expect(inCoworkVm('darwin', '/sessions/rcw-01abc', '/Users/me')).toBe(false);
     expect(inCoworkVm('linux', '/home/me/app', '/home/me')).toBe(false);
+  });
+});
+
+describe('panelPlan: the control panel alone (`reticle-computer --panel`)', () => {
+  it('needs no application: only the bridge and its token', () => {
+    expect(panelPlan(['--panel', '--port', '14400'], {}, '/home', read)).toEqual({
+      url: 'ws://localhost:14400/reticle',
+      token: 'tok-file',
+    });
+  });
+
+  it('is asked for with --panel only', () => {
+    expect(wantsPanel(['--panel'])).toBe(true);
+    expect(wantsPanel(['--app', 'Notes'])).toBe(false);
   });
 });

@@ -343,10 +343,17 @@ const RELAYED_CONTROLS: ReadonlySet<string> = new Set([
   HumanControlKind.END,
 ]);
 
+/** A control panel that shows the run (`reticle panel`): while one reads, the pages stand down. */
+export interface PanelPresence {
+  connected(): boolean;
+  onChange(listener: (connected: boolean) => void): void;
+}
+
 export function attachHudOwner(
   bridge: Pick<Bridge, 'attachSessionCreate' | 'attachSessionEnd'> & {
     sessions: { all(): Iterable<Owned> };
   },
+  panel?: PanelPresence,
 ): void {
   /** What each page was told last: it is told again only when that changes. */
   const told = new Map<string, boolean>();
@@ -356,7 +363,7 @@ export function attachHudOwner(
     if (created !== undefined && !all.some((s) => s.id === created.id)) {
       all.push(created);
     }
-    const elsewhere = all.some(isDesktop);
+    const elsewhere = all.some(isDesktop) || true === panel?.connected();
     for (const session of all) {
       if (isDesktop(session) || told.get(session.id) === elsewhere) {
         continue;
@@ -409,4 +416,5 @@ export function attachHudOwner(
     settle();
     return Promise.resolve();
   });
+  panel?.onChange(() => settle());
 }

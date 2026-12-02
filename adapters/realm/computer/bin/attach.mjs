@@ -9,6 +9,7 @@
 //   reticle-computer --sandbox linux --app <name> --open "<command>"   (a Linux desktop of its own)
 //   reticle-computer --sandbox stop
 //   reticle-computer --command '["npm","run","migrate"]' [--cwd <folder>]   (a command-line program)
+//   reticle-computer --panel [--port <port>]  (the control panel alone: every realm's run, no app joined)
 //   reticle-computer --list                   (the applications that are open, as JSON)
 //   reticle-computer --app <name> --doctor     (checks that it can work, and says what to do)
 //
@@ -24,6 +25,8 @@ import { nodeWorkspace } from '@reticlehq/terminal';
 import {
   MacDriver,
   attachPlan,
+  panelPlan,
+  wantsPanel,
   inCoworkVm,
   COWORK_VM_MESSAGE,
   connectPeer,
@@ -79,7 +82,8 @@ const plan =
         stoppedPath,
       );
 const LIST = process.argv.includes('--list');
-if ('error' in plan && !LIST) {
+const PANEL = wantsPanel(process.argv);
+if ('error' in plan && !LIST && !PANEL) {
   say(plan.error);
   process.exit(2);
 }
@@ -134,6 +138,27 @@ const buildOne = (program, from, stdio) => {
     return false;
   }
 };
+// The control panel alone: it shows what an agent does in any realm and joins no application.
+// It reads the daemon's stream as a panel, so the pages show only the pointer while it is open.
+if (PANEL) {
+  if ('darwin' !== process.platform || !buildOne(hudProgram, `${native}hud.swift`, 'ignore')) {
+    say('The control panel runs on macOS for now. On this system the page shows the run.');
+    process.exit(2);
+  }
+  const bridge = panelPlan(process.argv.slice(2), process.env, homedir(), read);
+  const panel = macHud(hudProgram, () => process.exit(0));
+  const stop = followHookStream(bridge.url, bridge.token, (payload) => panel.event?.(payload));
+  // No session is here: every control goes to the daemon, which gives it to the session it is for.
+  panel.onControl?.((control, target) => {
+    void sendPanelControl(bridge.url, bridge.token, control, target);
+  });
+  say(`The control panel follows ${bridge.url}. Press Ctrl-C to close it.`);
+  process.on('SIGINT', () => {
+    stop();
+    process.exit(0);
+  });
+  await new Promise(() => undefined);
+}
 // Only macOS builds: the helper of Windows and of Linux is a script.
 const buildHelper = (stdio) => 'darwin' !== process.platform || buildOne(helper, source, stdio);
 const answers = (url) =>

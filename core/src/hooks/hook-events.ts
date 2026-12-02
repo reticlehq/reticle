@@ -78,6 +78,12 @@ export type HookEventName = (typeof HookEvent)[keyof typeof HookEvent];
  */
 export const HOOK_STREAM_PATH = '/events';
 /**
+ * The query a control panel adds to the stream address (`/events?panel=1`). While a panel reads, the
+ * run is shown there, and the pages show only the pointer.
+ */
+export const HOOK_STREAM_PANEL_PARAM = 'panel';
+
+/**
  * Where the control panel sends what the person did (POST, JSON, loopback with the pairing token):
  * a pause, an answer, a note. The panel is not a session, so it names the session it acts on; an
  * answer goes to the session that asked, whatever the panel names.

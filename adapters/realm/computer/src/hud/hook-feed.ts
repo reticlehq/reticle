@@ -6,18 +6,26 @@
  * window as a line. The window never holds the token and makes no request of its own.
  */
 import http from 'node:http';
-import { HOOK_STREAM_PATH, PANEL_CONTROL_PATH } from '@reticlehq/core/hooks';
+import {
+  HOOK_STREAM_PANEL_PARAM,
+  HOOK_STREAM_PATH,
+  PANEL_CONTROL_PATH,
+} from '@reticlehq/core/hooks';
 
 /** Wait before the next try when the daemon is gone: it restarts when the next tool call comes. */
 const RETRY_MS = 2000;
 const DATA = 'data: ';
 
-/** The stream's address from the bridge's: `ws://127.0.0.1:4400/reticle` -> `http://127.0.0.1:4400/events`. */
+/**
+ * The stream's address from the bridge's: `ws://127.0.0.1:4400/reticle` ->
+ * `http://127.0.0.1:4400/events?panel=1`. It reads as a panel, so the pages show only the pointer.
+ */
 export function hookStreamUrl(bridgeUrl: string): string {
   const url = new URL(bridgeUrl);
   url.protocol = 'wss:' === url.protocol ? 'https:' : 'http:';
   url.pathname = HOOK_STREAM_PATH;
   url.search = '';
+  url.searchParams.set(HOOK_STREAM_PANEL_PARAM, '1');
   return url.toString();
 }
 
@@ -84,16 +92,18 @@ export function followHookStream(
   };
 }
 
-/** Give a control the panel named a session for to the daemon (`PANEL_CONTROL_PATH`). Best effort. */
+/** Give a control from the panel to the daemon (`PANEL_CONTROL_PATH`). Best effort. */
 export function sendPanelControl(
   bridgeUrl: string,
   token: string | undefined,
   control: unknown,
-  sessionId: string,
+  sessionId?: string,
 ): Promise<boolean> {
   const url = new URL(hookStreamUrl(bridgeUrl));
   url.pathname = PANEL_CONTROL_PATH;
-  const body = JSON.stringify({ control, sessionId });
+  url.search = '';
+  // No session: the daemon finds an answer's session by its askId, and refuses anything else.
+  const body = JSON.stringify(sessionId === undefined ? { control } : { control, sessionId });
   return new Promise((resolve) => {
     const req = http.request(
       url,
