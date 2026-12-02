@@ -1,6 +1,13 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
+import {
+  RECORDING_MANIFEST_VERSION,
+  RedactCountsSchema,
+  type RecordingChapter,
+  type RecordingManifest,
+  type RedactCounts,
+} from '@reticlehq/core/artifacts';
 
 /**
  * A recording of a leased tab: its screencast frames on disk, and a manifest that says what was
@@ -36,37 +43,14 @@ export const RECORDING_LIMITS = {
   REARM_TRIES: 40,
 } as const;
 
-const RedactCountsSchema = z.object({ fields: z.number(), shown: z.number(), rules: z.number() });
-export type RedactCounts = z.infer<typeof RedactCountsSchema>;
-
 /** The page's answer to `screen_redact { on: true }`, or undefined when it did not confirm. */
 export function redactCountsOf(answer: unknown): RedactCounts | undefined {
   const parsed = RedactCountsSchema.safeParse(answer);
   return parsed.success ? parsed.data : undefined;
 }
 
-export interface RecordingManifest {
-  version: 1;
-  startedAt: number;
-  endedAt: number;
-  frames: { file: string; at: number }[];
-  /**
-   * Frames not kept: past the cap, from a page that had not confirmed its blur, or inside one
-   * interval of a kept frame and not the last of their burst.
-   */
-  dropped: { overCap: number; unconfirmed: number; throttled: number };
-  /** The page's last count of what it blurred, per layer. */
-  redacted: RedactCounts;
-  /** The agent's steps during the recording, at the time each started: a viewer jumps to them. */
-  chapters: Chapter[];
-}
-
-/** One step of the agent: when it started (epoch ms), the tool, and the action name when it has one. */
-export interface Chapter {
-  at: number;
-  tool: string;
-  action?: string;
-}
+/** One step of the agent in a recording (core's `RecordingChapter`). */
+export type Chapter = RecordingChapter;
 
 /** An action name is a word we defined (`click`, `fill`); anything else may be the agent's text. */
 const ACTION_NAME = /^[a-z][a-z_-]{0,23}$/;
@@ -227,7 +211,7 @@ export class LeaseRecording {
     await Promise.all(this.#writes);
     const endedAt = this.#deps.now();
     const manifest: RecordingManifest = {
-      version: 1,
+      version: RECORDING_MANIFEST_VERSION,
       startedAt: this.#startedAt,
       endedAt,
       frames: this.#frames,
