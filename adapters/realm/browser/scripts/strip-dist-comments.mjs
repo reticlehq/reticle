@@ -13,9 +13,11 @@
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
 
-const DIST = new URL('../dist/', import.meta.url).pathname;
+// fileURLToPath, not `.pathname`: on Windows the pathname is `/D:/...`, which no fs call can open.
+const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const MINIFIED = new Set(['reticle-inject.js', 'native-hud.js']);
 
 function strip(dir) {
