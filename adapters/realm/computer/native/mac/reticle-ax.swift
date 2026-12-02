@@ -1644,6 +1644,8 @@ func run(_ args: [String]) throws {
       }
     }
     let holdSeconds = min(10, max(0, Double(hand["hold"] ?? "0") ?? 0) / 1000)
+    /// The rest between the button going down and the first move of a drag, when no hold is asked.
+    let dragRestSeconds = 0.12
     func send(_ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton, clicks: Int64 = 1) {
       guard
         let event = CGEvent(
@@ -1714,8 +1716,12 @@ func run(_ args: [String]) throws {
       guard numbers.count >= 2 && numbers.count % 2 == 0 else { try emit(["error": "drag-needs-a-point"]) }
       var way: [CGPoint] = numbers.count == 2 ? [at] : []
       for i in stride(from: 0, to: numbers.count, by: 2) { way.append(CGPoint(x: numbers[i], y: numbers[i + 1])) }
+      // As a hand does: the pointer comes to the start, the button goes down, and the hand rests a
+      // moment before it moves. Chromium (Dia, Chrome, Electron) drew nothing on a canvas when the
+      // moves began the instant the button went down: Excalidraw drew a rectangle only with a hold.
+      send(.mouseMoved, way[0], .left)
       send(.leftMouseDown, way[0], .left)
-      if holdSeconds > 0 { Thread.sleep(forTimeInterval: holdSeconds) }
+      Thread.sleep(forTimeInterval: holdSeconds > 0 ? holdSeconds : dragRestSeconds)
       for (from, to) in zip(way, way.dropFirst()) {
         let length = hypot(to.x - from.x, to.y - from.y)
         let steps = max(4, min(40, Int(length / 6)))
