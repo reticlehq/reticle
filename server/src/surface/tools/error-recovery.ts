@@ -575,6 +575,8 @@ const RULES: readonly RecoveryRule[] = [
     hint: RECOVERY.CONFIRM_DANGEROUS,
   },
   { match: /^click refused: .* covers the target/i, hint: RECOVERY.COVERED_TARGET },
+  // The computer realm's words for the same refusal (peer/commands.ts).
+  { match: /^a person cannot reach .* is over it\.?$/, hint: RECOVERY.COVERED_TARGET },
   // Split in two because `^` binds to the FIRST alternative only. As one pattern this read as though
   // the anchor governed all four spellings; it never did, and the next person to add a fifth would
   // have had a coin-flip's chance of getting the behaviour they intended. The anchored spelling is

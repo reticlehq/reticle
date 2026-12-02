@@ -1050,3 +1050,15 @@ describe('a limit the person at the machine set is not a defect', () => {
     expect(payload.recovery).toContain('the person at the machine');
   });
 });
+
+// Seen in a live run on TextEdit: the computer realm's own words for a covered target came back
+// with "may be a defect". It is the same deliberate refusal as a covered click in a page.
+describe('a covered target on the desktop is a known refusal', () => {
+  it('gets the covered-target hint, not the feedback ask', () => {
+    const payload = buildErrorPayload(
+      'a person cannot reach textbox "": AXTextArea "" of TextEdit; front window: Dock layer 20 is over it.',
+    );
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toBe(RECOVERY.COVERED_TARGET);
+  });
+});
