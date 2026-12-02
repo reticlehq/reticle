@@ -108,14 +108,14 @@ function paintedText(
   control: Element,
   memo: Map<Element, boolean>,
 ): readonly string[] {
-  const painted = isPainted(el, memo) || hiddenOnlyByFade(el, control);
+  const painted = isPainted(el, memo) || hiddenOnlyByFade(el, control, memo);
   const parts: string[] = [];
   for (const node of el.childNodes) {
     if (Node.TEXT_NODE === node.nodeType && painted) {
       parts.push(node.textContent ?? '');
     } else if (
       isElement(node) &&
-      (!isHiddenSubtree(node, memo) || isHiddenByAriaOnly(node) || hiddenOnlyByFade(node, control))
+      (!isHiddenSubtree(node, memo) || isHiddenByAriaOnly(node) || hiddenOnlyByFade(node, control, memo))
     ) {
       parts.push(...paintedText(node, control, memo));
     }

@@ -484,10 +484,15 @@ describe('text that is fading in still counts as the control text', () => {
     readonly pending: boolean;
     readonly effect: { readonly getKeyframes: () => Record<string, string>[] };
   }
-  const animation = (property: string, playState = 'running'): StubAnimation => ({
+  const animation = (
+    property: string,
+    playState = 'running',
+    from = '0',
+    to = '1',
+  ): StubAnimation => ({
     playState,
     pending: false,
-    effect: { getKeyframes: () => [{ [property]: '0' }, { [property]: '1' }] },
+    effect: { getKeyframes: () => [{ [property]: from }, { [property]: to }] },
   });
   const animate = (selector: string, animations: readonly StubAnimation[]): void => {
     const el = document.querySelector(selector);
@@ -506,6 +511,11 @@ describe('text that is fading in still counts as the control text', () => {
     ['at opacity 0', '<span id="f" style="opacity:0">Delete</span>', '#f'],
     ['at a faint opacity', '<span id="f" style="opacity:0.01">Delete</span>', '#f'],
     ['inside a fading wrapper', '<span id="f" style="opacity:0"><b>Delete</b> chat</span>', '#f'],
+    [
+      'inside a visibility:hidden wrapper it overrides',
+      '<span style="visibility:hidden"><span id="f" style="visibility:visible;opacity:0">Delete</span></span>',
+      '#f',
+    ],
   ])('blocks a button whose "Delete" is fading in %s', async (_how, label, fading) => {
     document.body.innerHTML = `<button id="b" aria-label="Ask the agent">${label}</button>`;
     animate(fading, [animation('opacity')]);
@@ -523,6 +533,16 @@ describe('text that is fading in still counts as the control text', () => {
       'a fade that has finished',
       '<span id="f" style="opacity:0">Delete</span>',
       [animation('opacity', 'finished')],
+    ],
+    [
+      'a fade that runs out to opacity 0',
+      '<span id="f" style="opacity:0">Delete</span>',
+      [animation('opacity', 'running', '1', '0')],
+    ],
+    [
+      'a fade on text that is itself visibility:hidden',
+      '<span id="f" style="opacity:0;visibility:hidden">Delete</span>',
+      [animation('opacity')],
     ],
     [
       'a fade inside display:none',
