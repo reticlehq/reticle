@@ -70,6 +70,7 @@ import type { Picture } from './pointer.js';
 import { WHEEL_AT, scrollBy } from './scroll.js';
 import { selectChoice } from './select.js';
 import type { Seen } from './seen.js';
+import { stepLabel } from '../hud/step-label.js';
 import { UiRole, isAddressable, place, quoted } from '../ui-node.js';
 import type { UiNode } from '../ui-node.js';
 
@@ -624,7 +625,7 @@ export class PeerCommands {
     if (target.windowFrame !== undefined) {
       hud?.glow(target.windowFrame);
     }
-    hud?.act(`${kind} ${target.node.role} "${target.node.name}"`);
+    hud?.act(stepLabel(kind, target.node.role, target.node.name, value));
     // What changed before this action is not its effect: say it first, on its own.
     this.sendFileChanges();
     this.#acting += 1;

@@ -132,6 +132,10 @@ function isSelfRecovering(message: string): boolean {
 
 /** The recovery hints, named so they are not free strings and can be asserted in tests. */
 export const RECOVERY = {
+  OWNER_LIMIT:
+    'This is a limit the person at the machine set, not a defect: background-only in ' +
+    '~/.reticle/computer.json, or Pause or Stop in the Reticle window. Do not work around it. Tell ' +
+    'the person at the machine what you were about to do, and wait for them to lift it.',
   NO_SESSION:
     "No app is connected to Reticle. If nothing is serving the app, start the project's own dev " +
     'script (from its package.json) in the BACKGROUND yourself and tell the human in one line that ' +
@@ -374,6 +378,8 @@ export const RECOVERY = {
  * fact.
  */
 const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
+  // Reticle refuses on purpose: the person at the machine set the limit.
+  OWNER_LIMIT: RefusalReason.UNSUPPORTED,
   NO_SESSION: RefusalReason.NO_SESSION,
   MULTIPLE_SESSIONS: RefusalReason.NO_SESSION,
   UNKNOWN_SESSION: RefusalReason.NO_SESSION,
@@ -419,6 +425,7 @@ const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
  * recovery (`NO_POOL` covers three causes with one hint).
  */
 const DETAIL_OF: Record<keyof typeof RECOVERY, RefusalDetail> = {
+  OWNER_LIMIT: RefusalDetail.OWNER_LIMIT,
   NO_SESSION: RefusalDetail.NO_SESSION,
   MULTIPLE_SESSIONS: RefusalDetail.MULTIPLE_SESSIONS,
   UNKNOWN_SESSION: RefusalDetail.UNKNOWN_SESSION,
@@ -481,6 +488,11 @@ const RULES: readonly RecoveryRule[] = [
   // its call failed the schema. Not anchored, so a launch error that wraps it is still caught. The
   // prefix has no regex metacharacters, so it is used as is.
   { match: new RegExp(CHROMIUM_PATH_REFUSAL_PREFIX), hint: RECOVERY.CHROMIUM_PATH },
+  // The computer realm's own words for a limit the person set (peer/commands.ts).
+  {
+    match: /joined with --background-only|the person at the machine (?:paused|stopped) Reticle/,
+    hint: RECOVERY.OWNER_LIMIT,
+  },
   { match: /no browser session connected/i, hint: RECOVERY.NO_SESSION },
   { match: /multiple sessions connected/i, hint: RECOVERY.MULTIPLE_SESSIONS },
   { match: /no connected session with id/i, hint: RECOVERY.UNKNOWN_SESSION },

@@ -1034,3 +1034,17 @@ describe('a page whose SDK predates insertText (issue 2399)', () => {
     expect(recoveryFor(message)).toBe(RECOVERY.UNSUPPORTED_SURFACE);
   });
 });
+
+// Seen in a live run on Dia: the person's own limit (`backgroundOnly` in ~/.reticle/computer.json)
+// came back to the agent as "may be a defect in Reticle". It is a limit the person set.
+describe('a limit the person at the machine set is not a defect', () => {
+  it.each([
+    'this session was joined with --background-only: the realm does not take the pointer or bring Dia to the front.',
+    'the person at the machine paused Reticle in its window. No action is done while it is paused.',
+    'the person at the machine stopped Reticle in its window. The realm does no more actions on this application.',
+  ])('%s', (message) => {
+    const payload = buildErrorPayload(message);
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toContain('the person at the machine');
+  });
+});

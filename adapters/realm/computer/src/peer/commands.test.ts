@@ -2545,3 +2545,44 @@ describe('an agent asks the person during a desktop run', () => {
     });
   });
 });
+
+// Seen in a live run on Dia: pressing `c` showed `key window "…"` on the panel. A key press says its key.
+describe('the step the panel shows for a key press', () => {
+  it('says the key, not the window it was sent to', async () => {
+    const said: string[] = [];
+    const commands = new PeerCommands({
+      driver: {
+        subject: () => ({ app: 'Notes', pid: 7 }),
+        read: () => Promise.resolve(read('Ready')),
+        reach: () => Promise.resolve({ reach: 'yes' } as ReachAnswer),
+        act: () =>
+          Promise.resolve({
+            delivered: true,
+            reachable: true,
+            settled: true,
+            before: read('Ready'),
+            after: read('Saved'),
+          }),
+      },
+      emit: () => undefined,
+      hud: {
+        app: () => undefined,
+        move: () => undefined,
+        glow: () => undefined,
+        act: (text) => {
+          said.push(text);
+        },
+        effect: () => undefined,
+        paused: () => false,
+        stopped: () => false,
+        close: () => undefined,
+      },
+    });
+    await commands.answer(ReticleCommand.ACT, {
+      ref: await refOf(commands, 'Notes'),
+      action: ActionType.PRESS,
+      args: { text: 'c' },
+    });
+    expect(said).toEqual(['press c']);
+  });
+});
