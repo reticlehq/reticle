@@ -75,7 +75,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // Trusted Types (Slack) still mounts the UI. Beside the other DOM helpers it is a sibling of.
   // +1: screen-redaction.ts, the blur a recorded run puts on private elements; it reads the DOM
   // with the same isSensitiveField rule as a11y.ts beside it.
-  'adapters/realm/browser/src/dom': 22,
+  'adapters/realm/browser/src/dom': 23,
   // +1: error-repeats.ts, the limiter every uncaught-error path in console.ts goes through (#986).
   'adapters/realm/browser/src/observers': 27,
   // 17 since the HUD's position primitives left `presenter-drag.ts` for their own leaf: the drag
@@ -100,7 +100,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // stylesheet, beside the others.
   // 27 with `presenter-agent-link.ts` (the coding agent's status line), `presenter-harness-row.ts`
   // (the Harness row and page) and `presenter-personas.ts` (who Run Harness acts as): three surfaces.
-  'adapters/realm/browser/src/presenter': 27,
+  'adapters/realm/browser/src/presenter': 31,
   // Newly over the line at 11, with `presenter-safe-html.ts`. It crossed because two SECURITY
   // helpers left `presenter-report.ts` when the account capsule became their second caller: HTML
   // escaping, and the dashboard-url scheme check that exists because `javascript:` once produced a

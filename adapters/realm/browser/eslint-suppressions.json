@@ -586,11 +586,6 @@
       "count": 7
     }
   },
-  "src/presenter/presenter-run-state.ts": {
-    "curly": {
-      "count": 6
-    }
-  },
   "src/presenter/presenter-settings.test.ts": {
     "curly": {
       "count": 1
@@ -635,11 +630,8 @@
     }
   },
   "src/presenter/presenter.ts": {
-    "curly": {
-      "count": 55
-    },
     "no-nested-ternary": {
-      "count": 2
+      "count": 1
     }
   },
   "src/presenter/reticle-presenter.test.ts": {

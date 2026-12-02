@@ -10,11 +10,15 @@ import {
   SETTINGS_PANEL_ATTR,
   SETTINGS_PLACEMENT_ATTR,
 } from './presenter-config.js';
+import { HudCorner } from '@reticlehq/core/page';
 import {
   applyHudPosition,
+  clampHudPosition,
+  hudLayoutBox,
   isHudDragged,
   readHudPosition,
   relayoutHudPosition,
+  resetHudDockPosition,
 } from './presenter-hud-position.js';
 
 const HUD_ATTR = 'data-reticle-hud';
@@ -213,4 +217,26 @@ export function scheduleSyncDockLayout(dock: HTMLElement, overlay: HTMLElement):
 export function findDock(overlay: HTMLElement): HTMLElement | undefined {
   const dock = overlay.querySelector(`[${DOCK_ATTR}]`);
   return dock instanceof HTMLElement ? dock : undefined;
+}
+
+/** Move the dock to a corner of the viewport, as an agent asked (`reticle_session`, `hud`). */
+export function placeDockAtCorner(dock: HTMLElement, root: HTMLElement, corner: HudCorner): void {
+  if (HudCorner.BOTTOM_RIGHT === corner) {
+    resetHudDockPosition(dock);
+  } else {
+    const box = hudLayoutBox(dock);
+    const left = corner.endsWith('left') ? 0 : window.innerWidth;
+    const top = corner.startsWith('top') ? 0 : window.innerHeight;
+    const at = clampHudPosition(
+      left,
+      top,
+      box.width,
+      box.height,
+      window.innerWidth,
+      window.innerHeight,
+    );
+    applyHudPosition(dock, at.left, at.top);
+  }
+  // Which side the panel opens on follows where the HUD now sits, as it does after a drag.
+  scheduleSyncDockLayout(dock, root);
 }

@@ -14,6 +14,9 @@ import {
  * ASK push it draws, and the ANSWER control it emits. A secret is filled into the page by the host
  * (`fillSecret`) and never leaves it: the agent is told the field was filled, not what was typed.
  */
+/** The kind of ask a card shows (`AskKind`), read by the capsule. */
+const ASK_KIND_ATTR = 'data-reticle-ask-kind';
+
 export const ASK_ATTR = 'data-reticle-ask';
 
 /** What a card sends when it closes: an ANSWER control, the same shape the presenter emits. */
@@ -212,6 +215,11 @@ export class AskCard {
     return this.#card?.querySelector('.reticle-ask-q')?.textContent ?? undefined;
   }
 
+  /** The kind of the ask on screen (`AskKind`), for the capsule's wording. */
+  kind(): string | undefined {
+    return this.#card?.getAttribute(ASK_KIND_ATTR) ?? undefined;
+  }
+
   /** Bring the person's focus to the card: the run bar's Answer. */
   focus(): void {
     this.#card?.querySelector<HTMLElement>('input, button')?.focus();
@@ -293,6 +301,7 @@ export class AskCard {
     card.setAttribute(ASK_ATTR, askId);
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-label', spec.question);
+    card.setAttribute(ASK_KIND_ATTR, spec.kind);
     card.append(
       el(
         'div',
