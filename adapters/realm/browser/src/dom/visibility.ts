@@ -58,25 +58,43 @@ function liveAnimations(el: Element): readonly Animation[] {
 }
 
 /**
- * Whether a live animation on `el` brings its opacity up: a CSS transition, a CSS animation or
- * `el.animate()`. A transition of `all` is one animation per property, so it is found too. A fade
- * that ends below `FAINT_OPACITY` (a menu fading out as it closes) is leaving the screen, so it does
- * not count.
+ * Whether a fade that is sure to leave `animation` at an opacity below `FAINT_OPACITY` and keep it
+ * there: one run (or a few), played forwards, that holds its last frame (a `forwards` fill, or a CSS
+ * transition, whose end is the new style). Anything else may come back on the screen (a blink that
+ * repeats, `alternate`, a fill that snaps back to the static style), so it is not a fade-out.
+ */
+function fadesOut(animation: Animation, effect: KeyframeEffect): boolean {
+  const timing = effect.getTiming?.();
+  const holdsEnd =
+    'transitionProperty' in animation || 'forwards' === timing?.fill || 'both' === timing?.fill;
+  const direction = timing?.direction ?? 'normal';
+  if (
+    !holdsEnd ||
+    !Number.isFinite(timing?.iterations ?? 1) ||
+    !('normal' === direction || 'reverse' === direction) ||
+    !(0 < (animation.playbackRate ?? 1))
+  ) {
+    return false;
+  }
+  const frames = effect.getKeyframes().filter((frame) => 'opacity' in frame);
+  const last = 'reverse' === direction ? frames[0] : frames.at(-1);
+  const end = Number.parseFloat(String(last?.opacity));
+  return end < FAINT_OPACITY;
+}
+
+/**
+ * Whether a live animation on `el` changes its opacity and may leave it on the screen: a CSS
+ * transition, a CSS animation or `el.animate()`. A transition of `all` is one animation per
+ * property, so it is found too. A sure fade-out (a menu fading away as it closes) does not count.
  */
 function fadesIn(el: Element): boolean {
   return liveAnimations(el).some((a) => {
     const effect = a.effect as KeyframeEffect | null;
-    if ('function' !== typeof effect?.getKeyframes) {
-      return false;
-    }
-    const frames = effect.getKeyframes().filter((frame) => 'opacity' in frame);
-    const direction = effect.getTiming?.().direction;
-    const last = 'reverse' === direction ? frames[0] : frames.at(-1);
-    if (last === undefined) {
-      return false;
-    }
-    const end = Number.parseFloat(String(last.opacity));
-    return Number.isNaN(end) || end >= FAINT_OPACITY;
+    return (
+      'function' === typeof effect?.getKeyframes &&
+      effect.getKeyframes().some((frame) => 'opacity' in frame) &&
+      !fadesOut(a, effect)
+    );
   });
 }
 
