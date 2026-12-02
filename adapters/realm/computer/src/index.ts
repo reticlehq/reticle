@@ -25,6 +25,7 @@ export {
   helperLaunch,
   makeRunnable,
   mustBuild,
+  panelProgram,
   WINDOWS_HELPER_SCRIPT,
 } from './win/helper-launch.js';
 export type { HelperLaunch } from './win/helper-launch.js';

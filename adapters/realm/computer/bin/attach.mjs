@@ -37,6 +37,7 @@ import {
   helperLaunch,
   makeRunnable,
   mustBuild,
+  panelProgram,
   isElectron,
   joinedAnswer,
   macHud,
@@ -138,15 +139,28 @@ const buildOne = (program, from, stdio) => {
     return false;
   }
 };
+// The control panel program: reticle-hud on macOS, built from Swift; reticle-panel on Windows and
+// Linux, from the package or a checkout's `cargo build --release`. Undefined when there is none.
+const panelBinary = () => {
+  if ('darwin' !== process.platform) {
+    return panelProgram(
+      process.platform,
+      process.arch,
+      fileURLToPath(new URL('../native/', import.meta.url)),
+    );
+  }
+  return buildOne(hudProgram, `${native}hud.swift`, 'ignore') ? hudProgram : undefined;
+};
 // The control panel alone: it shows what an agent does in any realm and joins no application.
 // It reads the daemon's stream as a panel, so the pages show only the pointer while it is open.
 if (PANEL) {
-  if ('darwin' !== process.platform || !buildOne(hudProgram, `${native}hud.swift`, 'ignore')) {
-    say('The control panel runs on macOS for now. On this system the page shows the run.');
+  const program = panelBinary();
+  if (undefined === program) {
+    say('No control panel program is here for this system. The page shows the run.');
     process.exit(2);
   }
   const bridge = panelPlan(process.argv.slice(2), process.env, homedir(), read);
-  const panel = macHud(hudProgram, () => process.exit(0));
+  const panel = macHud(program, () => process.exit(0));
   const stop = followHookStream(bridge.url, bridge.token, (payload) => panel.event?.(payload));
   // No session is here: every control goes to the daemon, which gives it to the session it is for.
   panel.onControl?.((control, target) => {
@@ -277,9 +291,10 @@ if (!(await answers(plan.url))) {
   }
 }
 // The pointer and the window of the realm. Not having them is no reason to stop.
+const hudBinary = plan.hud ? panelBinary() : undefined;
 const hud =
-  plan.hud && 'darwin' === process.platform && buildOne(hudProgram, `${native}hud.swift`, 'ignore')
-    ? macHud(hudProgram, () => {
+  undefined !== hudBinary
+    ? macHud(hudBinary, () => {
         // Stop in the window: leave the application, as Ctrl-C does.
         // Stop is for good: the file stays until the person removes it, and no join works before.
         mkdirSync(ownerDir, { recursive: true });
