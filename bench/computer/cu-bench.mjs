@@ -798,8 +798,43 @@ const CUA_LEFT_OUT = new Set([
   'set_agent_cursor_style',
 ]);
 
-function cuaArm() {
-  const child = spawn('cua-driver', ['mcp'], { stdio: ['pipe', 'pipe', 'ignore'] });
+// --- The agent-desktop arm ------------------------------------------------------------------
+// agent-desktop (https://github.com/vercel-labs/agent-desktop), Vercel Labs' driver that reads the
+// accessibility tree. As the cua-driver arm: its own tools from its own MCP server
+// (`agent-desktop mcp`), its own executor, and nothing of Reticle. Pinned, so a run can be repeated.
+const AGENT_DESKTOP_VERSION = '1.4.0';
+
+/** Each arm that is another product: the command of its MCP server, and the tools left out. */
+const MCP_ARMS = {
+  'cua-driver': { command: 'cua-driver', args: ['mcp'], leftOut: CUA_LEFT_OUT },
+  'agent-desktop': {
+    command: 'npx',
+    args: ['-y', `agent-desktop@${AGENT_DESKTOP_VERSION}`, 'mcp'],
+    // As for cua-driver: its settings, its recorder and its sandboxes. And the person's own
+    // notifications, which no task needs and an agent must not clear.
+    leftOut: new Set([
+      'desktop_cursor_overlay_enable',
+      'desktop_cursor_overlay_disable',
+      'desktop_trace_show',
+      'desktop_trace_export',
+      'desktop_session_gc',
+      'desktop_dismiss_notification',
+      'desktop_dismiss_all_notifications',
+      'desktop_notification_action',
+      'desktop_sandbox_install',
+      'desktop_sandbox_create',
+      'desktop_sandbox_start',
+      'desktop_sandbox_stop',
+      'desktop_sandbox_status',
+      'desktop_sandbox_list',
+      'desktop_sandbox_rm',
+      'desktop_sandbox_exec',
+    ]),
+  },
+};
+
+function mcpArm({ command, args, leftOut }) {
+  const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] });
   const waiting = new Map();
   let buffer = '';
   let next = 0;
@@ -833,7 +868,7 @@ function cuaArm() {
     );
     const { tools } = await rpc('tools/list', {});
     return tools
-      .filter((t) => !CUA_LEFT_OUT.has(t.name))
+      .filter((t) => !leftOut.has(t.name))
       .map((t) => ({
         name: t.name,
         description: t.description ?? '',
@@ -892,7 +927,7 @@ const finderWindowIds = () =>
 async function runOne(arm, task) {
   taskPids = new Map();
   const before = new Set(finderWindowIds());
-  const cua = arm === 'cua-driver' ? cuaArm() : undefined;
+  const cua = MCP_ARMS[arm] === undefined ? undefined : mcpArm(MCP_ARMS[arm]);
   try {
     return await (OPENAI ? runOpenAI(arm, task, cua) : runArm(arm, task, cua));
   } finally {
@@ -1299,8 +1334,8 @@ async function runOpenAI(arm, task, cua) {
 
 const [armArg, taskArg] = process.argv.slice(2);
 const ALL_ARMS = OPENAI
-  ? ['reticle', 'reticle-verify', 'openai-computer', 'cua-driver']
-  : ['reticle', 'reticle-verify', 'cu-toolset', 'cua-driver'];
+  ? ['reticle', 'reticle-verify', 'openai-computer', 'cua-driver', 'agent-desktop']
+  : ['reticle', 'reticle-verify', 'cu-toolset', 'cua-driver', 'agent-desktop'];
 const arms = armArg === undefined || armArg === 'all' ? ALL_ARMS : [armArg];
 const tasks = TASKS.filter((t) => taskArg === undefined || t.id === taskArg);
 mkdirSync(DIR, { recursive: true });

@@ -8,8 +8,9 @@
 | `reticle-verify` | The tools of `reticle`, and Reticle's proof: `act_and_check` does an action and proves a consequence named before it (`reticle_act_and_wait`), and answers `verified` yes, no or unknown. The product tells an agent to use it; `reticle` leaves it out, so the two arms show what the proof adds. |
 | `cu-toolset` | Claude's `computer_toolset_20260801` schema: screenshots, and clicks and keys at points of them. |
 | `cua-driver` | [cua-driver](https://github.com/trycua/cua), an open-source Mac driver: its own tools, from its own MCP server (`cua-driver mcp`), and its own executor. |
+| `agent-desktop` | [agent-desktop](https://github.com/vercel-labs/agent-desktop) 1.4.0 from Vercel Labs, which also reads the accessibility tree: its own tools, from its own MCP server (`agent-desktop mcp`), and its own executor. |
 
-Reticle's helper carries out the actions of the `reticle` and `cu-toolset` arms. The `cu-toolset` arm is not Anthropic's own computer-use setup. Those two compare two ways to choose actions on one executor. The `cua-driver` arm is a whole other product: nothing of Reticle is in it. It leaves out only the tools that change cua-driver's settings or its recorder. Describe the arm in exactly these words wherever a number from it goes.
+Reticle's helper carries out the actions of the `reticle` and `cu-toolset` arms. The `cu-toolset` arm is not Anthropic's own computer-use setup. Those two compare two ways to choose actions on one executor. The `cua-driver` and `agent-desktop` arms are whole other products: nothing of Reticle is in them. They leave out only the tools that change the driver's settings, its recorder or its sandboxes, and agent-desktop's tools for the person's notifications. Describe the arm in exactly these words wherever a number from it goes.
 
 ## Tasks
 
