@@ -114,6 +114,8 @@ import {
 import { trustedHtml } from '../dom/trusted-html.js';
 import { fillSecret } from '@/actions/value-input.js';
 import { ASK_CSS, AskCard, PointerTip, TakeoverCard, TIP_CSS } from './ask/ask-card.js';
+import { RUNBAR_CSS, RunBar } from './ask/run-bar.js';
+import { MARK_SVG } from './chrome/presenter-brand.js';
 
 /** How long the copy button shows it worked. */
 const COPIED_FLASH_MS = 1600;
@@ -188,6 +190,15 @@ export class Presenter {
     fillSecret: (ref, value) => fillSecret((r) => refs.resolve(r), ref, value),
   });
   #takeover = new TakeoverCard({ emit: (i) => this.#onControl?.(i), tip: this.#tip });
+  /** The dock during a run: reads the tip, the ask card and the takeover card. */
+  #bar = new RunBar({
+    state: () => this.#panel.state,
+    tip: this.#tip,
+    ask: this.#ask,
+    takeover: this.#takeover,
+    open: () => this.#shell.expand(),
+    emit: (i) => this.#onControl?.(i),
+  });
   /** The rows on screen, as they are kept across a reload. */
   #remembered: RememberedRow[] = [];
   /** now of the first row, the baseline for the +elapsed timestamps. */
@@ -344,7 +355,7 @@ export class Presenter {
     if (this.#root !== undefined || 'undefined' === typeof document) return;
     const style = document.createElement('style');
     style.setAttribute('data-reticle-overlay', '');
-    style.textContent = PRESENTER_CSS + ASK_CSS + TIP_CSS;
+    style.textContent = PRESENTER_CSS + ASK_CSS + TIP_CSS + RUNBAR_CSS;
     document.head.appendChild(style);
     const root = document.createElement('div');
     root.setAttribute('data-reticle-overlay', '');
@@ -383,6 +394,7 @@ export class Presenter {
     const quiet = (): boolean => !getPresenterSettings().showSpotlight || this.#takeover.showing();
     this.#tip.spotlight(() => quiet() || this.#ask.showing() !== undefined);
     this.#takeover.mount(root);
+    this.#bar.mount(root, root.querySelector(`[${DOCK_ATTR}]`), MARK_SVG);
     if (this.#onHudUse !== undefined) {
       this.#hudTelemetryTeardown = installHudTelemetry(document, root, this.#onHudUse);
     }
@@ -467,6 +479,7 @@ export class Presenter {
     this.#heartbeatTimer = undefined;
     this.#hudTelemetryTeardown?.();
     this.#takeover.unmount();
+    this.#bar.unmount();
     this.#hudTelemetryTeardown = undefined;
     this.#shell.teardown();
     this.#panel.teardown();
@@ -508,16 +521,8 @@ export class Presenter {
     }
   }
   /**
-   * The bridge never answered: show that, rather than showing nothing.
-   *
-   * Silence makes an instrumented page with a dead bridge indistinguishable from a page with no
-   * Reticle in it — overlay mounted, dock off, nothing on screen — so the user cannot tell "I forgot
-   * to start the daemon" from "the install did not work". The commonest cause is the cheapest to say:
-   * the port. So the HUD appears, states the URL it tried, and marks itself unreachable so it is
-   * never mistaken for a live session.
-   *
-   * Not an error dialog and not modal: the page is the user's, and a dev overlay that shouts is one
-   * they turn off. It is the same capsule they would have had, saying the one thing it knows.
+   * The bridge never answered: say so, with the URL it tried, rather than show nothing. Silence
+   * looked like a page with no Reticle at all. Not modal: the same capsule, marked unreachable.
    */
   showUnreachable(url: string, attempts: number): void {
     if (this.#sessionActive) return;
@@ -629,13 +634,6 @@ export class Presenter {
     this.#lastActionText = text;
     this.#paintActStrip(text, false);
   }
-  /**
-   * Sync act-strip text + the live/idle state.
-   *
-   * The liveness is mirrored onto the overlay root as well as the strip, because that is what the
-   * status COLOUR resolves against: the page glow, the collapsed FAB's halo and the minimised
-   * capsule all live outside the strip and still have to say whether the agent is working.
-   */
   /**
    * A Harness run on this tab: a new one starts on a clean Harness log, and while it drives the
    * header says so on every page, whatever page the person is reading.

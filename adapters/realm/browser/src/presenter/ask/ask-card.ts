@@ -193,6 +193,16 @@ export class AskCard {
     return this.#card?.getAttribute(ASK_ATTR) ?? undefined;
   }
 
+  /** The question on the card now, for the run bar. */
+  question(): string | undefined {
+    return this.#card?.querySelector('.reticle-ask-q')?.textContent ?? undefined;
+  }
+
+  /** Bring the person's focus to the card: the run bar's Answer. */
+  focus(): void {
+    this.#card?.querySelector<HTMLElement>('input, button')?.focus();
+  }
+
   show(args: Record<string, unknown>): void {
     const ask = parseAskPush(args);
     if (ask === undefined || this.#root === undefined) {

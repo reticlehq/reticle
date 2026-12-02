@@ -92,6 +92,7 @@ export const HUD_KEYED_ATTRS = [
   'link',
   'annotation-tab',
   'chat-view-btn',
+  'runbar-btn',
 ] as const;
 
 /** Controls whose id also carries a key Reticle authored (`data-reticle-setting="x"` -> `setting.x`). */
@@ -114,6 +115,8 @@ const KEYED_CONTROLS = {
   link: ['docs', 'github', 'site', 'discord', 'defect', 'dashboard'],
   'annotation-tab': ['current', 'history'],
   'chat-view-btn': ['activity', 'flows', 'annotations', 'harness'],
+  // The run bar (the dock during a run).
+  'runbar-btn': ['open', 'cta', 'pause', 'resume', 'end'],
 } as const satisfies Record<(typeof HUD_KEYED_ATTRS)[number], readonly string[]>;
 
 let controls: ReadonlySet<string> | undefined;

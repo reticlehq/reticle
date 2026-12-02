@@ -199,14 +199,22 @@ export class TakeoverCard {
     this.#options.emit({ kind: HumanControlKind.TAKEOVER });
     this.#options.tip.clear(); // the person holds the controls: no line says the agent works
     const card = cardElement(Tone.YOU, TEXT.YOU_KICKER, TEXT.YOU, [
-      button(TEXT.RESUME, true, () => {
-        this.#hide();
-        this.#options.emit({ kind: HumanControlKind.HANDBACK });
-      }),
+      button(TEXT.RESUME, true, () => this.handBack()),
     ]);
     card.style.left = at?.left ?? '';
     card.style.top = at?.top ?? '';
     this.#show(Tone.YOU, card);
+  }
+
+  /** Whether the person has the controls ("You have the controls" shows). */
+  holding(): boolean {
+    return Tone.YOU === this.#tone;
+  }
+
+  /** Give the controls back to the agent: the run bar's "Resume agent", as the card's own button. */
+  handBack(): void {
+    this.#hide();
+    this.#options.emit({ kind: HumanControlKind.HANDBACK });
   }
 
   /** Whether a takeover card is on screen: nothing else speaks over it. */

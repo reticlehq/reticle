@@ -137,6 +137,8 @@ export class PointerTip {
   #lastStep = '';
   /** When the last step started: the working line counts from here. */
   #stepAt = 0;
+  /** Steps the agent took this run: the run bar's "4 of 9". Zero again when the run ends. */
+  #steps = 0;
   #spot: HTMLElement | undefined;
   /** The kind of the Spotlight line on screen, or undefined. */
   #spotKind: SpotlightKind | undefined;
@@ -223,9 +225,20 @@ export class PointerTip {
     return { tone: tone as TipTone, text: this.#text?.textContent ?? '' };
   }
 
+  /** Steps the agent took this run. */
+  steps(): number {
+    return this.#steps;
+  }
+
+  /** Time since the agent's last step started. */
+  quietMs(): number {
+    return this.#now() - this.#stepAt;
+  }
+
   /** An action starts: name it. */
   act(text: string): void {
     this.#lastStep = text;
+    this.#steps += 1;
     this.#paint(TipTone.ACT, text);
     if (this.#why !== undefined) {
       this.#why.textContent = this.#pendingWhy;
@@ -287,6 +300,9 @@ export class PointerTip {
    */
   follow(state: SessionState, tone?: PresenterTone): void {
     const showing = this.now();
+    if (SessionState.ENDED === state) {
+      this.#steps = 0;
+    }
     if (SessionState.ACTIVE === state) {
       if (TipTone.PAUSED === showing?.tone) {
         this.#working();
