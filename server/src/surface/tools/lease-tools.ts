@@ -36,13 +36,9 @@ import { observeWebDocument } from '@/portal/session/dev-server/served-document.
 import { diagnoseObservedWebCsp } from '@reticlehq/init';
 import { readProjectFramework, readProjectId } from '@/command/cli/ports/resolve/cli-port.js';
 import { hasAnyAppConnectedBefore } from '@/memory/recall/prior/connection-memory.js';
-import {
-  AGENT_DRIVING_ELSEWHERE,
-  AGENT_DRIVING_HERE_AGAIN,
-  watchersToNotify,
-} from '@/portal/session/lease-visibility.js';
+import { AGENT_DRIVING_ELSEWHERE } from '@/portal/session/lease-visibility.js';
 import { reticleStateHome } from '@/command/daemon/daemon.js';
-import { claimArtifactRoot, dropArtifactRootClaim } from '@/memory/project/root-claims.js';
+import { claimArtifactRoot } from '@/memory/project/root-claims.js';
 import {
   LeaseNotReadyReason,
   RETICLE_DEFAULT_PORT,
@@ -50,15 +46,13 @@ import {
   originOf,
   type SeedStorage,
 } from '@reticlehq/core';
-import { HudVisibility, ReticleCommand, ReticleTool, SESSION_HEALTH } from '@reticlehq/core';
+import { HudVisibility, ReticleCommand, ReticleTool } from '@reticlehq/core';
 import {
   LEASE_RECORD_ARG,
   RECORDING_SETTING,
   RECORDING_STARTED_OUTPUT,
   RECORDING_SUMMARY_OUTPUT,
-  type RecordingSummary,
   recordLease,
-  stopLeaseRecording,
 } from '@/features/visual/lease-recording.js';
 import { sessionRoot } from '@/memory/project/session-root.js';
 import { projectSetting } from '@/memory/intent/record-request.js';
@@ -79,6 +73,8 @@ import {
 import { LEASE_EMULATE_ARG, leaseEmulationOf } from '@/portal/input/viewport-tools.js';
 import { LEASE_DETERMINISTIC_ARG, leaseDeterminismOf } from '@/portal/pool/determinism.js';
 import { LEASE_COVERAGE_TOOL, LEASE_JS_COVERAGE_ARG } from './lease-coverage-tools.js';
+import { LEASE_RELEASE_TOOL, POOL_UNAVAILABLE } from './lease-release.js';
+import { liveTabFor, PREFER_EXISTING_NOTE, tellWatchers } from './lease-watchers.js';
 export {
   sessionMutationPort,
   sessionPerturbationPort,
@@ -147,9 +143,6 @@ async function leaseEvidence(deps: ToolDeps, port: number, url: string): Promise
     initialized: projectId !== undefined,
   };
 }
-
-const POOL_UNAVAILABLE =
-  'browser pool unavailable — the lease tools need the daemon-managed pool (start Reticle via `reticle mcp`).';
 
 const ALREADY_HELD_LEASE = 'you already hold a lease on this origin';
 
@@ -816,46 +809,6 @@ async function notConnectedHint(
   });
 }
 
-const LEASE_RELEASE_TOOL: ToolDef = {
-  name: ReticleTool.LEASE_RELEASE,
-  description:
-    'Release a leased browser context by sessionId, closing it and freeing the pool slot for a queued acquire. Call this when a flow finishes so the pool stays within its concurrency cap. With no sessionId, it releases the one lease this agent holds.',
-  inputSchema: {
-    sessionId: z
-      .string()
-      .optional()
-      .describe(
-        'The leased sessionId returned by reticle_lease{action:"acquire"}. Omit it when this agent holds one lease.',
-      ),
-  },
-  outputSchema: {
-    released: z.boolean(),
-    leased: z.number(),
-    note: z.string().optional(),
-    recording: RECORDING_SUMMARY_OUTPUT,
-  },
-  handler: async (deps: ToolDeps, args) => {
-    const pool = deps.pool;
-    if (pool === undefined) {
-      throw new Error(POOL_UNAVAILABLE);
-    }
-    const sessionId = asString(args['sessionId']) ?? ownOnlyLease(deps, pool);
-    // No id and no lease of this agent: `session end` released it already, so nothing is left to do.
-    if (sessionId === undefined) {
-      return { released: false, leased: pool.leasedSessionIds().length, note: NO_OWN_LEASE };
-    }
-    // An id that holds no lease (a typo, or one that expired) answered `released: true`.
-    if (pool.leaseUrl(sessionId) === undefined) {
-      const held = pool.leasedSessionIds();
-      throw new Error(
-        `reticle_lease{action:"release"}: no lease '${sessionId}' is held, so nothing was released. ` +
-          (0 === held.length ? 'No lease is held now.' : `Leases held now: ${held.join(', ')}.`),
-      );
-    }
-    return { released: true, ...(await releaseLease(deps, pool, sessionId)) };
-  },
-};
-
 /** What a recording of this lease needs: its cast, a way to ask its page to blur, and where to write. */
 function recordingSource(deps: ToolDeps, pool: BrowserPool, sessionId: string) {
   const redact = async (rules: readonly string[]): Promise<unknown> =>
@@ -864,124 +817,6 @@ function recordingSource(deps: ToolDeps, pool: BrowserPool, sessionId: string) {
   const root = sessionRoot(deps, sessionId);
   const setting = projectSetting(dirname(root), RECORDING_SETTING);
   return { sessionId, cast: pool.screencastOf(sessionId), redact, root, setting, now: deps.now };
-}
-
-const NO_OWN_LEASE =
-  'This agent holds no lease, so nothing was released. reticle_session { action: "end" } releases the lease of the session it ends.';
-
-/**
- * The one lease this caller holds, for a release with no sessionId, or undefined when it holds none.
- * Another agent's lease is never this caller's to release (#1226), so several is a refusal that
- * names what is held.
- */
-function ownOnlyLease(deps: ToolDeps, pool: BrowserPool): string | undefined {
-  const own = pool.leasedSessionIds().filter((id) => pool.heldBy(id, deps.attachId));
-  const [only] = own;
-  if (1 < own.length) {
-    throw new Error(
-      `reticle_lease{action:"release"} needs a sessionId: this agent holds ${String(own.length)} leases: ${own.join(', ')}.`,
-    );
-  }
-  return only;
-}
-
-/**
- * Release one lease and everything that hangs off it. Returns how many leases are still held.
- *
- * Shared with `reticle_session { action: "end" }`: an ended session that kept its lease stayed
- * connected until the reaper took it, and every id-less call from the next agent was refused as
- * ambiguous in the meantime.
- */
-export async function releaseLease(
-  deps: ToolDeps,
-  pool: BrowserPool,
-  sessionId: string,
-): Promise<{ leased: number; recording?: RecordingSummary }> {
-  // Read the project BEFORE releasing: afterwards the session is gone and there is nothing to
-  // ask which project it belonged to.
-  const projectId = deps.sessions.get(sessionId)?.projectId;
-  // Before the page closes, so the last frames are written; returned, so each caller can say where.
-  const recording = await stopLeaseRecording(sessionId, deps.sessions.get(sessionId), deps.now);
-  await pool.release(sessionId);
-  dropArtifactRootClaim(sessionId);
-  // Only once the LAST lease is gone. Announcing "live again" while another lease still drives
-  // would be a lie, and a HUD that says the wrong thing is worse than one that says nothing.
-  if (0 === pool.activeCount()) {
-    tellWatchers(deps, projectId, AGENT_DRIVING_HERE_AGAIN);
-  }
-  return { leased: pool.activeCount(), ...(recording === undefined ? {} : { recording }) };
-}
-
-/**
- * What to say when a lease was taken while a real tab was already open. Not a refusal: a person
- * cannot see a lease, so the visible tab is the better default, and the agent hears it here.
- */
-const PREFER_EXISTING_NOTE =
-  'a non-leased tab for this app was already connected — that is the one a human can see, and this lease is not. Unless you need an isolated context (a second identity, a clean profile, parallel flows), release this lease and drive that sessionId instead.';
-
-/**
- * The first live non-leased session that is THIS app, if any.
- *
- * The watcher selector decides who to NARRATE to, and it is deliberately permissive: an unknown
- * project still gets told, because a dark HUD is worse than a note that did not concern you. That
- * is the right trade for a broadcast and the wrong one here, where a single `[0]` is handed back as
- * "drive this instead". With `projectId` undefined — and it is an OPTIONAL argument that an
- * acquiring agent has no reason to pass — every non-leased session qualified and the answer was
- * whichever the map yielded first: leasing `localhost:4312` recommended a tab on `:5173`, another app.
- *
- * So this narrows by the one thing a lease always knows: the ORIGIN it is being taken against.
- * `projectId` still narrows further when given. Nothing is recommended when nothing matches, which
- * is the honest answer — a lease is simply correct then.
- */
-function liveTabFor(
-  deps: ToolDeps,
-  projectId: string | undefined,
-  url: string,
-): string | undefined {
-  const pool = deps.pool;
-  if (pool === undefined) {
-    return undefined;
-  }
-  const wanted = originOf(url);
-  if (wanted === undefined) {
-    return undefined;
-  }
-  try {
-    const candidates = deps.sessions
-      .all()
-      .filter((session) => session.url !== undefined && originOf(session.url) === wanted)
-      // Nor a tab gone silent: one last heard from 105s earlier was named here and answered nothing.
-      .filter((session) => (session.lastSeenMs?.() ?? 0) <= SESSION_HEALTH.STALE_THRESHOLD_MS)
-      .map((session) => ({ id: session.id, projectId: session.projectId }));
-    return watchersToNotify(candidates, pool.leasedSessionIds(), projectId)[0];
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Tell the tabs a human is watching that the agent has gone somewhere they cannot see.
- *
- * Fire-and-forget, and deliberately never able to fail the tool: this is a courtesy to a person, and
- * a lease that succeeded must not be reported as failed because a narration could not be posted to
- * some unrelated tab. `pushNarration` is already fire-and-forget; the try/catch covers a session
- * that disconnects between listing it and posting to it.
- */
-function tellWatchers(deps: ToolDeps, projectId: string | undefined, text: string): void {
-  const pool = deps.pool;
-  if (pool === undefined) {
-    return;
-  }
-  try {
-    const candidates = deps.sessions
-      .all()
-      .map((session) => ({ id: session.id, projectId: session.projectId }));
-    for (const id of watchersToNotify(candidates, pool.leasedSessionIds(), projectId)) {
-      deps.sessions.get(id)?.pushNarration(text);
-    }
-  } catch {
-    // A HUD that missed one line is a smaller problem than a lease reported as broken.
-  }
 }
 
 // The attach joins a tab of the person's own browser, as a lease joins one Reticle opened.
