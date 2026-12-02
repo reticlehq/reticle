@@ -11,6 +11,7 @@ import { describeSuperseded } from '@/question/predicate/observed-in-window.js';
 import {
   declareFailureHint,
   describe,
+  contentArrived,
   didNothing,
   RETICLE_SIGNAL_NAMESPACE,
   isMutating,
@@ -362,9 +363,13 @@ function findWindowContradictions(
   // Checked first and returned alone: nothing is attributable to the action, so every rule below is
   // reasoning about someone else's events.
   const action = (options.action ?? '').toLowerCase();
+  // A declared route that held is an effect of the action; so is declared text or an element that
+  // held while content was seen to arrive (contentArrived). An empty window stays "no effect".
+  const renderSeen = true === options.renderProved && contentArrived(events);
   if (
     MUST_DO_SOMETHING.has(action) &&
     true !== options.routeProved &&
+    !renderSeen &&
     didNothing(events, settled, options)
   ) {
     const measured = options.mutatedWithin !== undefined;
