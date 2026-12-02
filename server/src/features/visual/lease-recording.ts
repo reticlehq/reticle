@@ -240,8 +240,10 @@ const RUNNING = new Map<string, LeaseRecording>();
 export interface LeaseRecordingSource {
   sessionId: string;
   cast: RecordingCast | undefined;
-  /** Send `screen_redact { on: true }` to the tab; its answer's `result`, or undefined. */
-  redact: () => Promise<unknown>;
+  /** Send `screen_redact { on: true, rules }` to the tab; its answer's `result`, or undefined. */
+  redact: (rules: readonly string[]) => Promise<unknown>;
+  /** The project's `recording` setting in `.reticle.json`: `{ blur: string[] }`, or anything. */
+  setting: unknown;
   /** The project's `.reticle` directory. */
   root: string;
   now: () => number;
@@ -249,11 +251,38 @@ export interface LeaseRecordingSource {
 
 const NOT_READY = 'not recorded: the tab is not ready, so it cannot confirm its blur.';
 
+/** At most this many `recording.blur` selectors, each at most this long. */
+const BLUR_RULES = { MAX: 50, MAX_LENGTH: 200 } as const;
+
+/**
+ * The CSS selectors `.reticle.json` says to blur in every recording (`"recording": { "blur": [...] }`),
+ * the third layer of the page's blur: a project or an admin names what the patterns cannot know.
+ * A selector that is not a short string is ignored and counted (rule 11), never a reason to fail.
+ */
+export function blurRulesOf(setting: unknown): { rules: string[]; ignored: number } {
+  const blur = (setting as { blur?: unknown } | null | undefined)?.blur;
+  if (blur === undefined) {
+    return { rules: [], ignored: 0 };
+  }
+  if (!Array.isArray(blur)) {
+    return { rules: [], ignored: 1 };
+  }
+  const valid = blur.filter(
+    (rule): rule is string =>
+      'string' === typeof rule && 0 < rule.length && rule.length <= BLUR_RULES.MAX_LENGTH,
+  );
+  const rules = valid.slice(0, BLUR_RULES.MAX);
+  return { rules, ignored: blur.length - rules.length };
+}
+
 /** Start recording a lease. The answer goes on acquire's result as it is. */
 export async function recordLease(
   source: LeaseRecordingSource,
   ready: boolean,
-): Promise<{ recording: { dir: string } } | { recordingRefused: string }> {
+): Promise<
+  | { recording: { dir: string; blurRules: number; blurRulesIgnored?: number } }
+  | { recordingRefused: string }
+> {
   if (!ready) {
     return { recordingRefused: NOT_READY };
   }
@@ -261,10 +290,11 @@ export async function recordLease(
     return { recordingRefused: NO_CAST };
   }
   const name = `${source.sessionId.replace(/[^a-zA-Z0-9_-]/g, '-')}-${String(source.now())}`;
+  const blur = blurRulesOf(source.setting);
   const started = await LeaseRecording.start({
     cast: source.cast,
     dir: join(source.root, ReticleDir.RECORDINGS_SUBDIR, name),
-    redact: async () => redactCountsOf(await source.redact().catch(() => undefined)),
+    redact: async () => redactCountsOf(await source.redact(blur.rules).catch(() => undefined)),
     now: source.now,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     mkdir: async (dir) => void (await mkdir(dir, { recursive: true })),
@@ -274,7 +304,13 @@ export async function recordLease(
     return { recordingRefused: started };
   }
   RUNNING.set(source.sessionId, started);
-  return { recording: { dir: join(source.root, ReticleDir.RECORDINGS_SUBDIR, name) } };
+  return {
+    recording: {
+      dir: join(source.root, ReticleDir.RECORDINGS_SUBDIR, name),
+      blurRules: blur.rules.length,
+      ...(0 === blur.ignored ? {} : { blurRulesIgnored: blur.ignored }),
+    },
+  };
 }
 
 /** Stop a lease's recording, if one runs, with its session's steps as chapters. */
@@ -308,3 +344,21 @@ export const RECORDING_SUMMARY_OUTPUT = z
   .describe(
     'A lease acquired with record: true. `dropped` counts frames left out: past the cap, or from a page that had not yet confirmed its blur. `redacted` counts what the page blurred.',
   );
+
+/** The `.reticle.json` key that holds recording settings: `{ "recording": { "blur": [".patient-name"] } }`. */
+export const RECORDING_SETTING = 'recording';
+
+/** What acquire answers about a recording it started. */
+export const RECORDING_STARTED_OUTPUT = z
+  .object({
+    dir: z.string(),
+    blurRules: z
+      .number()
+      .describe('How many recording.blur selectors from .reticle.json the page blurs.'),
+    blurRulesIgnored: z
+      .number()
+      .optional()
+      .describe('recording.blur entries that were not used: not a short string, or past 50.'),
+  })
+  .optional()
+  .describe('record: where the frames go.');

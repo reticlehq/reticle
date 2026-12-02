@@ -189,7 +189,15 @@ The folder holds the frames as JPEG files and `manifest.json`, which lists each 
 - At most about 10 frames a second are kept. The last frame of a burst is always kept, because it shows the page when it settled. `dropped.throttled` counts the rest.
 - A recording keeps 3000 frames at most. `dropped.overCap` counts the frames after that.
 
-Chromium only. Recording is off by default.
+Chromium only. Recording is off by default. Only a leased tab can be recorded: a tab you opened yourself cannot.
+
+To blur more than Reticle finds by itself, name it in `.reticle.json` at the root of the project:
+
+```json
+{ "recording": { "blur": [".patient-name", "[data-account-number]"] } }
+```
+
+Each entry is a CSS selector, and the page blurs every element it matches in every frame. Acquire answers `recording.blurRules`, the number of selectors in use. An entry that is not a string of 1 to 200 characters, or past the 50th, is not used, and `recording.blurRulesIgnored` counts it.
 
 A recording stays on this machine, under `.reticle/recordings/`, and git ignores it. It counts as evidence, like session journals and run results: when the evidence in `.reticle/` passes 512 MB, Reticle deletes the oldest evidence first, whole recordings included. To keep a recording, copy its folder somewhere else.
 

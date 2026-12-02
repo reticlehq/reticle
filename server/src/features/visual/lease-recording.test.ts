@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LeaseRecording,
   RECORDING_LIMITS,
+  blurRulesOf,
   chaptersOf,
   type RecordingCast,
   type RecordingDeps,
@@ -214,5 +215,27 @@ describe('chaptersOf: the steps in the journal, as times a viewer can jump to', 
 
   it('no session, no chapters', async () => {
     expect(await chaptersOf(undefined, () => 0)).toEqual([]);
+  });
+});
+
+describe('blurRulesOf: the CSS selectors .reticle.json says to blur in every recording', () => {
+  it('reads recording.blur, a list of selectors', () => {
+    expect(blurRulesOf({ blur: ['.patient-name', '[data-ssn]'] })).toEqual({
+      rules: ['.patient-name', '[data-ssn]'],
+      ignored: 0,
+    });
+  });
+
+  it('a missing or malformed setting is no rules and never throws, and what it ignored is counted', () => {
+    expect(blurRulesOf(undefined)).toEqual({ rules: [], ignored: 0 });
+    expect(blurRulesOf({ blur: '.one' })).toEqual({ rules: [], ignored: 1 });
+    expect(blurRulesOf({ blur: [1, '.two', ''] })).toEqual({ rules: ['.two'], ignored: 2 });
+  });
+
+  it('keeps at most 50 selectors of at most 200 characters', () => {
+    const many = Array.from({ length: 60 }, (_, i) => `.r${String(i)}`);
+    expect(blurRulesOf({ blur: many })).toMatchObject({ ignored: 10 });
+    expect(blurRulesOf({ blur: many }).rules).toHaveLength(50);
+    expect(blurRulesOf({ blur: ['x'.repeat(201)] })).toEqual({ rules: [], ignored: 1 });
   });
 });

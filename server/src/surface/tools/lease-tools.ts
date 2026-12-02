@@ -53,11 +53,15 @@ import {
 import { HudVisibility, ReticleCommand, ReticleTool, SESSION_HEALTH } from '@reticlehq/core';
 import {
   LEASE_RECORD_ARG,
+  RECORDING_SETTING,
+  RECORDING_STARTED_OUTPUT,
   RECORDING_SUMMARY_OUTPUT,
   recordLease,
   stopLeaseRecording,
 } from '@/features/visual/lease-recording.js';
 import { sessionRoot } from '@/memory/project/session-root.js';
+import { projectSetting } from '@/memory/intent/record-request.js';
+import { dirname } from 'node:path';
 import { HOST_STUB_NOTE, type ToolDef, type ToolDeps } from './tool-kit.js';
 import { type BrowserPool, PoolAtCapacityError } from '@/portal/pool/browser-pool.js';
 import { asNumber, asString } from '@reticlehq/core';
@@ -351,7 +355,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
   outputSchema: {
     sessionId: z.string(),
     url: z.string(),
-    recording: z.object({ dir: z.string() }).optional().describe('record: where the frames go.'),
+    recording: RECORDING_STARTED_OUTPUT,
     recordingRefused: z.string().optional().describe('record: why nothing is recorded.'),
     ready: z
       .boolean()
@@ -855,16 +859,12 @@ const LEASE_RELEASE_TOOL: ToolDef = {
 
 /** What a recording of this lease needs: its cast, a way to ask its page to blur, and where to write. */
 function recordingSource(deps: ToolDeps, pool: BrowserPool, sessionId: string) {
-  const redact = async (): Promise<unknown> =>
-    (await deps.sessions.get(sessionId)?.command(ReticleCommand.SCREEN_REDACT, { on: true }))
+  const redact = async (rules: readonly string[]): Promise<unknown> =>
+    (await deps.sessions.get(sessionId)?.command(ReticleCommand.SCREEN_REDACT, { on: true, rules }))
       ?.result;
-  return {
-    sessionId,
-    cast: pool.screencastOf(sessionId),
-    redact,
-    root: sessionRoot(deps, sessionId),
-    now: deps.now,
-  };
+  const root = sessionRoot(deps, sessionId);
+  const setting = projectSetting(dirname(root), RECORDING_SETTING);
+  return { sessionId, cast: pool.screencastOf(sessionId), redact, root, setting, now: deps.now };
 }
 
 const NO_OWN_LEASE =
@@ -913,12 +913,8 @@ export async function releaseLease(
 }
 
 /**
- * What to say when a lease was taken while a real tab was already open.
- *
- * Not a refusal. Leases are the highest-value path for autonomous work and an agent that genuinely
- * needs isolation must still get one — but a human watching their own tab cannot see a lease, so
- * when both exist the visible one is the better default and the agent should hear that here, where
- * it is choosing, rather than discover it when somebody asks why nothing is happening.
+ * What to say when a lease was taken while a real tab was already open. Not a refusal: a person
+ * cannot see a lease, so the visible tab is the better default, and the agent hears it here.
  */
 const PREFER_EXISTING_NOTE =
   'a non-leased tab for this app was already connected — that is the one a human can see, and this lease is not. Unless you need an isolated context (a second identity, a clean profile, parallel flows), release this lease and drive that sessionId instead.';
