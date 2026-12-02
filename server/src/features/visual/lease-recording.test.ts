@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   LeaseRecording,
@@ -6,6 +7,10 @@ import {
   type RecordingCast,
   type RecordingDeps,
 } from './lease-recording.js';
+
+// Built with `join`, as the code builds them: Windows uses `\`.
+const DIR = join('/p', '.reticle', 'recordings', 'r1');
+const MANIFEST = join(DIR, 'manifest.json');
 
 type On = Parameters<RecordingCast['start']>[0];
 
@@ -26,7 +31,7 @@ function harness(over: Partial<RecordingDeps> = {}, castOk = true) {
   let redactAnswers: (boolean | undefined)[] = [];
   const deps: RecordingDeps = {
     cast,
-    dir: '/p/.reticle/recordings/r1',
+    dir: DIR,
     redact: () => {
       const next = redactAnswers.length > 0 ? redactAnswers.shift() : true;
       return Promise.resolve(true === next ? { fields: 1, shown: 2, rules: 0 } : undefined);
@@ -55,7 +60,7 @@ function harness(over: Partial<RecordingDeps> = {}, castOk = true) {
 }
 
 const manifestOf = (written: Map<string, Uint8Array | string>) =>
-  JSON.parse(String(written.get('/p/.reticle/recordings/r1/manifest.json'))) as {
+  JSON.parse(String(written.get(MANIFEST))) as {
     frames: { file: string; at: number }[];
     dropped: { overCap: number; unconfirmed: number; throttled: number };
     redacted: { fields: number; shown: number; rules: number };
@@ -84,7 +89,7 @@ describe('LeaseRecording: a recording only keeps frames the page confirmed blurr
     h.frame(3);
     const summary = await rec.stop();
     expect(h.stopped()).toBe(true);
-    expect(summary).toMatchObject({ frames: 3, dir: '/p/.reticle/recordings/r1' });
+    expect(summary).toMatchObject({ frames: 3, dir: DIR });
     const m = manifestOf(h.written);
     expect(m.frames.map((f) => f.file)).toEqual([
       'frame-000001.jpg',
@@ -171,7 +176,7 @@ describe('LeaseRecording: a recording only keeps frames the page confirmed blurr
       { at: 1000, tool: 'reticle_act', action: 'fill' },
       { at: 1000, tool: 'reticle_navigate' },
     ]);
-    const m = JSON.parse(String(h.written.get('/p/.reticle/recordings/r1/manifest.json'))) as {
+    const m = JSON.parse(String(h.written.get(MANIFEST))) as {
       chapters: unknown[];
     };
     expect(m.chapters).toEqual([
