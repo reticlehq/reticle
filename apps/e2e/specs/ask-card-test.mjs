@@ -35,7 +35,9 @@ if (await skip.count()) {
 
 console.log('\n=== ask card: the agent asks, the person answers on the page (real browser) ===');
 
-// 1. A choice.
+// 1. A choice, with the HUD panel open: the card must not sit under it.
+await p.locator('[data-reticle-dock]').click();
+await sleep(500);
 const asked = await T('reticle_session', {
   action: 'yield',
   ask: { kind: 'choice', question: 'Which plan should the test account use?', options: ['Monthly', 'Yearly'] },
@@ -47,7 +49,17 @@ chk('the card shows on the page with the question', (await card.count()) === 1 &
 const box = await card.boundingBox();
 const vw = p.viewportSize();
 chk('the card sits inside the window', box !== null && box.x >= 0 && box.y >= 0 && box.x + box.width <= vw.width && box.y + box.height <= vw.height, JSON.stringify(box));
+// Seen in a live run: the yield opened the HUD panel, and the card sat under it with its question cut off.
+await sleep(400);
+const cardBox = await card.boundingBox();
+const hudBox = await p.evaluate(() => {
+  const rs = ['[data-reticle-dock]', '[data-reticle-chat-panel]'].map((s) => document.querySelector(s)?.getBoundingClientRect()).filter((r) => r && r.width > 0 && r.height > 0);
+  return { x: Math.min(...rs.map((r) => r.left)), y: Math.min(...rs.map((r) => r.top)), r: Math.max(...rs.map((r) => r.right)), b: Math.max(...rs.map((r) => r.bottom)) };
+});
+const under = cardBox !== null && cardBox.x < hudBox.r && hudBox.x < cardBox.x + cardBox.width && cardBox.y < hudBox.b && hudBox.y < cardBox.y + cardBox.height;
+chk('the card is not under the open HUD panel', !under, JSON.stringify({ cardBox, hudBox }));
 await card.locator('button', { hasText: 'Yearly' }).click();
+await p.locator('[data-reticle-dock]').click(); // close the panel again for the steps below
 await sleep(400);
 chk('answering closes the card', (await card.count()) === 0);
 const inbox = await T('reticle_session', { action: 'messages' });

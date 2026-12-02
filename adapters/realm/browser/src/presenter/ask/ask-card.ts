@@ -120,19 +120,54 @@ function button(label: string, primary = false): HTMLButtonElement {
   return b;
 }
 
-/** Where the card goes: beside the agent's pointer when it shows, else above the bottom-right corner. */
+/** The HUD's dock, which the card must never sit under, with everything that floats above it. */
+const HUD_DOCK_SELECTOR = '[data-reticle-dock]';
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const overlaps = (a: Box, b: Box): boolean =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+/**
+ * Where the card goes: beside the agent's pointer when it shows, else above the bottom-right corner.
+ * Never under the HUD: a yield opens the panel at the bottom right, and a card there had its question
+ * cut off. It moves left of the HUD, or above it when there is no room to the left.
+ */
 export function cardPosition(
   pointer: { right: number; bottom: number; visible: boolean } | undefined,
   viewport: { width: number; height: number },
   size: { width: number; height: number },
+  hud?: Box,
 ): { left: number; top: number } {
   const gap = 16;
+  let left: number;
+  let top: number;
   if (pointer === undefined || !pointer.visible) {
-    return { left: viewport.width - size.width - gap, top: viewport.height - size.height - 72 };
+    left = viewport.width - size.width - gap;
+    top = viewport.height - size.height - 72;
+  } else {
+    left = Math.min(Math.max(gap, pointer.right + 6), viewport.width - size.width - gap);
+    top = Math.min(Math.max(gap, pointer.bottom + 6), viewport.height - size.height - gap);
   }
-  const left = Math.min(Math.max(gap, pointer.right + 6), viewport.width - size.width - gap);
-  const top = Math.min(Math.max(gap, pointer.bottom + 6), viewport.height - size.height - gap);
-  return { left, top };
+  const box = (l: number, t: number): Box => ({
+    left: l,
+    top: t,
+    right: l + size.width,
+    bottom: t + size.height,
+  });
+  if (hud === undefined || !overlaps(box(left, top), hud)) {
+    return { left, top };
+  }
+  const leftOfHud = hud.left - size.width - gap;
+  if (gap <= leftOfHud) {
+    return { left: leftOfHud, top };
+  }
+  return { left, top: Math.max(gap, hud.top - size.height - gap) };
 }
 
 /** One ask at a time: a new ask replaces the card, an answer removes it. */
@@ -141,6 +176,8 @@ export class AskCard {
   #root: HTMLElement | undefined;
   #pointer: HTMLElement | undefined;
   #card: HTMLElement | undefined;
+  /** Re-places the card when the HUD grows or opens under it after the card was placed. */
+  #hudWatch: ResizeObserver | undefined;
 
   constructor(options: AskCardOptions) {
     this.#options = options;
@@ -166,9 +203,18 @@ export class AskCard {
     this.#root.appendChild(card);
     this.#card = card;
     this.#place(card);
+    const dock = this.#root.querySelector(HUD_DOCK_SELECTOR);
+    if (dock !== null && 'undefined' !== typeof ResizeObserver) {
+      this.#hudWatch = new ResizeObserver(() => {
+        this.#place(card);
+      });
+      this.#hudWatch.observe(dock);
+    }
   }
 
   hide(): void {
+    this.#hudWatch?.disconnect();
+    this.#hudWatch = undefined;
     this.#card?.remove();
     this.#card = undefined;
   }
@@ -180,14 +226,42 @@ export class AskCard {
 
   #place(card: HTMLElement): void {
     const rect = this.#pointer?.getBoundingClientRect();
-    const visible = rect !== undefined && 0 < rect.width && '0' !== this.#pointer?.style.opacity;
+    // The computed opacity: the pointer is hidden by a stylesheet rule, so its inline style said
+    // "visible" for a hidden pointer, and the card sat beside nothing at the top left.
+    const shown = this.#pointer === undefined ? '0' : getComputedStyle(this.#pointer).opacity;
+    const visible = rect !== undefined && 0 < rect.width && '0' !== shown;
     const at = cardPosition(
       rect === undefined ? undefined : { right: rect.right, bottom: rect.bottom, visible },
       { width: window.innerWidth, height: window.innerHeight },
       { width: card.offsetWidth || 340, height: card.offsetHeight || 220 },
+      this.#hudBox(),
     );
     card.style.left = `${String(at.left)}px`;
     card.style.top = `${String(at.top)}px`;
+  }
+
+  /**
+   * The box of the dock and everything inside it that shows. The panel and the promo cards are placed
+   * above the dock (`bottom: 100%`), outside the dock's own box: measuring the dock alone let the card
+   * sit under the open panel, and under a promo card that then took its clicks.
+   */
+  #hudBox(): Box | undefined {
+    const dock = this.#root?.querySelector(HUD_DOCK_SELECTOR);
+    if (null === dock || dock === undefined) {
+      return undefined;
+    }
+    const boxes = [dock, ...dock.querySelectorAll('*')]
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => 0 < r.width && 0 < r.height);
+    if (0 === boxes.length) {
+      return undefined;
+    }
+    return {
+      left: Math.min(...boxes.map((r) => r.left)),
+      top: Math.min(...boxes.map((r) => r.top)),
+      right: Math.max(...boxes.map((r) => r.right)),
+      bottom: Math.max(...boxes.map((r) => r.bottom)),
+    };
   }
 
   #build({ askId, spec }: ShownAsk): HTMLElement {
