@@ -482,18 +482,27 @@ describe('text that is fading in still counts as the control text', () => {
   interface StubAnimation {
     readonly playState: string;
     readonly pending: boolean;
-    readonly effect: { readonly getKeyframes: () => Record<string, string>[] };
+    readonly effect: {
+      readonly getKeyframes: () => Record<string, string>[];
+      readonly getTiming?: () => Record<string, unknown>;
+    };
   }
   const animation = (
     property: string,
     playState = 'running',
     from = '0',
     to = '1',
+    timing: Record<string, unknown> = {},
   ): StubAnimation => ({
     playState,
     pending: false,
-    effect: { getKeyframes: () => [{ [property]: from }, { [property]: to }] },
+    effect: {
+      getKeyframes: () => [{ [property]: from }, { [property]: to }],
+      getTiming: () => ({ fill: 'none', iterations: 1, direction: 'normal', ...timing }),
+    },
   });
+  const fadeOut = (timing: Record<string, unknown>): StubAnimation =>
+    animation('opacity', 'running', '1', '0', timing);
   const animate = (selector: string, animations: readonly StubAnimation[]): void => {
     const el = document.querySelector(selector);
     if (null === el) {
@@ -523,6 +532,17 @@ describe('text that is fading in still counts as the control text', () => {
   });
 
   it.each([
+    ['a blink that repeats', fadeOut({ fill: 'forwards', iterations: Infinity })],
+    ['an alternating fade', fadeOut({ fill: 'forwards', direction: 'alternate', iterations: 2 })],
+    ['a fade-out that snaps back to the static style', fadeOut({ fill: 'none' })],
+  ])('blocks a button whose "Delete" is at opacity 0 in %s', async (_how, anim) => {
+    document.body.innerHTML =
+      '<button id="b" aria-label="Ask the agent"><span id="f" style="opacity:0">Delete</span></button>';
+    animate('#f', [anim]);
+    await expect(executeAction(refTo('#b'), 'click')).rejects.toThrow(/confirmDangerous/);
+  });
+
+  it.each([
     ['no animation', '<span id="f" style="opacity:0">Delete</span>', []],
     [
       'an animation that does not change opacity',
@@ -537,7 +557,7 @@ describe('text that is fading in still counts as the control text', () => {
     [
       'a fade that runs out to opacity 0',
       '<span id="f" style="opacity:0">Delete</span>',
-      [animation('opacity', 'running', '1', '0')],
+      [fadeOut({ fill: 'forwards' })],
     ],
     [
       'a fade on text that is itself visibility:hidden',
