@@ -6,6 +6,7 @@
  * router, and the per-project lookups the daemon closes over. `daemon-parity.test.ts` checks both
  * entry points still call them.
  */
+import { askOwner } from '@/portal/session/human/ask-owners.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { worktreeTwins } from './command/cli/config/checkout.js';
@@ -374,9 +375,18 @@ export function attachHudOwner(
   // The pages stood down, so the desktop HUD's Pause, Resume and End are the only ones the person
   // has for them: each is given to every page that stood down. "Done" is an answer to the agent
   // on the desktop, and it stays there.
-  const relay = (event: { type: string; data: unknown }): void => {
+  const relay = (from: Owned, event: { type: string; data: unknown }): void => {
     const control = HumanControlDataSchema.safeParse(event.data);
     if (EventType.HUMAN_CONTROL !== event.type || !control.success) {
+      return;
+    }
+    // An answer on the panel to an ask made in another session goes to the session that asked:
+    // the agent reads that session's inbox, not the panel's (ask-owners.ts).
+    if (HumanControlKind.ANSWER === control.data.kind && control.data.askId !== undefined) {
+      const owner = askOwner(control.data.askId);
+      if (owner !== undefined && owner !== from.id) {
+        [...bridge.sessions.all()].find((s) => s.id === owner)?.applyHumanControl(control.data);
+      }
       return;
     }
     if (!RELAYED_CONTROLS.has(control.data.kind)) {
@@ -390,7 +400,7 @@ export function attachHudOwner(
   };
   bridge.attachSessionCreate((session) => {
     if (isDesktop(session)) {
-      session.onEvent(relay);
+      session.onEvent((event) => relay(session, event));
     }
     settle(session);
   });

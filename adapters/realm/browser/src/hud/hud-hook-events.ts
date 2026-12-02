@@ -64,6 +64,7 @@ export function hudEventsFromHook(payload: unknown, now: number): HudEvent[] {
         return [];
       }
       const why = str(p['why']);
+      const sessionId = str(p['sessionId']);
       const place = placeOf(str(p['url']));
       return [
         {
@@ -72,6 +73,7 @@ export function hudEventsFromHook(payload: unknown, now: number): HudEvent[] {
           now,
           ...(why === undefined ? {} : { why }),
           ...(place === undefined ? {} : { place }),
+          ...(sessionId === undefined ? {} : { sessionId }),
         },
       ];
     }

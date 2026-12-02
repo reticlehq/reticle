@@ -12,7 +12,7 @@ import {
 import { PEER_CONTRACT_PARAM, PEER_VERSION_PARAM } from './command/version/peer-announce.js';
 import { SERVER_VERSION } from './command/version/identity/server-version.js';
 import { createSharedServer, type SharedServer } from './surface/http-server.js';
-import { HOOK_STREAM_PATH } from '@reticlehq/core/hooks';
+import { HOOK_STREAM_PATH, PANEL_CONTROL_PATH } from '@reticlehq/core/hooks';
 
 let shared: SharedServer | undefined;
 
@@ -548,5 +548,70 @@ describe('GET /events: the hook stream for the control panel', () => {
     });
     const port = await listen(shared);
     expect(await getEvents(port, { authorization: `Bearer ${TOKEN}` })).toBe(200);
+  });
+});
+
+// POST /control carries what the person did on the panel (a pause, an answer). Shut as /shutdown,
+// and JSON only as /drive: a page on another localhost port must not be able to pause an agent.
+describe('POST /control: the control panel acts on a session', () => {
+  const TOKEN = 'a-pairing-token-for-control';
+  function post(
+    port: number,
+    body: string,
+    headers: http.OutgoingHttpHeaders = {},
+  ): Promise<{ status: number; body: string }> {
+    return new Promise((resolve, reject) => {
+      const req = http.request(
+        { host: '127.0.0.1', port, path: PANEL_CONTROL_PATH, method: 'POST', headers },
+        (res) => {
+          let text = '';
+          res.setEncoding('utf8');
+          res.on('data', (c: string) => (text += c));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body: text }));
+        },
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+  }
+  const json = { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` };
+  const pause = JSON.stringify({ control: { kind: 'pause' }, sessionId: 's1' });
+
+  it('refuses no token, a wrong token, and a body that is not JSON', async () => {
+    shared = createSharedServer({ token: TOKEN });
+    const handled = vi.fn(() => ({ applied: true as const, sessionId: 's1' }));
+    shared.attachControl(handled);
+    const port = await listen(shared);
+    expect((await post(port, pause, { 'content-type': 'application/json' })).status).toBe(401);
+    expect(
+      (await post(port, pause, { 'content-type': 'application/json', authorization: 'Bearer x' }))
+        .status,
+    ).toBe(401);
+    expect(
+      (await post(port, pause, { 'content-type': 'text/plain', authorization: `Bearer ${TOKEN}` }))
+        .status,
+    ).toBe(415);
+    expect(handled).not.toHaveBeenCalled();
+  });
+
+  it('refuses a body that is not a control, and gives a good one to its handler', async () => {
+    shared = createSharedServer({ token: TOKEN });
+    const handled = vi.fn(() => ({ applied: true as const, sessionId: 's1' }));
+    shared.attachControl(handled);
+    const port = await listen(shared);
+    expect((await post(port, JSON.stringify({ control: { kind: 'nope' } }), json)).status).toBe(
+      400,
+    );
+    const ok = await post(port, pause, json);
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(ok.body)).toEqual({ applied: true, sessionId: 's1' });
+    expect(handled).toHaveBeenCalledWith({ control: { kind: 'pause' }, sessionId: 's1' });
+  });
+
+  it('says 409 when no session could take it', async () => {
+    shared = createSharedServer({ token: TOKEN });
+    shared.attachControl(() => ({ applied: false as const, reason: 'no session' }));
+    const port = await listen(shared);
+    expect((await post(port, pause, json)).status).toBe(409);
   });
 });

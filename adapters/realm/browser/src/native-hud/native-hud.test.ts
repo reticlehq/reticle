@@ -189,6 +189,31 @@ describe('the control panel of the computer realm', () => {
     expect(h.hud.state.run?.steps.map((s) => s.text)).toEqual(['click "Pay"']);
   });
 
+  // The panel is not a session, so its controls name the session of the run in front.
+  it('a note sent from the panel names the session of the last step', () => {
+    const h = mount();
+    h.receive({
+      t: 'event',
+      payload: {
+        event: 'step',
+        text: 'click "Pay"',
+        url: 'http://localhost:3000/',
+        sessionId: 'tab-7',
+      },
+    });
+    click('panel');
+    const input = q<HTMLInputElement>('form[data-hud-form="send-note"] input');
+    if (null === input) {
+      throw new Error('no note box');
+    }
+    input.value = 'Use the EU card';
+    q<HTMLFormElement>('form[data-hud-form="send-note"]')?.requestSubmit();
+    expect(said).toContainEqual({
+      control: { kind: HumanControlKind.MESSAGE, text: 'Use the EU card' },
+      sessionId: 'tab-7',
+    });
+  });
+
   it('moves to a corner when the realm acts under it', () => {
     const h = mount();
     h.receive({ t: 'corner', corner: 'top-left' });

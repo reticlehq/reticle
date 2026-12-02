@@ -34,7 +34,7 @@ import { HookRouter } from '../hud/hud-hook-events.js';
 import { flowsFrom, impactViewFrom } from '../hud/hud-data.js';
 import { HudPlace, isHudPlace } from '../hud/hud-root.js';
 import { HUD_PART_ATTR, TURN_KIND } from '../hud/hud-views.js';
-import { HudRealm, HudSession, StepRealm, StepResult } from '../hud/hud-state.js';
+import { HudRealm, HudSession, StepRealm, StepResult, runSession } from '../hud/hud-state.js';
 
 export interface NativeHud {
   /** One message from the realm. */
@@ -110,7 +110,9 @@ export function mountNativeHud(
     } else if (HumanControlKind.MESSAGE === intent.kind && HUMAN_DONE === intent.text) {
       post({ done: true });
     } else {
-      post({ control: intent });
+      // The session of the run in front, so a panel that is not a session can name where it acts.
+      const sessionId = runSession(hud.state);
+      post({ control: intent, ...(sessionId === undefined ? {} : { sessionId }) });
     }
   };
   const hud = new Hud({

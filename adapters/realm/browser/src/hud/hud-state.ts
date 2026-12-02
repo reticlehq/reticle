@@ -67,6 +67,8 @@ export interface HudStep {
   at: number;
   /** Where the step happens, when the host knows. */
   place?: StepPlace;
+  /** The daemon session the step was taken in: the panel's controls name it. */
+  sessionId?: string;
   result?: StepResult;
   /** What the step did, in a few words each: "2 changes", "POST /cart 200". */
   evidence: string[];
@@ -130,7 +132,7 @@ export interface HudState {
 export type HudEvent =
   | { type: 'tick'; now: number }
   | { type: 'app'; name: string; now: number }
-  | { type: 'step'; text: string; why?: string; place?: StepPlace; now: number }
+  | { type: 'step'; text: string; why?: string; place?: StepPlace; sessionId?: string; now: number }
   | { type: 'effect'; text: string; result: StepResult; source?: string }
   | { type: 'session'; state: HudSession; now: number }
   | { type: 'plan'; steps: string[]; now: number }
@@ -210,6 +212,7 @@ export function reduceHud(state: HudState, event: HudEvent): HudState {
         evidence: [],
         ...(event.why === undefined ? {} : { why: event.why }),
         ...(event.place === undefined ? {} : { place: event.place }),
+        ...(event.sessionId === undefined ? {} : { sessionId: event.sessionId }),
       };
       const steps = [...run.steps, step].slice(-STEPS_KEPT);
       return { ...state, session: HudSession.ACTIVE, run: { ...run, steps }, seenEnd: false };
@@ -452,4 +455,16 @@ function ownerKnown(state: HudState, from: string, to: string): HudState {
   const run = joined(there?.run, kept.run);
   others[to] = { session: there?.session ?? kept.session, ...(run === undefined ? {} : { run }) };
   return { ...state, others };
+}
+
+/** The session the run in front is in now: the last step that named one. Controls are sent there. */
+export function runSession(state: HudState): string | undefined {
+  const steps = state.run?.steps ?? [];
+  for (let i = steps.length - 1; 0 <= i; i -= 1) {
+    const id = steps[i]?.sessionId;
+    if (id !== undefined) {
+      return id;
+    }
+  }
+  return undefined;
 }

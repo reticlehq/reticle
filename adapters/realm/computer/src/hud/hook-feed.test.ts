@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
-import { followHookStream, hookStreamUrl, readEvents } from './hook-feed.js';
+import { followHookStream, hookStreamUrl, readEvents, sendPanelControl } from './hook-feed.js';
 
 describe('the hook stream, followed for the control panel', () => {
   it("is on the bridge's host and port", () => {
@@ -34,6 +34,41 @@ describe('the hook stream, followed for the control panel', () => {
     expect(auth).toBe('Bearer tok');
     stop();
     server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+});
+
+describe('a control the panel named a session for', () => {
+  it('is posted to the daemon with the session and the pairing token', async () => {
+    let got: { auth: string | undefined; type: string | undefined; body: string } = {
+      auth: undefined,
+      type: undefined,
+      body: '',
+    };
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c: Buffer) => (body += c.toString('utf8')));
+      req.on('end', () => {
+        got = { auth: req.headers.authorization, type: req.headers['content-type'], body };
+        res.writeHead(200);
+        res.end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const ok = await sendPanelControl(
+      `ws://127.0.0.1:${String(port)}/reticle`,
+      'tok',
+      { kind: 'message', text: 'Use the EU card' },
+      'tab-7',
+    );
+    expect(ok).toBe(true);
+    expect(got.auth).toBe('Bearer tok');
+    expect(got.type).toBe('application/json');
+    expect(JSON.parse(got.body)).toEqual({
+      control: { kind: 'message', text: 'Use the EU card' },
+      sessionId: 'tab-7',
+    });
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 });

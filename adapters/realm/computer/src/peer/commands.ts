@@ -215,7 +215,12 @@ export class PeerCommands {
     deps.hud?.app(deps.driver.subject().app);
     // What the person pressed on the HUD. "Done" ends their turn: the agent gets it as their
     // message. Pause, Resume and End also reach the pages whose HUD this one stands for.
-    deps.hud?.onControl?.((control) => {
+    deps.hud?.onControl?.((control, target) => {
+      // A control for another session (a run the panel shows from the hook stream) is not this
+      // session's: the command that started the HUD gives it to the daemon (`/control`).
+      if (target !== undefined) {
+        return;
+      }
       deps.emit(EventType.HUMAN_CONTROL, { ...control });
     });
     // The first look. A file that is there now is not a change.

@@ -38,6 +38,7 @@ import {
   joinedAnswer,
   macHud,
   followHookStream,
+  sendPanelControl,
   pickApp,
   servingHelper,
   withOwnerLimits,
@@ -303,6 +304,12 @@ try {
 // or a terminal to this screen's panel too. An older daemon has no stream: the panel shows this realm.
 if (hud?.event !== undefined) {
   followHookStream(plan.url, plan.token, (payload) => hud.event(payload));
+  // A control for another session's run (a note, a pause, an answer) goes to the daemon.
+  hud.onControl?.((control, target) => {
+    if (target !== undefined) {
+      void sendPanelControl(plan.url, plan.token, control, target);
+    }
+  });
 }
 // Only after the bridge answered: a command that ends before this leaves the application as it was.
 const switched = plan.electronSwitch && electron;

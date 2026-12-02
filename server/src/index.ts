@@ -28,6 +28,7 @@ import {
 import { replayFromHud } from './language/flows/replay-from-hud.js';
 import { createSharedServer } from './surface/http-server.js';
 import { startHookStream } from './hooks/hook-stream.js';
+import { routePanelControl } from './portal/session/human/panel-control.js';
 import { openLoopbackAlias } from './command/daemon/binding/loopback-alias.js';
 import { reportAppInstrumented } from './telemetry/app-instrumented.js';
 import { resolveBridgeSecurityWithAutoToken } from './portal/bridge/bridge-security.js';
@@ -667,6 +668,8 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
   // The hook bus over HTTP: the control panel reads every realm's run from it (hook-stream.ts).
   const hookStream = startHookStream();
   shared.attachEvents((req, res) => hookStream.serve(req, res));
+  // What the person did on the panel, given to the session it is for (panel-control.ts).
+  shared.attachControl((c) => routePanelControl(bridge.sessions.all(), c.control, c.sessionId));
   // The platform chat's apps and drives, run here. See chat-drives.ts.
   const chatDrives = startChatDrives(
     effectiveDeps,

@@ -18,6 +18,7 @@
  */
 
 import * as z from 'zod';
+import { HumanControlDataSchema } from '../wire/messages.js';
 
 /**
  * The events a hook can attach to.
@@ -76,6 +77,20 @@ export type HookEventName = (typeof HookEvent)[keyof typeof HookEvent];
  * needs a loopback caller with the pairing token: it carries page addresses and step text.
  */
 export const HOOK_STREAM_PATH = '/events';
+/**
+ * Where the control panel sends what the person did (POST, JSON, loopback with the pairing token):
+ * a pause, an answer, a note. The panel is not a session, so it names the session it acts on; an
+ * answer goes to the session that asked, whatever the panel names.
+ */
+export const PANEL_CONTROL_PATH = '/control';
+
+export const PanelControlSchema = z.object({
+  control: HumanControlDataSchema,
+  /** The session the control is for: the one the panel's run is in. */
+  sessionId: z.string().optional(),
+});
+export type PanelControl = z.infer<typeof PanelControlSchema>;
+
 /** Events a new reader is sent first, so a panel opened in the middle of a run sees the run. */
 export const HOOK_STREAM_BACKLOG = 200;
 

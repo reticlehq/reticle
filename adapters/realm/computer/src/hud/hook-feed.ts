@@ -6,7 +6,7 @@
  * window as a line. The window never holds the token and makes no request of its own.
  */
 import http from 'node:http';
-import { HOOK_STREAM_PATH } from '@reticlehq/core/hooks';
+import { HOOK_STREAM_PATH, PANEL_CONTROL_PATH } from '@reticlehq/core/hooks';
 
 /** Wait before the next try when the daemon is gone: it restarts when the next tool call comes. */
 const RETRY_MS = 2000;
@@ -82,4 +82,34 @@ export function followHookStream(
     }
     request?.destroy();
   };
+}
+
+/** Give a control the panel named a session for to the daemon (`PANEL_CONTROL_PATH`). Best effort. */
+export function sendPanelControl(
+  bridgeUrl: string,
+  token: string | undefined,
+  control: unknown,
+  sessionId: string,
+): Promise<boolean> {
+  const url = new URL(hookStreamUrl(bridgeUrl));
+  url.pathname = PANEL_CONTROL_PATH;
+  const body = JSON.stringify({ control, sessionId });
+  return new Promise((resolve) => {
+    const req = http.request(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+        },
+      },
+      (res) => {
+        res.resume();
+        resolve(200 === res.statusCode);
+      },
+    );
+    req.on('error', () => resolve(false));
+    req.end(body);
+  });
 }

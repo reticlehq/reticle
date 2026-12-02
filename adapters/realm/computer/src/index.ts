@@ -60,4 +60,4 @@ export type { DoctorFacts, DoctorReport } from './doctor.js';
 export { HudEffect } from './hud/port.js';
 export type { HudPort } from './hud/port.js';
 export { macHud } from './mac/mac-hud.js';
-export { followHookStream } from './hud/hook-feed.js';
+export { followHookStream, sendPanelControl } from './hud/hook-feed.js';

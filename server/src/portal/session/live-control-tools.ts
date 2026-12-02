@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { rememberAskOwner } from './human/ask-owners.js';
 import { emitTurnHook, hudViewHook } from '@/hooks/hook-emit.js';
 import { noteEmptyRead } from '@/surface/tools/gaps/observed-nothing.js';
 import {
@@ -589,6 +590,8 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       emitTurnHook(SessionState.ENDED, note, session.id);
       if (prepared !== undefined) {
         const view = { askId: prepared.ask.askId, ...prepared.ask.spec };
+        // The panel may answer it from another session; the answer comes back here (ask-owners.ts).
+        rememberAskOwner(prepared.ask.askId, session.id);
         session.pushView(ReticleCommand.ASK, view);
         hudViewHook(ReticleCommand.ASK, view, session.id);
       }

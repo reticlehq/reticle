@@ -64,11 +64,6 @@
       "count": 1
     }
   },
-  "src/hooks/hook-payload-carries-no-secret.test.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/identity/checkout.ts": {
     "curly": {
       "count": 8

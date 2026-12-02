@@ -2045,6 +2045,33 @@ describe('PeerCommands', () => {
       });
     });
 
+    // A control the panel aimed at another session (a run it shows from the hook stream) is not
+    // this session's: given to it too, a note would land in two inboxes.
+    it('leaves a control aimed at another session to the daemon', () => {
+      const said: unknown[] = [];
+      let control: ((c: HumanControlData, target?: string) => void) | undefined;
+      new PeerCommands({
+        driver: fakeDriver(),
+        emit: (type, data) => said.push([type, data]),
+        hud: {
+          app: () => undefined,
+          move: () => undefined,
+          glow: () => undefined,
+          act: () => undefined,
+          effect: () => undefined,
+          paused: () => false,
+          stopped: () => false,
+          close: () => undefined,
+          onControl: (listener) => {
+            control = listener;
+          },
+        },
+      });
+      control?.({ kind: HumanControlKind.MESSAGE, text: 'for the page' }, 'tab-7');
+      control?.({ kind: HumanControlKind.PAUSE });
+      expect(said).toEqual([[EventType.HUMAN_CONTROL, { kind: HumanControlKind.PAUSE }]]);
+    });
+
     // The control panel shows what the page HUD showed: the project's impact and the saved
     // flows. Dropped before, so a Mac user lost Replay and the account when the panel came.
     it('gives the panel the impact, the saved flows, and the narration as its own line', async () => {

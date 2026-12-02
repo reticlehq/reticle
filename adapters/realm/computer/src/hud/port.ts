@@ -37,7 +37,7 @@ export interface HudPort {
    * their turn (a message with `HUMAN_DONE`). The daemon gives Pause, Resume and End to the pages
    * whose HUD this one stands for.
    */
-  onControl?(listener: (control: HumanControlData) => void): void;
+  onControl?(listener: (control: HumanControlData, sessionId?: string) => void): void;
   /**
    * A push the page HUD draws, for this HUD to draw too: an agent's ask (`ask`). The person's
    * answer comes back through `onControl` as an `answer` control. Absent: this HUD draws no pushes.

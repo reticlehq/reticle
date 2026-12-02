@@ -53,7 +53,9 @@ describe('a hook payload has nowhere to put a credential', () => {
     for (const [name, schema] of SCHEMAS) {
       for (const field of Object.keys(schema.shape)) {
         const lower = field.toLowerCase();
-        if (SECRET_SHAPED.some((word) => lower.includes(word))) offenders.push(`${name}.${field}`);
+        if (SECRET_SHAPED.some((word) => lower.includes(word))) {
+          offenders.push(`${name}.${field}`);
+        }
       }
     }
     expect(
