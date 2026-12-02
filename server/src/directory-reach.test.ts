@@ -793,8 +793,11 @@ const REACHES_FOR: Record<string, readonly string[]> = {
    * would delete the duplication and two of these reaches at once. Not done here because its home
    * is a real decision -- putting it in `binding` coupled that directory to `mcp` and `launch`,
    * which is moving the problem -- and a release branch is the wrong place to make it.
+   *
+   * `tools`: `reticle computer` runs reticle-computer the way `reticle_open_realm` does
+   * (`defaultComputerCommand`), so the command and the tool cannot start two different versions.
    */
-  lifecycle: ['binding', 'cli', 'daemon', 'lifetime', 'mcp'],
+  lifecycle: ['binding', 'cli', 'daemon', 'lifetime', 'mcp', 'tools'],
   lifetime: [],
   /**
    * Facts and chores about the computer this daemon is running on: the `process.platform` values

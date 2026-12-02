@@ -1,0 +1,7 @@
+### Added
+
+- **`@reticlehq/server` — `reticle computer` is the start of Reticle on a machine.** It starts the daemon if it is not running, then opens the control panel, which shows what an agent does in a desktop app, a browser or a terminal. `reticle computer --app Mail` joins an application, `--command "npm test"` joins a terminal, and `--list` lists the applications that can be joined. It is the first line of `reticle --help`.
+
+### Fixed
+
+- **`@reticlehq/server`, `@reticlehq/computer` — a page is no longer taken for a desktop app because its url starts with `app://`.** An Electron app can load its page from `app://`. Under a control panel that page kept its own HUD, and the agent got advice for a desktop app. A peer is now known by its hello, and a terminal session reports itself as a terminal, not as the computer.

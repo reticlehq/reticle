@@ -21,6 +21,7 @@ import { handleStatus } from './cli/status-fields.js';
 export { handleStatus, reportStatus } from './cli/status-fields.js';
 import { reticleStateHome } from './daemon/daemon.js';
 import { ensureDaemon } from './cli/ensure-daemon.js';
+import { handleComputer } from './cli/lifecycle/computer-command.js';
 import { handleMcp } from './cli/mcp-command.js';
 import { handleReport } from './cli/report-command.js';
 import { handleContext } from './cli/context-command.js';
@@ -825,6 +826,11 @@ export function main(): void {
           reportStepFromCli,
         );
       });
+      break;
+    case 'computer':
+      void handleComputer(parsed.port, parsed.rest, { ensureDaemon }).then((code) =>
+        process.exit(code),
+      );
       break;
     case 'open':
       handleOpen(parsed.port, parsed.url, parsed.navigate);

@@ -119,6 +119,19 @@ const DAEMON_DETAIL = `${BROWSER_NOTE}\n\n${HTTP_HELP}`;
 
 const COMMANDS: readonly CommandDoc[] = [
   {
+    name: 'computer',
+    synopsis: 'computer [--app <name> | --command <cmd> | --list] [--port N]',
+    summary: 'Start here: the control panel on your screen, for every realm',
+    group: HelpGroup.START,
+    detail:
+      'Starts Reticle if it is not running, then opens the control panel. The panel shows what\n' +
+      'an agent does in a desktop app, a browser or a terminal, its questions, and each verdict.\n\n' +
+      '  --app <name>       join a desktop application, with the panel\n' +
+      '  --command <cmd>    join a command-line program as a terminal session\n' +
+      '  --list             list the applications that can be joined\n\n' +
+      'It runs reticle-computer from @reticlehq/computer. RETICLE_COMPUTER_BIN names another.',
+  },
+  {
     name: 'init',
     synopsis: 'init [--app <dir>] [--env KEY=VALUE] [--no-mcp] [--files-only] [--dry-run]',
     summary: 'Wire Reticle into the app in this folder',

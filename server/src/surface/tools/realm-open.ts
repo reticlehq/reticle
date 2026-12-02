@@ -128,7 +128,7 @@ function releaseVersion(): string {
     .version;
 }
 
-function defaultComputerCommand(): { cmd: string; args: string[] } {
+export function defaultComputerCommand(): { cmd: string; args: string[] } {
   const own = process.env[ReticleEnv.COMPUTER_BIN];
   if (own !== undefined && '' !== own) {
     return { cmd: own, args: [] };
