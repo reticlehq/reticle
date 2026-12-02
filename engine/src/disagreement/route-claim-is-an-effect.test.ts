@@ -110,3 +110,31 @@ describe('a click that did nothing is still caught', () => {
     expect(provedConsequences(declaredExpectations(toSettings), false).routeProved).toBe(false);
   });
 });
+
+/**
+ * The same rule for declared text. Caught by the bench's `blocked-write` case in CI: a click wrote
+ * to another host (not counted as a request), and "Draft not saved" appeared in an `<output>` one
+ * frame after the dispatch (not counted as a mutation). The text predicate held, and the verdict
+ * was still `unknown` with `action-had-no-effect`. Any user on a slow machine gets the same answer
+ * for a click whose only proof is text outside the button.
+ */
+describe('a click whose declared text appeared', () => {
+  const notSaved: Predicate = { kind: PredicateKind.TEXT, contains: 'Draft not saved' };
+  const textChanged = [ev(EventType.DOM_TEXT, { text: 'Draft not saved' })];
+
+  it('verifies when the text was not there before the click', () => {
+    const { verified, kinds } = verdictOf(textChanged, notSaved);
+    expect(kinds).not.toContain(ContradictionKind.ACTION_HAD_NO_EFFECT);
+    expect(verified).toBe(Verified.YES);
+  });
+
+  it('proves nothing when the text was already there', () => {
+    expect(verdictOf(textChanged, notSaved, { alreadyTrue: true }).kinds).toContain(
+      ContradictionKind.ACTION_HAD_NO_EFFECT,
+    );
+  });
+
+  it('proves nothing with a settled wait, which names no text', () => {
+    expect(verdictOf(textChanged, settled).kinds).toContain(ContradictionKind.ACTION_HAD_NO_EFFECT);
+  });
+});

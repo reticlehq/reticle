@@ -46,8 +46,8 @@ class FakePage {
   readonly facts = new Set<string>();
   readonly events: ReticleEvent[] = [];
   clock = 1000;
-  /** An act that leaves no event in the window, so the verdict cannot be a clean yes. */
-  quiet = false;
+  /** An act whose write fails on the server, so the verdict cannot be a clean yes. */
+  writeFails = false;
   constructor(readonly onAct: Record<string, (page: FakePage) => void> = {}) {}
 
   matches(query: Record<string, unknown>): boolean {
@@ -86,8 +86,21 @@ class FakePage {
     if (ReticleCommand.ACT === name) {
       const ref = String(args['ref']);
       this.onAct[ref]?.(this);
-      if (!this.quiet) {
-        this.events.push({ type: 'dom.added', t: this.clock, data: {} } as unknown as ReticleEvent);
+      this.events.push({ type: 'dom.added', t: this.clock, data: {} } as unknown as ReticleEvent);
+      if (this.writeFails) {
+        this.events.push({
+          type: 'net.request',
+          t: this.clock,
+          data: {
+            id: 'n1',
+            method: 'POST',
+            url: 'http://localhost:5173/api/save',
+            status: 500,
+            ok: false,
+            durationMs: 5,
+            initiator: 'fetch',
+          },
+        } as unknown as ReticleEvent);
       }
       return ok(this.actResult[ref] ?? {});
     }
@@ -237,9 +250,9 @@ describe('#988 dropped: a declared `until` reaches the saved flow', () => {
   });
 
   it('keeps a claim the action made hold when the verdict was not a clean yes', async () => {
-    // The window records no event, so the verdict is `unknown`, though the banner appeared.
+    // The write failed, so the verdict is not `yes`, though the banner appeared.
     const page = new FakePage({ e4: (p) => p.facts.add('testid:banner') });
-    page.quiet = true;
+    page.writeFails = true;
     const { deps, recordings } = depsFor(page);
     const until = { kind: 'element', query: { testid: 'banner' } };
     const res = asRecord(await actAndWait(deps, 'e4', until));
