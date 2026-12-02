@@ -12,7 +12,7 @@ import {
 } from './chrome/presenter-hud-chrome.js';
 
 /** Compact settings card - dock-anchored above the HUD pill. */
-export const SETTINGS_CSS = `
+export const SETTINGS_CSS: string = `
 [${'data-reticle-overlay'}][${SETTINGS_ATTR}="1"] [${'data-reticle-chat-panel'}]{
   display:none !important;visibility:hidden !important;pointer-events:none !important;}
 [${SETTINGS_PANEL_ATTR}]{

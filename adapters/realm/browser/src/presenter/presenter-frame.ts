@@ -44,12 +44,12 @@ export const RAIL_TEXT = {
 } as const;
 
 /** The sign-in ask, in the Agent Log's footer. The attribute keeps its name: telemetry reads it. */
-export const RAIL_SIGNIN_HTML = `<div ${RAIL_SIGNIN_ATTR} class="reticle-rail-signin" hidden>
+export const RAIL_SIGNIN_HTML: string = `<div ${RAIL_SIGNIN_ATTR} class="reticle-rail-signin" hidden>
     <span class="reticle-rail-copy"><strong>${RAIL_TEXT.TITLE}</strong><span>${RAIL_TEXT.DETAIL}</span></span>
     <button type="button" ${ACCOUNT_SIGNIN_ATTR} class="reticle-rail-cta" title="${ACCOUNT_TEXT.SIGNIN_TITLE}">${RAIL_TEXT.CTA}</button>
   </div>`;
 
-export const RAIL_HTML = `<div ${RAIL_ATTR} class="reticle-rail" role="complementary" aria-label="Reticle">
+export const RAIL_HTML: string = `<div ${RAIL_ATTR} class="reticle-rail" role="complementary" aria-label="Reticle">
   <div ${RAIL_PROMO_ATTR} class="reticle-rail-promo"></div>
 </div>`;
 
@@ -72,7 +72,7 @@ const PAGES = `:is([${CHAT_PANEL_ATTR}],[${PAGE_PANEL_ATTR}],[${REPORT_PANEL_ATT
 const ANY_OPEN = `[${OVERLAY}][${MIN_ATTR}="0"]:is([${CHAT_ATTR}="1"],[${PAGE_OPEN_ATTR}],[${REPORT_ATTR}="1"],[${SETTINGS_ATTR}="1"])`;
 const BELOW = `[${DOCK_ATTR}]:is([${CHAT_PLACEMENT_ATTR}="below"],[${SETTINGS_PLACEMENT_ATTR}="below"])`;
 
-export const FRAME_CSS = `
+export const FRAME_CSS: string = `
 [${DOCK_ATTR}]{
   /* Short enough to leave most of a laptop screen to the app; the log scrolls inside it. */
   --reticle-frame-h:min(440px,60vh,calc(100vh - 190px));

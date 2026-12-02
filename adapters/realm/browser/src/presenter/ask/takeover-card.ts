@@ -124,7 +124,7 @@ function button(
 }
 
 /** The paused card's green edge: the person's colour, as on the design board. */
-export const TAKEOVER_CSS = `
+export const TAKEOVER_CSS: string = `
 [data-reticle-overlay] [${TAKEOVER_ATTR}][data-tone="you"]{border-color:var(--reticle-hud-pass)}
 [data-reticle-overlay] [${TAKEOVER_ATTR}][data-tone="you"] .reticle-ask-kicker{color:var(--reticle-hud-pass)}
 `;

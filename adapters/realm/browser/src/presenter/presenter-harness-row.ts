@@ -230,7 +230,7 @@ function lastRowHtml(last: LastDrive | undefined): string {
   );
 }
 
-export const HARNESS_ROW_CSS = `
+export const HARNESS_ROW_CSS: string = `
 [data-reticle-chat-panel] .reticle-harness-spot{flex:none;display:flex;flex-direction:column;gap:4px;}
 [data-reticle-chat-panel] .reticle-harness-spot[hidden],[data-reticle-chat-panel] .reticle-harness-spot:empty{display:none;}
 [data-reticle-chat-panel] .reticle-harness-row{display:flex;align-items:center;gap:6px;min-height:30px;min-width:0;}

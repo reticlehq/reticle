@@ -19,7 +19,7 @@ import { PRESENTER_DESIGN_TOKENS_CSS } from './presenter-design-tokens.js';
 /** Re-exported so the places that already read it from here still can. See layers.ts. */
 export { Z_OVERLAY };
 
-export const PRESENTER_CSS = `
+export const PRESENTER_CSS: string = `
 ${PRESENTER_DESIGN_TOKENS_CSS}
 [data-reticle-overlay]{position:fixed;inset:0;pointer-events:none;z-index:${String(Z_OVERLAY)};}
 /**

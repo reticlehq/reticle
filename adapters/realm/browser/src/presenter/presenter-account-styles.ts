@@ -18,7 +18,7 @@ import { HUD_DROP_SHADOW, HUD_SURFACE_PAINT } from './chrome/presenter-hud-chrom
 const AVATAR = 20;
 const AVATAR_LG = 28;
 
-export const ACCOUNT_CSS = `
+export const ACCOUNT_CSS: string = `
 /* The control establishes its own stacking context, and a high one.
    Its menu is absolutely positioned inside a panel whose other children (the log well, the act strip)
    are themselves positioned with their own z-index, so a z-index on the MENU alone was being compared

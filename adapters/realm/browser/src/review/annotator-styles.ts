@@ -17,7 +17,7 @@ export const MARK_PENDING_GLYPH = '+';
  */
 const Z_MARK = Z_OVERLAY + 1;
 
-export const ANNOTATOR_CSS = `
+export const ANNOTATOR_CSS: string = `
 ${sel('root')}{position:fixed;inset:0;pointer-events:none;z-index:${String(Z_MARK)};}
 ${sel('root')}[data-hide="1"] ${sel('pin')}{display:none;}
 html[data-reticle-mark-active] *{cursor:crosshair !important;}

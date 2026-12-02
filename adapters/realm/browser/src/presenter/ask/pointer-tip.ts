@@ -92,7 +92,7 @@ const GLYPH: Record<TipTone, string> = {
   lost: '✗',
 };
 
-export const TIP_CSS = `
+export const TIP_CSS: string = `
 [data-reticle-overlay] [${TIP_ATTR}]{position:absolute;left:22px;top:24px;display:none;align-items:center;gap:6px;max-width:340px;padding:6px 10px;border-radius:var(--reticle-hud-radius-md);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid var(--reticle-hud-border-strong);box-shadow:0 6px 18px rgba(0,0,0,.4);font:500 13px/18px 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone]{display:inline-flex}
 [data-reticle-overlay] [data-reticle-cursor]:has([${TIP_ATTR}][data-tone]){opacity:1}

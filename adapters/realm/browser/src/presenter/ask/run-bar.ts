@@ -152,7 +152,7 @@ export function browserName(userAgent: string): string {
   return 'Browser';
 }
 
-export const RUNBAR_CSS = `
+export const RUNBAR_CSS: string = `
 [data-reticle-overlay] [${RUNBAR_ATTR}]{position:absolute;right:0;bottom:0;display:none;align-items:center;gap:9px;height:48px;max-width:min(590px,calc(100vw - 32px));box-sizing:border-box;padding:0 7px;border-radius:var(--reticle-hud-radius-pill);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid var(--reticle-hud-border-strong);box-shadow:0 8px 24px rgba(0,0,0,.45);font:500 13.5px/1 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;pointer-events:auto;z-index:6}
 [data-reticle-overlay][data-reticle-min="1"][${RUNBAR_ON_ATTR}="1"] [${RUNBAR_ATTR}]{display:flex}
 [data-reticle-overlay][data-reticle-min="1"][${RUNBAR_ON_ATTR}="1"] [data-reticle-hud]{visibility:hidden}

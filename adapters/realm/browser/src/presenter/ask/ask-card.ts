@@ -39,7 +39,7 @@ const TEXT = {
   DENY_VALUE: 'deny',
 } as const;
 
-export const ASK_CSS = `
+export const ASK_CSS: string = `
 [data-reticle-overlay] [${ASK_ATTR}]{position:fixed;z-index:2147483646;width:340px;box-sizing:border-box;padding:12px;border-radius:var(--reticle-hud-radius-lg);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid var(--reticle-hud-brand);box-shadow:0 24px 56px -16px rgba(0,0,0,.72);font:13px/1.45 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;display:flex;flex-direction:column;gap:10px;pointer-events:auto}
 [data-reticle-overlay] [${ASK_ATTR}] .reticle-ask-kicker{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--reticle-hud-brand)}
 [data-reticle-overlay] [${ASK_ATTR}] .reticle-ask-q{font-size:14px;font-weight:600;line-height:1.35}

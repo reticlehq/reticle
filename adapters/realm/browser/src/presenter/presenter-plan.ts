@@ -11,7 +11,7 @@ import { ScriptStatus } from '@reticlehq/core/page';
 export const PLAN_ATTR = 'data-reticle-plan';
 const CLOSE_ATTR = 'data-reticle-plan-close';
 const JOURNEY_ATTR = 'data-reticle-plan-journey';
-export const PLAN_HTML = `<div ${PLAN_ATTR} class="reticle-plan" hidden></div>`;
+export const PLAN_HTML: string = `<div ${PLAN_ATTR} class="reticle-plan" hidden></div>`;
 
 const TEXT = {
   TITLE: 'Harness plan',
