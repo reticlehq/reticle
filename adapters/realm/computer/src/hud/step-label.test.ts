@@ -16,6 +16,10 @@ describe('stepLabel: what the panel says a step does', () => {
     expect(stepLabel(ActKind.PRESS, 'button', 'Save', undefined)).toBe('press button "Save"');
   });
 
+  it('leaves out the quotes for an element with no name', () => {
+    expect(stepLabel(ActKind.TYPE, 'textbox', '', 'x')).toBe('type textbox');
+  });
+
   it('never shows what was typed or set', () => {
     for (const kind of [ActKind.TYPE, ActKind.SET]) {
       expect(stepLabel(kind, 'textbox', 'Password', 'hunter2-typed')).not.toContain('hunter2');

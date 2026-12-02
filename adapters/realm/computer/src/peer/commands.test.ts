@@ -2586,3 +2586,36 @@ describe('the step the panel shows for a key press', () => {
     expect(said).toEqual(['press c']);
   });
 });
+
+// Seen live: a person took the keyboard while the agent typed 400 characters with the real keys.
+// The realm stopped after 339, and the agent was told that no real key was sent. 339 were.
+describe('a keyboard taken away in the middle of a text', () => {
+  it('says how many characters went in, and does not say that none did', async () => {
+    const commands = new PeerCommands({
+      driver: {
+        subject: () => ({ app: 'Notes', pid: 7 }),
+        read: () => Promise.resolve(read('Ready')),
+        reach: () => Promise.resolve({ reach: 'yes' } as ReachAnswer),
+        act: () =>
+          Promise.resolve({
+            delivered: false,
+            reachable: true,
+            settled: true,
+            refused: ActRefusal.NO_KEYBOARD,
+            detail: 'the application lost the keyboard after 339 of 400 characters',
+            before: read('Ready'),
+            after: read('Ready'),
+          }),
+      },
+      emit: () => undefined,
+    });
+    // The same refusal for every action; a key sent to the application needs no ref.
+    const typed = commands.answer(ReticleCommand.ACT, {
+      ref: '',
+      action: ActionType.PRESS,
+      args: { text: 'c', foreground: true },
+    });
+    await expect(typed).rejects.toThrow(/339 of 400/);
+    await expect(typed).rejects.not.toThrow(/no real key was sent/);
+  });
+});

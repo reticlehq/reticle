@@ -79,7 +79,7 @@ export const RefusalDetail = {
   COVERED_TARGET: 'covered_target',
   WRONG_TARGET: 'wrong_target',
   PRODUCTION_POLICY: 'production_policy',
-  /** A limit the person at the machine set: background-only, or Pause or Stop in Reticle's window. */
+  /** The person at the machine: a limit they set, or they use the keyboard or the pointer now. */
   OWNER_LIMIT: 'owner_limit',
   BAD_ARGUMENTS: 'bad_arguments',
   INVALID_NAME: 'invalid_name',

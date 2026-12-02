@@ -1042,6 +1042,8 @@ describe('a limit the person at the machine set is not a defect', () => {
     'this session was joined with --background-only: the realm does not take the pointer or bring Dia to the front.',
     'the person at the machine paused Reticle in its window. No action is done while it is paused.',
     'the person at the machine stopped Reticle in its window. The realm does no more actions on this application.',
+    'TextEdit did not keep the keyboard (the application lost the keyboard after 339 of 400 characters): a real key goes to whatever application has the keyboard.',
+    'the person at the machine is using the keyboard or the pointer, so the realm did not take the pointer for button "Save". It waited five seconds.',
   ])('%s', (message) => {
     const payload = buildErrorPayload(message);
     expect(payload.feedback).toBeUndefined();

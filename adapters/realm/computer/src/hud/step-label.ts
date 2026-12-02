@@ -14,5 +14,6 @@ export function stepLabel(
   if (ActKind.KEY === kind && value !== undefined && 0 < value.length) {
     return `press ${value}`;
   }
-  return `${kind} ${role} "${name}"`;
+  // A text field with no label has no name: no empty quotes on the screen.
+  return 0 === name.length ? `${kind} ${role}` : `${kind} ${role} "${name}"`;
 }

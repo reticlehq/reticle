@@ -655,6 +655,20 @@ func passesThrough(_ hit: AXUIElement, to target: AXUIElement) -> Bool {
   return true
 }
 
+/// Whether `outer` is an element that holds `inner`: one of its parents, not `inner` itself.
+func holds(_ outer: AXUIElement, _ inner: AXUIElement) -> Bool {
+  var at = inner
+  for _ in 0..<64 {
+    var parent: AnyObject?
+    guard AXUIElementCopyAttributeValue(at, kAXParentAttribute as CFString, &parent) == .success,
+      let up = parent, CFGetTypeID(up) == AXUIElementGetTypeID()
+    else { return false }
+    at = up as! AXUIElement
+    if CFEqual(at, outer) { return true }
+  }
+  return false
+}
+
 /// Whether a person who clicks the middle of `target` reaches `target`: the topmost element on the
 /// screen at that point is the target or sits inside it.
 ///
@@ -667,7 +681,24 @@ func reach(_ target: AXUIElement, _ rect: CGRect) -> Reach {
     if attempt > 0 { Thread.sleep(forTimeInterval: 0.04) }
     var hit: AXUIElement?
     code = AXUIElementCopyElementAtPosition(system, Float(rect.midX), Float(rect.midY), &hit)
-    guard code == .success, let top = hit else { continue }
+    guard code == .success, let first = hit else { continue }
+    var top = first
+    // Chromium (Dia, Chrome, Electron) answers a hit test in two steps: the first answers name an
+    // element that HOLDS the target, and a later one, some tens of milliseconds on, names the
+    // element itself. A cover is never an element that holds the target, so this answer is asked
+    // again a few times before it counts. Seen on the Create button of a calendar in Dia.
+    if holds(first, target) {
+      for _ in 0..<6 {
+        Thread.sleep(forTimeInterval: 0.03)
+        var again: AXUIElement?
+        if AXUIElementCopyElementAtPosition(system, Float(rect.midX), Float(rect.midY), &again)
+          == .success, let next = again, !holds(next, target)
+        {
+          top = next
+          break
+        }
+      }
+    }
     var at = top
     // Up to the target from what is under the point. A web page nests deep: the text under the
     // middle of Slack's page in Dia was 15 levels below its document, and 8 levels refused it.
@@ -1438,7 +1469,7 @@ func run(_ args: [String]) throws {
   case "type":
     if foreground && !hasKeyboard() {
       putBack()
-      try emit(["refused": "no-keyboard", "detail": "the application did not take the keyboard"])
+      try emit(["refused": "no-keyboard", "detail": "it did not take the keyboard, so no real key was sent"])
     }
     // Key events, one for each character, sent to the application and not to the screen: the
     // pointer and the keyboard of the person at the machine are not used. The element takes the
@@ -1446,7 +1477,18 @@ func run(_ args: [String]) throws {
     // value after it.
     _ = AXUIElementSetAttributeValue(target, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     let source = CGEventSource(stateID: .hidSystemState)
-    for unit in value.utf16 {
+    let units = Array(value.utf16)
+    for (typed, unit) in units.enumerated() {
+      // A real key goes to the application in front NOW. A person who clicks another application
+      // in the middle of a long text takes the keyboard: the rest would land there. So each key
+      // asks again, and the typing stops at once when this application lost the keyboard.
+      if foreground && !hasKeyboard() {
+        putBack()
+        try emit([
+          "refused": "no-keyboard",
+          "detail": "the application lost the keyboard after \(typed) of \(units.count) characters",
+        ])
+      }
       var character = [unit]
       for down in [true, false] {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else {
@@ -1467,7 +1509,7 @@ func run(_ args: [String]) throws {
     ]
     if foreground && !hasKeyboard() && !systemShortcuts.contains(value.lowercased()) {
       putBack()
-      try emit(["refused": "no-keyboard", "detail": "the application did not take the keyboard"])
+      try emit(["refused": "no-keyboard", "detail": "it did not take the keyboard, so no real key was sent"])
     }
     // One key, with its modifiers: "Return", "Tab", "Meta+s". Sent to the application, as "type" is.
     let parts = value.split(separator: "+").map(String.init)

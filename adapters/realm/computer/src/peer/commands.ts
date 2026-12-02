@@ -666,7 +666,7 @@ export class PeerCommands {
     }
     if (outcome.refused === ActRefusal.NO_KEYBOARD) {
       throw new Error(
-        `${this.#deps.driver.subject().app} did not take the keyboard, so no real key was sent: a real key goes to whatever application has the keyboard. Send the keys without the foreground, or bring the application to the front first with the action ${ActionType.FOCUS}.`,
+        `${this.#deps.driver.subject().app} did not keep the keyboard (${outcome.detail ?? 'no real key was sent'}): a real key goes to whatever application has the keyboard. Send the keys without the foreground, or bring the application to the front first with the action ${ActionType.FOCUS}.`,
       );
     }
     if (outcome.refused === ActRefusal.PERSON_ACTIVE) {
