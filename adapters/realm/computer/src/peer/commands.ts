@@ -47,7 +47,7 @@ import {
   testidOf,
 } from './form.js';
 import type { ActResult } from './form.js';
-import { keyTarget, READ_STATE, see } from './seen.js';
+import { keyTarget, READ_STATE, sameAtItsPlace, see } from './seen.js';
 import { arrangeWindow } from './window.js';
 import { refusalOf } from './link-switch.js';
 import {
@@ -127,30 +127,6 @@ const RESTLESS_PLACES = 3;
 const NOTHING_SEEN_NOTE =
   'The press was sent, and nothing changed: not on the screen, not on disk, not in a setting, not on the clipboard. The control may do nothing here, or the application did not act on the press. Do not take the press for done. Read the window again, and give `until` with the consequence you expect.';
 
-/**
- * The element that a ref named, when its key is gone: an application can change the groups round
- * a control and leave the control where it was. The answer is the one element with the same role,
- * name and identifier at the same place. With no name, two such elements, or another place, there
- * is no answer: the OK of a new dialog is not the OK of the dialog before it.
- */
-function sameAtItsPlace(all: readonly Seen[], who: UiNode | undefined): Seen | undefined {
-  const was = who?.frame;
-  if (who === undefined || was === undefined || 0 === who.name.length) {
-    return undefined;
-  }
-  const same = all.filter((s) => {
-    const is = s.node.frame;
-    return (
-      s.node.role === who.role &&
-      s.node.name === who.name &&
-      s.node.id === who.id &&
-      is !== undefined &&
-      was.every((value, at) => Math.abs(value - (is[at] ?? Number.NaN)) <= 1)
-    );
-  });
-  return 1 === same.length ? same[0] : undefined;
-}
-
 /** Each check is one question to the operating system. A search this wide is not a check. */
 const MAX_REACH_CHECKS = 8;
 const Field = { VALUE: 'value', STATES: 'states' } as const;
@@ -190,6 +166,8 @@ export const PEER_COMMANDS = [
   ReticleCommand.CAPABILITIES,
   ReticleCommand.CAPTURE,
   ReticleCommand.NARRATE,
+  // An agent's ask, drawn by the desktop HUD. Undeclared, the bridge never sent it here.
+  ReticleCommand.ASK,
 ] as const;
 
 type Args = Record<string, unknown>;
@@ -355,6 +333,12 @@ export class PeerCommands {
         // while computer use is live. It is declared in COMMANDS: the bridge refused it before.
         this.#deps.hud?.act(text(args['text']) ?? '');
         return { ok: true, shown: this.#deps.hud !== undefined };
+      case ReticleCommand.ASK:
+        // The agent asks the person. The desktop HUD draws the card the page HUD draws; the answer
+        // comes back through the HUD's onControl. Refused here before, and the push is fire-and-
+        // forget, so no card showed and the agent waited for an answer nobody could give.
+        this.#deps.hud?.push?.(name, args);
+        return { ok: true, shown: this.#deps.hud?.push !== undefined };
       case ReticleCommand.IMPACT:
       case ReticleCommand.FLOW_PROGRESS:
       case ReticleCommand.PLAN:

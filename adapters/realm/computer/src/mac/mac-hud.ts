@@ -7,7 +7,12 @@ import { spawn } from 'node:child_process';
 import type { ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 
-import { HUMAN_DONE, HumanControlKind, type HumanControlData } from '@reticlehq/core';
+import {
+  HUMAN_DONE,
+  HumanControlDataSchema,
+  HumanControlKind,
+  type HumanControlData,
+} from '@reticlehq/core';
 import { z } from 'zod';
 
 import type { HudEffect, HudPort } from '../hud/port.js';
@@ -19,12 +24,16 @@ const Say = {
   ACT: 'act',
   EFFECT: 'effect',
   TURN: 'turn',
+  /** A push the browser HUD draws (an agent's ask): `{ t, name, args }`. */
+  PUSH: 'push',
 } as const;
 const SaidSchema = z.object({
   paused: z.boolean().optional(),
   stopped: z.boolean().optional(),
   done: z.boolean().optional(),
   pointer: z.tuple([z.number(), z.number()]).optional(),
+  /** A control the browser HUD made, such as the person's answer to an ask. */
+  control: z.unknown().optional(),
 });
 
 /** The glide of the pointer to a near control, and the longest one, across the screen. */
@@ -78,6 +87,10 @@ export function macHud(program: string, onStop?: () => void): HudPort {
           tell({ kind: pause ? HumanControlKind.PAUSE : HumanControlKind.RESUME });
         }
         drawn = said.data.pointer ?? drawn;
+        const control = HumanControlDataSchema.safeParse(said.data.control);
+        if (said.data.control !== undefined && control.success) {
+          tell(control.data);
+        }
         if (true === said.data.done) {
           tell({ kind: HumanControlKind.MESSAGE, text: HUMAN_DONE });
         }
@@ -153,6 +166,9 @@ export function macHud(program: string, onStop?: () => void): HudPort {
         ...(tone === undefined ? {} : { tone }),
         ...(text === undefined ? {} : { text }),
       });
+    },
+    push: (name, args) => {
+      send({ t: Say.PUSH, name, args });
     },
     onControl: (listener) => {
       onControl.push(listener);

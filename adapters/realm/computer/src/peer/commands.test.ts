@@ -16,7 +16,7 @@ import { ActKind, ActRefusal } from '../driver.js';
 import type { ActOutcome, ActRequest, ReachAnswer, UiDriver, UiRead } from '../driver.js';
 import { UiRole } from '../ui-node.js';
 import type { UiNode } from '../ui-node.js';
-import { HUMAN_DONE, PeerCommands } from './commands.js';
+import { HUMAN_DONE, PEER_COMMANDS, PeerCommands } from './commands.js';
 
 function node(role: UiRole, name: string, more: Partial<UiNode> = {}): UiNode {
   return { role, name, states: [], children: [], ...more };
@@ -2445,5 +2445,44 @@ describe('window', () => {
       }),
     ).rejects.toThrow(/minimize, zoom, fullscreen, restore, left, right.*frame/);
     expect(asked).toEqual([]);
+  });
+});
+
+// An ask during a desktop run was refused here ("does not answer ask"); the push was fire-and-
+// forget, so no card showed and the agent waited for an answer nobody could give.
+describe('an agent asks the person during a desktop run', () => {
+  it('shows the ask in the desktop HUD', async () => {
+    const pushed: unknown[] = [];
+    const hud = {
+      app: () => undefined,
+      move: () => undefined,
+      glow: () => undefined,
+      act: () => undefined,
+      effect: () => undefined,
+      paused: () => false,
+      stopped: () => false,
+      close: () => undefined,
+      push: (name: string, args: Record<string, unknown>) => {
+        pushed.push([name, args]);
+      },
+    };
+    const commands = new PeerCommands({ driver: fakeDriver(), emit: () => undefined, hud });
+    const ask = { askId: 'a1', kind: 'text', question: 'Which email?' };
+    expect(await commands.answer(ReticleCommand.ASK, ask)).toEqual({ ok: true, shown: true });
+    expect(pushed).toEqual([[ReticleCommand.ASK, ask]]);
+  });
+
+  it('is declared to the bridge, which sends a command only when it was declared', () => {
+    expect(PEER_COMMANDS).toContain(ReticleCommand.ASK);
+  });
+
+  it('says it was not shown when there is no HUD to show it in', async () => {
+    const blind = new PeerCommands({ driver: fakeDriver(), emit: () => undefined });
+    expect(
+      await blind.answer(ReticleCommand.ASK, { askId: 'a1', kind: 'text', question: 'x' }),
+    ).toEqual({
+      ok: true,
+      shown: false,
+    });
   });
 });

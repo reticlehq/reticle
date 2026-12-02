@@ -167,4 +167,35 @@ describe('what the person presses in the HUD', () => {
     },
     HUD_PROGRAM_TIMEOUT_MS,
   );
+
+  it.skipIf(NO_SHELL)(
+    "is told the person's answer to an ask, and drops a control that is not one",
+    async () => {
+      const heard: unknown[] = [];
+      const hud = macHud(
+        saying([
+          '{"control":{"kind":"answer","askId":"a1","value":"ada@example.com"}}',
+          '{"control":{"kind":"not-a-kind"}}',
+          '{"stopped":true}',
+        ]),
+        () => heard.push('stop'),
+      );
+      hud.onControl?.((control) => heard.push(control));
+      await new Promise<void>((resolve) => {
+        const tick = setInterval(() => {
+          if (heard.includes('stop')) {
+            clearInterval(tick);
+            resolve();
+          }
+        }, 20);
+      });
+      hud.close();
+      expect(heard).toEqual([
+        { kind: HumanControlKind.ANSWER, askId: 'a1', value: 'ada@example.com' },
+        { kind: HumanControlKind.END },
+        'stop',
+      ]);
+    },
+    HUD_PROGRAM_TIMEOUT_MS,
+  );
 });

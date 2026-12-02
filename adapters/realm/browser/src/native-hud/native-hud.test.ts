@@ -138,4 +138,20 @@ describe('the HUD of the computer realm', () => {
     const dock = document.querySelector<HTMLElement>('[data-reticle-dock]');
     expect(dock?.style.getPropertyValue('--reticle-hud-x') ?? '').not.toBe('');
   });
+
+  it("shows an agent's ask, and sends the person's answer back to the realm", () => {
+    mount();
+    hud?.receive({ t: 'app', name: 'Excel' });
+    hud?.receive({
+      t: 'push',
+      name: 'ask',
+      args: { askId: 'a1', kind: 'choice', question: 'Which sheet?', options: ['Q3', 'Q4'] },
+    });
+    const card = document.querySelector('[data-reticle-ask]');
+    expect(card?.textContent).toContain('Which sheet?');
+    [...(card?.querySelectorAll<HTMLElement>('button') ?? [])]
+      .find((b) => b.textContent?.includes('Q4'))
+      ?.click();
+    expect(said).toContainEqual({ control: { kind: 'answer', askId: 'a1', value: ['Q4'] } });
+  });
 });
