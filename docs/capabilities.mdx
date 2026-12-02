@@ -191,6 +191,8 @@ The folder holds the frames as JPEG files and `manifest.json`, which lists each 
 
 Chromium only. Recording is off by default.
 
+A recording stays on this machine, under `.reticle/recordings/`, and git ignores it. It counts as evidence, like session journals and run results: when the evidence in `.reticle/` passes 512 MB, Reticle deletes the oldest evidence first, whole recordings included. To keep a recording, copy its folder somewhere else.
+
 ### Crawl: click everything, report anomalies
 
 ```json
