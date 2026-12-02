@@ -62,7 +62,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "fast-check": "^4.10.2"
+    "fast-check": "^4.11.0"
   },
   "license": "Apache-2.0",
   "author": "Reticle contributors",
