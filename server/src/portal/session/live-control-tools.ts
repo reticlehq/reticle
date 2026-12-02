@@ -13,7 +13,8 @@ import { ActionType, AskKind, ReticleCommand, ReticleTool } from '@reticlehq/cor
 import { sessionIdShape } from '@/surface/tools/tool-kit.js';
 import { asString } from '@reticlehq/core';
 import type { ToolDef } from '@/surface/tools/tool-kit.js';
-import { RECORDING_SUMMARY_OUTPUT, releaseLease } from '@/surface/tools/lease-tools.js';
+import { RECORDING_SUMMARY_OUTPUT } from '@/surface/tools/lease-tools.js';
+import { releaseLease } from '@/surface/tools/lease-release.js';
 import type { Session } from './session.js';
 import { prepareAsk } from './human/yield-ask.js';
 import type { SessionManager } from './session-manager.js';
