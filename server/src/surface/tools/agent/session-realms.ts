@@ -6,7 +6,7 @@
  * agent then drove a page through the desktop session, which sees no network, no state and no
  * source file, or it looked in the page for a dialog that belongs to the system.
  */
-import { isPeerRealm } from '@reticlehq/core';
+import { TERMINAL_RUNTIME, isPeerRealm } from '@reticlehq/core';
 import { z } from 'zod';
 
 export const REALMS_FIELD = 'realms';
@@ -42,6 +42,8 @@ export const CapabilityRealm = {
   BROWSER: 'browser',
   /** A whole application, read through the operating system (computer use). */
   DESKTOP: 'desktop',
+  /** A command-line program: what it prints, and the keys it reads. */
+  TERMINAL: 'terminal',
 } as const;
 export type CapabilityRealm = (typeof CapabilityRealm)[keyof typeof CapabilityRealm];
 
@@ -52,7 +54,7 @@ export const CAPABILITIES_OUTPUT = {
     .array(
       z.object({
         sessionId: z.string(),
-        realm: z.enum([CapabilityRealm.BROWSER, CapabilityRealm.DESKTOP]),
+        realm: z.enum([CapabilityRealm.BROWSER, CapabilityRealm.DESKTOP, CapabilityRealm.TERMINAL]),
         url: z.string().optional(),
         app: z.string().optional(),
         platform: z.string().optional(),
@@ -60,7 +62,7 @@ export const CAPABILITIES_OUTPUT = {
     )
     .optional()
     .describe(
-      'Each connected session, for a plan that routes steps: `browser` reads a page from the inside (give it the steps on its url), `desktop` reads a whole application through the operating system (give it the steps in `app`, a system dialog, or a page that no browser session is on).',
+      'Each connected session, for a plan that routes steps: `browser` reads a page from the inside (give it the steps on its url), `desktop` reads a whole application through the operating system (give it the steps in `app`, a system dialog, or a page that no browser session is on), `terminal` is a command-line program (give it what the program prints and the keys it reads).',
     ),
 };
 
@@ -96,7 +98,7 @@ export function capabilitiesOf(
     }
     return {
       sessionId: s.sessionId,
-      realm: CapabilityRealm.DESKTOP,
+      realm: TERMINAL_RUNTIME === s.runtime ? CapabilityRealm.TERMINAL : CapabilityRealm.DESKTOP,
       ...(app === undefined ? {} : { app }),
       platform,
     };
