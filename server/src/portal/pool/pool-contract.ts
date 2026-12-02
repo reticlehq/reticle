@@ -130,6 +130,19 @@ export interface PooledPage {
    * coverage tool refuse rather than report that no code ran.
    */
   jsCoverage?: PooledCoverage;
+  /** Frames of what the page shows. OPTIONAL: Chromium only; without it a lease cannot record. */
+  screencast?: PooledScreencast;
+}
+
+/**
+ * A page's screencast: each frame as a JPEG with its time (epoch ms), and each main-frame
+ * navigation, told on the same channel as the frames so a frame of a new document never arrives
+ * before the navigation that made it.
+ */
+export interface PooledScreencast {
+  /** False when the page cannot cast. */
+  start(on: { frame(jpeg: Uint8Array, at: number): void; navigated(): void }): Promise<boolean>;
+  stop(): Promise<void>;
 }
 
 /** A native dialog the page opened, handed to the pool so it can be dismissed instead of left blocking. */

@@ -106,6 +106,7 @@ const ORDER = [
   'live-control-test',
   'screen-redaction-test',
   'ask-card-test',
+  'lease-recording-test',
   'real-world-tests',
   'response-ignored-test',
   // A saved flow whose declared consequence outlives replay's default 4s wait. Sits beside
@@ -241,7 +242,8 @@ if (specs.length === 0) {
 // decision. Measured 2026-11-27: 63 web specs, with navigate-history-test (#1844).
 // 2026-12-02: 64, with screen-redaction-test (recording v1 blurs private data in a real browser).
 // 2026-12-02: 65, with ask-card-test (the 4.0 HUD: ask card, pointer tip, takeover, in a real browser).
-const EXPECTED_SPECS = desktop ? 3 : 65;
+// 2026-12-02: 66, with lease-recording-test (a recorded lease: blurred frames, across a reload).
+const EXPECTED_SPECS = desktop ? 3 : 66;
 // The WHOLE battery is counted, not this shard's slice of it: a shard is a third of the list by
 // design, and the question here is whether the list itself shrank.
 if (listed.length !== EXPECTED_SPECS) {

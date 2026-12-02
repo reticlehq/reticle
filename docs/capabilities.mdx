@@ -161,6 +161,36 @@ The JS engine counts each block of code that runs. On a leased tab, Reticle read
 
 A take returns what ran since the previous take. A range with `count: 0` is code that did not run. `jsCoverage: true` on acquire starts coverage before the page's first script, so the code that runs while the page loads is counted. `{ "mode": "start" }` starts it later, and misses that code. A take stops at `maxRanges` (default 20000) and names what it dropped in `truncated`; `filteredOut` counts the scripts that `urlContains` left out. Chromium only.
 
+### Record a leased tab, with private data blurred
+
+`record: true` on acquire records the tab until you release it:
+
+```json
+{ "tool": "reticle_lease", "args": { "action": "acquire", "url": "http://localhost:5173", "record": true } }
+{ "tool": "reticle_lease", "args": { "action": "release" } }
+```
+
+```json
+{
+  "released": true,
+  "recording": {
+    "dir": "/your/app/.reticle/recordings/lease-1a2b-1796181125846",
+    "frames": 52,
+    "dropped": { "overCap": 0, "unconfirmed": 3, "throttled": 239 },
+    "redacted": { "fields": 1, "shown": 3, "rules": 0 }
+  }
+}
+```
+
+The folder holds the frames as JPEG files and `manifest.json`, which lists each frame and its time. Before each frame, the page blurs typed passwords and the private data it shows: email addresses, payment cards, phone numbers and IBANs. `redacted` counts what it blurred.
+
+- A page that does not confirm its blur is not recorded. Acquire then answers `recordingRefused` and says why.
+- After a reload or a navigation, no frame is kept until the new page confirms its blur again. `dropped.unconfirmed` counts those frames.
+- At most about 10 frames a second are kept. The last frame of a burst is always kept, because it shows the page when it settled. `dropped.throttled` counts the rest.
+- A recording keeps 3000 frames at most. `dropped.overCap` counts the frames after that.
+
+Chromium only. Recording is off by default.
+
 ### Crawl: click everything, report anomalies
 
 ```json
