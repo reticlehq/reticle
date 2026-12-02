@@ -6,7 +6,7 @@
  * agent then drove a page through the desktop session, which sees no network, no state and no
  * source file, or it looked in the page for a dialog that belongs to the system.
  */
-import { COMPUTER_RUNTIME } from '@reticlehq/core';
+import { isPeerRealm } from '@reticlehq/core';
 import { z } from 'zod';
 
 export const REALMS_FIELD = 'realms';
@@ -47,11 +47,6 @@ export type CapabilityRealm = (typeof CapabilityRealm)[keyof typeof CapabilityRe
 
 const APP_SCHEME = 'app:';
 
-/** Whether `url` is a desktop app's session (`app://<name>/`), which has no web project. */
-export function isDesktopUrl(url: string | undefined): boolean {
-  return url !== undefined && url.startsWith(`${APP_SCHEME}//`);
-}
-
 export const CAPABILITIES_OUTPUT = {
   [CAPABILITIES_FIELD]: z
     .array(
@@ -85,7 +80,7 @@ export function capabilitiesOf(
   platform?: string;
 }[] {
   return sessions.map((s) => {
-    if (COMPUTER_RUNTIME !== s.runtime) {
+    if (!isPeerRealm(s.runtime)) {
       return {
         sessionId: s.sessionId,
         realm: CapabilityRealm.BROWSER,
@@ -115,10 +110,8 @@ export const REALMS_RULE =
 export function realmsOf(
   sessions: readonly { sessionId: string; runtime?: string }[],
 ): { desktop: string[]; insideTheApp: string[]; rule: string } | undefined {
-  const desktop = sessions.filter((s) => COMPUTER_RUNTIME === s.runtime).map((s) => s.sessionId);
-  const insideTheApp = sessions
-    .filter((s) => COMPUTER_RUNTIME !== s.runtime)
-    .map((s) => s.sessionId);
+  const desktop = sessions.filter((s) => isPeerRealm(s.runtime)).map((s) => s.sessionId);
+  const insideTheApp = sessions.filter((s) => !isPeerRealm(s.runtime)).map((s) => s.sessionId);
   if (0 === desktop.length || 0 === insideTheApp.length) {
     return undefined;
   }

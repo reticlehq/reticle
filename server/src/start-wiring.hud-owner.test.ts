@@ -5,13 +5,20 @@
  * the last desktop realm leaves, the pages show their HUD again.
  */
 import { describe, expect, it } from 'vitest';
-import { EventType, HUMAN_DONE, HumanControlKind, ReticleCommand } from '@reticlehq/core';
+import {
+  EventType,
+  HUMAN_DONE,
+  HumanControlKind,
+  PEER_ADAPTER,
+  ReticleCommand,
+} from '@reticlehq/core';
 import { attachHudOwner } from '@/start-wiring.js';
 import { rememberAskOwner, resetAskOwners } from '@/portal/session/human/ask-owners.js';
 
 interface Fake {
   id: string;
   url: string;
+  adapters: string[];
   sent: Record<string, unknown>[];
   command: (name: string, args: Record<string, unknown>) => Promise<{ ok: boolean }>;
   controls: unknown[];
@@ -24,6 +31,7 @@ function fake(id: string, url: string): Fake {
   const f: Fake = {
     id,
     url,
+    adapters: url.startsWith('app://') ? [PEER_ADAPTER] : [],
     sent: [],
     command: (name, args) => {
       if (ReticleCommand.SESSION_CONFIG === name) {
@@ -136,6 +144,18 @@ describe('one HUD for a run', () => {
     const late = fake('tab-2', 'http://localhost:3000/');
     b.join(late);
     expect(late.sent).toEqual([{ elsewhere: true }]);
+  });
+
+  // Found in review: a page was taken for a desktop app by its url, and an Electron page can load
+  // from app://. That page kept its HUD under the panel. A peer is known by its hello.
+  it('tells an Electron page that loads from app:// to stand down: it is a page, not a peer', () => {
+    const b = bridge();
+    const panel = screenPanel();
+    attachHudOwner(b as never, panel.presence);
+    panel.open();
+    const electron = { ...fake('tab-e', 'app://local/index.html'), adapters: ['electron'] };
+    b.join(electron);
+    expect(electron.sent).toEqual([{ elsewhere: true }]);
   });
 
   it('says each thing to a page once', () => {

@@ -17,6 +17,7 @@ import {
   HUD_ELSEWHERE_ARG,
   HumanControlDataSchema,
   HumanControlKind,
+  isPeerHello,
   ReticleCommand,
   ReticleDir,
   ReticleEnv,
@@ -324,18 +325,12 @@ export const loadHarnessConfig = async (root: string) =>
  * keeps its HUD, which is the old behaviour, not a failure.
  */
 
-/** The scheme of a desktop realm's session: `app://<name>/`. */
-const DESKTOP_PROTOCOL = 'app:';
-
-function isDesktop(session: { url: string }): boolean {
-  try {
-    return DESKTOP_PROTOCOL === new URL(session.url).protocol;
-  } catch {
-    return false;
-  }
+/** A session of a peer (the computer, a terminal), told by its hello. A page's url can be `app://`. */
+function isDesktop(session: { adapters: readonly string[] }): boolean {
+  return isPeerHello(session.adapters);
 }
 
-type Owned = Pick<Session, 'id' | 'url' | 'command' | 'onEvent' | 'applyHumanControl'>;
+type Owned = Pick<Session, 'id' | 'url' | 'adapters' | 'command' | 'onEvent' | 'applyHumanControl'>;
 
 /** The controls of the desktop HUD that act on the pages it stands for. */
 const RELAYED_CONTROLS: ReadonlySet<string> = new Set([

@@ -4,6 +4,7 @@
  */
 import {
   COMPUTER_RUNTIME,
+  PEER_ADAPTER,
   CONTRACT_FINGERPRINT,
   CONTRACT_PARTS,
   EventType,
@@ -20,7 +21,6 @@ import { PEER_ACTIONS, PEER_COMMANDS, PeerCommands } from './commands.js';
 
 /** For a bridge with no token: it admits a dial with no Origin only when it has one. */
 const ORIGIN = 'http://localhost';
-const ADAPTER = 'computer';
 /** A session with no word for 12 s reads as throttled. The SDK in a page sends this at the same rate. */
 const HEARTBEAT_MS = 5000;
 const FILES_EVERY_MS = 1000;
@@ -76,6 +76,8 @@ export interface PeerInput {
   /** How long to wait before the first new dial when the bridge goes away. The default is one second. */
   retryMs?: number;
   now: () => number;
+  /** The runtime the peer reports: the computer (the default), or a terminal. */
+  runtime?: string;
 }
 
 export interface Peer {
@@ -125,7 +127,7 @@ export function connectPeer(input: PeerInput): Peer {
       hidden: false,
       focused: true,
       reason,
-      runtime: COMPUTER_RUNTIME,
+      runtime: input.runtime ?? COMPUTER_RUNTIME,
     });
   };
   const stopTimers = (): void => {
@@ -142,7 +144,7 @@ export function connectPeer(input: PeerInput): Peer {
       sessionId: input.sessionId,
       url: `app://${encodeURIComponent(app)}/`,
       title: `${app} (${String(pid)})`,
-      adapters: [ADAPTER],
+      adapters: [PEER_ADAPTER],
       projectId: input.projectId,
       ...(input.token === undefined ? {} : { token: input.token }),
       platform: PlatformProfile.NATIVE,
