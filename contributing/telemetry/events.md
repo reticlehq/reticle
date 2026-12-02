@@ -227,7 +227,9 @@ The block is `session`, a `SessionSummary`. Every count is windowed: it counts o
 | `machine` | `MachineSnapshot`, optional | Memory, load and CPU count. No host name, user or path. |
 | `clients`, `clientVersions` | list, map | The MCP clients seen, and their versions. |
 | `surface` | string, optional | The tool surface that was live. |
-| `appConnects` | int | How many times a page SDK connected. **Session lifetime, not windowed.** `0` means no app ever connected to this daemon run. |
+| `realmConnects` | map, optional | Sessions that joined this window, by realm (`TelemetryRuntime`): `web` (a page in a browser), `electron`, `tauri`, `computer` (an application), `terminal` (a command-line program) or `other`. Each session counts once, at its first health event that names a realm. Absent when none joined. New in 4.0. |
+| `realmToolCalls` | map, optional | Tool calls this window, by the realm of the session each call drove (else the one it named). A call on no session is in `toolCalls` only. New in 4.0. |
+| `appConnects` | int | How many times a session connected: a page SDK, the computer or a terminal (`realmConnects` splits them). **Session lifetime, not windowed.** `0` means no app ever connected to this daemon run. |
 | `msToFirstApp` | int, optional | Ms from daemon start to the first app. |
 | `toolCallsBeforeApp` | int, optional | Tool calls that came before the first app connected. **Session lifetime, not windowed.** Absent when there were none. With `appConnects: 0`, it is the shape of an agent that worked against a daemon with no app. |
 | `sdkVersion` | string, optional | The SDK version of the last page that connected, from its handshake. Our release number, or `other`. |
@@ -284,7 +286,7 @@ The block is `session`, a `SessionSummary`. Every count is windowed: it counts o
 | `uncleanLoss` | `CaptureLoss`, optional | What was lost when `reason` is `unclean_capture`. |
 | `driven` | `VerificationDriver`, optional | `harness` when Reticle's own drive produced the verdict. |
 | `sdkVersion` | string, optional | The page SDK version from its handshake: our release number, or `other`. Compare it with the envelope `version` to find verdicts on a page that is older than the daemon. |
-| `runtime` | `TelemetryRuntime`, optional | Where the verdict was taken: `web`, `electron`, `tauri`, `computer` (an application read through the operating system) or `other` (a realm that a host registered; its name is not sent). |
+| `runtime` | `TelemetryRuntime`, optional | Where the verdict was taken: `web` (a page in a browser), `electron`, `tauri`, `computer` (an application read through the operating system), `terminal` (a command-line program, joined with `reticle-computer --command`; before 4.0 it was `computer`) or `other` (a realm that a host registered; its name is not sent). |
 
 > **Trap:** split the producers before you count. `browser: headless` with `via: reticle_flow_verify` is the spec runner. `driven: harness` is the Harness. A `reticle_flow_replay` verdict carries a `reason` from this version on (older rows have none, so segment by version), and its `verified` follows the reason: an `ok` replay whose channels disagreed is `no`, and one whose flow asserts nothing is `unknown`. A suite verdict carries no reason. A scripted client can send thousands of verdicts in a day from one machine, so report verdict machines next to verdict rows.
 

@@ -33,6 +33,7 @@ import { createNodeFileSystem } from './memory/project/fs/fs-port.js';
 import { claimedArtifactRoots } from './memory/project/root-claims.js';
 import { originOf } from './portal/session/session-manager.js';
 import { setBrowserMode, BrowserMode } from './telemetry/browser-mode.js';
+import { countRealmOf } from './telemetry/session-metrics.js';
 import type { NetworkDetail } from './portal/input/network-detail.js';
 import type { StartOptions } from './start-options.js';
 import type { Bridge } from './portal/bridge/bridge.js';
@@ -150,6 +151,8 @@ export function attachPageErrorJournal(bridge: Bridge): PageErrorJournal {
     },
   });
   bridge.attachSessionCreate((session) => journal.onSessionCreate(session));
+  // Telemetry names the realm of each session: a page, the computer or a terminal.
+  bridge.attachSessionCreate(countRealmOf);
   // The daemon runs for days; both of the journal's maps are keyed by things that end, so both
   // endings are hooked. The bridge's end hook is additive — the durable journal's teardown runs too.
   bridge.attachSessionEnd((session) => {

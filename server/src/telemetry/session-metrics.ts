@@ -26,11 +26,12 @@ import {
   type SessionSummary,
   type ToolTiming,
 } from '@reticlehq/core/telemetry';
-import type { HudUseData } from '@reticlehq/core';
+import { EventType, asRecord, isRealmName, type HudUseData } from '@reticlehq/core';
 import { errorSkeleton, fingerprintError } from './error-fingerprint.js';
 import { describeToolParams } from './argument-shape.js';
 import { machineSnapshot } from './machine-snapshot.js';
 import { classifyError } from './error-class.js';
+import { telemetryRuntimeOf } from './telemetry-runtime.js';
 import { HudMetrics, type HudSignals } from './hud-metrics.js';
 import { reportOnboardingStop } from './onboarding-funnel.js';
 import { releaseVersionOf } from '@/command/update/version-seen.js';
@@ -166,6 +167,10 @@ export class SessionMetrics {
   #feedbackPrompted = 0;
   /** Platform and Harness advisories shown to an agent this window, by kind. */
   readonly #nudges = new Map<string, number>();
+  /** Sessions that said their realm this window, by `TelemetryRuntime`. */
+  readonly #realmConnects = new Map<string, number>();
+  /** Tool calls on a session of each realm this window, by `TelemetryRuntime`. */
+  readonly #realmToolCalls = new Map<string, number>();
   /** Harness drives refused for coverage this window, by coverage bucket. */
   /** Error buckets by whose defect, this window. */
   readonly #errorClasses = new Map<string, number>();
@@ -461,6 +466,22 @@ export class SessionMetrics {
     this.#firstAppAt ??= this.#now();
   }
 
+  /** A session said its realm (the page's runtime, the computer, a terminal): once per session. */
+  recordRealmJoined(runtime: string): void {
+    const realm = telemetryRuntimeOf(runtime);
+    if (realm !== undefined) {
+      bump(this.#realmConnects, realm);
+    }
+  }
+
+  /** A tool call named a session of this realm. A call on no session counts in no realm. */
+  recordRealmToolCall(runtime: string | undefined): void {
+    const realm = telemetryRuntimeOf(runtime);
+    if (realm !== undefined) {
+      bump(this.#realmToolCalls, realm);
+    }
+  }
+
   /** One action driven at the page. Settled by the next verdict; see #unsettledActions. */
   recordAction(): void {
     this.#unsettledActions += 1;
@@ -663,6 +684,12 @@ export class SessionMetrics {
         : {}),
       ...(this.#feedbackPrompted > 0 ? { feedbackPrompted: this.#feedbackPrompted } : {}),
       ...(this.#nudges.size > 0 ? { nudgesShown: Object.fromEntries(this.#nudges) } : {}),
+      ...(this.#realmConnects.size > 0
+        ? { realmConnects: Object.fromEntries(this.#realmConnects) }
+        : {}),
+      ...(this.#realmToolCalls.size > 0
+        ? { realmToolCalls: Object.fromEntries(this.#realmToolCalls) }
+        : {}),
       ...(this.#errorClasses.size > 0
         ? { errorClasses: Object.fromEntries(this.#errorClasses) }
         : {}),
@@ -747,6 +774,7 @@ export class SessionMetrics {
       0 === this.#postSocketFailures &&
       0 === this.#postRetriesSaved &&
       0 === this.#nudges.size &&
+      0 === this.#realmConnects.size &&
       this.#hud.empty
     );
   }
@@ -779,6 +807,8 @@ export class SessionMetrics {
     this.#bugKinds.clear();
     this.#hud.reset();
     this.#nudges.clear();
+    this.#realmConnects.clear();
+    this.#realmToolCalls.clear();
     // These five were never cleared, so every flush restated them and a sum over a session's
     // windows came out larger than its tool calls. Counts are windowed, all of them; only the
     // facts below (an app ever connected, which clients, which bug kinds seen) outlive a window.
@@ -814,6 +844,32 @@ export const recordBrowserLatency = (ms: number): void => {
 };
 
 /** Narrow-and-record one in-page failure. Keeps the session hot path to a single call. */
+/** The part of a session that the realm count reads: its events. */
+interface RealmEvents {
+  onEvent(listener: (event: { type: string; data?: unknown }) => void): unknown;
+}
+
+/**
+ * Count a session in its realm once, at the first health event that names a realm. The hello does
+ * not say the realm; the first health event does. A counter never stops a session.
+ */
+export function countRealmOf(session: RealmEvents): void {
+  let counted = false;
+  session.onEvent((event) => {
+    if (counted || EventType.PAGE_HEALTH !== event.type) {
+      return;
+    }
+    const runtime = asRecord(event.data)?.['runtime'];
+    if ('string' === typeof runtime && isRealmName(runtime)) {
+      counted = true;
+      try {
+        getSessionMetrics().recordRealmJoined(runtime);
+      } catch {
+        /* a counter must not interfere with a session */
+      }
+    }
+  });
+}
 export const recordSdkFailure = (failure: { site: string; message: string }): void => {
   getSessionMetrics().recordSdkFailure(failure.site, failure.message);
 };

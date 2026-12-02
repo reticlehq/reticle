@@ -55,6 +55,7 @@ import {
   namedSessionId,
   sessionIdFromArgs,
   sessionIsPeer,
+  sessionRuntimeOf,
   spentRefFromArgs,
 } from './tools-helpers.js';
 import {
@@ -473,6 +474,8 @@ async function dispatchTool<Ext>(
       session = undefined;
     }
   }
+  // Which realm the call works in: the session it drives, else the session it named.
+  getSessionMetrics().recordRealmToolCall(session?.runtime ?? sessionRuntimeOf(deps, rawSessionId));
   // A skewed CDP session refuses with reticle_sessions' sentence; a verdict never grades a guessed tab.
   const refusal =
     session?.versionSkew !== undefined && CDP_TOOLS.has(tool.name)

@@ -229,9 +229,9 @@ export const COMPUTER_RUNTIME = TelemetryRuntime.COMPUTER;
 
 /**
  * The runtime that a terminal peer reports: a command-line program, joined by `reticle-computer
- * --command`. It reaches the bridge as the computer peer does. Telemetry sends it as `other`.
+ * --command`. It reaches the bridge as the computer peer does.
  */
-export const TERMINAL_RUNTIME = 'terminal';
+export const TERMINAL_RUNTIME = TelemetryRuntime.TERMINAL;
 
 /**
  * The adapter that every peer names in its hello. The hello comes before the peer reports its

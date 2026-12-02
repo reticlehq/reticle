@@ -104,6 +104,17 @@ export function sessionUrlOf(deps: ToolDeps, sessionId: string | undefined): str
   return deps.sessions.get(sessionId)?.url;
 }
 
+/** The runtime of the session a call names, or undefined. A lookup, as `sessionUrlOf`. */
+export function sessionRuntimeOf(
+  deps: ToolDeps,
+  sessionId: string | undefined,
+): string | undefined {
+  if (sessionId === undefined || 'function' !== typeof deps.sessions?.get) {
+    return undefined;
+  }
+  return deps.sessions.get(sessionId)?.runtime;
+}
+
 /** Whether the session a call names is a peer (the computer, a terminal), by its hello. A lookup. */
 export function sessionIsPeer(deps: ToolDeps, sessionId: string | undefined): boolean {
   if (sessionId === undefined || 'function' !== typeof deps.sessions?.get) {
