@@ -160,6 +160,35 @@ describe('the control panel of the computer realm', () => {
     expect(h.hud.state.run?.steps.map((s) => s.text)).toEqual(['open "Receipt"']);
   });
 
+  it('shows a step another agent takes in another application', () => {
+    const h = mount();
+    h.receive({ t: 'app', name: 'Mail' });
+    h.receive({ t: 'act', text: 'open "Receipt"' });
+    h.receive({
+      t: 'event',
+      payload: {
+        event: 'step',
+        text: 'open "Sheet"',
+        url: 'app://Numbers/',
+        agent: 'B',
+        sessionId: 's2',
+      },
+    });
+    expect(h.hud.state.others['B']?.run?.steps.map((s) => s.text)).toEqual(['open "Sheet"']);
+    expect(capsule()).toContain('+1 agent');
+  });
+
+  it('takes the saved flows from a push, and narration is a step only until the stream is in', () => {
+    const h = mount();
+    h.receive({ t: 'push', name: 'flows', args: { flows: ['checkout-eu'] } });
+    expect(h.hud.state.flows).toEqual([{ name: 'checkout-eu' }]);
+    h.receive({ t: 'narrate', text: 'click "Pay"' });
+    expect(h.hud.state.run?.steps.map((s) => s.text)).toEqual(['click "Pay"']);
+    h.receive({ t: 'event', payload: { event: 'turn', state: 'active', at: 'x' } });
+    h.receive({ t: 'narrate', text: 'click "Pay" again' });
+    expect(h.hud.state.run?.steps.map((s) => s.text)).toEqual(['click "Pay"']);
+  });
+
   it('moves to a corner when the realm acts under it', () => {
     const h = mount();
     h.receive({ t: 'corner', corner: 'top-left' });

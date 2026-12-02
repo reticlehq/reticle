@@ -28,6 +28,8 @@ const Say = {
   PUSH: 'push',
   /** One payload of the daemon's hook stream: `{ t, payload }` (native-hud.ts). */
   EVENT: 'event',
+  /** What the agent said in a page: `{ t, text }` (native-hud.ts). */
+  NARRATE: 'narrate',
 } as const;
 const SaidSchema = z.object({
   paused: z.boolean().optional(),
@@ -171,6 +173,9 @@ export function macHud(program: string, onStop?: () => void): HudPort {
     },
     event: (payload) => {
       send({ t: Say.EVENT, payload });
+    },
+    narrate: (text) => {
+      send({ t: Say.NARRATE, text });
     },
     push: (name, args) => {
       send({ t: Say.PUSH, name, args });

@@ -57,6 +57,9 @@ export interface HudHost {
   version?: string;
 }
 
+/** The Harness switch's words on the wire, as the page HUD sends them. */
+const HARNESS_ON = 'on';
+const HARNESS_OFF = 'off';
 /** How often the clock ticks: the run time, "quiet", and how long a result shows. */
 const TICK_MS = 1000;
 /** How long "Stop" waits for its second click. */
@@ -344,6 +347,26 @@ export class Hud {
         return this.dispatch({ type: 'ask', ask: undefined });
       case PanelAct.SECRET_TYPED:
         return void (ask && this.#answer(answerIntent.secret(ask.askId, false)));
+      case PanelAct.REPLAY: {
+        const flow = this.#state.flows[Number(value)];
+        if (flow !== undefined) {
+          this.#emit({ kind: HumanControlKind.REPLAY, text: flow.name });
+        }
+        return;
+      }
+      case PanelAct.SIGN_IN:
+        return this.#emit({ kind: HumanControlKind.SIGNIN });
+      case PanelAct.HARNESS_TOGGLE: {
+        const harness = this.#state.impact?.harness;
+        if (harness === undefined || !harness.entitled) {
+          return;
+        }
+        const enabled = !harness.enabled;
+        this.#emit({ kind: HumanControlKind.HARNESS, text: enabled ? HARNESS_ON : HARNESS_OFF });
+        return this.dispatch({ type: 'harnessAllowed', enabled });
+      }
+      case PanelAct.HARNESS_RUN:
+        return this.#emit({ kind: HumanControlKind.HARNESS_RUN });
       case PanelAct.SETTING:
         return this.#toggleSetting(value);
       case PanelAct.STOP_RETICLE:

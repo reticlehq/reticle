@@ -132,3 +132,28 @@ describe('two agents at once: one daemon, one panel, two runs kept apart', () =>
     expect(capsuleView(state).text).toBe('Needs you: Which inbox?');
   });
 });
+
+describe('one agent across realms is one run, whatever came first', () => {
+  const steps = (state: ReturnType<typeof initialHudState>) => state.run?.steps.map((s) => s.text);
+
+  it("the agent's page steps first, then this application's own: one run once the owner is known", () => {
+    let state = initialHudState(HudRealm.COMPUTER, 0);
+    state = reduceKeyed(state, 'A', { type: 'step', text: 'page step', now: 1 });
+    state = reduceKeyed(state, 'local', { type: 'step', text: 'app step', now: 2 });
+    expect(steps(state)).toEqual(['page step']);
+    state = reduceHud(state, { type: 'owner', from: 'local', to: 'A' });
+    expect(state.runKey).toBe('A');
+    expect(steps(state)).toEqual(['page step', 'app step']);
+    expect(state.others).toEqual({});
+  });
+
+  it("this application's steps first, then the agent's page steps: one run once the owner is known", () => {
+    let state = initialHudState(HudRealm.COMPUTER, 0);
+    state = reduceKeyed(state, 'local', { type: 'step', text: 'app step', now: 1 });
+    state = reduceKeyed(state, 'A', { type: 'step', text: 'page step', now: 2 });
+    state = reduceHud(state, { type: 'owner', from: 'local', to: 'A' });
+    expect(state.runKey).toBe('A');
+    expect(steps(state)).toEqual(['app step', 'page step']);
+    expect(state.others).toEqual({});
+  });
+});

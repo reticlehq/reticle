@@ -2035,13 +2035,45 @@ describe('PeerCommands', () => {
       const { commands, shown } = watched();
       await commands.answer(ReticleCommand.NARRATE, { text: 's1 \u2192 click button "Save"' });
       expect(shown).toContainEqual(['act', 's1 \u2192 click button "Save"']);
-      for (const name of [
-        ReticleCommand.IMPACT,
-        ReticleCommand.FLOW_PROGRESS,
-        ReticleCommand.PLAN,
-      ]) {
+      for (const name of [ReticleCommand.FLOW_PROGRESS, ReticleCommand.PLAN]) {
         await expect(commands.answer(name, {})).resolves.toEqual({ ok: true });
       }
+      // A HUD with no panel takes the impact quietly: nothing to show it on.
+      await expect(commands.answer(ReticleCommand.IMPACT, {})).resolves.toEqual({
+        ok: true,
+        shown: false,
+      });
+    });
+
+    // The control panel shows what the page HUD showed: the project's impact and the saved
+    // flows. Dropped before, so a Mac user lost Replay and the account when the panel came.
+    it('gives the panel the impact, the saved flows, and the narration as its own line', async () => {
+      const pushed: unknown[][] = [];
+      const said: string[] = [];
+      const commands = new PeerCommands({
+        driver: fakeDriver(),
+        emit: () => undefined,
+        hud: {
+          app: () => undefined,
+          move: () => undefined,
+          glow: () => undefined,
+          act: () => undefined,
+          effect: () => undefined,
+          paused: () => false,
+          stopped: () => false,
+          close: () => undefined,
+          push: (name, args) => pushed.push([name, args]),
+          narrate: (text) => said.push(text),
+        },
+      });
+      await commands.answer(ReticleCommand.IMPACT, { snapshot: { x: 1 } });
+      await commands.answer(ReticleCommand.FLOWS, { flows: ['checkout-eu'] });
+      await commands.answer(ReticleCommand.NARRATE, { text: 'click "Pay"' });
+      expect(pushed).toEqual([
+        [ReticleCommand.IMPACT, { snapshot: { x: 1 } }],
+        [ReticleCommand.FLOWS, { flows: ['checkout-eu'] }],
+      ]);
+      expect(said).toEqual(['click "Pay"']);
     });
 
     // A long task stops for the person: a 2FA code, a captcha. `yield` with mode "ask" sends the

@@ -177,14 +177,83 @@ describe('the control panel', () => {
     hud.mount();
     click('panel');
     click('tab', '[data-hud-tab="settings"]');
-    click('setting', '[data-hud-value="sponsored"]');
-    expect(q('[data-hud-value="sponsored"]')?.getAttribute('aria-checked')).toBe('true');
+    click('setting', '[data-hud-value="reduceMotion"]');
+    expect(q('[data-hud-value="reduceMotion"]')?.getAttribute('aria-checked')).toBe('true');
     expect(JSON.parse(store.get('reticle.panel.settings') ?? '{}')).toMatchObject({
-      sponsored: true,
+      reduceMotion: true,
     });
     click('stop-reticle');
     expect(stopped).toBe(0);
     click('stop-reticle');
     expect(stopped).toBe(1);
+  });
+});
+
+// What the old HUD had, in the panel: the project's impact, the saved flows with Replay, the
+// account, and the Harness. A Mac user lost all four when the panel came, until these.
+describe('the control panel has what the old HUD had', () => {
+  const impact = {
+    projectName: 'shop',
+    passed: 40,
+    failed: 3,
+    unknown: 1,
+    days: [{ date: '2026-11-20', passed: 5, failed: 1 }],
+    defects: [{ title: 'Receipt has no VAT line', source: 'src/receipt.tsx:48' }],
+    account: { signedIn: false },
+    harness: { enabled: false, entitled: true },
+  };
+
+  it("Impact shows the project's numbers and what broke most, with where", () => {
+    const { h, q, click } = mounted();
+    h.dispatch({ type: 'impact', impact });
+    click('panel');
+    click('tab', '[data-hud-tab="impact"]');
+    expect(q('.rh-body')?.textContent).toContain('40');
+    expect(q('.rh-body')?.textContent).toContain('Receipt has no VAT line');
+    expect(q('.rh-defects .rh-chip-fail')?.textContent).toBe('src/receipt.tsx:48');
+    // A day with no failure draws no red: a sliver of it read as a failure that was not there.
+    h.dispatch({
+      type: 'impact',
+      impact: { ...impact, days: [{ date: 'd', passed: 3, failed: 0 }] },
+    });
+    expect(q('.rh-bar-fail')).toBeNull();
+  });
+
+  it('Memory lists the saved flows, and Replay sends the replay the daemon knows', () => {
+    const { h, sent, click } = mounted();
+    h.dispatch({ type: 'flows', flows: [{ name: 'checkout-eu' }, { name: 'signup' }] });
+    click('panel');
+    click('tab', '[data-hud-tab="memory"]');
+    click('replay', '[data-hud-value="1"]');
+    expect(sent).toEqual([{ kind: HumanControlKind.REPLAY, text: 'signup' }]);
+  });
+
+  it('Settings: sign in, and the Harness switch; the page-only switches are not offered here', () => {
+    const { h, sent, q, click } = mounted();
+    h.dispatch({ type: 'impact', impact });
+    click('panel');
+    click('tab', '[data-hud-tab="settings"]');
+    expect(q('[data-hud-value="sponsored"]')).toBeNull();
+    expect(q('[data-hud-value="reduceMotion"]')).not.toBeNull();
+    click('sign-in');
+    click('harness-toggle');
+    expect(sent).toEqual([
+      { kind: HumanControlKind.SIGNIN },
+      { kind: HumanControlKind.HARNESS, text: 'on' },
+    ]);
+    expect(q('[data-hud-act="harness-toggle"]')?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it("Now offers Reticle's agent when it is allowed, and not before", () => {
+    const { h, sent, q, click } = mounted();
+    h.dispatch({ type: 'impact', impact });
+    click('panel');
+    expect(q('[data-hud-act="harness-run"]')).toBeNull();
+    h.dispatch({
+      type: 'impact',
+      impact: { ...impact, harness: { enabled: true, entitled: true } },
+    });
+    click('harness-run');
+    expect(sent).toEqual([{ kind: HumanControlKind.HARNESS_RUN }]);
   });
 });

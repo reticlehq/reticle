@@ -20,6 +20,7 @@ import {
   type CapsuleView,
 } from './capsule.js';
 import {
+  HudRealm,
   HudSession,
   HudTab,
   StepResult,
@@ -55,6 +56,12 @@ export const PanelAct = {
   SETTING: 'setting',
   STOP_RETICLE: 'stop-reticle',
   WELCOMED: 'welcomed',
+  /** Replay a saved flow (Memory). */
+  REPLAY: 'replay',
+  SIGN_IN: 'sign-in',
+  /** The Harness switch in Settings: Reticle's own agent may drive this project. */
+  HARNESS_TOGGLE: 'harness-toggle',
+  HARNESS_RUN: 'harness-run',
   /** The end of the person's turn from a yield. */
   TURN_DONE: 'turn-done',
 } as const;
@@ -116,6 +123,26 @@ export const PANEL_WORDS = {
   STEPS_TAKEN: 'steps taken',
   IMPACT_MORE: 'Impact over weeks shows here when this machine is signed in.',
   MEMORY_EMPTY: 'Saved flows show here. Your agent replays them after a change.',
+  FLOWS: (n: number) => `Flows · ${String(n)}`,
+  REPLAY: 'Replay',
+  REPLAY_LABEL: (name: string) => `Replay ${name}`,
+  PROJECT: (name: string | undefined) => (name === undefined ? 'This project' : name),
+  PASSED: 'checks passed',
+  FAILED: 'failed checks your agent saw',
+  UNKNOWN: 'not proved',
+  CHART_NOTE: 'Each day: checks that passed, and below them the ones that failed.',
+  BROKE_MOST: 'Broke most',
+  ACCOUNT: 'Account',
+  SIGNED_IN: (who: string | undefined) => (who === undefined ? 'Signed in' : `Signed in as ${who}`),
+  NOT_SIGNED_IN: 'Not signed in. Sign in to keep runs and share proof.',
+  SIGN_IN: 'Sign in',
+  HARNESS: [
+    'Allow Reticle to drive',
+    "Off by default. Lets Reticle's own agent test this project.",
+  ],
+  HARNESS_NOT_ENTITLED: 'Your plan does not include it.',
+  RUN_HARNESS: "Run Reticle's agent",
+  RUN_HARNESS_NOTE: 'It tests this project by itself and says what broke.',
   SETTINGS: {
     pointerTip: ['Pointer tip', "The step beside the agent's pointer."],
     spotlight: ['Spotlight lines', 'A short line from Reticle when the run is quiet.'],
@@ -255,7 +282,12 @@ function nowHtml(state: HudState, canFill: boolean, chosen: readonly string[]): 
   const ask = state.ask === undefined ? '' : askHtml(state.ask, canFill, chosen);
   const run = state.run;
   if (run === undefined || 0 === run.steps.length) {
-    return `${ask}<p class="rh-empty">${PANEL_WORDS.NO_RUN}</p>${noteBox(state)}`;
+    const harness = state.impact?.harness;
+    const run =
+      true === harness?.enabled && harness.entitled
+        ? `<div class="rh-row rh-between"><span class="rh-sub">${PANEL_WORDS.RUN_HARNESS_NOTE}</span><button type="button" class="rh-btn rh-btn-reticle" ${act(PanelAct.HARNESS_RUN)}>${PANEL_WORDS.RUN_HARNESS}</button></div>`
+        : '';
+    return `${ask}<p class="rh-empty">${PANEL_WORDS.NO_RUN}</p>${run}${noteBox(state)}`;
   }
   const plan = run.plan ?? [];
   const done = run.steps.length;
@@ -336,15 +368,84 @@ function impactHtml(state: HudState): string {
   const c = runCounts(state.run);
   const cell = (n: number, words: string, tone = '') =>
     `<div class="rh-stat"><span class="rh-num${tone}">${String(n)}</span><span class="rh-sub">${words}</span></div>`;
-  return `<span class="rh-lbl">${PANEL_WORDS.IMPACT_RUN}</span><div class="rh-stats">${cell(c.passes, PANEL_WORDS.CHECKS)}${cell(c.fails, PANEL_WORDS.BROKE, 0 < c.fails ? ' rh-num-fail' : '')}${cell(c.steps, PANEL_WORDS.STEPS_TAKEN)}</div><p class="rh-sub">${PANEL_WORDS.IMPACT_MORE}</p>`;
+  const run =
+    0 === c.steps
+      ? ''
+      : `<span class="rh-lbl">${PANEL_WORDS.IMPACT_RUN}</span><div class="rh-stats">${cell(c.passes, PANEL_WORDS.CHECKS)}${cell(c.fails, PANEL_WORDS.BROKE, 0 < c.fails ? ' rh-num-fail' : '')}${cell(c.steps, PANEL_WORDS.STEPS_TAKEN)}</div>`;
+  const impact = state.impact;
+  if (impact === undefined) {
+    return `${run}<p class="rh-sub">${PANEL_WORDS.IMPACT_MORE}</p>`;
+  }
+  const top = Math.max(1, ...impact.days.map((d) => d.passed));
+  const fails = Math.max(1, ...impact.days.map((d) => d.failed));
+  const bars = impact.days
+    .map(
+      (d) =>
+        `<span class="rh-day" title="${esc(d.date)}"><span class="rh-bar" style="height:${String(Math.round((d.passed / top) * 100))}%"></span>${0 < d.failed ? `<span class="rh-bar rh-bar-fail" style="height:${String(Math.round((d.failed / fails) * 100))}%"></span>` : ''}</span>`,
+    )
+    .join('');
+  const broke =
+    0 === impact.defects.length
+      ? ''
+      : `<span class="rh-lbl">${PANEL_WORDS.BROKE_MOST}</span><ul class="rh-outbox rh-defects">${impact.defects
+          .map(
+            (d) =>
+              `<li class="rh-row"><span class="rh-g rh-g-fail">${Glyph.FAIL}</span><span>${esc(d.title)}</span>${d.source === undefined ? '' : `<span class="rh-chip rh-chip-fail rh-push">${esc(d.source)}</span>`}</li>`,
+          )
+          .join('')}</ul>`;
+  return `<span class="rh-lbl">${esc(PANEL_WORDS.PROJECT(impact.projectName))}</span><div class="rh-stats">${cell(impact.passed, PANEL_WORDS.PASSED)}${cell(impact.failed, PANEL_WORDS.FAILED, 0 < impact.failed ? ' rh-num-fail' : '')}${cell(impact.unknown, PANEL_WORDS.UNKNOWN)}</div><div class="rh-chart" role="img" aria-label="${PANEL_WORDS.CHART_NOTE}">${bars}</div><p class="rh-sub">${PANEL_WORDS.CHART_NOTE}</p>${broke}${run}`;
+}
+
+function memoryHtml(state: HudState): string {
+  if (0 === state.flows.length) {
+    return `<p class="rh-empty">${PANEL_WORDS.MEMORY_EMPTY}</p>`;
+  }
+  const rows = state.flows
+    .map(
+      (f, i) =>
+        `<li class="rh-row rh-flow"><span class="rh-flow-name">/${esc(f.name)}</span><button type="button" class="rh-btn rh-push" aria-label="${esc(PANEL_WORDS.REPLAY_LABEL(f.name))}" ${act(PanelAct.REPLAY, ` ${HUD_VALUE_ATTR}="${String(i)}"`)}>${PANEL_WORDS.REPLAY}</button></li>`,
+    )
+    .join('');
+  return `<span class="rh-lbl">${PANEL_WORDS.FLOWS(state.flows.length)}</span><ul class="rh-outbox rh-flows">${rows}</ul><p class="rh-sub">${PANEL_WORDS.MEMORY_EMPTY}</p>`;
+}
+
+/** Settings a page reads. On the computer nothing reads them yet, so they are not offered there. */
+const PAGE_ONLY_SETTINGS: ReadonlySet<HudSetting> = new Set([
+  HudSetting.POINTER_TIP,
+  HudSetting.SPOTLIGHT,
+  HudSetting.SPONSORED,
+]);
+
+function accountHtml(state: HudState): string {
+  const account = state.impact?.account;
+  if (account === undefined) {
+    return '';
+  }
+  const line = account.signedIn
+    ? `<span class="rh-set-l">${esc(PANEL_WORDS.SIGNED_IN(account.who))}</span>`
+    : `<span><span class="rh-set-l">${PANEL_WORDS.ACCOUNT}</span><span class="rh-set-d">${PANEL_WORDS.NOT_SIGNED_IN}</span></span><button type="button" class="rh-btn rh-btn-primary" ${act(PanelAct.SIGN_IN)}>${PANEL_WORDS.SIGN_IN}</button>`;
+  return `<div class="rh-set">${line}</div>`;
+}
+
+function harnessHtml(state: HudState): string {
+  const harness = state.impact?.harness;
+  if (harness === undefined) {
+    return '';
+  }
+  const [label, desc] = PANEL_WORDS.HARNESS;
+  const note = harness.entitled ? desc : PANEL_WORDS.HARNESS_NOT_ENTITLED;
+  const disabled = harness.entitled ? '' : ' disabled';
+  return `<div class="rh-set"><span><span class="rh-set-l">${label}</span><span class="rh-set-d">${note}</span></span><button type="button" role="switch" aria-checked="${String(harness.enabled)}" aria-label="${label}" class="rh-sw"${disabled} ${act(PanelAct.HARNESS_TOGGLE)}></button></div>`;
 }
 
 function settingsHtml(
+  state: HudState,
   settings: HudSettings,
   version: string | undefined,
   stopArmed: boolean,
 ): string {
   const rows = (Object.keys(PANEL_WORDS.SETTINGS) as HudSetting[])
+    .filter((key) => HudRealm.PAGE === state.realm || !PAGE_ONLY_SETTINGS.has(key))
     .map((key) => {
       const [label, desc] = PANEL_WORDS.SETTINGS[key];
       const on = settings[key];
@@ -358,7 +459,7 @@ function settingsHtml(
     version === undefined
       ? ''
       : `<div class="rh-set"><span class="rh-set-l">${esc(PANEL_WORDS.VERSION(version))}</span></div>`;
-  return `${rows}<div class="rh-set"><span><span class="rh-set-l">${recL}</span><span class="rh-set-d">${recD}</span></span></div>${ver}<div class="rh-set"><span><span class="rh-set-l">${stopL}</span><span class="rh-set-d">${stopD}</span></span><button type="button" class="rh-btn rh-btn-danger" data-armed="${String(stopArmed)}" ${act(PanelAct.STOP_RETICLE)}>${stopText}</button></div>`;
+  return `${rows}${harnessHtml(state)}${accountHtml(state)}<div class="rh-set"><span><span class="rh-set-l">${recL}</span><span class="rh-set-d">${recD}</span></span></div>${ver}<div class="rh-set"><span><span class="rh-set-l">${stopL}</span><span class="rh-set-d">${stopD}</span></span><button type="button" class="rh-btn rh-btn-danger" data-armed="${String(stopArmed)}" ${act(PanelAct.STOP_RETICLE)}>${stopText}</button></div>`;
 }
 
 export interface PanelExtras {
@@ -387,9 +488,9 @@ export function panelHtml(state: HudState, extras: PanelExtras): string {
   } else if (HudTab.IMPACT === tab) {
     body = impactHtml(state);
   } else if (HudTab.MEMORY === tab) {
-    body = `<p class="rh-empty">${PANEL_WORDS.MEMORY_EMPTY}</p>`;
+    body = memoryHtml(state);
   } else if (HudTab.SETTINGS === tab) {
-    body = settingsHtml(extras.settings, extras.version, extras.stopArmed);
+    body = settingsHtml(state, extras.settings, extras.version, extras.stopArmed);
   } else {
     body = nowHtml(state, extras.canFill, extras.chosen);
   }

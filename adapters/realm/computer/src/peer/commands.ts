@@ -331,7 +331,12 @@ export class PeerCommands {
       case ReticleCommand.NARRATE:
         // What the agent did in a page, or what it is about to do here, in the log the person reads
         // while computer use is live. It is declared in COMMANDS: the bridge refused it before.
-        this.#deps.hud?.act(text(args['text']) ?? '');
+        // Its own line, not a step here: the panel takes a page's steps from the hook stream.
+        if (this.#deps.hud?.narrate !== undefined) {
+          this.#deps.hud.narrate(text(args['text']) ?? '');
+        } else {
+          this.#deps.hud?.act(text(args['text']) ?? '');
+        }
         return { ok: true, shown: this.#deps.hud !== undefined };
       case ReticleCommand.ASK:
         // The agent asks the person. The desktop HUD draws the card the page HUD draws; the answer
@@ -340,10 +345,15 @@ export class PeerCommands {
         this.#deps.hud?.push?.(name, args);
         return { ok: true, shown: this.#deps.hud?.push !== undefined };
       case ReticleCommand.IMPACT:
+      case ReticleCommand.FLOWS:
+        // The control panel shows them: the project's impact, the account, the Harness, and the
+        // saved flows to replay. The old desktop HUD had no place for them; the page HUD did.
+        this.#deps.hud?.push?.(name, args);
+        return { ok: true, shown: this.#deps.hud?.push !== undefined };
       case ReticleCommand.FLOW_PROGRESS:
       case ReticleCommand.PLAN:
       case ReticleCommand.AGENT_PLAN:
-        // Reports that a page HUD draws. The desktop HUD has no place for them.
+        // The plan reaches the panel on the hook stream; these pictures are for a page HUD.
         return { ok: true };
       default:
         throw new Error(`the computer realm does not answer ${name}`);

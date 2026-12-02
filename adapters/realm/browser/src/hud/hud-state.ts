@@ -7,6 +7,8 @@
  * The HUD is computer first: an application on the screen is the main case, a page the second.
  */
 
+import type { FlowView, ImpactView } from './hud-data.js';
+
 /** Where the HUD shows. The control panel sits on the computer's screen; a page HUD is the fallback. */
 export const HudRealm = { COMPUTER: 'computer', PAGE: 'page' } as const;
 export type HudRealm = (typeof HudRealm)[keyof typeof HudRealm];
@@ -119,6 +121,10 @@ export interface HudState {
   runKey?: string;
   /** Other agents' runs on this machine, kept apart so two agents never share one verdict. */
   others: Record<string, { run?: HudRun; session: HudSession }>;
+  /** The project's impact, the account and the Harness, from the daemon's IMPACT push. */
+  impact?: ImpactView;
+  /** The saved flows, from the daemon's FLOWS push: Memory lists them, each with Replay. */
+  flows: FlowView[];
 }
 
 export type HudEvent =
@@ -138,7 +144,13 @@ export type HudEvent =
   | { type: 'note'; text: string }
   | { type: 'notesRead' }
   | { type: 'panel'; open: boolean; tab?: HudTab }
-  | { type: 'welcomed' };
+  | { type: 'welcomed' }
+  | { type: 'impact'; impact: ImpactView }
+  | { type: 'flows'; flows: FlowView[] }
+  /** The person switched the Harness; the next IMPACT push confirms it. */
+  | { type: 'harnessAllowed'; enabled: boolean }
+  /** A run's owner became known: the stream named the agent behind this realm's own steps. */
+  | { type: 'owner'; from: string; to: string };
 
 /** How long a passed run's result stays on the capsule. A broken run's stays until it is seen. */
 export const DONE_SHOW_MS = 12_000;
@@ -158,6 +170,7 @@ export function initialHudState(realm: HudRealm, now: number): HudState {
     seenEnd: true,
     welcomed: false,
     others: {},
+    flows: [],
   };
 }
 
@@ -282,6 +295,22 @@ export function reduceHud(state: HudState, event: HudEvent): HudState {
     }
     case 'welcomed':
       return { ...state, welcomed: true };
+    case 'impact':
+      return { ...state, impact: event.impact };
+    case 'flows':
+      return { ...state, flows: event.flows };
+    case 'owner':
+      return ownerKnown(state, event.from, event.to);
+    case 'harnessAllowed': {
+      const harness = state.impact?.harness;
+      if (state.impact === undefined || harness === undefined) {
+        return state;
+      }
+      return {
+        ...state,
+        impact: { ...state.impact, harness: { ...harness, enabled: event.enabled } },
+      };
+    }
     default:
       return state;
   }
@@ -387,4 +416,40 @@ export function othersLive(state: HudState): number {
   return Object.values(state.others).filter(
     (o) => o.run !== undefined && o.run.endedAt === undefined && HudSession.ENDED !== o.session,
   ).length;
+}
+
+/** Two runs of one agent, as one: their steps in the order they happened. */
+function joined(front: HudRun | undefined, aside: HudRun | undefined): HudRun | undefined {
+  if (front === undefined || aside === undefined) {
+    return front ?? aside;
+  }
+  const steps = [...front.steps, ...aside.steps].sort((a, b) => a.at - b.at).slice(-STEPS_KEPT);
+  return { ...front, startedAt: Math.min(front.startedAt, aside.startedAt), steps };
+}
+
+/**
+ * The agent behind a run kept under a placeholder became known. Its steps join that agent's run
+ * wherever it is, in front or aside, so one agent's work across realms is one run.
+ */
+function ownerKnown(state: HudState, from: string, to: string): HudState {
+  const others = { ...state.others };
+  if (state.runKey === from) {
+    const theirs = others[to];
+    delete others[to];
+    const run = joined(state.run, theirs?.run);
+    return { ...state, others, runKey: to, ...(run === undefined ? {} : { run }) };
+  }
+  const kept = others[from];
+  if (kept === undefined) {
+    return state;
+  }
+  delete others[from];
+  if (state.runKey === to) {
+    const run = joined(state.run, kept.run);
+    return { ...state, others, ...(run === undefined ? {} : { run }) };
+  }
+  const there = others[to];
+  const run = joined(there?.run, kept.run);
+  others[to] = { session: there?.session ?? kept.session, ...(run === undefined ? {} : { run }) };
+  return { ...state, others };
 }

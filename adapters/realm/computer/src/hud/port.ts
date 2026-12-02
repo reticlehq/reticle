@@ -48,6 +48,8 @@ export interface HudPort {
    * turn in any realm. Absent: this HUD shows only its own realm.
    */
   event?(payload: unknown): void;
+  /** What the agent said in a page, mirrored here. Absent: it is shown as a step (`act`). */
+  narrate?(text: string): void;
   /** Where the HUD last drew the pointer, as it reported: for a check. Absent: not drawn yet. */
   pointer?(): readonly [number, number] | undefined;
 }

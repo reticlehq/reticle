@@ -31,6 +31,7 @@ import type { ControlIntent } from '../presenter/presenter-config.js';
 import { trustedHtml } from '../dom/trusted-html.js';
 import { Hud } from '../hud/hud.js';
 import { HookRouter } from '../hud/hud-hook-events.js';
+import { flowsFrom, impactViewFrom } from '../hud/hud-data.js';
 import { HudPlace, isHudPlace } from '../hud/hud-root.js';
 import { HUD_PART_ATTR, TURN_KIND } from '../hud/hud-views.js';
 import { HudRealm, HudSession, StepRealm, StepResult } from '../hud/hud-state.js';
@@ -56,6 +57,8 @@ const Say = {
   TURN: 'turn',
   PUSH: 'push',
   EVENT: 'event',
+  /** What the agent said in a page, mirrored here: a step only while no stream is in. */
+  NARRATE: 'narrate',
   HIDE: 'hide',
   CORNER: 'corner',
   OPEN: 'open',
@@ -84,6 +87,9 @@ export interface NativeHudOptions {
   storage?: { get(key: string): string | null; set(key: string, value: string): void };
   version?: string;
 }
+
+/** The owner of this realm's own steps until the stream names their agent. */
+const LOCAL_RUN = 'this-application';
 
 const num = (value: unknown): number => ('number' === typeof value ? value : 0);
 const str = (value: unknown): string => ('string' === typeof value ? value : '');
@@ -117,6 +123,13 @@ export function mountNativeHud(
     ...(options.version === undefined ? {} : { version: options.version }),
   });
   hud.mount();
+  /**
+   * Whose this realm's own steps are. The realm does not know its agent, so its steps start under
+   * this placeholder; the stream's copy of one of them names the agent, and the run takes it.
+   */
+  let owner = LOCAL_RUN;
+  /** The hook stream reached this panel: a page's steps come from it, not from narration. */
+  let streamed = false;
   /** Which agent each stream event belongs to: two agents' runs never share one verdict. */
   const router = new HookRouter();
   // The pointer: drawn here only when no pointer window stands beside the panel.
@@ -141,7 +154,7 @@ export function mountNativeHud(
     const now = Date.now();
     switch (message['t']) {
       case Say.APP:
-        hud.dispatch({ type: 'app', name: str(message['name']), now });
+        hud.dispatch({ type: 'app', name: str(message['name']), now }, owner);
         return;
       case Say.MOVE: {
         const pointer = cursor();
@@ -165,12 +178,15 @@ export function mountNativeHud(
         return;
       case Say.ACT: {
         const app = hud.state.app;
-        hud.dispatch({
-          type: 'step',
-          text: str(message['text']),
-          now,
-          ...(app === undefined ? {} : { place: { realm: StepRealm.COMPUTER, where: app } }),
-        });
+        hud.dispatch(
+          {
+            type: 'step',
+            text: str(message['text']),
+            now,
+            ...(app === undefined ? {} : { place: { realm: StepRealm.COMPUTER, where: app } }),
+          },
+          owner,
+        );
         const at = cursor()?.style.transform.match(TRANSLATE);
         if (at !== null && at !== undefined) {
           spawnRipple(effects, Number(at[1]), Number(at[2]));
@@ -178,22 +194,42 @@ export function mountNativeHud(
         return;
       }
       case Say.EFFECT:
-        hud.dispatch({
-          type: 'effect',
-          text: str(message['text']),
-          result: EFFECT_RESULT[str(message['kind'])] ?? StepResult.OK,
-        });
+        hud.dispatch(
+          {
+            type: 'effect',
+            text: str(message['text']),
+            result: EFFECT_RESULT[str(message['kind'])] ?? StepResult.OK,
+          },
+          owner,
+        );
         return;
       case Say.TURN:
         return turn(message, now);
       case Say.PUSH:
         return push(message);
+      case Say.NARRATE:
+        // What the agent said, mirrored from a page. Once the hook stream is in, a page's steps
+        // come from there with their place; before it, this was the only line about them.
+        if (!streamed) {
+          hud.dispatch({ type: 'step', text: str(message['text']), now });
+        }
+        return;
       case Say.EVENT: {
+        streamed = true;
         const routed = router.route(message['payload'], now);
         for (const event of routed.events) {
           // This realm says its own steps (`act`, with what each did); the stream's copy of them
-          // would show each step twice. Steps in a browser or a terminal come only from the stream.
-          if ('step' === event.type && StepRealm.COMPUTER === event.place?.realm) {
+          // would show each step twice. A step in another application, a browser or a terminal
+          // comes only from the stream, so only this application's copy is left out.
+          if (
+            'step' === event.type &&
+            StepRealm.COMPUTER === event.place?.realm &&
+            event.place.where === hud.state.app
+          ) {
+            if (routed.key !== undefined && LOCAL_RUN === owner) {
+              hud.dispatch({ type: 'owner', from: LOCAL_RUN, to: routed.key });
+              owner = routed.key;
+            }
             continue;
           }
           hud.dispatch(event, routed.key);
@@ -237,14 +273,32 @@ export function mountNativeHud(
       if (TURN_ASK_ID === hud.state.ask?.askId) {
         hud.dispatch({ type: 'ask', ask: undefined });
       }
-      hud.dispatch({ type: 'session', state, now });
+      hud.dispatch({ type: 'session', state, now }, owner);
     }
   };
 
-  /** A daemon push the realm passes through: an ask the agent made of the person. */
+  /**
+   * A daemon push the realm passes through: an ask the agent made of the person, the project's
+   * impact (account, Harness, counts), or the saved flows: what the page HUD showed, now here.
+   */
   const push = (message: Record<string, unknown>): void => {
     const args = message['args'];
-    if (ReticleCommand.ASK !== message['name'] || 'object' !== typeof args || null === args) {
+    if ('object' !== typeof args || null === args) {
+      return;
+    }
+    const a = args as Record<string, unknown>;
+    if (ReticleCommand.IMPACT === message['name']) {
+      const impact = impactViewFrom(a['snapshot']);
+      if (impact !== undefined) {
+        hud.dispatch({ type: 'impact', impact });
+      }
+      return;
+    }
+    if (ReticleCommand.FLOWS === message['name']) {
+      hud.dispatch({ type: 'flows', flows: flowsFrom(a['flows']) });
+      return;
+    }
+    if (ReticleCommand.ASK !== message['name']) {
       return;
     }
     const shown = parseAskPush(args as Record<string, unknown>);
