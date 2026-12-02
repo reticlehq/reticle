@@ -9,7 +9,8 @@ import { REPORT_TEXT } from './chrome/presenter-report-copy.js';
 const COPIED_FLASH_MS = 1600;
 
 const TEXT = {
-  NONE: 'No coding agent connected',
+  // The run stays open when the agent leaves, so a note typed now is not read until one connects.
+  NONE: 'No coding agent connected · a note waits until one connects',
   named: (names: string): string => `${names} connected`,
   COPY: 'Copy prompt',
   prompt: (url: string): string =>

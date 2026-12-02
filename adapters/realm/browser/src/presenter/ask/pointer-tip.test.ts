@@ -167,6 +167,70 @@ describe('PointerTip: one line next to the pointer, the newest thing only', () =
     expect(t.now()).toEqual({ tone: TipTone.ACT, text: 'step two' });
   });
 
+  it('says the agent stopped answering when no agent has been connected for the lost window', async () => {
+    const t = new PointerTip({ WORKING_AFTER_MS: 5, TICK_MS: 5, LOST_AFTER_MS: 30 });
+    t.mount(pointer);
+    t.agents(1);
+    t.act('Clicking "Save"');
+    t.agents(0);
+    expect(await until(() => TipTone.LOST === t.now()?.tone, 2000)).toBe(true);
+    expect(t.now()?.text).toMatch(/^Agent stopped answering · \d+ s$/);
+    expect(pointer.textContent).toContain('✗');
+  });
+
+  it('a connected agent is never lost, however long it thinks', async () => {
+    const t = new PointerTip({ WORKING_AFTER_MS: 5, TICK_MS: 5, LOST_AFTER_MS: 30 });
+    t.mount(pointer);
+    t.act('Clicking "Save"');
+    t.agents(1);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(t.now()?.tone).toBe(TipTone.WORK);
+  });
+
+  it('an agent that comes back is working again, and a new step clears the lost line', async () => {
+    const t = new PointerTip({ WORKING_AFTER_MS: 5, TICK_MS: 5, LOST_AFTER_MS: 30 });
+    t.mount(pointer);
+    t.agents(1);
+    t.act('step one');
+    t.agents(0);
+    await until(() => TipTone.LOST === t.now()?.tone, 2000);
+    t.agents(1);
+    expect(t.now()?.tone).toBe(TipTone.WORK);
+    t.agents(0);
+    t.act('step two');
+    await new Promise((r) => setTimeout(r, 80));
+    expect(t.now()?.tone).not.toBe(TipTone.LOST);
+  });
+
+  it('never calls a run lost when no agent was ever connected (a CLI replay, the Harness)', async () => {
+    const t = new PointerTip({ WORKING_AFTER_MS: 5, TICK_MS: 5, LOST_AFTER_MS: 30 });
+    t.mount(pointer);
+    t.agents(0);
+    t.act('Clicking "Save"');
+    t.agents(0);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(t.now()?.tone).toBe(TipTone.WORK);
+  });
+
+  it('an agent connected before the run started, then gone, is lost', async () => {
+    const t = new PointerTip({ WORKING_AFTER_MS: 5, TICK_MS: 5, LOST_AFTER_MS: 30 });
+    t.mount(pointer);
+    t.agents(1);
+    t.act('first run');
+    t.clear();
+    t.act('second run');
+    t.agents(0);
+    expect(await until(() => TipTone.LOST === t.now()?.tone, 2000)).toBe(true);
+  });
+
+  it('says nothing about a lost agent when no run is on screen', async () => {
+    const t = new PointerTip({ LOST_AFTER_MS: 30 });
+    t.mount(pointer);
+    t.agents(0);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(t.now()).toBeUndefined();
+  });
+
   it('tells assistive technology once, politely', () => {
     tip();
     expect(pointer.querySelector(`[${TIP_ATTR}]`)?.getAttribute('aria-live')).toBe('polite');

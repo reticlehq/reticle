@@ -314,6 +314,7 @@ export class Presenter {
         this.#shell.paintHarnessDrive(snapshot.harnessDrive, snapshot.lastDrive);
         this.#paintHarnessRun(snapshot.harnessDrive);
         this.#shell.paintAgent(snapshot.agent);
+        this.#tip.agents(snapshot.agent?.agents.length);
         this.#shell.paintImpact(snapshot.project.counts.verdicts);
         const owner = true === snapshot.account?.signedIn ? snapshot.account.email : undefined;
         if (claimLog(owner)) this.#clearRunLog();

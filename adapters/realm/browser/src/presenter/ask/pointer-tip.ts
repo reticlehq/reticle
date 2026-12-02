@@ -11,7 +11,7 @@ import { nativeClearTimeout, nativeNow, nativeSetTimeout } from '@/timers/native
  *
  * Reticle sees tool calls, not thought, so the idle line is "Agent working", never "Thinking", and
  * from a minute on it says for how long ("Agent working · 1m 20s"). A long think is not a lost
- * agent: "lost" needs a heartbeat that stopped, which the tip does not have yet. A step that
+ * agent: "lost" is only for an agent whose MCP link closed (`agents(0)`). A step that
  * answered is shown with the glyph of how it ended, never as "Done" before the effect was checked.
  */
 export const TIP_ATTR = 'data-reticle-tip';
@@ -26,6 +26,8 @@ export const TipTone = {
   PAUSED: 'paused',
   /** The agent ended the run (design: "done"). Fades. */
   DONE: 'done',
+  /** No agent is connected: its MCP link closed, and the run is not ended (design: "lost"). */
+  LOST: 'lost',
 } as const;
 export type TipTone = (typeof TipTone)[keyof typeof TipTone];
 
@@ -42,6 +44,8 @@ export const TIP_TIMING = {
   TICK_MS: 1000,
   /** The design's "Run ended · fades in 1.5 s". */
   DONE_MS: 1500,
+  /** The design's "agent lost 30 s": no agent connected for this long. */
+  LOST_AFTER_MS: 30_000,
 } as const;
 export type TipTiming = Partial<Record<keyof typeof TIP_TIMING, number>>;
 
@@ -57,6 +61,7 @@ const WORDS = {
   workingFor: (ms: number) => `Agent working · ${since(ms)}`,
   PAUSED: 'Paused. The agent waits.',
   DONE: 'Run ended',
+  lost: (ms: number) => `Agent stopped answering · ${String(Math.round(ms / 1000))} s`,
 } as const;
 const GLYPH: Record<TipTone, string> = {
   act: '',
@@ -65,6 +70,7 @@ const GLYPH: Record<TipTone, string> = {
   work: '',
   paused: '❚❚',
   done: '◉',
+  lost: '✗',
 };
 
 export const TIP_CSS = `
@@ -82,6 +88,8 @@ export const TIP_CSS = `
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="paused"]{border-color:var(--reticle-hud-brand)}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="paused"] .reticle-tip-glyph{color:var(--reticle-hud-brand)}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone="done"] .reticle-tip-glyph{color:var(--reticle-hud-text-muted)}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="lost"]{border-color:#ff6f5e}
+[data-reticle-overlay] [${TIP_ATTR}][data-tone="lost"] .reticle-tip-glyph{color:#ff6f5e}
 @media (prefers-reduced-motion:no-preference){[data-reticle-overlay] [${TIP_ATTR}]{transition:opacity .18s ease}}
 `;
 
@@ -94,6 +102,13 @@ export class PointerTip {
   /** The agent's reason for its next step, shown under it once that step starts. */
   #pendingWhy = '';
   #timer: number | undefined;
+  /** Runs while no agent is connected: when it fires, the agent is lost. */
+  #lostTimer: number | undefined;
+  /**
+   * The agents connected at the last report. Lost is a DROP from some to none: a run with no agent
+   * ever (a CLI replay, the Harness) has no agent to lose, so it is never called lost.
+   */
+  #agentCount = 0;
   #lastStep = '';
   /** When the last step started: the working line counts from here. */
   #stepAt = 0;
@@ -154,7 +169,42 @@ export class PointerTip {
     }
     this.#pendingWhy = '';
     this.#stepAt = this.#now();
+    this.#cancelLost();
     this.#after(this.#timing.WORKING_AFTER_MS, () => this.#working());
+  }
+
+  /**
+   * How many coding agents are connected to the daemon now (the HUD's "Connected: …" list), or
+   * undefined from a daemon that does not say. A closed MCP link is the agent's heartbeat stopping:
+   * after the lost window with none connected, the tip says so. The run is not ended.
+   */
+  agents(count: number | undefined): void {
+    if (count === undefined) {
+      return;
+    }
+    const before = this.#agentCount;
+    this.#agentCount = count;
+    if (0 < count) {
+      this.#cancelLost();
+      if (TipTone.LOST === this.now()?.tone) {
+        this.#working();
+      }
+      return;
+    }
+    if (0 === before || this.#lostTimer !== undefined || this.now() === undefined) {
+      return;
+    }
+    this.#lostTimer = nativeSetTimeout(() => {
+      this.#lostTimer = undefined;
+      if (this.now() === undefined) {
+        return;
+      }
+      this.#cancel();
+      this.#paint(TipTone.LOST, WORDS.lost(this.#timing.LOST_AFTER_MS));
+      if (this.#why !== undefined) {
+        this.#why.textContent = '';
+      }
+    }, this.#timing.LOST_AFTER_MS);
   }
 
   /** The action answered: its glyph for a moment, then "Agent working" while the agent thinks. */
@@ -201,6 +251,7 @@ export class PointerTip {
   /** The run ended or the person took over: the tip leaves. */
   clear(): void {
     this.#cancel();
+    this.#cancelLost();
     this.#el?.removeAttribute('data-tone');
   }
 
@@ -233,6 +284,13 @@ export class PointerTip {
   #after(ms: number, then: () => void): void {
     this.#cancel();
     this.#timer = nativeSetTimeout(then, ms);
+  }
+
+  #cancelLost(): void {
+    if (this.#lostTimer !== undefined) {
+      nativeClearTimeout(this.#lostTimer);
+      this.#lostTimer = undefined;
+    }
   }
 
   #cancel(): void {
