@@ -45,6 +45,8 @@ const Say = {
   CORNER: 'corner',
   /** The HUD opens, for a check and for a person who wants it open from the start. */
   OPEN: 'open',
+  /** A push the page HUD draws, such as an agent's ask: `{ name, args }`. */
+  PUSH: 'push',
 } as const;
 const EffectKind = { REFUSED: 'refused' } as const;
 
@@ -62,6 +64,8 @@ const HUD_PARTS = [
   '[data-reticle-account-menu]',
   '[data-reticle-workspace-menu]',
   '[data-reticle-rail]',
+  // An agent's ask, at its pointer: the person answers it here, so the window takes the mouse.
+  '[data-reticle-ask]',
 ].join(',');
 /** Room round the HUD's parts for their shadows, their tooltips and a drag in progress. */
 const BOX_MARGIN = 16;
@@ -95,6 +99,9 @@ export function mountNativeHud(
         post({ stopped: true });
       } else if (HumanControlKind.MESSAGE === intent.kind && HUMAN_DONE === intent.text) {
         post({ done: true });
+      } else if (HumanControlKind.ANSWER === intent.kind) {
+        // The person answered an agent's ask: the realm gives it to the daemon as it came.
+        post({ control: intent });
       }
     },
     // "Kill Reticle" in the settings: the realm leaves the application, as Stop did.
@@ -172,6 +179,16 @@ export function mountNativeHud(
       case Say.OPEN:
         document.querySelector<HTMLElement>('[data-reticle-fab]')?.click();
         return;
+      case Say.PUSH: {
+        const args = message['args'];
+        if ('object' === typeof args && null !== args) {
+          presenter.handlePush({
+            name: str(message['name']),
+            args: args as Record<string, unknown>,
+          });
+        }
+        return;
+      }
       default:
         return;
     }

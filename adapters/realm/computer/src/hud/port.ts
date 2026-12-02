@@ -38,6 +38,11 @@ export interface HudPort {
    * whose HUD this one stands for.
    */
   onControl?(listener: (control: HumanControlData) => void): void;
+  /**
+   * A push the page HUD draws, for this HUD to draw too: an agent's ask (`ask`). The person's
+   * answer comes back through `onControl` as an `answer` control. Absent: this HUD draws no pushes.
+   */
+  push?(name: string, args: Record<string, unknown>): void;
   /** Where the HUD last drew the pointer, as it reported: for a check. Absent: not drawn yet. */
   pointer?(): readonly [number, number] | undefined;
 }
