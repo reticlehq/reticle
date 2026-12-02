@@ -159,11 +159,12 @@ describe('a key that belongs to another action of the same tool', () => {
     expect(said).toContain('or call action "change" again without them');
   });
 
+  // `limit` is the page's own key since 4.0 (snapshot-limit.test.ts); `by` is still find's alone.
   it('is refused on look { action: "page" }', async () => {
     const said = await refusal(
-      tool(MERGED_TOOLS, ReticleTool.LOOK).handler(deps, { action: 'page', limit: 8 }),
+      tool(MERGED_TOOLS, ReticleTool.LOOK).handler(deps, { action: 'page', by: 'testid' }),
     );
-    expect(said).toContain('`limit` is a parameter of action "find"');
+    expect(said).toContain('`by` is a parameter of action "find"');
   });
 
   it('leaves the action’s own keys and the shared sessionId alone', async () => {

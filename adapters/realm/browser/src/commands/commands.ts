@@ -452,6 +452,8 @@ export function createCommandRegistry(): Map<string, CommandHandler> {
       ids: true === args['ids'],
       // And a harness looking for what a person would see broken asks for the layout audit.
       audit: true === args['audit'],
+      // `look { action: "page", limit }`: at most this many elements, never more than the walk's cap.
+      maxNodes: num(args['maxNodes']),
       // And a grader comparing two builds of a chart asks for each chart's plotted shapes.
       charts: true === args['charts'],
     }),
