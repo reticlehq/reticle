@@ -76,6 +76,7 @@ export const SERVED_COMMANDS: readonly string[] = [
   ReticleCommand.NAVIGATE,
   ReticleCommand.REFRESH,
   ReticleCommand.HISTORY,
+  ReticleCommand.SCREEN_REDACT,
   // Bridge -> page pushes. Served like any other command, so they belong in this list; the guard
   // beside this file is what holds that.
   ReticleCommand.FLOWS,
