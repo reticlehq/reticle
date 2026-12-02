@@ -390,10 +390,14 @@ const TASKS = [
     app: 'boxes',
     async setup() {
       const dir = fresh(this.id);
-      try {
-        sh('pkill', ['-x', 'boxes']);
-      } catch {
-        // ponytail: Boxes was not running.
+      // The fixture of the Export tasks too: its window was left over Boxes, so every arm's click
+      // on B was refused as covered, and the task measured the bench, not the arms.
+      for (const left of ['boxes', 'fixture']) {
+        try {
+          sh('pkill', ['-x', left]);
+        } catch {
+          // ponytail: it was not running.
+        }
       }
       const boxes = join(DIR, 'boxes');
       if (!existsSync(boxes)) {
