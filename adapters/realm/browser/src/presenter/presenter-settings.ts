@@ -119,6 +119,8 @@ export interface PresenterSettings {
   showTimestamps: boolean;
   autoOpenChat: boolean;
   reduceMotion: boolean;
+  /** One line from Reticle under the pointer (Spotlight). Off hides Reticle's own and sponsored lines. */
+  showSpotlight: boolean;
 }
 
 const OUTPUT_DETAIL_OPTIONS: { value: OutputDetail; label: string }[] = [
@@ -144,6 +146,7 @@ const DEFAULT_SETTINGS: PresenterSettings = {
   // over the default, pinned in presenter-chat-default.test.ts.
   autoOpenChat: false,
   reduceMotion: false,
+  showSpotlight: true,
 };
 
 let activeSettings: PresenterSettings = loadPresenterSettings();
@@ -189,6 +192,10 @@ export function loadPresenterSettings(): PresenterSettings {
         'boolean' === typeof o['autoOpenChat'] ? o['autoOpenChat'] : DEFAULT_SETTINGS.autoOpenChat,
       reduceMotion:
         'boolean' === typeof o['reduceMotion'] ? o['reduceMotion'] : DEFAULT_SETTINGS.reduceMotion,
+      showSpotlight:
+        'boolean' === typeof o['showSpotlight']
+          ? o['showSpotlight']
+          : DEFAULT_SETTINGS.showSpotlight,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -232,6 +239,7 @@ const SETTING_TEXT = {
   ],
   showTimestamps: ['Show timestamps', 'Shows how long ago each log row happened.'],
   showTally: ['Show pass/fail count', 'A score pill for this session in the toolbar.'],
+  showSpotlight: ['Spotlight', 'One line from Reticle under the pointer. Three a day at most.'],
   reactComponents: ['React component names', 'Adds component names to copied runs.'],
   blockPageInteractions: [
     'Block page while adding notes',
@@ -400,6 +408,8 @@ export function settingsPanelHtml(): string {
   const autoChatHelp =
     'On by default. Opens the agent chat by itself when a session starts and when you expand the HUD. Off leaves the toolbar bare until you ask for the chat.';
   const motionHelp = 'Reduce HUD animations for accessibility';
+  const spotlightHelp =
+    'On by default. Shows one short line under the agent pointer: Reticle news, a tip, or a sponsored line. Off shows none of them.';
   const glowHelp =
     'Glow the page edges in the status colour while a session is live. Off keeps the HUD signals and leaves your app alone.';
   return `<div ${SETTINGS_PANEL_ATTR} class="reticle-settings ${HUD_SURFACE_CLASS}" role="region" aria-label="Reticle settings" aria-hidden="true">
@@ -417,6 +427,7 @@ export function settingsPanelHtml(): string {
         ${settingsToggleRow('autoOpenChat', autoChatHelp)}
         ${settingsToggleRow('showTimestamps', timestampsHelp)}
         ${settingsToggleRow('showTally', tallyHelp)}
+        ${settingsToggleRow('showSpotlight', spotlightHelp)}
         <div class="reticle-settings-section">Inspector</div>
         ${settingsToggleRow('reactComponents', reactHelp, 'data-reticle-settings-react-row')}
         <div class="reticle-settings-section">Interaction</div>
@@ -598,6 +609,8 @@ export class PresenterSettingsPanel {
           this.#update({ autoOpenChat: !activeSettings.autoOpenChat });
         } else if ('showTimestamps' === key) {
           this.#update({ showTimestamps: !activeSettings.showTimestamps });
+        } else if ('showSpotlight' === key) {
+          this.#update({ showSpotlight: !activeSettings.showSpotlight });
         } else if ('reduceMotion' === key) {
           this.#update({ reduceMotion: !activeSettings.reduceMotion });
         } else if ('ambientGlow' === key) {

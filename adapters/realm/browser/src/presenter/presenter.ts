@@ -380,7 +380,8 @@ export class Presenter {
     this.#plan.mount(root);
     this.#ask.mount(root, this.#cursor);
     this.#tip.mount(this.#cursor);
-    this.#tip.spotlight(() => this.#ask.showing() !== undefined || this.#takeover.showing());
+    const quiet = (): boolean => !getPresenterSettings().showSpotlight || this.#takeover.showing();
+    this.#tip.spotlight(() => quiet() || this.#ask.showing() !== undefined);
     this.#takeover.mount(root);
     if (this.#onHudUse !== undefined) {
       this.#hudTelemetryTeardown = installHudTelemetry(document, root, this.#onHudUse);

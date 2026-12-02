@@ -100,6 +100,7 @@ const KEYED_CONTROLS = {
     'autoOpenChat',
     'showTimestamps',
     'showTally',
+    'showSpotlight',
     'reactComponents',
     'hideUntilRestart',
     'harnessEnabled',
