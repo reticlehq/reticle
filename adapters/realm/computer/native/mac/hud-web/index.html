@@ -19,13 +19,20 @@
   <body>
     <script src="native-hud.js"></script>
     <script>
-      // reticle-hud draws the pointer and the glow in windows of their own: the page draws the
-      // HUD only, and its window is only as big as the HUD.
+      // macOS (reticle-hud): the pointer and the glow are windows of their own, so the page draws
+      // the HUD only, and its window is only as big as the HUD.
+      // Windows and Linux (reticle-panel, a Tauri window over the whole screen): the page draws the
+      // pointer and its tip too, and sends what the person did through the shell's `post` command.
+      var tauri = window.__TAURI__ && window.__TAURI__.core;
       window.reticleNative = ReticleNativeHud.mountNativeHud(
         function (message) {
-          window.webkit.messageHandlers.reticle.postMessage(message);
+          if (tauri) {
+            tauri.invoke('post', { message: message });
+          } else {
+            window.webkit.messageHandlers.reticle.postMessage(message);
+          }
         },
-        { pointerWindow: true },
+        { pointerWindow: !tauri },
       );
     </script>
   </body>

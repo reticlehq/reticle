@@ -1,0 +1,25 @@
+[package]
+name = "reticle-panel"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "The control panel of Reticle on Windows and Linux: the same panel page as the macOS reticle-hud, in a transparent window over the screen."
+license = "Apache-2.0"
+
+[[bin]]
+name = "reticle-panel"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.7", features = [] }
+
+[dependencies]
+# macos-private-api: a transparent window on macOS, so the shell can be built and driven on a Mac too.
+tauri = { version = "2.12", features = ["macos-private-api"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

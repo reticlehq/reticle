@@ -46,3 +46,7 @@ apps/next-smoke/CLAUDE.md
 
 # The computer benchmark's transcripts: written by each run, never committed.
 bench/computer/transcripts/
+
+# Build output of the panel shell (Tauri).
+adapters/realm/computer/native/panel/target/
+adapters/realm/computer/native/panel/gen/
