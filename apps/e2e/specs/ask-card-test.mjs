@@ -197,7 +197,10 @@ chk("while the agent drives Reticle's browser, this tab's bar says so", /Working
 if (process.env.RUNBAR_SHOT) await p.screenshot({ path: process.env.RUNBAR_SHOT.replace('.png', '-offscreen.png') });
 mine.pushNarration('The agent released its separate context.', true, undefined, 'here');
 await sleep(900);
-chk('and the bar leaves when it comes back', !(await p.locator('[data-reticle-runbar]').isVisible()));
+// The run bar is the HUD in 4.0 and stays: what leaves is the "Reticle's browser" state.
+const home = (await p.locator('[data-reticle-runbar]').textContent().catch(() => '')) ?? '';
+const backMode = await p.locator('[data-reticle-runbar]').getAttribute('data-mode').catch(() => null);
+chk('and the bar stops saying so when it comes back', !/Working in Reticle's browser/.test(home) && 'offscreen' !== backMode, `${backMode} ${home}`);
 
 console.log(`\n${fail === 0 ? '✅ ASK CARD VERIFIED' : '❌ FAILED'} (${pass} passed, ${fail} failed)`);
 await b.close();

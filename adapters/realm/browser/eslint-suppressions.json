@@ -525,11 +525,6 @@
       "count": 23
     }
   },
-  "src/presenter/presenter-dock-layout.ts": {
-    "curly": {
-      "count": 17
-    }
-  },
   "src/presenter/presenter-drag.ts": {
     "curly": {
       "count": 14

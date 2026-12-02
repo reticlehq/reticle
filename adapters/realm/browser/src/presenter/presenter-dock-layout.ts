@@ -11,6 +11,7 @@ import {
   SETTINGS_PLACEMENT_ATTR,
 } from './presenter-config.js';
 import { HudCorner } from '@reticlehq/core/page';
+import { RUNBAR_ATTR } from './ask/run-bar.js';
 import {
   applyHudPosition,
   clampHudPosition,
@@ -33,7 +34,9 @@ const SETTINGS_MIN_HEIGHT_PX = 200;
 type Rect = { left: number; top: number; right: number; bottom: number };
 
 function unionRects(rects: Rect[]): Rect | undefined {
-  if (0 === rects.length) return undefined;
+  if (0 === rects.length) {
+    return undefined;
+  }
   let left = rects[0]?.left ?? 0;
   let top = rects[0]?.top ?? 0;
   let right = rects[0]?.right ?? 0;
@@ -52,8 +55,12 @@ function pickVerticalPlacement(
   spaceBelow: number,
   needPx: number,
 ): (typeof Placement)[keyof typeof Placement] {
-  if (spaceAbove >= needPx) return Placement.ABOVE;
-  if (spaceBelow >= needPx) return Placement.BELOW;
+  if (spaceAbove >= needPx) {
+    return Placement.ABOVE;
+  }
+  if (spaceBelow >= needPx) {
+    return Placement.BELOW;
+  }
   return spaceBelow > spaceAbove ? Placement.BELOW : Placement.ABOVE;
 }
 
@@ -79,24 +86,42 @@ function clearMaxHeight(el: HTMLElement, cssVar: string): void {
 }
 
 function visiblePanel(el: HTMLElement | null): el is HTMLElement {
-  if (null === el) return false;
+  if (null === el) {
+    return false;
+  }
   const style = window.getComputedStyle(el);
   return 'none' !== style.display && 'hidden' !== style.visibility;
 }
 
-/** Resolve the HUD bar inside a dock (or the node itself in minimal fixtures). */
+/**
+ * Resolve the bar the person sees inside a dock (or the node itself in minimal fixtures). While the
+ * run bar is on, the HUD bar is hidden and has no box: the panels are placed against the run bar.
+ */
 function resolveHudBar(dock: HTMLElement): HTMLElement | undefined {
   const nested = dock.querySelector(`[${HUD_ATTR}]`);
-  if (nested instanceof HTMLElement) return nested;
-  if (dock.hasAttribute(HUD_ATTR)) return dock;
-  if (isHudDragged(dock)) return dock;
+  const runbar = dock.querySelector(`[${RUNBAR_ATTR}]`);
+  const hidden = nested instanceof HTMLElement && !visiblePanel(nested);
+  if (hidden && runbar instanceof HTMLElement && visiblePanel(runbar)) {
+    return runbar;
+  }
+  if (nested instanceof HTMLElement) {
+    return nested;
+  }
+  if (dock.hasAttribute(HUD_ATTR)) {
+    return dock;
+  }
+  if (isHudDragged(dock)) {
+    return dock;
+  }
   return undefined;
 }
 
 /** Flip floating panels and reclamp a dragged dock so everything stays on-screen. */
 export function syncDockLayout(dock: HTMLElement, overlay: HTMLElement): void {
   const hud = resolveHudBar(dock);
-  if (hud === undefined) return;
+  if (hud === undefined) {
+    return;
+  }
 
   const chatOpen = '1' === overlay.getAttribute(CHAT_ATTR);
   const settingsOpen = '1' === overlay.getAttribute(SETTINGS_ATTR);
@@ -123,7 +148,9 @@ export function syncDockLayout(dock: HTMLElement, overlay: HTMLElement): void {
     setMaxHeight(chatPanel, '--reticle-chat-max-h', maxH);
   } else {
     dock.removeAttribute(CHAT_PLACEMENT_ATTR);
-    if (chatPanel instanceof HTMLElement) clearMaxHeight(chatPanel, '--reticle-chat-max-h');
+    if (chatPanel instanceof HTMLElement) {
+      clearMaxHeight(chatPanel, '--reticle-chat-max-h');
+    }
   }
 
   if (settingsOpen && settingsPanel instanceof HTMLElement && visiblePanel(settingsPanel)) {
@@ -171,7 +198,9 @@ export function syncDockLayout(dock: HTMLElement, overlay: HTMLElement): void {
   }
 
   if (!chatOpen && !settingsOpen) {
-    if (isHudDragged(dock)) relayoutHudPosition(dock);
+    if (isHudDragged(dock)) {
+      relayoutHudPosition(dock);
+    }
     return;
   }
 
@@ -183,16 +212,26 @@ export function syncDockLayout(dock: HTMLElement, overlay: HTMLElement): void {
     tracked.push(settingsPanel.getBoundingClientRect());
   }
   const bounds = unionRects(tracked);
-  if (bounds === undefined) return;
+  if (bounds === undefined) {
+    return;
+  }
 
   let dx = 0;
   let dy = 0;
-  if (bounds.left < margin) dx = margin - bounds.left;
-  else if (bounds.right > viewportW - margin) dx = viewportW - margin - bounds.right;
-  if (bounds.top < margin) dy = margin - bounds.top;
-  else if (bounds.bottom > viewportH - margin) dy = viewportH - margin - bounds.bottom;
+  if (bounds.left < margin) {
+    dx = margin - bounds.left;
+  } else if (bounds.right > viewportW - margin) {
+    dx = viewportW - margin - bounds.right;
+  }
+  if (bounds.top < margin) {
+    dy = margin - bounds.top;
+  } else if (bounds.bottom > viewportH - margin) {
+    dy = viewportH - margin - bounds.bottom;
+  }
 
-  if (0 === dx && 0 === dy) return;
+  if (0 === dx && 0 === dy) {
+    return;
+  }
 
   const dockRect = dock.getBoundingClientRect();
   const base = isHudDragged(dock)
@@ -205,7 +244,9 @@ let syncRafId: number | undefined;
 
 /** Batch dock layout work on the next frame (resize, panel open, drag end). */
 export function scheduleSyncDockLayout(dock: HTMLElement, overlay: HTMLElement): void {
-  if (syncRafId !== undefined) cancelAnimationFrame(syncRafId);
+  if (syncRafId !== undefined) {
+    cancelAnimationFrame(syncRafId);
+  }
   syncRafId = requestAnimationFrame(() => {
     syncRafId = undefined;
     syncDockLayout(dock, overlay);

@@ -295,7 +295,7 @@ export function browserName(userAgent: string): string {
 
 export const RUNBAR_CSS: string = `
 [data-reticle-overlay] [${RUNBAR_ATTR}]{position:absolute;right:0;bottom:0;display:none;align-items:center;gap:8px;height:var(--reticle-hud-capsule-height);max-width:min(560px,calc(100vw - 32px));box-sizing:border-box;padding:0 6px;border-radius:var(--reticle-hud-radius-pill);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid var(--reticle-hud-border);box-shadow:0 28px 64px -18px rgba(0,0,0,.72);font:500 13px/1 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;pointer-events:auto;z-index:6}
-[data-reticle-overlay][${RUNBAR_ON_ATTR}="1"] [${RUNBAR_ATTR}]{display:flex}
+[data-reticle-overlay][${RUNBAR_ON_ATTR}="1"] [${RUNBAR_ATTR}]{display:flex;position:relative;right:auto;bottom:auto}
 [data-reticle-overlay][${RUNBAR_ON_ATTR}="1"] [data-reticle-hud],[data-reticle-overlay][${RUNBAR_ON_ATTR}="1"] .reticle-chat-pill{display:none!important}
 [data-reticle-overlay] [data-reticle-dock-align="start"] [${RUNBAR_ATTR}]{right:auto;left:0}
 [data-reticle-overlay] [${RUNBAR_ATTR}] button{flex:none;display:inline-flex;align-items:center;justify-content:center;width:var(--reticle-hud-capsule-button);height:var(--reticle-hud-capsule-button);padding:0;border:0;border-radius:calc(var(--reticle-hud-capsule-button) / 2);background:var(--reticle-hud-hover);color:var(--reticle-hud-text);cursor:pointer}
