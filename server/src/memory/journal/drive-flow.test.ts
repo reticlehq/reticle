@@ -239,6 +239,28 @@ describe('a drive flow is named after what it proved, in words', () => {
     expect(name).toMatch(/^drive-[a-zA-Z0-9-]+$/);
   });
 
+  // A drive on `/login?next=%2F` was saved as `drive-a-textbox-appears-login-next-2f` (#2631).
+  it('names the route by its decoded path, without its query or fragment', () => {
+    const textbox = [proving({ kind: 'element', query: { role: 'textbox' } })];
+    expect(driveFlowName('/login?next=%2F', textbox)).toBe('drive-a-textbox-appears-login');
+    const nested = driveFlowName('/login?next=%2F%3Ffoo', textbox);
+    expect(nested).not.toMatch(/2f|3f|next|foo/);
+    expect(driveFlowName('/settings/billing#invoices', textbox)).toBe(
+      'drive-a-textbox-appears-settings-billing',
+    );
+    expect(driveFlowName('/order%20history', textbox)).toBe(
+      'drive-a-textbox-appears-order-history',
+    );
+    expect(driveFlowName('/caf%C3%A9/menu', textbox)).toBe('drive-a-textbox-appears-cafe-menu');
+    // Under a hash router the fragment path is the page, without its own query.
+    expect(driveFlowName('/#/settings?tab=%2Fbilling', textbox)).toBe(
+      'drive-a-textbox-appears-settings',
+    );
+    // An escape that does not decode keeps the path, and the name stays valid.
+    expect(isValidFlowName(driveFlowName('/bad%E0%A4%A/page?x=1', textbox))).toBe(true);
+    expect(driveFlowName('/?next=%2F', [])).toBe('drive-journey');
+  });
+
   it('falls back to the route, then to a plain name, when nothing nameable was proved', () => {
     expect(driveFlowName('/settings', [])).toBe('drive-settings');
     expect(driveFlowName(undefined, [])).toBe('drive-journey');
