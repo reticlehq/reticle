@@ -147,6 +147,9 @@ describe('open and close a realm', () => {
     );
     expect(answer).toMatchObject({ ok: false });
     expect(String(answer['error'])).toContain('no application is named Nope');
+    // The realm's own error names its command-line flag (--open). An agent that sent `open: true`
+    // got a refusal: the tool's argument is `launch`, and the answer says so.
+    expect(String(answer['next'])).toContain('launch: true');
   });
 
   it('closes a desktop session it opened by ending the process: the process joins again after a socket close', async () => {

@@ -109,6 +109,10 @@ interface Opened {
   readonly close: () => Promise<void>;
 }
 
+/** What to do when the app is not running and the agent did not ask to start it. */
+const LAUNCH_NEXT =
+  'If the application is not running, call this tool again with launch: true. It starts the application, then joins it.';
+
 /** Every realm opened through `open` on this daemon, by session id. */
 const opened = new Map<string, Opened>();
 const leaving = new Map<string, NodeJS.Timeout>();
@@ -280,7 +284,14 @@ async function openComputer(
   const joined = await waitForJoin(child, timeoutMs);
   if ('error' in joined) {
     await stopProcess(child);
-    return { ok: false, realm: Realm.COMPUTER, error: joined.error };
+    // The realm's error is written for a person at a command line ("add --open"). An agent read
+    // it, sent `open: true`, and was refused: the tool's argument is `launch`.
+    return {
+      ok: false,
+      realm: Realm.COMPUTER,
+      error: joined.error,
+      ...(true === args['launch'] ? {} : { next: LAUNCH_NEXT }),
+    };
   }
   opened.set(joined.sessionId, {
     sessionId: joined.sessionId,
