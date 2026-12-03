@@ -9,6 +9,7 @@
  */
 import {
   HudVisibility,
+  HumanControlKind,
   NARRATION_WHY,
   ReticleCommand,
   type HudCorner,
@@ -20,7 +21,7 @@ import type { Annotator } from '@/review/annotator.js';
 import { fillSecret } from '@/actions/value-input.js';
 import { refs } from '@/dom/addressing/refs.js';
 import { Presenter } from '../presenter/presenter.js';
-import type { PresenterOptions } from '../presenter/presenter-config.js';
+import type { ControlIntent, PresenterOptions } from '../presenter/presenter-config.js';
 import type { LogHandle } from '../presenter/chrome/presenter-log.js';
 import {
   LOG_KIND,
@@ -35,7 +36,8 @@ import { reachedFor } from '../presenter/ask/run-bar.js';
 import { PagePanel, type PageStep } from './page-panel.js';
 
 /** The old shell's root. It stays in the page for the parts the effects still read, unseen. */
-const OLD_SHELL_CSS = '[data-reticle-overlay] [data-reticle-dock]{display:none!important}';
+const OLD_SHELL_CSS =
+  '[data-reticle-overlay] :is([data-reticle-dock],[data-reticle-takeover],[data-reticle-ask]){display:none!important}';
 const STYLE_ATTR = 'data-reticle-page-host-style';
 
 /** What a finished action was, as a step's result on the panel. */
@@ -57,8 +59,12 @@ export class PageHost {
   /** Why the next step: the agent says it just before the action, and the step shows it. */
   #why: string | undefined;
 
+  readonly #onControl: PresenterOptions['onControl'];
+
   constructor(options: PresenterOptions) {
-    this.#presenter = new Presenter(options);
+    this.#onControl = options.onControl;
+    // The Presenter's controls pass here first: a person's takeover shows on the panel.
+    this.#presenter = new Presenter({ ...options, onControl: (intent) => this.control(intent) });
     this.#panel = new PagePanel({
       emit: (intent) => options.onControl?.(intent),
       fillSecret: (target, value) => fillSecret((r) => refs.resolve(r), target, value),
@@ -66,6 +72,16 @@ export class PageHost {
       stopReticle: () => options.onKill?.(),
       ...(options.now === undefined ? {} : { now: options.now }),
     });
+  }
+
+  /** A control the page sends for the person. A takeover and a hand back show on the panel. */
+  control(intent: ControlIntent): void {
+    if (HumanControlKind.TAKEOVER === intent.kind) {
+      this.#panel.hud.dispatch({ type: 'takeover', holding: true });
+    } else if (HumanControlKind.HANDBACK === intent.kind) {
+      this.#panel.hud.dispatch({ type: 'takeover', holding: false });
+    }
+    this.#onControl?.(intent);
   }
 
   /** The panel, for a test. */
