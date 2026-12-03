@@ -119,6 +119,29 @@ describe('installConsole', () => {
     expect(events.map((e) => e.data['message'])).toEqual(['100% 5', 'missing %s', '42 %s x']);
   });
 
+  it('keeps the stack of a failed console.assert whose detail is an Error', () => {
+    const { emit, events } = collect();
+    teardown = installConsole(emit);
+
+    console.assert(false, new Error('kaboom'));
+
+    const errors = events.filter((e) => EventType.CONSOLE_ERROR === e.type);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.data['message']).toBe('Assertion failed: kaboom');
+    expect(errors[0]?.data['stack']).toContain('kaboom');
+  });
+
+  it('does not throw out of a failed console.assert whose detail is a revoked proxy', () => {
+    const { emit } = collect();
+    teardown = installConsole(emit);
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+
+    expect(() => {
+      console.assert(false, 'state', proxy);
+    }).not.toThrow();
+  });
+
   it('emits nothing for a console.assert that passes', () => {
     const { emit, events } = collect();
     teardown = installConsole(emit);

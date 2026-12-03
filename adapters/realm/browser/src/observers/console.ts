@@ -136,11 +136,17 @@ export function installConsole(emit: Emit): Teardown {
   // The pre-attach fields (#1540): set only while the buffer hands its entries over, and spread
   // FIRST, so they can never replace a field of the event itself.
   let marks: Record<string, unknown> = {};
-  const report = (method: ConsoleMethod, args: unknown[]): void => {
+  // `prefix` goes before the formatted message (a failed assert's ASSERTION_FAILED): the args keep
+  // their format string, and the stack still comes from the args themselves.
+  const report = (method: ConsoleMethod, args: unknown[], prefix?: string): void => {
     observeSafely(() => {
+      let message = stringifyArgs(args);
+      if (undefined !== prefix) {
+        message = 0 === args.length ? prefix : `${prefix}: ${message}`;
+      }
       emit(METHOD_EVENT[method], {
         ...marks,
-        message: stringifyArgs(args),
+        message,
         // Only console.error carries a stack, of its first Error argument — the diagnosis case,
         // near-zero cost. log/warn stay lean.
         ...('error' === method || 'assert' === method
@@ -175,13 +181,7 @@ export function installConsole(emit: Emit): Teardown {
         // prefixes with ASSERTION_FAILED. `console.assert(true, ...)` prints nothing, so it emits nothing.
         if (false === Boolean(args[0])) {
           const [, ...detail] = args;
-          // The detail is formatted on its own first: it holds the format string, not the prefix.
-          report(
-            method,
-            0 === detail.length
-              ? [ASSERTION_FAILED]
-              : [`${ASSERTION_FAILED}: ${stringifyArgs(detail)}`],
-          );
+          report(method, detail, ASSERTION_FAILED);
         }
         return;
       }
