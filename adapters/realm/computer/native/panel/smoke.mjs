@@ -104,6 +104,15 @@ child.stdout.on('data', (chunk) => {
 });
 child.stdin.write(`${JSON.stringify({ t: 'app', name: 'Smoke' })}\n`);
 setTimeout(() => {
+  // What the screen shows when the page never answered: the debug page tints itself red, so the
+  // picture says whether the window drew at all.
+  if (pixels) {
+    try {
+      shot(join(dir, 'timeout.png'));
+    } catch {
+      // ponytail: no picture, the line below still says what failed.
+    }
+  }
   console.error(`panel smoke FAILED: ${JSON.stringify(seen)}`);
   child.kill();
   process.exit(1);
