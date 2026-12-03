@@ -49,6 +49,8 @@ const TEXT = {
 } as const;
 
 const Tone = { ASK: 'ask', YOU: 'you' } as const;
+/** Every part of Reticle on the page carries this. */
+const OVERLAY = '[data-reticle-overlay]';
 type Tone = (typeof Tone)[keyof typeof Tone];
 
 const PERSON_INPUT = ['pointerdown', 'keydown'] as const;
@@ -179,6 +181,10 @@ export class TakeoverCard {
       return false;
     }
     const target = ev.target;
+    // Any part of Reticle (this card, the control panel) is not the person working on the page.
+    if (target instanceof Element && null !== target.closest(OVERLAY)) {
+      return false;
+    }
     return !(target instanceof Node && true === this.#root?.contains(target));
   }
 

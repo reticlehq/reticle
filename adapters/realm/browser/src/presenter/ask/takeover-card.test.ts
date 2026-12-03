@@ -186,4 +186,19 @@ describe('TakeoverCard: the person uses the page while the agent drives (design:
     expect(btn('Pause agent')).toBeDefined();
     expect(sent.map((i) => i.kind)).toEqual([HumanControlKind.TAKEOVER]);
   });
+
+  // Seen in the e2e battery: a press on the control panel (its own root, not this card's) asked the
+  // person if the agent should pause. Nothing of Reticle's own is the person taking over.
+  it('does not ask when the person presses a part of Reticle', () => {
+    setup();
+    driving = true;
+    const panel = document.createElement('div');
+    panel.setAttribute('data-reticle-overlay', '');
+    const pause = document.createElement('button');
+    panel.append(pause);
+    document.body.append(panel);
+    press(pause, 900, 700);
+    expect(shown()).toBeNull();
+    panel.remove();
+  });
 });
