@@ -217,7 +217,16 @@ function buttonHtml(b: CapsuleButton): string {
   return `<button type="button" class="${cls}" ${act(b.act)}>${esc(b.text ?? b.label)}</button>`;
 }
 
-export function capsuleHtml(view: CapsuleView, panelOpen: boolean): string {
+/** The key that opens the panel in a page: Option on a Mac, Alt elsewhere. */
+const PANEL_KEY = { MAC: '⌥R', OTHER: 'Alt+R' } as const;
+const MAC_PLATFORM = /Mac|iPhone|iPad|iPod/i;
+
+/** The panel key as this platform names it. */
+export function panelKeyLabel(platform: string): string {
+  return MAC_PLATFORM.test(platform) ? PANEL_KEY.MAC : PANEL_KEY.OTHER;
+}
+
+export function capsuleHtml(view: CapsuleView, panelOpen: boolean, keyHint?: string): string {
   const glyph =
     view.glyph === undefined
       ? ''
@@ -226,7 +235,7 @@ export function capsuleHtml(view: CapsuleView, panelOpen: boolean): string {
   const place = view.place === undefined ? '' : `<span class="rh-place">${esc(view.place)}</span>`;
   const rec = view.rec ? '<span class="rh-rec">REC</span>' : '';
   const buttons = view.buttons.map(buttonHtml).join('');
-  return `<div ${HUD_PART_ATTR}="${HudPart.CAPSULE}" class="rh-capsule" data-mode="${view.mode}" data-tone="${view.tone}" role="status" aria-live="polite"><button type="button" class="rh-mark" ${act(CapsuleAct.PANEL)} aria-label="${esc(CAPSULE_WORDS.PANEL)}" aria-expanded="${String(panelOpen)}">${MARK_SVG}</button><span class="rh-dot" aria-hidden="true"></span>${glyph}<span class="rh-text">${esc(view.text)}</span>${meta}${place}${rec}${buttons}</div>`;
+  return `<div ${HUD_PART_ATTR}="${HudPart.CAPSULE}" class="rh-capsule" data-mode="${view.mode}" data-tone="${view.tone}" role="status" aria-live="polite"><button type="button" class="rh-mark" ${act(CapsuleAct.PANEL)} aria-label="${esc(CAPSULE_WORDS.PANEL)}" aria-expanded="${String(panelOpen)}">${MARK_SVG}</button><span class="rh-dot" aria-hidden="true"></span>${glyph}<span class="rh-text">${esc(view.text)}</span>${meta}${place}${rec}${keyHint === undefined ? '' : `<span class="rh-key" aria-hidden="true">${esc(keyHint)}</span>`}${buttons}</div>`;
 }
 
 function stepGlyph(step: HudStep, current: boolean): string {

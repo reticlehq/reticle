@@ -9,6 +9,7 @@ import { Hud, type HudHost } from './hud.js';
 import type { ImpactView } from './hud-data.js';
 import { HudPlace } from './hud-root.js';
 import { HudRealm } from './hud-state.js';
+import { panelKeyLabel } from './hud-views.js';
 
 let hud: Hud | undefined;
 const copied: string[] = [];
@@ -122,5 +123,36 @@ describe('the parts of the old page panel that the new one keeps', () => {
     hud.toggle(true);
     hud.dispatch({ type: 'panel', open: true, tab: 'memory' });
     expect(document.querySelector('[data-hud-act="notes-start"]')).toBeNull();
+  });
+
+  // The run bar said "⌥R" and nothing listened for it; on Windows and Linux there is no ⌥.
+  it('⌥R (Alt+R off a Mac) opens and closes the panel, and the capsule names the key', () => {
+    const { q } = mounted();
+    const key = (target: EventTarget = document.body) =>
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', altKey: true, bubbles: true }),
+      );
+    expect(q('.rh-capsule')?.textContent).toMatch(/⌥R|Alt\+R/);
+    key();
+    expect(q('.rh-panel')).not.toBeNull();
+    key();
+    expect(q('.rh-panel')).toBeNull();
+  });
+
+  it('never takes ⌥R from a field the person types in', () => {
+    const { q } = mounted();
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: '®', code: 'KeyR', altKey: true, bubbles: true }),
+    );
+    expect(q('.rh-panel')).toBeNull();
+    input.remove();
+  });
+
+  it('names the key the platform has', () => {
+    expect(panelKeyLabel('MacIntel')).toBe('⌥R');
+    expect(panelKeyLabel('Win32')).toBe('Alt+R');
+    expect(panelKeyLabel('Linux x86_64')).toBe('Alt+R');
   });
 });
