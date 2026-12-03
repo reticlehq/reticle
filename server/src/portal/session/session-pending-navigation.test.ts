@@ -17,19 +17,38 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { EventType } from '@reticlehq/core';
+import { EventType, NetInitiator } from '@reticlehq/core';
 import type { ReticleEvent } from '@reticlehq/core';
 import { pendingNavigationMs, PENDING_NAVIGATION_NOTICE_MS } from './session-health.js';
 
-const pending = (id: string, t: number): ReticleEvent =>
+const pending = (
+  id: string,
+  t: number,
+  initiator?: NetInitiator,
+  sessionId?: string,
+): ReticleEvent =>
   ({
     type: EventType.NET_PENDING,
     t,
-    data: { id, url: '/dashboard?_rsc=abc', method: 'GET' },
+    ...(sessionId === undefined ? {} : { sessionId }),
+    data: {
+      id,
+      url: '/dashboard?_rsc=abc',
+      method: 'GET',
+      ...(initiator === undefined ? {} : { initiator }),
+    },
   }) as unknown as ReticleEvent;
 
 const settled = (id: string, t: number): ReticleEvent =>
   ({ type: EventType.NET_REQUEST, t, data: { id, status: 200 } }) as unknown as ReticleEvent;
+
+const activity = (t: number, sessionId?: string): ReticleEvent =>
+  ({
+    type: EventType.PAGE_HEALTH,
+    t,
+    ...(sessionId === undefined ? {} : { sessionId }),
+    data: { hidden: false, focused: true },
+  }) as unknown as ReticleEvent;
 
 describe('a long-pending request is reported on session health', () => {
   it('reports the age of the OLDEST unsettled request', () => {
@@ -80,5 +99,57 @@ describe('a long-pending request is reported on session health', () => {
       30_000,
     );
     expect(age).toBe(29_000);
+  });
+
+  it('ignores a cancelled navigation when the same session sends later events', () => {
+    const age = pendingNavigationMs(
+      [pending('nav-1', 100, NetInitiator.NAVIGATION, 's1'), activity(500, 's1')],
+      20_000,
+    );
+    expect(age).toBeUndefined();
+  });
+
+  it('ignores a cancelled navigation when a later same-session event lands in the same millisecond', () => {
+    const age = pendingNavigationMs(
+      [pending('nav-1', 100, NetInitiator.NAVIGATION), activity(100)],
+      20_000,
+    );
+    expect(age).toBeUndefined();
+  });
+
+  it('still reports an in-flight navigation with no later same-session events', () => {
+    const age = pendingNavigationMs(
+      [activity(50, 's1'), pending('nav-1', 100, NetInitiator.NAVIGATION, 's1')],
+      20_000,
+    );
+    expect(age).toBe(19_900);
+  });
+
+  it('does not clear a navigation pending when later events belong to a different session', () => {
+    const age = pendingNavigationMs(
+      [pending('nav-1', 100, NetInitiator.NAVIGATION, 's1'), activity(500, 's2')],
+      20_000,
+    );
+    expect(age).toBe(19_900);
+  });
+
+  it('does not clear a non-navigation pending request merely because later events arrived', () => {
+    const age = pendingNavigationMs(
+      [pending('req-1', 100, NetInitiator.FETCH, 's1'), activity(500, 's1')],
+      20_000,
+    );
+    expect(age).toBe(19_900);
+  });
+
+  it('reports an older in-flight fetch after ignoring a cancelled navigation', () => {
+    const age = pendingNavigationMs(
+      [
+        pending('nav-1', 100, NetInitiator.NAVIGATION, 's1'),
+        pending('req-1', 2_000, NetInitiator.XHR, 's1'),
+        activity(2_500, 's1'),
+      ],
+      20_000,
+    );
+    expect(age).toBe(18_000);
   });
 });

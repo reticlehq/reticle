@@ -1,6 +1,7 @@
 import {
   BrowserBrand,
   EventType,
+  NetInitiator,
   BUFFER_EVICTION_WARNING,
   THROTTLED_STARVED_NOTE,
   SESSION_HEALTH,
@@ -98,6 +99,37 @@ export const SKEW_VERDICT_WARNING =
   'data-state, its text) before trusting any verdict from this session, and converge the versions ' +
   '(see session.versionSkew).';
 
+function isSameSession(a: ReticleEvent, b: ReticleEvent): boolean {
+  if (a.sessionId !== undefined && b.sessionId !== undefined && a.sessionId !== b.sessionId) {
+    return false;
+  }
+  if (a.documentId !== undefined && b.documentId !== undefined && a.documentId !== b.documentId) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * True when the same session sent another event after `event`.
+ *
+ * A `NetInitiator.NAVIGATION` `NET_PENDING` records that the browser was about to leave this
+ * document, so no `NET_REQUEST` will ever close it. If the same session keeps emitting events
+ * afterwards, the document survived (the navigation was cancelled or opened in another window) and
+ * the pending navigation must not count as stuck.
+ */
+function hasLaterSameSessionEvent(
+  events: readonly ReticleEvent[],
+  index: number,
+  event: ReticleEvent,
+): boolean {
+  return events.some(
+    (other, j) =>
+      j !== index &&
+      isSameSession(event, other) &&
+      (other.t > event.t || (j > index && other.t >= event.t)),
+  );
+}
+
 /**
  * The age of the oldest request that STARTED and never completed, or undefined when there is none
  * worth reporting.
@@ -112,13 +144,27 @@ export function pendingNavigationMs(
   nowMs: number,
 ): number | undefined {
   const settled = new Set<unknown>();
-  for (const e of events) if (e.type === EventType.NET_REQUEST) settled.add(e.data['id']);
-  let oldest: number | undefined;
   for (const e of events) {
-    if (e.type !== EventType.NET_PENDING || settled.has(e.data['id'])) continue;
-    if (oldest === undefined || e.t < oldest) oldest = e.t;
+    if (e.type === EventType.NET_REQUEST) {
+      settled.add(e.data['id']);
+    }
   }
-  if (oldest === undefined) return undefined;
+  let oldest: number | undefined;
+  for (let i = 0; i < events.length; i += 1) {
+    const e = events[i];
+    if (e === undefined || e.type !== EventType.NET_PENDING || settled.has(e.data['id'])) {
+      continue;
+    }
+    if (e.data['initiator'] === NetInitiator.NAVIGATION && hasLaterSameSessionEvent(events, i, e)) {
+      continue;
+    }
+    if (oldest === undefined || e.t < oldest) {
+      oldest = e.t;
+    }
+  }
+  if (oldest === undefined) {
+    return undefined;
+  }
   const age = nowMs - oldest;
   return age >= PENDING_NAVIGATION_NOTICE_MS ? age : undefined;
 }
@@ -136,7 +182,9 @@ interface BufferEnvelope {
  */
 export function bufferEnvelope(session: HealthSubject): BufferEnvelope {
   const { total, dropped } = session.bufferHealth();
-  if (0 === dropped) return {};
+  if (0 === dropped) {
+    return {};
+  }
   return { buffer: { held: total, dropped, note: BUFFER_EVICTION_WARNING } };
 }
 
@@ -177,7 +225,9 @@ export function healthEnvelope(session: HealthSubject): HealthEnvelope {
     health.recommendation === undefined &&
     health.pendingNavigationMs === undefined &&
     health.versionSkew === undefined;
-  if (nominal) return {};
+  if (nominal) {
+    return {};
+  }
   // Skew outranks the throttle warning when both hold: a throttled tab makes a reading unreliable,
   // a skewed link makes the ACTION unreliable, and there is no point warning about the quality of an
   // observation of something that may never have happened.
@@ -228,9 +278,15 @@ const STARVED_WAIT_NOTE =
 export function annotateStarvedFailure<
   V extends { pass?: boolean; failureReason?: string; inconclusive?: string },
 >(session: HealthSubject, verdict: V): V {
-  if (true === verdict.pass || verdict.failureReason === undefined) return verdict;
-  if (true !== session.throttled()) return verdict;
-  if (THROTTLED_STARVED_NOTE !== verdict.inconclusive) return verdict;
+  if (true === verdict.pass || verdict.failureReason === undefined) {
+    return verdict;
+  }
+  if (true !== session.throttled()) {
+    return verdict;
+  }
+  if (THROTTLED_STARVED_NOTE !== verdict.inconclusive) {
+    return verdict;
+  }
   return { ...verdict, failureReason: `${verdict.failureReason}${STARVED_WAIT_NOTE}` };
 }
 
@@ -288,7 +344,9 @@ export function readHealthEvent(data: Record<string, unknown>): HealthReport {
 export function ledgerNotice(ledger: { bytes: number; capBytes: number } | undefined): {
   ledger?: { bytes: number; capBytes: number };
 } {
-  if (ledger === undefined || 0 >= ledger.capBytes) return {};
+  if (ledger === undefined || 0 >= ledger.capBytes) {
+    return {};
+  }
   const fraction = ledger.bytes / ledger.capBytes;
   return fraction < SESSION_HEALTH.LEDGER_NOTICE_FRACTION ? {} : { ledger };
 }
