@@ -26,3 +26,23 @@ describe('stepLabel: what the panel says a step does', () => {
     }
   });
 });
+
+// Seen on the panel in a live run: "raise application "TextEdit"". A person reads the panel, and
+// "raise", "set" and "dblclick" are the realm's own words. The panel says what a person would.
+describe('stepLabel: in the words of a person', () => {
+  it('brings an application to the front', () => {
+    expect(stepLabel(ActKind.RAISE, 'application', 'TextEdit', undefined)).toBe(
+      'bring TextEdit to the front',
+    );
+  });
+
+  it('says fill, double-click, right-click and arrange', () => {
+    expect(stepLabel(ActKind.SET, 'textbox', 'Title', 'x')).toBe('fill textbox "Title"');
+    expect(stepLabel(ActKind.DBLCLICK, 'cell', 'A1', undefined)).toBe('double-click cell "A1"');
+    expect(stepLabel(ActKind.RIGHTCLICK, 'row', 'note.txt', undefined)).toBe(
+      'right-click row "note.txt"',
+    );
+    expect(stepLabel(ActKind.WINDOW, 'window', 'Notes', 'left')).toBe('arrange window "Notes"');
+    expect(stepLabel(ActKind.RAISE, 'textbox', 'Search', undefined)).toBe('focus textbox "Search"');
+  });
+});

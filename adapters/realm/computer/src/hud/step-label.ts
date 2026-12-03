@@ -1,4 +1,14 @@
 import { ActKind } from '../driver.js';
+import { UiRole } from '../ui-node.js';
+
+/** The word a person uses for an action, where the realm's own word is not one. */
+const SAID: Partial<Record<ActKind, string>> = {
+  [ActKind.SET]: 'fill',
+  [ActKind.RAISE]: 'focus',
+  [ActKind.DBLCLICK]: 'double-click',
+  [ActKind.RIGHTCLICK]: 'right-click',
+  [ActKind.WINDOW]: 'arrange',
+};
 
 /**
  * What the panel says a step does. A key press says its key (`press Meta+l`), because the element
@@ -14,6 +24,10 @@ export function stepLabel(
   if (ActKind.KEY === kind && value !== undefined && 0 < value.length) {
     return `press ${value}`;
   }
+  if (ActKind.RAISE === kind && UiRole.APPLICATION === role) {
+    return `bring ${name} to the front`;
+  }
+  const verb = SAID[kind] ?? kind;
   // A text field with no label has no name: no empty quotes on the screen.
-  return 0 === name.length ? `${kind} ${role}` : `${kind} ${role} "${name}"`;
+  return 0 === name.length ? `${verb} ${role}` : `${verb} ${role} "${name}"`;
 }
