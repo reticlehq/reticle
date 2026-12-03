@@ -26,9 +26,11 @@ function recordingLauncher(
   seen: unknown[],
   evaluated: string[],
   widened: Widening[] = [],
+  landsOn?: (url: string) => string,
 ): Launcher {
   const page = {
-    goto: () => Promise.resolve(),
+    goto: (url: string) =>
+      Promise.resolve(landsOn === undefined ? undefined : { url: () => landsOn(url) }),
     close: () => Promise.resolve(),
     onCrash: () => undefined,
     evaluate: (script: string) => {
@@ -113,6 +115,44 @@ describe('a lease on a page that is not on loopback', () => {
     await lease.injectReader?.();
 
     expect(asked).toEqual(['https://preview.example.com/a']);
+    await pool.shutdown();
+  });
+});
+
+// `https://reticle.sh` answers 308 to `https://www.reticle.sh`. The marker and the reader's nonce
+// were for the first origin, so the page on www never connected: "sdk_never_dialled".
+describe('a lease whose page redirects to the www name of its own site', () => {
+  it('starts again on the landed origin, once', async () => {
+    const asked: (string | undefined)[] = [];
+    const pool = new BrowserPool(
+      recordingLauncher([], [], [], (url) => url.replace('://example.com', '://www.example.com')),
+      {
+        maxContexts: 1,
+        genSessionId: () => 'lease-1',
+        zeroInstallScript: (url) => {
+          asked.push(url);
+          return '/* reader */';
+        },
+      },
+    );
+
+    const lease = await pool.acquire('https://example.com/?__reticle_session=lease-1');
+    await lease.injectReader?.();
+
+    expect(lease.url).toBe('https://www.example.com/?__reticle_session=lease-1');
+    expect(asked).toEqual(['https://www.example.com/?__reticle_session=lease-1']);
+    await pool.shutdown();
+  });
+
+  it('does not follow a redirect to another site', async () => {
+    const pool = new BrowserPool(
+      recordingLauncher([], [], [], () => 'https://accounts.example.org/signin'),
+      { maxContexts: 1, genSessionId: () => 'lease-1' },
+    );
+
+    const lease = await pool.acquire('https://example.com/');
+
+    expect(lease.url).toBe('https://example.com/');
     await pool.shutdown();
   });
 });

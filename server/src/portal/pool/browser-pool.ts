@@ -56,6 +56,8 @@ import {
   NO_HEADED_BROWSER,
   ORPHANED_LEASE_GRACE_MS,
   navStatusOf,
+  SameSiteRedirect,
+  throwOnSameSiteLanding,
   pageLoading,
   PoolAtCapacityError,
   type AcquireOptions,
@@ -236,14 +238,8 @@ export class BrowserPool {
    * registers under its OWN session id, so the id `reticle_sessions` shows an agent is routinely the
    * alias rather than the lease key. Four capabilities used the raw map instead — screenshots,
    * hover, network mocks and the dial-failure diagnostic — and every one of them refused for a
-   * lease that was alive and working, addressed by the only id the agent had been given.
-   *
-   * `reticle_network_mock` is where that surfaced: it reported `no-cdp-provider` in every
-   * configuration a reporter could reach, including after `reticle drive`, and the recommendation it
-   * printed ("start with `reticle drive <url>`") could not fix it because the provider was never the
-   * problem. Their conclusion was that error-path verification was impossible without shipping
-   * failure-injection code inside the application — which is exactly what an external mock exists to
-   * avoid.
+   * lease that was alive and working, addressed by the only id the agent had been given
+   * (`reticle_network_mock` reported `no-cdp-provider` in every configuration a reporter tried).
    *
    * `acquire` and `#release` are the two exceptions and must stay raw: the first is registering the
    * lease key itself before any alias can exist, and the second must delete that key rather than
@@ -725,6 +721,7 @@ export class BrowserPool {
       if (slot.browser !== browser) {
         throw new Error('browser crashed during navigation');
       }
+      throwOnSameSiteLanding(url, navRes, opts); // reticle.sh 308 to www: start again there
       // Foreground it: a page opened beside other tabs can start hidden (#1351). Best-effort — a tab
       // that stays hidden is reported by name at the lease, which failing here would lose.
       await page.bringToFront?.().catch(() => undefined);
@@ -760,6 +757,9 @@ export class BrowserPool {
         await settledWithin(context.close(), LEASE_CLOSE_TIMEOUT_MS);
       }
       this.#releaseSlot();
+      if (err instanceof SameSiteRedirect) {
+        return this.acquire(err.url, { ...opts, redirected: true, sessionId });
+      }
       throw err;
     }
   }
