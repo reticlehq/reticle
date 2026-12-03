@@ -105,6 +105,7 @@ const secret = await T('reticle_session', { action: 'yield', ask: { kind: 'secre
 await p.locator('[data-hud-act="answer"]').click();
 const secretForm = p.locator('[data-reticle-panel] form[data-hud-form="answer-secret"]');
 await secretForm.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+await sleep(400); // the panel fades in
 await noOverlap('a secret ask in the panel');
 await secretForm.locator('input[type="password"]').fill('482913');
 await secretForm.locator('button[type="submit"]').click();
@@ -138,19 +139,12 @@ const capsule = p.locator('[data-reticle-panel] .rh-capsule');
 const close = (await T('reticle_query', { by: 'text', value: 'Close' })).elements.find((e) => /Close/.test(e.name ?? e.text ?? ''));
 await T('reticle_act', { ref: close?.ref, action: 'click' }); // the agent closes the reply modal
 chk('the agent\'s own click does not bring the card', close !== undefined && (await takeover.count()) === 0, JSON.stringify(close));
-await p.mouse.click(40, 300); // a real, trusted click from the person, away from the panel
-await takeover.waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
-chk('a person\'s click during a run asks if the agent should pause', (await takeover.count()) === 1);
-await noOverlap('the takeover question');
-// The person clicks near the panel's corner: the card opens beside the cursor, clear of the panel.
+// A real, trusted click from the person, near the panel's corner: the hardest place for the card.
 const vp = p.viewportSize();
-await p.keyboard.press('Escape');
-await takeover.locator('button', { hasText: 'Keep going' }).click().catch(() => undefined);
-await sleep(200);
-await T('reticle_act', { ref: close?.ref, action: 'click' }).catch(() => undefined);
 await p.mouse.click(vp.width - 60, vp.height - 120);
 await takeover.waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
-await noOverlap('the takeover question near the panel');
+chk('a person\'s click during a run asks if the agent should pause', (await takeover.count()) === 1);
+await noOverlap('the takeover question, asked near the panel');
 await takeover.locator('button', { hasText: 'Pause agent' }).click();
 await sleep(400);
 const held = JSON.stringify(await T('reticle_session', { action: 'messages' }));

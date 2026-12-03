@@ -85,4 +85,14 @@ describe('the page host of the control panel', () => {
       ?.click();
     expect(h.view().spotlight).toBe(false);
   });
+
+  // Seen in the e2e battery: Pause reached the daemon, the daemon's echo did not reach the panel,
+  // so the capsule never offered Resume.
+  it("follows the daemon's state echo, so a paused run offers Resume", () => {
+    const h = mount();
+    h.log('act', 'click button "Add"');
+    h.handlePush({ name: ReticleCommand.PRESENTER, args: { state: 'paused' } });
+    expect(h.panel.hud.state.session).toBe('paused');
+    expect(document.querySelector('[data-hud-act="resume"]')).not.toBeNull();
+  });
 });

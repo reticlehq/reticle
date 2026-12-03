@@ -10,6 +10,8 @@
 import {
   HudVisibility,
   HumanControlKind,
+  isPresenterTone,
+  isSessionState,
   NARRATION_ELSEWHERE,
   NARRATION_HERE,
   NARRATION_WHY,
@@ -186,7 +188,16 @@ export class PageHost {
     if (!PANEL_ONLY.has(command.name)) {
       this.#presenter.handlePush(command);
     }
+    // The daemon's echo of the session state (a pause, a resume, an end): the panel follows it.
     if (ReticleCommand.PRESENTER === command.name) {
+      const { state, text, tone } = command.args;
+      if (isSessionState(state)) {
+        this.#panel.setState(
+          state,
+          'string' === typeof text && 0 < text.length ? text : undefined,
+          isPresenterTone(tone) ? tone : undefined,
+        );
+      }
       return;
     }
     this.#panel.push(command);
