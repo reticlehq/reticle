@@ -6,6 +6,7 @@ No tool, argument or command was removed. Most projects have nothing to do. Chec
 
 | If you… | Now |
 | --- | --- |
+| Use the HUD in a page | The page shows the 4.0 control panel: a capsule, and the Now, Activity, Impact, Memory and Settings tabs. The old toolbar and its pages are gone. Notes, Copy run log, Copy prompt, the dashboard link, Share and Hide are in the new tabs. Your HUD settings (pointer tip, Spotlight, reduce motion) start fresh once. HUD telemetry reports each tab as the old page with the same job. |
 | Watch the HUD in the page | The page HUD panel no longer opens by itself. While a control panel is on the screen, the page shows only the pointer, and the panel shows the run. Open the panel with `npx @reticlehq/server computer`. |
 | Expect the run to end when the coding agent disconnects | The run stays open, so the agent can continue when it comes back. It ended 10 seconds after the agent left before. A run that stays quiet still ends after its idle window. |
 | Read a large `reticle_look { action: "page" }` tree | It takes `limit`. A tree at its cap has `truncated: true`, and `unread` names the refs it did not enter. Check `truncated` before you read the tree as the whole page. |

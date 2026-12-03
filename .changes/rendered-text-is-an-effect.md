@@ -1,3 +1,0 @@
-### Fixed
-
-- **`@reticlehq/engine` — a click whose declared text appeared could come back `unknown` on a slow machine.** The click wrote to another host, which does not count as a request. The text then appeared one frame after the dispatch, which is after the mutation window. The verdict said "the action had no effect", and the because-text blamed the page's own churn. A declared text or element that held, was not there before the click, and was seen to arrive in the window (a text change or a new element) now counts as an effect of the click. Text that was already there, or an empty window, still proves nothing.
