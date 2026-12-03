@@ -469,7 +469,9 @@ async function evaluatePredicateRaw(
       );
     }
     case PredicateKind.NET: {
-      const result = evalNet(events, predicate, session.sdkVersion);
+      // The floor, not only the predicate's own field: the act gives its window as `since`, and a
+      // miss there is not a request from before the SDK attached.
+      const result = evalNet(events, { ...predicate, since: floor }, session.sdkVersion);
       if (result.pass || keepsAnswers || result.inconclusive !== undefined) {
         return result;
       }
@@ -493,7 +495,7 @@ async function evaluatePredicateRaw(
       // against the app — see unansweredIn.
       return evalRoute(events, predicate, session.url, Math.max(since, predicateSince(predicate)));
     case PredicateKind.CONSOLE:
-      return evalConsole(events, predicate);
+      return evalConsole(events, { ...predicate, since: floor });
     case PredicateKind.ANIMATION:
       return evalAnimationPredicate(session, events, predicate, floor, ANIMATION_RUNTIME);
     case PredicateKind.SIGNAL:
