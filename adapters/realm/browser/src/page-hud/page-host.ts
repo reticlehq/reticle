@@ -56,6 +56,8 @@ const PANEL_ONLY = new Set<string>([
 export class PageHost {
   readonly #presenter: Presenter;
   readonly #panel: PagePanel;
+  /** The page's note pins: the capsule counts them. */
+  #annotator: Annotator | undefined;
   /** Why the next step: the agent says it just before the action, and the step shows it. */
   #why: string | undefined;
 
@@ -70,6 +72,10 @@ export class PageHost {
       fillSecret: (target, value) => fillSecret((r) => refs.resolve(r), target, value),
       notesDone: () => this.#presenter.notesMode(false),
       stopReticle: () => options.onKill?.(),
+      copy: (text) => void navigator.clipboard?.writeText(text).catch(() => undefined),
+      runLog: () => JSON.stringify(this.#presenter.runState(), null, 2),
+      notesStart: () => this.#presenter.notesMode(true),
+      hide: () => void this.placeHud(HudVisibility.HIDDEN, undefined),
       ...(options.now === undefined ? {} : { now: options.now }),
     });
   }
@@ -188,6 +194,14 @@ export class PageHost {
     summary = false,
   ): LogHandle | undefined {
     const handle = this.#presenter.log(kind, text, result, actor, summary);
+    // A pinned note logs a row: the capsule's count follows it.
+    if (
+      LOG_KIND.HUMAN === kind &&
+      this.#annotator !== undefined &&
+      this.#panel.hud.state.notes !== undefined
+    ) {
+      this.#panel.notes(this.#annotator.markCount);
+    }
     const step = LOG_KIND.HUMAN === kind ? undefined : this.#panel.step(text.trim(), this.#why);
     this.#why = undefined;
     if (step !== undefined && result !== undefined) {
@@ -212,6 +226,7 @@ export class PageHost {
   }
 
   bindAnnotator(annotator: Annotator): void {
+    this.#annotator = annotator;
     this.#presenter.bindAnnotator(annotator);
   }
 

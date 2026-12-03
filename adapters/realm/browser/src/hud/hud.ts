@@ -32,6 +32,7 @@ import {
   HUD_TAB_ATTR,
   HUD_VALUE_ATTR,
   HudSetting,
+  PANEL_WORDS,
   PanelAct,
   capsuleHtml,
   panelHtml,
@@ -52,6 +53,14 @@ export interface HudHost {
   notesDone?(): void;
   /** Stop Reticle on this machine (the settings row). */
   stopReticle?(): void;
+  /** Put text on the clipboard (a run log, a prompt, a command). */
+  copy?(text: string): void;
+  /** The run as text, for Copy run log (a page). */
+  runLog?(): string;
+  /** Start pinning notes on the page. */
+  notesStart?(): void;
+  /** Hide the panel until the page reloads. */
+  hide?(): void;
   /** Where the person's choices live between runs. Absent: they last for this HUD only. */
   storage?: { get(key: string): string | null; set(key: string, value: string): void };
   version?: string;
@@ -369,6 +378,17 @@ export class Hud {
         return this.#emit({ kind: HumanControlKind.HARNESS_RUN });
       case PanelAct.SETTING:
         return this.#toggleSetting(value);
+      case PanelAct.COPY_LOG:
+        return this.#host.copy?.(this.#host.runLog?.() ?? '');
+      case PanelAct.COPY_PROMPT:
+        return this.#host.copy?.(PANEL_WORDS.PROMPT(location.href));
+      case PanelAct.COPY_SIGNOUT:
+        return this.#host.copy?.(PANEL_WORDS.SIGN_OUT_COMMAND);
+      case PanelAct.NOTES_START:
+        this.#host.notesStart?.();
+        return this.dispatch({ type: 'notes', count: 0 });
+      case PanelAct.HIDE:
+        return this.#host.hide?.();
       case PanelAct.STOP_RETICLE:
         return this.#stop();
       case PanelAct.WELCOMED:

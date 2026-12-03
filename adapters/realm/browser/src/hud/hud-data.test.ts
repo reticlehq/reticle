@@ -62,6 +62,26 @@ describe('what the panel shows beyond the run', () => {
     expect(view?.harness).toEqual({ enabled: false, entitled: true });
   });
 
+  // Kept from the old page panel (founder, 2026-12-03): the agent row with Copy prompt, the
+  // dashboard link, and Share. The new panel had none of them.
+  it('says which coding agents are connected, where the dashboard is, and what to share', () => {
+    const view = impactViewFrom(
+      snapshot({
+        projectName: 'shop',
+        agent: { agents: ['claude-code'], notes: [] },
+        dashboardUrl: 'https://app.reticle.sh/p/shop',
+      }),
+    );
+    expect(view?.agents).toEqual(['claude-code']);
+    expect(view?.dashboardUrl).toBe('https://app.reticle.sh/p/shop');
+    expect(view?.shareText).toContain('shop');
+  });
+
+  it('offers no dashboard link that is not the dashboard', () => {
+    const view = impactViewFrom(snapshot({ dashboardUrl: 'javascript:alert(1)' }));
+    expect(view?.dashboardUrl).toBeUndefined();
+  });
+
   it('is nothing for something that is not a snapshot', () => {
     expect(impactViewFrom({ project: 'x' })).toBeUndefined();
     expect(impactViewFrom(undefined)).toBeUndefined();

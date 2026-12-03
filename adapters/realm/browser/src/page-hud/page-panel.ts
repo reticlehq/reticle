@@ -38,6 +38,14 @@ export interface PagePanelOptions {
   stopReticle?(): void;
   version?: string;
   now?: () => number;
+  /** Put text on the clipboard. */
+  copy?(text: string): void;
+  /** The run as text, for Copy run log. */
+  runLog?(): string;
+  /** Start pinning notes on the page. */
+  notesStart?(): void;
+  /** Hide the panel until the page reloads. */
+  hide?(): void;
 }
 
 /** A step on the panel, and the way to say what it did once the action is over. */
@@ -79,6 +87,10 @@ export class PagePanel {
       fillSecret: (askId, value) => this.#fill(askId, value),
       notesDone: () => options.notesDone?.(),
       stopReticle: () => options.stopReticle?.(),
+      copy: (text) => options.copy?.(text),
+      runLog: () => options.runLog?.() ?? '',
+      notesStart: () => options.notesStart?.(),
+      hide: () => options.hide?.(),
       ...(options.version === undefined ? {} : { version: options.version }),
       storage: pageStorage,
     });
