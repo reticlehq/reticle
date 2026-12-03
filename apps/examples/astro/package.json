@@ -8,10 +8,10 @@
     "dev": "astro dev --port 5304"
   },
   "dependencies": {
-    "@astrojs/react": "^7.1.2",
+    "@astrojs/react": "^7.1.9",
     "@reticlehq/react": "workspace:*",
     "@reticlehq/vite-plugin": "workspace:*",
-    "astro": "7.4.7",
+    "astro": "7.4.13",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }
