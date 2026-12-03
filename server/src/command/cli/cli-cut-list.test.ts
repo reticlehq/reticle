@@ -19,6 +19,7 @@ import { statusLines } from './status/status-lines.js';
  */
 const PORT = 4400;
 const SHORT_HELP = [
+  'computer',
   'init',
   'connect',
   'try',

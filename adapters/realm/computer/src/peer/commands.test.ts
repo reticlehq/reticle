@@ -2619,3 +2619,33 @@ describe('a keyboard taken away in the middle of a text', () => {
     await expect(typed).rejects.not.toThrow(/no real key was sent/);
   });
 });
+
+// Found in review: a look that read the window in front said `readable: false` because the
+// application had one more window on another Space. An agent read it as "nothing could be read".
+describe('windows on another Space', () => {
+  const answer = async (windowsNotOnScreen: number, withWindow: boolean) => {
+    const root = withWindow
+      ? read('Ready').root
+      : node(UiRole.APPLICATION, 'Notes', { children: [] });
+    const commands = new PeerCommands({
+      driver: {
+        ...fakeDriver(),
+        read: () => Promise.resolve({ root, unread: 0, unmapped: [], windowsNotOnScreen }),
+      },
+      emit: () => undefined,
+    });
+    return (await commands.answer(ReticleCommand.SNAPSHOT, {})) as Record<string, unknown>;
+  };
+
+  it('a look that read a window is readable, and says what it left out', async () => {
+    const some = await answer(1, true);
+    expect(some['readable']).toBeUndefined();
+    expect(String(some['why'])).toMatch(/1 more window/);
+  });
+
+  it('a look that read no window is not readable', async () => {
+    const none = await answer(2, false);
+    expect(none['readable']).toBe(false);
+    expect(String(none['why'])).toMatch(/2 window\(s\)/);
+  });
+});

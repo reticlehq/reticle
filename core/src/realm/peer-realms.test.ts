@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { Surface } from 'open-verification';
-import { COMPUTER_RUNTIME, isKnownRealm, isPeerRealm, isRealmName, realmOf } from './registry.js';
+import {
+  COMPUTER_RUNTIME,
+  PEER_ADAPTER,
+  TERMINAL_RUNTIME,
+  isKnownRealm,
+  isPeerHello,
+  isPeerRealm,
+  isRealmName,
+  realmOf,
+} from './registry.js';
 import { AppRuntime } from '@/telemetry-feedback.js';
 
 /**
@@ -29,5 +38,24 @@ describe('a realm that reaches the bridge as a peer', () => {
     expect(isRealmName(AppRuntime.TAURI)).toBe(true);
     expect(isRealmName('x-nobody')).toBe(false);
     expect(isRealmName(undefined)).toBe(false);
+  });
+});
+
+// Found in review: a terminal said it was the computer, and a page was taken for a peer when it
+// loaded from `app://` (an Electron app can). Each is now known by what it says, not by its url.
+describe('a terminal, and how a peer is known', () => {
+  it('a terminal is a peer realm of its own, kept by its name', () => {
+    expect(isRealmName(TERMINAL_RUNTIME)).toBe(true);
+    expect(isPeerRealm(TERMINAL_RUNTIME)).toBe(true);
+    expect(realmOf(TERMINAL_RUNTIME)).toMatchObject({
+      surface: Surface.DESKTOP,
+      isDesktopShell: false,
+    });
+  });
+
+  it('a peer is known by the adapter in its hello; a page from app:// is not a peer', () => {
+    expect(isPeerHello([PEER_ADAPTER])).toBe(true);
+    expect(isPeerHello(['electron', 'react'])).toBe(false);
+    expect(isPeerHello(undefined)).toBe(false);
   });
 });

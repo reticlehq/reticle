@@ -66,7 +66,16 @@ export function glideMs(
 /** The most times the program is started again: one that ends at each start is left ended. */
 const RESTARTS = 5;
 
-export function macHud(program: string, onStop?: () => void): HudPort {
+/**
+ * How long the program must run before it counts as started. A program that cannot start ends at
+ * once: on Linux without WebKitGTK, the system loader refuses reticle-panel before it runs.
+ */
+export const PANEL_START_MS = 1500;
+
+export function macHud(
+  program: string,
+  onStop?: () => void,
+): HudPort & { started: Promise<boolean> } {
   let paused = false;
   let stopped = false;
   let closed = false;
@@ -138,12 +147,28 @@ export function macHud(program: string, onStop?: () => void): HudPort {
     return started;
   };
   let child = start();
+  // Started, or not: a caller that reads the hook stream as a panel waits for this. The pages give
+  // their HUD to a panel, so a panel that is not on the screen must not say it is there.
+  const started = new Promise<boolean>((resolve) => {
+    const failed = (): void => {
+      clearTimeout(ok);
+      resolve(false);
+    };
+    const ok = setTimeout(() => {
+      child.off('exit', failed);
+      child.off('error', failed);
+      resolve(true);
+    }, PANEL_START_MS);
+    child.once('exit', failed);
+    child.once('error', failed);
+  });
   const send = (message: Record<string, unknown>): void => {
     if (child.stdin.writable) {
       child.stdin.write(`${JSON.stringify(message)}\n`);
     }
   };
   return {
+    started,
     app: (name) => {
       app = name;
       send({ t: Say.APP, name });

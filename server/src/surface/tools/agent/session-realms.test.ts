@@ -115,3 +115,14 @@ describe('the session list', () => {
     expect(answer[REALMS_FIELD]).toMatchObject({ desktop: ['cu-Finder-7'] });
   });
 });
+
+// Found in review: a terminal session was listed as a desktop app, so a plan gave it desktop steps.
+describe('a terminal session in the capabilities', () => {
+  it('is a terminal, named by its command', () => {
+    const term = { sessionId: 'term-7', url: 'app://npm%20test/', runtime: 'terminal' };
+    expect(capabilitiesOf([term], 'darwin')[0]).toMatchObject({
+      realm: CapabilityRealm.TERMINAL,
+      app: 'npm test',
+    });
+  });
+});

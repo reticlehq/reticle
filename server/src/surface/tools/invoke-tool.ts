@@ -16,7 +16,6 @@ import { agentNudge, takePlatformMoment } from './platform-moment.js';
 import { RESULT_FIELD, trackVerdict } from './reticle-result.js';
 import { endsRun, noteToolResult, runReportField } from './run-report.js';
 import { closeOpenedBy } from './realm-open.js';
-import { isDesktopUrl } from './agent/session-realms.js';
 import { runLedger } from '@/judgement/runs/run-ledger.js';
 import { readAppNotes } from './agent/app-notes.js';
 import { forTheAgent } from './agent/for-the-agent.js';
@@ -55,7 +54,8 @@ import { DiscoveryInvite, isPlainRecord as isPlainObject } from '@reticlehq/core
 import {
   namedSessionId,
   sessionIdFromArgs,
-  sessionUrlOf,
+  sessionIsPeer,
+  sessionRuntimeOf,
   spentRefFromArgs,
 } from './tools-helpers.js';
 import {
@@ -474,6 +474,8 @@ async function dispatchTool<Ext>(
       session = undefined;
     }
   }
+  // Which realm the call works in: the session it drives, else the session it named.
+  getSessionMetrics().recordRealmToolCall(session?.runtime ?? sessionRuntimeOf(deps, rawSessionId));
   // A skewed CDP session refuses with reticle_sessions' sentence; a verdict never grades a guessed tab.
   const refusal =
     session?.versionSkew !== undefined && CDP_TOOLS.has(tool.name)
@@ -686,7 +688,7 @@ async function dispatchTool<Ext>(
       ? nextStep({
           tool: tool.name,
           unmatched: unmatchedRootOf(deps, rawSessionId),
-          desktop: isDesktopUrl(sessionUrlOf(deps, rawSessionId)),
+          desktop: sessionIsPeer(deps, rawSessionId),
           verdict: 'verified' in raw,
           root: safeRoot(() => sessionRoot(deps, rawSessionId)),
           // A partial deps (tests, the demo) may carry no clock; the line is advice, never a reason to fail.

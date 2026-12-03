@@ -60,6 +60,7 @@ const RESTART_COMMAND = 'restart';
 const RESTART_FLAG = '--restart';
 const STATUS_COMMAND = 'status';
 const OPEN_COMMAND = 'open';
+const COMPUTER_COMMAND = 'computer';
 const DRIVE_COMMAND = 'drive';
 /** Kept for one release as `gate --list`. */
 const AFFECTED_COMMAND = 'affected';
@@ -125,6 +126,7 @@ export const LOCAL_COMMANDS: readonly string[] = [
   RESTART_COMMAND,
   STATUS_COMMAND,
   OPEN_COMMAND,
+  COMPUTER_COMMAND,
   DRIVE_COMMAND,
   VERIFY_COMMAND,
   COMPARE_COMMAND,
@@ -312,6 +314,7 @@ export type CliResult =
   | { kind: 'setup-wait-agents' }
   | { kind: 'setup-install'; runtimeSecs: number; installSecs: number; mcp: boolean }
   | { kind: 'open'; port: number; url?: string; navigate: boolean }
+  | { kind: 'computer'; port: number; rest: string[] }
   | {
       kind: '_daemon';
       port: number;
@@ -807,6 +810,8 @@ export function parseCliArgs(
     }
     case FEEDBACK_COMMAND:
       return parseFeedbackArgs(rest);
+    case COMPUTER_COMMAND:
+      return { kind: 'computer', port: parsePortFlag(rest, defaultPort), rest };
     case OPEN_COMMAND: {
       const port = parsePortFlag(rest, defaultPort);
       // The first non-flag arg is the url (optional — omitting reuses a connected tab).

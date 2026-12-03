@@ -125,6 +125,7 @@
                 "group": "CLI commands",
                 "pages": [
                   "cli",
+                  "cli/computer",
                   "cli/init",
                   "cli/setup",
                   "cli/doctor",

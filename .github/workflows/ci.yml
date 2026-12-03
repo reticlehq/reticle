@@ -352,6 +352,13 @@ jobs:
             turbo-macos-${{ hashFiles('pnpm-lock.yaml') }}-
             turbo-macos-
       - run: pnpm build
+      # The Mac programs of @reticlehq/computer: the helper (reticle-ax) and the control panel
+      # (reticle-hud). Only publish.yml built them before, so a PR that broke either one stayed green
+      # until release day. Same script as the publish job. Their live checks (hudcheck, keyscheck)
+      # drive real windows and need the Accessibility permission, which a hosted runner cannot grant,
+      # so they stay `pnpm --filter @reticlehq/computer check:live` on a Mac.
+      - name: Mac programs compile (helper and control panel)
+        run: node adapters/realm/computer/native/mac/build-release.mjs
       # The POSIX-but-not-Linux surface: paths, spawn, `lsof`, temp/state dirs, port resolution.
       # Named as directories and files rather than a pattern so that adding a test here is a
       # deliberate act — a glob would silently re-grow this job back into the Linux tier.

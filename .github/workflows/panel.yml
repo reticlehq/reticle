@@ -1,0 +1,78 @@
+name: Control panel (Windows, Linux)
+
+# The control panel of Reticle on Windows and Linux is a Tauri shell (reticle-panel) around the same
+# panel page as the macOS reticle-hud. This builds it on both systems and runs its smoke check: the
+# page mounts, a line goes in on stdin and comes back out on stdout, and the screen changes. The
+# check cannot see that clicks go through to the application under the panel: a person checks that
+# on a real machine before a release. macOS keeps reticle-hud, which the CI `macos` job compiles.
+
+on:
+  pull_request:
+    paths:
+      - 'adapters/realm/computer/native/panel/**'
+      - 'adapters/realm/computer/native/mac/hud-web/**'
+      - 'adapters/realm/browser/src/hud/**'
+      - 'adapters/realm/browser/src/native-hud/**'
+      - '.github/workflows/panel.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  panel:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          check-latest: true
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The panel page's script (hud-web/native-hud.js) is built from @reticlehq/browser and copied
+      # into place by the computer package's build.
+      - run: pnpm --filter "@reticlehq/computer..." build
+      # Tauri on Linux builds against WebKitGTK and GTK, and runs under a display: Xvfb here.
+      # ImageMagick captures the screen, so the smoke check can see that the panel draws.
+      - name: Linux packages for Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev xvfb imagemagick dbus-daemon
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+      - name: Build reticle-panel
+        working-directory: adapters/realm/computer/native/panel
+        run: cargo build --release
+      # A desktop has a D-Bus session bus, and Xvfb alone does not. Without one, GTK waits for ever
+      # in g_application_register and the panel never makes its window.
+      - name: Smoke (Linux, under Xvfb)
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a node adapters/realm/computer/native/panel/smoke.mjs adapters/realm/computer/native/panel/target/release/reticle-panel
+      - name: Smoke (Windows)
+        if: runner.os == 'Windows'
+        run: node adapters/realm/computer/native/panel/smoke.mjs adapters/realm/computer/native/panel/target/release/reticle-panel.exe
+      # The pictures the smoke check compared, to see what the screen showed when it fails.
+      - name: Smoke pictures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: panel-smoke-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/panel-smoke-*/*.png
+            /tmp/panel-smoke-*/*.png
+          if-no-files-found: ignore
+          retention-days: 7

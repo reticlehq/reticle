@@ -228,6 +228,24 @@ export function isPeerRealm(runtime: string | undefined): boolean {
 export const COMPUTER_RUNTIME = TelemetryRuntime.COMPUTER;
 
 /**
+ * The runtime that a terminal peer reports: a command-line program, joined by `reticle-computer
+ * --command`. It reaches the bridge as the computer peer does.
+ */
+export const TERMINAL_RUNTIME = TelemetryRuntime.TERMINAL;
+
+/**
+ * The adapter that every peer names in its hello. The hello comes before the peer reports its
+ * runtime, so this is the one sure sign of a peer when its session is made. A page's url is not:
+ * an Electron page can load from `app://`, as a peer's session url does.
+ */
+export const PEER_ADAPTER = COMPUTER_RUNTIME;
+
+/** True for a session whose hello came from a peer (the computer or a terminal), not a page. */
+export function isPeerHello(adapters: readonly string[] | undefined): boolean {
+  return adapters?.includes(PEER_ADAPTER) ?? false;
+}
+
+/**
  * Realms that reach the bridge as a peer and are not a runtime of the SDK. They are not in
  * `REALMS`, because `AppRuntime` is what the SDK in a page reports and what telemetry carries.
  */
@@ -240,6 +258,14 @@ const PEER_REALMS: Readonly<Record<string, RealmTraits>> = {
     ownsCoverageKinds: false,
     // A picture of the screen is not a picture of a page: in the folder of the pages, a desktop
     // `home` and a page `home` were one file.
+    hasOwnBaselineDirectory: true,
+  },
+  // A program in a terminal: read as text, with no page and no rendering engine.
+  [TERMINAL_RUNTIME]: {
+    surface: Surface.DESKTOP,
+    isDesktopShell: false,
+    usesWebKit: false,
+    ownsCoverageKinds: false,
     hasOwnBaselineDirectory: true,
   },
 };

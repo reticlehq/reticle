@@ -5,6 +5,7 @@
 // exits, so an agent can still read how it ended. Stop it with Ctrl-C or SIGTERM.
 import { homedir } from 'node:os';
 
+import { TERMINAL_RUNTIME } from '@reticlehq/core';
 import {
   TerminalDriver,
   attachPlan,
@@ -41,6 +42,7 @@ export async function serveTerminal(argv, read) {
     sessionId,
     projectId: plan.projectId ?? sessionId,
     driver,
+    runtime: TERMINAL_RUNTIME,
     now: () => Date.now(),
   });
   try {

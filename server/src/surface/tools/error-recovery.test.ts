@@ -14,6 +14,7 @@ import {
   recoveryFor,
   refusalReasonFor,
 } from './error-recovery.js';
+import { DESKTOP_TIMEOUT_LEAD } from '@/portal/session/timing/command-timeout.js';
 import {
   CHROMIUM_PATH_REFUSAL_PREFIX,
   ChromiumPathProblem,
@@ -1060,5 +1061,26 @@ describe('a covered target on the desktop is a known refusal', () => {
     );
     expect(payload.feedback).toBeUndefined();
     expect(payload.recovery).toBe(RECOVERY.COVERED_TARGET);
+  });
+
+  // Seen in a routing check: Reticle's own lease browser, left open by an earlier web task, covered
+  // Calculator. The agent was told to close "a dialog, a menu or a toast" and gave up.
+  it("says when the cover is Reticle's own browser, and how to release it", () => {
+    const payload = buildErrorPayload(
+      'a person cannot reach button "All Clear": a AXScrollArea of Google Chrome for Testing; front window: Dock layer 20 is over it.',
+    );
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toBe(RECOVERY.RETICLE_BROWSER_COVERS);
+    expect(payload.recovery).toContain('"reticle_lease"');
+  });
+});
+
+describe('a desktop app that did not answer in time', () => {
+  it('gets the desktop hint, not the advice for a backgrounded tab', () => {
+    const payload = buildErrorPayload(
+      `command 'capture' timed out after 8000ms. ${DESKTOP_TIMEOUT_LEAD} Retry once.`,
+    );
+    expect(payload.recovery).toBe(RECOVERY.DESKTOP_TIMEOUT);
+    expect(payload.recovery).not.toContain('backgrounded tab');
   });
 });

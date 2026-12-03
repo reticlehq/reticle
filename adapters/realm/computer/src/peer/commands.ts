@@ -48,7 +48,7 @@ import {
 } from './form.js';
 import type { ActResult } from './form.js';
 import { keyTarget, READ_STATE, sameAtItsPlace, see } from './seen.js';
-import { arrangeWindow } from './window.js';
+import { arrangeWindow, elsewhere } from './window.js';
 import { refusalOf } from './link-switch.js';
 import {
   NO_SCREEN_RECORDING,
@@ -369,6 +369,7 @@ export class PeerCommands {
   async #snapshot(): Promise<unknown> {
     const read = await this.#deps.driver.read();
     const written = writeWindows(read.root, this.#refs);
+    const windows = see(read.root).filter((s) => s.node.role === UiRole.WINDOW).length;
     return {
       tree: written.tree,
       status: { route: ROUTE, title: this.#deps.driver.subject().app },
@@ -377,14 +378,8 @@ export class PeerCommands {
       // Elements with no place on the screen (closed menus) are left out, here and in a search.
       omitted: written.omitted,
       // Zero: the window is closed, or it is on another Space, which this realm cannot read.
-      windows: see(read.root).filter((s) => s.node.role === UiRole.WINDOW).length,
-      ...(read.windowsNotOnScreen === undefined || 0 === read.windowsNotOnScreen
-        ? {}
-        : {
-            // Not `next`: the server says a `next` line once in a session, and this is a state.
-            readable: false,
-            why: `${String(read.windowsNotOnScreen)} window(s) of this application are on another Space or made small. They cannot be read from here. Ask the person to bring the application to this Space.`,
-          }),
+      windows,
+      ...elsewhere(windows, read.windowsNotOnScreen ?? 0),
       unread: read.unread,
     };
   }

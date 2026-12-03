@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { detachTabs } from '@/portal/pool/attach-tab.js';
 import { runAttachTab, type AttachIo } from './attach-tab-tool.js';
 import { sessionIdShape, type ToolDef, type ToolDeps } from './tool-kit.js';
+import { panelConnected } from '@/hooks/hook-stream.js';
 
 export const Realm = {
   COMPUTER: 'computer',
@@ -57,6 +58,8 @@ export interface RealmIo {
   detach?: (cdpUrl: string) => Promise<number>;
   /** The text of ~/.reticle/computer-open.json, or undefined when there is none. */
   openList?: () => string | undefined;
+  /** A control panel is on the screen (hook-stream.ts). Tests give their own. */
+  panelOpen?: () => boolean;
 }
 
 /**
@@ -106,6 +109,10 @@ interface Opened {
   readonly close: () => Promise<void>;
 }
 
+/** What to do when the app is not running and the agent did not ask to start it. */
+const LAUNCH_NEXT =
+  'If the application is not running, call this tool again with launch: true. It starts the application, then joins it.';
+
 /** Every realm opened through `open` on this daemon, by session id. */
 const opened = new Map<string, Opened>();
 const leaving = new Map<string, NodeJS.Timeout>();
@@ -125,7 +132,7 @@ function releaseVersion(): string {
     .version;
 }
 
-function defaultComputerCommand(): { cmd: string; args: string[] } {
+export function defaultComputerCommand(): { cmd: string; args: string[] } {
   const own = process.env[ReticleEnv.COMPUTER_BIN];
   if (own !== undefined && '' !== own) {
     return { cmd: own, args: [] };
@@ -270,12 +277,21 @@ async function openComputer(
     '--app',
     app,
     ...(true === args['launch'] ? ['--open'] : []),
+    // One panel on a screen: with one there already, this app's steps show in it.
+    ...((io.panelOpen ?? panelConnected)() ? ['--no-hud'] : []),
     ...portOf(deps),
   ]);
   const joined = await waitForJoin(child, timeoutMs);
   if ('error' in joined) {
     await stopProcess(child);
-    return { ok: false, realm: Realm.COMPUTER, error: joined.error };
+    // The realm's error is written for a person at a command line ("add --open"). An agent read
+    // it, sent `open: true`, and was refused: the tool's argument is `launch`.
+    return {
+      ok: false,
+      realm: Realm.COMPUTER,
+      error: joined.error,
+      ...(true === args['launch'] ? {} : { next: LAUNCH_NEXT }),
+    };
   }
   opened.set(joined.sessionId, {
     sessionId: joined.sessionId,
@@ -512,7 +528,7 @@ const RealmSchema = z.enum([Realm.COMPUTER, Realm.BROWSER, Realm.TERMINAL]);
 export const OPEN_REALM_TOOL: ToolDef = {
   name: ReticleTool.OPEN_REALM,
   description:
-    'Open a realm as a session, and answer with its sessionId. realm "computer" joins a desktop application by `app` (with `launch: true` it starts it first); realm "browser" joins the one tab of the person\'s browser whose address holds `match`; realm "terminal" runs `command` (a list of words) and joins it. Only an app the person listed in ~/.reticle/computer-open.json ("open": [...]) is opened, and only a program listed there ("commands": [...]) is run, and a password vault or a sign-in page is never joined. Close it with reticle_close_realm { sessionId } when the task is done; when you leave, what you opened is closed.',
+    'Open a realm as a session, and answer with its sessionId. Choose by what you must prove: the page you build is the app\'s own browser session (it sees the network, the state and the source); another application, a system dialog or a file is "computer"; what a command-line program prints is "terminal". realm "computer" joins a desktop application by `app` (with `launch: true` it starts it first); realm "browser" joins the one tab of the person\'s browser whose address holds `match`; realm "terminal" runs `command` (a list of words) and joins it. Only an app the person listed in ~/.reticle/computer-open.json ("open": [...]) is opened, and only a program listed there ("commands": [...]) is run, and a password vault or a sign-in page is never joined. Close it with reticle_close_realm { sessionId } when the task is done; when you leave, what you opened is closed.',
   inputSchema: {
     realm: RealmSchema.describe(
       '"computer" (an app), "browser" (a tab) or "terminal" (a command).',

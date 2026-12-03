@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BugFoundSchema,
   FeedbackSchema,
+  TERMINAL_RUNTIME,
   TelemetryRuntime,
   VerificationSchema,
   BugSource,
@@ -60,5 +61,15 @@ describe('the runtime in telemetry', () => {
     });
     expect(parsed.success).toBe(true);
     expect(parsed.success && parsed.data.runtime).toBe(TelemetryRuntime.COMPUTER);
+  });
+});
+
+// Found in review: a terminal said it was the computer, so no count could tell the two apart.
+describe('a terminal in telemetry', () => {
+  it('is named as a terminal, and every event that carries a runtime takes it', () => {
+    expect(telemetryRuntimeOf(TERMINAL_RUNTIME)).toBe(TelemetryRuntime.TERMINAL);
+    expect(FeedbackSchema.shape.runtime.safeParse(TERMINAL_RUNTIME).success).toBe(true);
+    expect(BugFoundSchema.shape.runtime.safeParse(TERMINAL_RUNTIME).success).toBe(true);
+    expect(VerificationSchema.shape.runtime.safeParse(TERMINAL_RUNTIME).success).toBe(true);
   });
 });

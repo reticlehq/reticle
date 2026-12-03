@@ -234,22 +234,39 @@ func mainWindow(_ pid: pid_t) -> (id: Int, rect: CGRect)? {
 let pictureWidth = 240
 /// Waits for async work on a thread that has nothing else to do. The helper answers one command
 /// at a time, so a blocked thread costs nothing.
-func waitFor<T>(_ work: @escaping () async -> T?) -> T? {
+/// The answer of `work`, or nil when it has none within `seconds`. A picture left unanswered made
+/// the helper wait for ever on its main thread, every later command
+/// queued behind it, and every click at a point of a picture timed out. With no answer in time the
+/// caller takes the picture another way.
+final class Answered<T>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored: T?
+  var value: T? {
+    get { lock.lock(); defer { lock.unlock() }; return stored }
+    set { lock.lock(); stored = newValue; lock.unlock() }
+  }
+}
+func waitFor<T>(seconds: Double = 2, _ work: @escaping () async -> T?) -> T? {
   let done = DispatchSemaphore(value: 0)
-  var out: T?
-  Task {
-    out = await work()
+  let out = Answered<T>()
+  // Detached: a task made here belongs to the main actor, whose thread waits below, so the work
+  // never ran and the picture never came.
+  Task.detached {
+    out.value = await work()
     done.signal()
   }
-  done.wait()
-  return out
+  guard done.wait(timeout: .now() + seconds) == .success else { return nil }
+  return out.value
 }
 /// The filter of the last window drawn, kept: to find a window again costs more than the picture.
 var pictureFilter: (id: Int, filter: Any)?
 /// A small picture of a window, drawn by the window server in this process: about 35 ms, where a
 /// run of `screencapture` and a PNG to decode took 90 ms or more.
+/// ScreenCaptureKit gave no picture in time once: this process takes its pictures with
+/// `screencapture` from then on, and does not wait two seconds for each one again.
+var screenCaptureKitSilent = false
 func windowImage(_ id: Int) -> CGImage? {
-  if #available(macOS 14.0, *) {
+  if #available(macOS 14.0, *), !screenCaptureKitSilent {
     var filter = pictureFilter?.id == id ? pictureFilter?.filter as? SCContentFilter : nil
     if filter == nil {
       filter = waitFor {
@@ -258,7 +275,7 @@ func windowImage(_ id: Int) -> CGImage? {
         return content?.windows.first { $0.windowID == CGWindowID(id) }
           .map { SCContentFilter(desktopIndependentWindow: $0) }
       }
-      if let filter { pictureFilter = (id, filter) }
+      if let filter { pictureFilter = (id, filter) } else { screenCaptureKitSilent = true }
     }
     if let filter {
       let config = SCStreamConfiguration()
@@ -271,6 +288,7 @@ func windowImage(_ id: Int) -> CGImage? {
       }) {
         return image
       }
+      screenCaptureKitSilent = true
     }
   }
   let path = NSTemporaryDirectory() + "reticle-pixels-\(getpid())-\(id).png"
@@ -279,7 +297,13 @@ func windowImage(_ id: Int) -> CGImage? {
   shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
   shot.arguments = ["-x", "-o", "-l", String(id), "-t", "png", path]
   try? shot.run()
-  shot.waitUntilExit()
+  // The same bound: a picture that does not come is no picture, not a helper that stops answering.
+  let limit = Date().addingTimeInterval(3)
+  while shot.isRunning && Date() < limit { Thread.sleep(forTimeInterval: 0.02) }
+  if shot.isRunning {
+    shot.terminate()
+    return nil
+  }
   guard shot.terminationStatus == 0 else { return nil }
   return NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
 }
@@ -408,6 +432,22 @@ func filledContainers(_ node: [String: Any], among places: Set<String>) -> Set<S
     filled.formUnion(filledContainers(child, among: places))
   }
   return filled
+}
+
+/// The tree for "has the application stopped changing": without the frames of its elements, only
+/// those of its windows and sheets. The file list of a Save panel lays its names out again on every
+/// read, a few points wider or narrower, so two reads never agreed and every wait ran to its end:
+/// a fill in TextEdit's Save panel took 27 seconds. A window that moves or a sheet that slides in
+/// is still a change.
+func quietKey(_ tree: [String: Any]) -> Data {
+  func strip(_ node: [String: Any]) -> [String: Any] {
+    var out = node
+    let role = node["role"] as? String ?? ""
+    if role != "AXWindow" && role != "AXSheet" { out["frame"] = nil }
+    if let children = node["children"] as? [[String: Any]] { out["children"] = children.map(strip) }
+    return out
+  }
+  return (try? JSONSerialization.data(withJSONObject: strip(tree), options: [.sortedKeys])) ?? Data()
 }
 
 func snapshot(_ app: AXUIElement) -> (tree: [String: Any], unread: Int, json: Data) {
@@ -1166,14 +1206,18 @@ func run(_ args: [String]) throws {
     // The first read of an application can be less than the application has. A web view makes
     // its accessibility tree when it is first asked, and the first answer had an empty group
     // where the page is. So the first read of each application is read again until two reads
-    // agree, for a second at most.
+    // agree, for a second at most. A second by the clock, not by a count of reads: one read of
+    // TextEdit with its Save panel open takes two seconds, and two reads there never agree, so
+    // eight more reads made one look take 20 seconds and every look timed out. One more read is
+    // always made: it is the read that fills the empty group of a web view.
     if !readBefore.contains(pid) {
       readBefore.insert(pid)
-      for _ in 0..<8 {
+      let settleBy = started.addingTimeInterval(1)
+      for again in 0..<8 where 0 == again || Date() < settleBy {
         Thread.sleep(forTimeInterval: 0.12)
-        let again = snapshot(app)
-        let same = again.json == shot.json
-        shot = again
+        let next = snapshot(app)
+        let same = quietKey(next.tree) == quietKey(shot.tree)
+        shot = next
         if same { break }
       }
     }
@@ -1267,10 +1311,12 @@ func run(_ args: [String]) throws {
 
   var appBefore: NSRunningApplication?
   var pointerBefore: CGPoint?
-  if foreground {
-    // Not while the person at the machine types or moves the pointer: a key or a click of theirs
-    // would land in the application that is brought to the front. Wait for a moment with no
-    // input from them, and refuse when there is none in five seconds.
+  /// A restore brought a window from another Space or Stage Manager set: the app stays in front.
+  var keptInFront = false
+  // Not while the person at the machine types or moves the pointer: a key or a click of theirs
+  // would land in the application that is brought to the front. Wait for a moment with no input
+  // from them, and refuse when there is none in five seconds.
+  func waitForPersonIdle() throws {
     func idleSeconds() -> Double {
       let any = CGEventType(rawValue: ~0)!
       return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: any)
@@ -1283,6 +1329,9 @@ func run(_ args: [String]) throws {
     guard idleSeconds() >= 0.8 else {
       try emit(["refused": "person-active", "detail": "the person at the machine is typing or moving the pointer"])
     }
+  }
+  if foreground {
+    try waitForPersonIdle()
     RunLoop.current.run(until: Date())
     appBefore = NSWorkspace.shared.frontmostApplication
     pointerBefore = CGEvent(source: nil)?.location
@@ -1299,7 +1348,7 @@ func run(_ args: [String]) throws {
   /// Puts the pointer and the application in front back as they were. Not after a hover or a
   /// raise: what those are for is gone when the pointer or the application goes away.
   func putBack() {
-    guard foreground, action != "hover", action != "raise" else { return }
+    guard foreground, action != "hover", action != "raise", !keptInFront else { return }
     if let was = pointerBefore { CGWarpMouseCursorPosition(was) }
     if let was = appBefore, was.processIdentifier != pid {
       // The same two ways as above: the plain request alone can be passed over, and the person
@@ -1364,7 +1413,13 @@ func run(_ args: [String]) throws {
   // A key to a window or to the page of a browser goes to what has the keyboard there, as to the
   // application: Slack's search shortcut was refused because its window was "covered" at its middle.
   let keyRoles: Set<String> = ["AXApplication", "AXWindow", "AXWebArea"]
-  let keyToApp = (action == "key" || action == "type") && keyRoles.contains(text(now[0]) ?? "")
+  // A key to the element that has the keyboard needs no click either: the filter of a command menu
+  // in VS Code has no size of its own and holds the keyboard, and it was refused as covered. A field
+  // that does not hold the keyboard keeps the test (a text area of a window under the Dock).
+  let holdsKeyboard = (now[6] as? Bool) == true
+  let keyToApp =
+    (action == "key" || action == "type")
+    && (keyRoles.contains(text(now[0]) ?? "") || holdsKeyboard)
   let needsReach = !direct && action != "raise" && !atPoint && !keyToApp
   var reached = frame(now[7], now[8]).map({ reach(target, $0) }) ?? .unknown(code: -1)
   // Stage Manager keeps a window in its strip at the side until its application comes to the
@@ -1552,12 +1607,30 @@ func run(_ args: [String]) throws {
     // The window of the element, arranged as a person does it with its buttons and the Window
     // menu. No pointer: the window is set through the Accessibility API, also in the background.
     var window = target
+    var broughtHere: AXUIElement? = nil
     if text(now[0]) == "AXApplication" {
       // On the application, as a person uses its tile in the Dock: `restore` brings back a window
       // that is minimized or in full screen, and the others arrange the main window.
       var all: AnyObject?
       AXUIElementCopyAttributeValue(target, kAXWindowsAttribute as CFString, &all)
-      let windows = (all as? [AXUIElement]) ?? []
+      var windows = (all as? [AXUIElement]) ?? []
+      // No window to read: the window is on another Space or in another Stage Manager set, so the
+      // look said "ask the person", and restore said "no such window". A click on the Dock tile
+      // brings that window here, and so does this.
+      if value == "restore" && windows.isEmpty {
+        // This takes the front, as a click does: the same wait for the person first.
+        try waitForPersonIdle()
+        AXUIElementSetAttributeValue(target, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
+        for _ in 0..<20 where windows.isEmpty {
+          Thread.sleep(forTimeInterval: 0.1)
+          AXUIElementCopyAttributeValue(target, kAXWindowsAttribute as CFString, &all)
+          windows = (all as? [AXUIElement]) ?? []
+        }
+        broughtHere = windows.first
+        // Put back, the app in front before would send this window away again.
+        keptInFront = broughtHere != nil
+      }
       func flag(_ w: AXUIElement, _ name: String) -> Bool {
         var v: AnyObject?
         AXUIElementCopyAttributeValue(w, name as CFString, &v)
@@ -1567,9 +1640,15 @@ func run(_ args: [String]) throws {
       AXUIElementCopyAttributeValue(target, kAXMainWindowAttribute as CFString, &main)
       let hidden = windows.first { flag($0, kAXMinimizedAttribute) || flag($0, "AXFullScreen") }
       let chosen =
-        value == "restore" ? hidden : (main.map { $0 as! AXUIElement } ?? windows.first)
+        value == "restore" ? (hidden ?? broughtHere) : (main.map { $0 as! AXUIElement } ?? windows.first)
       guard let found = chosen else {
-        try emit(["refused": "no-window", "detail": "the application has no such window"])
+        // Restore with every window already here has nothing to do, and "no such window" sent an
+        // agent looking for a window that it could already read.
+        let detail =
+          value == "restore" && !windows.isEmpty
+          ? "no window of the application is minimized, in full screen or away: nothing to restore"
+          : "the application has no such window"
+        try emit(["refused": "no-window", "detail": detail])
       }
       window = found
     } else if text(now[0]) != "AXWindow" {
@@ -1773,7 +1852,7 @@ func run(_ args: [String]) throws {
       of: "\"focused\":true", with: "\"focused\":false")
   }
   let startButFocus = sameButFocus(before.json)
-  var last = before.json
+  var last = quietKey(before.tree)
   var lastFiles = filesBefore
   var after = before
   var quietSince = Date()
@@ -1783,8 +1862,9 @@ func run(_ args: [String]) throws {
     Thread.sleep(forTimeInterval: 0.025)
     after = snapshot(app)
     let files = filesNow()
-    if after.json != last || files != lastFiles || menuShows() { quietSince = Date() }
-    last = after.json
+    let key = quietKey(after.tree)
+    if key != last || files != lastFiles || menuShows() { quietSince = Date() }
+    last = key
     lastFiles = files
     // The keyboard coming to the target is not an effect. A button in a web view takes the
     // keyboard when it is pressed. That was "a change", so the wait ended before a slow effect,

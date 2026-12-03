@@ -83,7 +83,17 @@ export type AppRuntime = (typeof AppRuntime)[keyof typeof AppRuntime];
  * application read through the operating system), or `other` for a realm that a host registered.
  * The name of a registered realm is never sent.
  */
-export const TelemetryRuntime = { ...AppRuntime, COMPUTER: 'computer', OTHER: 'other' } as const;
+/**
+ * Where a session runs, as telemetry names it: a page (`web`, `electron`, `tauri`), an application
+ * read through the operating system (`computer`), a command-line program (`terminal`), or a realm
+ * that a host registered (`other`; its own name never leaves the machine).
+ */
+export const TelemetryRuntime = {
+  ...AppRuntime,
+  COMPUTER: 'computer',
+  TERMINAL: 'terminal',
+  OTHER: 'other',
+} as const;
 export type TelemetryRuntime = (typeof TelemetryRuntime)[keyof typeof TelemetryRuntime];
 
 /** The rendering engine behind the connected page — coarse on purpose (three values, not a UA string). */

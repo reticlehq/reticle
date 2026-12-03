@@ -180,6 +180,13 @@ let pagePath: URL = {
   return beside.appendingPathComponent("hud-web")
 }()
 
+/// The panel's page. A person works in another application while the agent runs, so the panel's
+/// window is never the key window when they reach for it: a web view takes no first click in such a
+/// window, and a click on Answer, Pause or Stop did nothing at all. This one takes it.
+final class PanelWebView: WKWebView {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// The HUD's window can take the keyboard (a setting) without making Reticle the app in front.
 final class HudWindow: NSPanel {
   override var canBecomeKey: Bool { true }
@@ -232,7 +239,7 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     hudWindow.contentView = content
     let config = WKWebViewConfiguration()
     config.userContentController.add(self, name: "reticle")
-    web = WKWebView(frame: NSRect(origin: .zero, size: area.size), configuration: config)
+    web = PanelWebView(frame: NSRect(origin: .zero, size: area.size), configuration: config)
     web.setValue(false, forKey: "drawsBackground")
     web.navigationDelegate = self
     content.addSubview(web)
@@ -490,6 +497,13 @@ final class Hud: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     hudWindow.setFrame(
       NSRect(x: area.minX + x, y: area.maxY - y - h, width: w, height: h), display: true)
     web.setFrameOrigin(NSPoint(x: -x, y: -(area.height - y - h)))
+    // WebKit learns where its view is in the window from a change of size, not of origin. The
+    // size here never changes, so after the panel grew or moved, a click was hit-tested at the old
+    // place: a person chose "Bold" and the agent was told "Bold and larger". A change of size by
+    // one point and back makes WebKit read the place again. Nothing is drawn differently.
+    let size = web.frame.size
+    web.setFrameSize(NSSize(width: size.width, height: size.height + 1))
+    web.setFrameSize(size)
   }
 }
 

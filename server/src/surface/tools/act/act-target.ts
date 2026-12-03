@@ -29,7 +29,9 @@ import { appearanceDecision } from '@reticlehq/engine/window/appearance-budget.j
  */
 const MISSING_ACT_TARGET =
   'pass `ref` (from reticle_query/reticle_snapshot) or `target` (e.g. { testid } or { role, name }). ' +
-  'A press of Escape, Tab, or a modifier shortcut is a document key and needs neither.';
+  'A press of Escape, Tab, or a modifier shortcut is a document key and needs neither. In a ' +
+  'desktop app, any other key goes to a window: pass the ref of the window from ' +
+  'reticle_look { action: "page" }.';
 
 /**
  * Resolve an action's element: an explicit `ref`, or a `target` query resolved in the SAME call.

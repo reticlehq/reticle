@@ -21,6 +21,7 @@ import {
   type CodedRefusal,
 } from '@reticlehq/core';
 import { SELF_RECOVERING_MARKER } from '@/portal/session/no-session-diagnosis.js';
+import { DESKTOP_TIMEOUT_LEAD } from '@/portal/session/timing/command-timeout.js';
 import {
   MSG_HARNESS_DISABLED,
   MSG_HARNESS_UNCLAIMED,
@@ -267,6 +268,11 @@ export const RECOVERY = {
     'on purpose. If you mean it, send the SAME call again with ' +
     '`args: { confirmDangerous: true }` — it goes inside the `args` object, not beside it. This is ' +
     'a deliberate refusal, not a defect: there is nothing to report.',
+  RETICLE_BROWSER_COVERS:
+    "The window over the target is Reticle's own browser (Google Chrome for Testing), opened by a " +
+    'lease for a web task. When the web part is done, release it: reticle_run({ tool: "reticle_lease", ' +
+    'args: { action: "release" } }) closes its window. Then act again. This is a deliberate ' +
+    'refusal, not a defect: there is nothing to report.',
   COVERED_TARGET:
     'Another element covers the target, so a person could not click it, and Reticle did not send ' +
     'the click. Close or dismiss what covers it first (the refusal names it: usually a dialog, a ' +
@@ -313,6 +319,10 @@ export const RECOVERY = {
     'that reloaded may come back under the same sessionId or a new one, so match on url rather than ' +
     'on the id, and re-query for refs either way — every ref taken before the reload is gone. An ' +
     'empty list means the page was closed and the human has to reopen it.',
+  DESKTOP_TIMEOUT:
+    'The desktop app did not answer within the command window. Retry once: a first capture or a first ' +
+    'read of a large window takes longer. If it repeats, look at the app: a dialog or a sheet that ' +
+    'waits for the person, or a busy app. Do not lease a browser for it: a desktop app is not a tab.',
   COMMAND_TIMEOUT:
     'The page did not answer within the command window. That is a fact about the page, not a Reticle ' +
     'failure: check reticle_sessions for `throttled`/`stale` on this session — a backgrounded tab is ' +
@@ -388,6 +398,7 @@ const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
   SESSION_GONE: RefusalReason.NO_SESSION,
   THROTTLED: RefusalReason.NOT_READY,
   COMMAND_TIMEOUT: RefusalReason.NOT_READY,
+  DESKTOP_TIMEOUT: RefusalReason.NOT_READY,
   NO_POOL: RefusalReason.NOT_READY,
   CHROMIUM_PATH: RefusalReason.NOT_READY,
   TOKEN_REQUIRED: RefusalReason.NOT_READY,
@@ -409,6 +420,7 @@ const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
   NOT_EDITABLE: RefusalReason.UNSUPPORTED,
   CONFIRM_DANGEROUS: RefusalReason.UNSUPPORTED,
   COVERED_TARGET: RefusalReason.UNSUPPORTED,
+  RETICLE_BROWSER_COVERS: RefusalReason.UNSUPPORTED,
   WRONG_TARGET: RefusalReason.UNSUPPORTED,
   // The call was valid; the drive's policy refuses what it asked for, as for a destructive control.
   PRODUCTION_POLICY: RefusalReason.UNSUPPORTED,
@@ -434,6 +446,7 @@ const DETAIL_OF: Record<keyof typeof RECOVERY, RefusalDetail> = {
   SESSION_GONE: RefusalDetail.SESSION_GONE,
   THROTTLED: RefusalDetail.THROTTLED,
   COMMAND_TIMEOUT: RefusalDetail.COMMAND_TIMEOUT,
+  DESKTOP_TIMEOUT: RefusalDetail.COMMAND_TIMEOUT,
   NO_POOL: RefusalDetail.POOL_UNAVAILABLE,
   CHROMIUM_PATH: RefusalDetail.CHROMIUM_PATH,
   TOKEN_REQUIRED: RefusalDetail.TOKEN_REQUIRED,
@@ -452,6 +465,7 @@ const DETAIL_OF: Record<keyof typeof RECOVERY, RefusalDetail> = {
   NOT_EDITABLE: RefusalDetail.NOT_EDITABLE,
   CONFIRM_DANGEROUS: RefusalDetail.CONFIRM_DANGEROUS,
   COVERED_TARGET: RefusalDetail.COVERED_TARGET,
+  RETICLE_BROWSER_COVERS: RefusalDetail.COVERED_TARGET,
   WRONG_TARGET: RefusalDetail.WRONG_TARGET,
   PRODUCTION_POLICY: RefusalDetail.PRODUCTION_POLICY,
   BAD_ARGUMENTS: RefusalDetail.BAD_ARGUMENTS,
@@ -531,6 +545,11 @@ const RULES: readonly RecoveryRule[] = [
     hint: RECOVERY.SCOPE_MISMATCH,
   },
   { match: /^session disconnected$|session .* never connected/i, hint: RECOVERY.SESSION_GONE },
+  // A desktop app first: the generic rule below would send it to a backgrounded tab and a lease.
+  {
+    match: new RegExp(`timed out after \\d+ms\\. ${escapeRegExp(DESKTOP_TIMEOUT_LEAD)}`),
+    hint: RECOVERY.DESKTOP_TIMEOUT,
+  },
   { match: /^command '[^']*' timed out after/i, hint: RECOVERY.COMMAND_TIMEOUT },
   // Flow replay: the recorded anchor is gone. Ordinary drift, and the tool that fixes it exists.
   { match: /did not resolve in current page/i, hint: RECOVERY.FLOW_STEP_MISSING },
@@ -576,6 +595,11 @@ const RULES: readonly RecoveryRule[] = [
   },
   { match: /^click refused: .* covers the target/i, hint: RECOVERY.COVERED_TARGET },
   // The computer realm's words for the same refusal (peer/commands.ts).
+  // Reticle's own lease browser over a desktop app: first, so the generic cover hint does not win.
+  {
+    match: /^a person cannot reach .* of Google Chrome for Testing\b.* is over it\.?$/,
+    hint: RECOVERY.RETICLE_BROWSER_COVERS,
+  },
   { match: /^a person cannot reach .* is over it\.?$/, hint: RECOVERY.COVERED_TARGET },
   // Split in two because `^` binds to the FIRST alternative only. As one pattern this read as though
   // the anchor governed all four spellings; it never did, and the next person to add a fifth would

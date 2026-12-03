@@ -48,6 +48,8 @@
     "native/mac/build/reticle-hud",
     "native/mac/hud-web/index.html",
     "native/mac/hud-web/native-hud.js",
+    "native/panel/build/reticle-panel-linux-x64",
+    "native/panel/build/reticle-panel-win32-x64.exe",
     "native/win/reticle-uia.ps1",
     "native/linux/reticle-atspi.py",
     "native/linux/sandbox.mjs",

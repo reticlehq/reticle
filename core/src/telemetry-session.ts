@@ -6,6 +6,7 @@
  * every new thing worth measuring lands in one of these two shapes.
  */
 import * as z from 'zod';
+import { TelemetryRuntime } from './telemetry-feedback.js';
 
 /**
  * The one-time advisories that point an agent at the platform and the Harness, by kind. Closed: a
@@ -444,6 +445,21 @@ export const SessionSummarySchema = z.object({
    */
   nudgesShown: z
     .partialRecord(z.nativeEnum(AgentNudgeKind), z.number().int().positive())
+    .optional(),
+  /**
+   * Sessions that joined this window, by realm: `web` (a page in a browser), `electron`, `tauri`,
+   * `computer` (an application read through the operating system), `terminal` or `other`.
+   * Windowed; absent when none joined. Each session counts once, when it first says its realm.
+   */
+  realmConnects: z
+    .partialRecord(z.nativeEnum(TelemetryRuntime), z.number().int().positive())
+    .optional(),
+  /**
+   * Tool calls this window, by the realm of the session each one named. A call that named no
+   * session is in `toolCalls` and in no realm here. Windowed; absent when none named a session.
+   */
+  realmToolCalls: z
+    .partialRecord(z.nativeEnum(TelemetryRuntime), z.number().int().positive())
     .optional(),
   /**
    * Harness drives an older build refused for low coverage, by coverage bucket (`CoverageBucket`).

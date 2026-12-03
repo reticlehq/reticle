@@ -17,6 +17,7 @@ import {
   HUD_ELSEWHERE_ARG,
   HumanControlDataSchema,
   HumanControlKind,
+  isPeerHello,
   ReticleCommand,
   ReticleDir,
   ReticleEnv,
@@ -32,6 +33,7 @@ import { createNodeFileSystem } from './memory/project/fs/fs-port.js';
 import { claimedArtifactRoots } from './memory/project/root-claims.js';
 import { originOf } from './portal/session/session-manager.js';
 import { setBrowserMode, BrowserMode } from './telemetry/browser-mode.js';
+import { countRealmOf } from './telemetry/session-metrics.js';
 import type { NetworkDetail } from './portal/input/network-detail.js';
 import type { StartOptions } from './start-options.js';
 import type { Bridge } from './portal/bridge/bridge.js';
@@ -149,6 +151,8 @@ export function attachPageErrorJournal(bridge: Bridge): PageErrorJournal {
     },
   });
   bridge.attachSessionCreate((session) => journal.onSessionCreate(session));
+  // Telemetry names the realm of each session: a page, the computer or a terminal.
+  bridge.attachSessionCreate(countRealmOf);
   // The daemon runs for days; both of the journal's maps are keyed by things that end, so both
   // endings are hooked. The bridge's end hook is additive — the durable journal's teardown runs too.
   bridge.attachSessionEnd((session) => {
@@ -311,9 +315,10 @@ export const loadHarnessConfig = async (root: string) =>
  * One HUD and one pointer for a run, never two.
  *
  * An agent that drove a page and a desktop app in one task showed the page's HUD and pointer and
- * the screen's HUD and pointer at once. The desktop realm's HUD is on the screen, over every page,
- * so it is the one that stays: while a desktop realm is joined, every page stands down (its HUD,
- * pointer and glow go), and when the last desktop realm leaves, the pages show theirs again.
+ * the screen's HUD and pointer at once. The control panel is on the screen, over every page, so it
+ * is the one that stays: while a panel reads the run (a joined desktop app's panel on macOS, or
+ * `reticle-computer --panel`), every page stands down (its HUD, pointer and glow go), and when the
+ * last panel goes, the pages show theirs again. With no panel (Windows, Linux), pages keep theirs.
  *
  * This is for every page on the machine, also the page of another project or agent: the desktop
  * HUD is the one log of the machine while computer use is live. So no page loses its controls,
@@ -323,18 +328,12 @@ export const loadHarnessConfig = async (root: string) =>
  * keeps its HUD, which is the old behaviour, not a failure.
  */
 
-/** The scheme of a desktop realm's session: `app://<name>/`. */
-const DESKTOP_PROTOCOL = 'app:';
-
-function isDesktop(session: { url: string }): boolean {
-  try {
-    return DESKTOP_PROTOCOL === new URL(session.url).protocol;
-  } catch {
-    return false;
-  }
+/** A session of a peer (the computer, a terminal), told by its hello. A page's url can be `app://`. */
+function isDesktop(session: { adapters: readonly string[] }): boolean {
+  return isPeerHello(session.adapters);
 }
 
-type Owned = Pick<Session, 'id' | 'url' | 'command' | 'onEvent' | 'applyHumanControl'>;
+type Owned = Pick<Session, 'id' | 'url' | 'adapters' | 'command' | 'onEvent' | 'applyHumanControl'>;
 
 /** The controls of the desktop HUD that act on the pages it stands for. */
 const RELAYED_CONTROLS: ReadonlySet<string> = new Set([
@@ -363,7 +362,9 @@ export function attachHudOwner(
     if (created !== undefined && !all.some((s) => s.id === created.id)) {
       all.push(created);
     }
-    const elsewhere = all.some(isDesktop) || true === panel?.connected();
+    // Only a panel on the screen shows the run. A joined desktop app shows one on macOS, and it reads
+    // the stream as a panel; on Windows and Linux it shows none, and the pages keep their HUD.
+    const elsewhere = true === panel?.connected();
     for (const session of all) {
       if (isDesktop(session) || told.get(session.id) === elsewhere) {
         continue;

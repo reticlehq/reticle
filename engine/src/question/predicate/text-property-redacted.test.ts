@@ -37,6 +37,19 @@ describe('a text property over hidden text', () => {
     expect(result.inconclusive).toMatch(/redact/i);
   });
 
+  // A desktop or terminal realm sends no text field: an element's words are its name. A terminal
+  // line "git version 2.52.0" was called "redacted", and the agent filed a bug about it.
+  it('says the realm gave only a name, not that text was redacted, when there is no text field', () => {
+    const result = withTextProperty(
+      passingMatch([{ ref: 'e6', role: 'text', name: 'git version 2.52.0' }]),
+      DIGITS,
+      SUBJECT,
+    );
+    expect(result.pass).toBe(false);
+    expect(result.inconclusive).not.toMatch(/redact/i);
+    expect(result.inconclusive).toMatch(/contains/);
+  });
+
   // The marker is text too: a property it satisfies must not pass on it.
   it.each([{ property: 'matchesPattern', pattern: 'RED' }, { property: 'nonEmpty' }])(
     'is unknown, not yes, for a property the marker satisfies ($property)',

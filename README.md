@@ -329,10 +329,11 @@ Reticle puts a small, **dev-only** SDK inside your app. Your coding agent gets t
 
 ## On the computer
 
-A page is not the whole job. A download opens a save dialog, a sign-in opens a popup, a desktop app has no page at all. `@reticlehq/computer` joins any application on the screen as a Reticle session:
+A page is not the whole job. A download opens a save dialog, a sign-in opens a popup, a desktop app has no page at all. `@reticlehq/computer` joins any application on the screen as a Reticle session. `reticle computer` starts Reticle and opens the control panel, which shows what an agent does in every realm:
 
 ```bash
-npx -p @reticlehq/computer reticle-computer --app "Notes"
+npx @reticlehq/server computer                 # the control panel
+npx @reticlehq/server computer --app "Notes"   # join an application
 ```
 
 Your agent then uses the tools it has for a page: `reticle_look`, `reticle_act_and_wait`, `reticle_assert`.

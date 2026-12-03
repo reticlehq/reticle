@@ -1,4 +1,17 @@
-# Upgrading to Reticle v3
+# Upgrading Reticle
+
+## From 3.11 to 4.0
+
+No tool, argument or command was removed. Most projects have nothing to do. Check these changes:
+
+| If you… | Now |
+| --- | --- |
+| Watch the HUD in the page | The page HUD panel no longer opens by itself. While a control panel is on the screen, the page shows only the pointer, and the panel shows the run. Open the panel with `npx @reticlehq/server computer`. |
+| Expect the run to end when the coding agent disconnects | The run stays open, so the agent can continue when it comes back. It ended 10 seconds after the agent left before. A run that stays quiet still ends after its idle window. |
+| Read a large `reticle_look { action: "page" }` tree | It takes `limit`. A tree at its cap has `truncated: true`, and `unread` names the refs it did not enter. Check `truncated` before you read the tree as the whole page. |
+| Join desktop apps by hand for your agent | The agent opens one itself with `reticle_open_realm`. It opens only an application in `~/.reticle/computer-open.json` without asking you. |
+| Use the control panel on Linux | It needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` on Debian and Ubuntu). Without it the panel does not start, says so, and each page keeps its own HUD. |
+| Sync flows to the Reticle platform | A flow that uses `insertText`, `window`, `painted` or `receivesPointer` stays on your machine until the platform accepts 4.0 flows. Nothing is lost, and it syncs after that update. |
 
 ## From 3.10 to 3.11
 

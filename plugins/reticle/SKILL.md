@@ -1,6 +1,6 @@
 ---
 name: reticle
-description: Install, instrument and verify this running web app from the inside (DOM, network, routing, console and framework state) instead of screenshots or guessing. Drives one real flow end to end and returns a verdict with the file:line to fix. Use when the user asks to set up or install Reticle, when a user-facing change needs proving before you call it done, when a test passes but the UI is broken, or when the user types /reticle.
+description: Verify and drive any app on this computer from the inside, instead of screenshots or guessing. Desktop apps and OS dialogs, command-line programs, and the web app you build (DOM, network, routing, console and framework state). Drives one real flow end to end and returns a verdict with the file:line to fix. Use when the user asks to set up or install Reticle, when a user-facing change needs proving before you call it done, when a test passes but the UI is broken, when a task needs a desktop app or an OS dialog, or when the user types /reticle.
 license: Apache-2.0
 metadata:
   version: 3.11.1
@@ -11,9 +11,11 @@ metadata:
 
 # Reticle
 
-Reticle is the proof layer for AI coding agents. A dev-only SDK inside the user's running app gives you `reticle_*` MCP tools that read the DOM, network, routing, console and framework state. You act on the real app and get a verdict: `yes`, `no`, or `unknown` (could not tell), with evidence and the `file:line` to open. No screenshots: it drives the tab the user already has open.
+Reticle is the proof layer for AI coding agents. It works in every app on the user's computer: desktop apps and OS dialogs (`computer`), command-line programs (`terminal`), and the web app you build (`browser`), where a dev-only SDK reads the DOM, network, routing, console and framework state. You act on the real app and get a verdict: `yes`, `no`, or `unknown` (could not tell), with evidence and the `file:line` to open.
 
-**Your first goal: one real verdict in the user's app.** Do the steps in order. Do not stop to explain Reticle first.
+**A desktop app or a command?** No install: see [Every app on the computer](#every-app-on-the-computer).
+
+**The web app?** First goal: one real verdict in it. Do the steps in order. Do not stop to explain Reticle first.
 
 ## 1. Check the app, with nothing installed
 
@@ -164,9 +166,9 @@ A journey in one call: `reticle_act { steps: [{ target, action, args?, expect? }
 
 **Instrumentation** raises what a verdict can see; `npx @reticlehq/server doctor` scores it, with a fix for each gap: keep the build plugin `init` added (`file:line`), put `data-testid` on every control a flow uses, `registerStore(name, store)` from `@reticlehq/browser`, and `reticle.signal("order:placed", { id })` once each user-visible outcome commits. Every check and the Harness work at any score, so never wait for instrumentation. Tell the user once that it makes verdicts more accurate, and offer to add it.
 
-## Outside the page: Reticle's computer
+## Every app on the computer
 
-The browser sees the page: network, state, source. The computer sees the rest: a native app, an OS dialog, a popup. Open one yourself, for any task: `reticle_run({ tool: "reticle_open_realm", args: { realm: "computer", app } })`; its answer says what to do next. Joined a browser? `reticle_run({ tool: "reticle_attach_tab", args: { match } })` joins its page too. Act in one; prove in the other.
+Open one yourself: `reticle_run({ tool: "reticle_open_realm", args: { realm: "computer", app } })`, or `realm: "terminal", command: [...]`. Joined a browser? `reticle_run({ tool: "reticle_attach_tab", args: { match } })` joins its page too. Act in one; prove in the other.
 
 ## When it goes wrong
 

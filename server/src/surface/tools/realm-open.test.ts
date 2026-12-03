@@ -98,6 +98,34 @@ describe('open and close a realm', () => {
     expect(killed[0]).toContain('reticle-computer --app Mail --open');
   });
 
+  // Found in review (computer-first): each app an agent opened started its own panel, so Mail and
+  // Notes meant two panels on one screen. With a panel on the screen, an app joins without one.
+  it('joins without a panel of its own while a panel is on the screen', async () => {
+    const killed: string[] = [];
+    const deps = fakeDeps('agent-a', []);
+    const spawn = fakeComputer(joined('cu-notes-2'), killed);
+    await openRealm(
+      deps,
+      { realm: 'computer', app: 'Notes' },
+      { ...io(spawn), panelOpen: () => true },
+    );
+    await closeRealm(deps, { sessionId: 'cu-notes-2' });
+    expect(killed[0]).toContain('--no-hud');
+  });
+
+  it('brings its panel when no panel is on the screen', async () => {
+    const killed: string[] = [];
+    const deps = fakeDeps('agent-a', []);
+    const spawn = fakeComputer(joined('cu-notes-3'), killed);
+    await openRealm(
+      deps,
+      { realm: 'computer', app: 'Notes' },
+      { ...io(spawn), panelOpen: () => false },
+    );
+    await closeRealm(deps, { sessionId: 'cu-notes-3' });
+    expect(killed[0]).not.toContain('--no-hud');
+  });
+
   it('a desktop application dials the daemon that opened it too', async () => {
     const killed: string[] = [];
     const deps = fakeDeps('agent-a', []);
@@ -119,6 +147,9 @@ describe('open and close a realm', () => {
     );
     expect(answer).toMatchObject({ ok: false });
     expect(String(answer['error'])).toContain('no application is named Nope');
+    // The realm's own error names its command-line flag (--open). An agent that sent `open: true`
+    // got a refusal: the tool's argument is `launch`, and the answer says so.
+    expect(String(answer['next'])).toContain('launch: true');
   });
 
   it('closes a desktop session it opened by ending the process: the process joins again after a socket close', async () => {
