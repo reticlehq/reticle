@@ -45,7 +45,7 @@ import { surfaceVocabulary, listOf, type SurfaceVocabulary } from './surface-voc
  * inside the sentence that already names the exact moment it applies to, and the cap did not move.
  */
 const verdictDiscipline = (v: SurfaceVocabulary): string =>
-  `Reticle verifies a running app from the inside: go (${v.navigate}), look (${listOf(v.look, v.find)}), act and prove in one hop (${v.actAndWait}), observe (${listOf(v.observe, v.state, v.network, v.console)}), assert (${v.assert}). Verify a user-facing change against the real app before you call it done — \`npx @reticlehq/server gate --since <ref>\` fails unless a passing artifact covers every flow your edits affect — and never weaken a check to make it pass.
+  `In every realm: go (${v.navigate}), look (${listOf(v.look, v.find)}), act and prove in one hop (${v.actAndWait}), observe (${listOf(v.observe, v.state, v.network, v.console)}), assert (${v.assert}). Prove a user-facing change in the real app before you call it done. Never weaken a check to pass.
 
 Only ${v.act.length > 0 ? `${v.actAndWait}, ${v.assert} and ${v.act}{steps}` : `${v.actAndWait} and ${v.assert}`} produce a verdict. Everything else proves nothing. Prefer ${v.actAndWait}({ ref, action, until }) — it names the expected consequence BEFORE the action. Only verified:"yes" is a pass; "unknown" and "no-fault" (nothing declared) are not proved, never failed. Do a result's \`next\`.
 
@@ -53,14 +53,17 @@ Done is the journey's END proved, not its first step: drive each step your chang
 
 DIAGNOSING a bug? Read the source first — Reticle proves what the app DOES, not why. Drive to CONFIRM a fix, not to find one.`;
 
-// The briefing named only the command a person types, so no agent opened a desktop app itself:
-// the computer realm had no session in the field. The agent opens it with a tool call, for a check
-// or for any other task. It comes after the writing rule: the degraded handshake keeps the text
-// only up to that rule, and with no daemon the agent cannot open anything.
-const outsideThePage = (v: SurfaceVocabulary): string =>
+// Computer first: Reticle works on everything on the screen, and a web page is one app in it. The
+// briefing led with the web app and named the desktop last, so agents met the computer realm only
+// when a page could not answer. It leads both states now, before every cut a client makes. The agent
+// opens a realm itself, with a tool call: with no daemon it cannot, so it is told the command.
+const computerFirst = (v: SurfaceVocabulary): string =>
   '' === v.openRealm
-    ? '\n\nDesktop app or OS dialog: `npx -p @reticlehq/computer reticle-computer --app <name>`.'
-    : `\n\nAny task, not only checks: for a desktop app or an OS dialog, open it yourself with ${v.openRealm}.`;
+    ? `${REALMS} Desktop app or OS dialog: \`npx -p @reticlehq/computer reticle-computer --app <name>\`.`
+    : `${REALMS} Open one yourself, for any task: ${v.openRealm}.`;
+
+const REALMS =
+  'Reticle works in every app on this computer: desktop apps, OS dialogs (realm "computer"), command lines ("terminal"), your web app ("browser").';
 
 /**
  * Replay before you drive, when a saved flow already covers the change.
@@ -254,10 +257,10 @@ export function buildServerInstructions(state: InstructionState): string {
   const replay = replayFirst(v);
   // The writing rule sits beside the feedback ask, the text it is most about, and not at the end:
   // a client that cuts the block cuts the end first.
-  const feedback = `${feedbackAsk(v)}\n\n${WRITING_RULE_SHORT}${outsideThePage(v)}`;
+  const feedback = `${feedbackAsk(v)}\n\n${WRITING_RULE_SHORT}`;
   const base = state.previouslyConnected
-    ? `${verdictDiscipline(v)}\n\n${reachFor(v)}\n\n${feedback}`
-    : `${firstMove}\n\n${verdictDiscipline(v)}\n\n${feedback}`;
+    ? `${computerFirst(v)}\n\n${verdictDiscipline(v)}\n\n${reachFor(v)}\n\n${feedback}`
+    : `${computerFirst(v)}\n\n${firstMove}\n\n${verdictDiscipline(v)}\n\n${feedback}`;
   const withReplay = replay.length > 0 ? `${base}\n\n${replay}` : base;
   return `${withReplay}\n\n${SHARED_PARAM_GUIDANCE}`;
 }
