@@ -60,14 +60,14 @@ jobs:
       - name: Smoke (Linux, under Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a node adapters/realm/computer/native/panel/smoke.mjs adapters/realm/computer/native/panel/target/release/reticle-panel
-      # A probe, not a gate: the same check with WebKit's compositing off. It says whether the
-      # blank window on Xvfb comes from accelerated compositing.
-      - name: Smoke probe (Linux, compositing off)
-        if: always() && runner.os == 'Linux'
+      # A probe, not a gate: where the panel waits when it never starts. gdb stops it after 20 s and
+      # prints every thread's stack.
+      - name: Smoke probe (Linux, stacks of a panel that hangs)
+        if: failure() && runner.os == 'Linux'
         continue-on-error: true
-        env:
-          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
-        run: xvfb-run -a node adapters/realm/computer/native/panel/smoke.mjs adapters/realm/computer/native/panel/target/release/reticle-panel
+        run: |
+          sudo apt-get install -y gdb
+          sleep 40 | RETICLE_PANEL_DEBUG=1 xvfb-run -a timeout -s INT 20 gdb -q -batch -ex run -ex 'thread apply all bt 25' --args adapters/realm/computer/native/panel/target/release/reticle-panel || true
       - name: Smoke (Windows)
         if: runner.os == 'Windows'
         run: node adapters/realm/computer/native/panel/smoke.mjs adapters/realm/computer/native/panel/target/release/reticle-panel.exe

@@ -104,6 +104,9 @@ fn main() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
+    if std::env::var_os("RETICLE_PANEL_DEBUG").is_some() {
+        eprintln!("reticle-panel: start");
+    }
     let shared = Arc::new(Mutex::new(Shared::default()));
     let for_load = shared.clone();
     tauri::Builder::default()
