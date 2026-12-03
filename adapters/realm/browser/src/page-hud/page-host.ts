@@ -34,6 +34,7 @@ import { isHudPlace } from '../hud/hud-root.js';
 import { StepResult } from '../hud/hud-state.js';
 import { reachedFor } from '../presenter/ask/run-bar.js';
 import { PagePanel, type PageStep } from './page-panel.js';
+import { installPanelTelemetry } from './page-telemetry.js';
 
 /** The old shell's root. It stays in the page for the parts the effects still read, unseen. */
 const OLD_SHELL_CSS =
@@ -62,11 +63,17 @@ export class PageHost {
   #why: string | undefined;
 
   readonly #onControl: PresenterOptions['onControl'];
+  readonly #onHudUse: PresenterOptions['onHudUse'];
+  #stopTelemetry: (() => void) | undefined;
 
   constructor(options: PresenterOptions) {
     this.#onControl = options.onControl;
     // The Presenter's controls pass here first: a person's takeover shows on the panel.
-    this.#presenter = new Presenter({ ...options, onControl: (intent) => this.control(intent) });
+    // The panel reports its own use (page-telemetry.ts). The old shell is not shown, and its
+    // reporter would count views of a panel nobody sees.
+    const { onHudUse, ...rest } = options;
+    this.#onHudUse = onHudUse;
+    this.#presenter = new Presenter({ ...rest, onControl: (intent) => this.control(intent) });
     this.#panel = new PagePanel({
       emit: (intent) => options.onControl?.(intent),
       fillSecret: (target, value) => fillSecret((r) => refs.resolve(r), target, value),
@@ -116,9 +123,14 @@ export class PageHost {
       document.head.appendChild(style);
     }
     this.#panel.mount(document.body);
+    const root = this.#panel.hud.root;
+    if (this.#onHudUse !== undefined && root !== undefined) {
+      this.#stopTelemetry = installPanelTelemetry(root, this.#onHudUse);
+    }
   }
 
   destroy(): void {
+    this.#stopTelemetry?.();
     this.#presenter.destroy();
     this.#panel.destroy();
     document.head.querySelector(`[${STYLE_ATTR}]`)?.remove();

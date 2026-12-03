@@ -96,6 +96,9 @@ export const HUD_KEYED_ATTRS = [
   'ask-btn',
   'takeover-btn',
   'spotlight-btn',
+  'panel',
+  'panel-tab',
+  'panel-setting',
 ] as const;
 
 /** Controls whose id also carries a key Reticle authored (`data-reticle-setting="x"` -> `setting.x`). */
@@ -125,6 +128,43 @@ const KEYED_CONTROLS = {
   'ask-btn': ['skip', 'send', 'fill', 'done', 'deny', 'allow', 'option'],
   'takeover-btn': ['keep', 'pause', 'resume'],
   'spotlight-btn': ['open', 'close'],
+  // The control panel of 4.0 (page and computer): its capsule and panel controls, named by
+  // `data-hud-act`. A tab and a setting switch carry their key. The browser's
+  // hud-panel-telemetry test fails on a control of the panel that is not in these lists.
+  panel: [
+    'panel',
+    'pause',
+    'resume',
+    'end',
+    'stop-harness',
+    'answer',
+    'hand-back',
+    'result',
+    'notes-done',
+    'fix',
+    'send-note',
+    'answer-option',
+    'answer-multi',
+    'answer-text',
+    'answer-secret',
+    'secret-typed',
+    'allow',
+    'skip',
+    'stop-reticle',
+    'welcomed',
+    'replay',
+    'sign-in',
+    'harness-toggle',
+    'harness-run',
+    'turn-done',
+    'copy-log',
+    'copy-prompt',
+    'copy-signout',
+    'notes-start',
+    'hide',
+  ],
+  'panel-tab': ['now', 'activity', 'impact', 'memory', 'settings'],
+  'panel-setting': ['pointerTip', 'spotlight', 'sponsored', 'reduceMotion'],
 } as const satisfies Record<(typeof HUD_KEYED_ATTRS)[number], readonly string[]>;
 
 let controls: ReadonlySet<string> | undefined;

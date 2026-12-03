@@ -41,6 +41,8 @@ export const HudPromptSurface = {
   RAIL: 'rail',
   HARNESS: 'harness',
   HEADER: 'header',
+  /** The sign-in on the 4.0 control panel's Settings. */
+  PANEL: 'panel',
 } as const;
 export type HudPromptSurface = (typeof HudPromptSurface)[keyof typeof HudPromptSurface];
 
