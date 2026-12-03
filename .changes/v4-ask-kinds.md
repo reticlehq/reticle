@@ -1,4 +1,0 @@
-### Added
-
-- **`@reticlehq/server`, `@reticlehq/core`: an agent can ask a person a real question, and gets the answer back.** `reticle_session {action:"yield", ask}` takes a structured question (`text`, `secret`, `choice`, `multi` or `confirm`, with an optional `why` and up to nine options) and returns an `askId`. The HUD draws it as a card. The answer comes back on the agent's next tool result under `control.answers`, matched by `askId`, beside the usual `guidance` text, so an older agent still reads it. A malformed ask is refused with the field to fix. A `secret` names the field Reticle fills, and its value never reaches the agent.
-- **Takeover and handback.** When the person takes over, the session pauses and the agent is told to wait. When they hand back, the session resumes and the agent gets `control.changes`, the list of what the person changed, so it goes on from the new state.
