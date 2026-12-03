@@ -328,7 +328,7 @@ function noteBox(state: HudState): string {
     0 === state.outbox.length
       ? ''
       : `<span class="rh-lbl">${PANEL_WORDS.NOTES_WAITING}</span><ul class="rh-outbox">${state.outbox.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`;
-  return `${waiting}<form class="rh-box" data-hud-form="${PanelAct.SEND_NOTE}"><input class="rh-input" type="text" autocomplete="off" placeholder="${PANEL_WORDS.NOTE_PLACEHOLDER}" aria-label="${PANEL_WORDS.NOTE_PLACEHOLDER}"><button type="submit" class="rh-btn rh-btn-primary">${PANEL_WORDS.SEND}</button></form><p class="rh-sub rh-hint">${PANEL_WORDS.NOTE_HINT}</p>`;
+  return `${waiting}<form class="rh-box rh-note" data-hud-form="${PanelAct.SEND_NOTE}"><input class="rh-input" type="text" autocomplete="off" placeholder="${PANEL_WORDS.NOTE_PLACEHOLDER}" aria-label="${PANEL_WORDS.NOTE_PLACEHOLDER}"><button type="submit" class="rh-btn rh-btn-primary">${PANEL_WORDS.SEND}</button></form><p class="rh-sub rh-hint">${PANEL_WORDS.NOTE_HINT}</p>`;
 }
 
 function resultHtml(state: HudState): string {
