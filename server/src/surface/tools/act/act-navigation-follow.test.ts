@@ -53,6 +53,7 @@ const fakeSession = (
     eventsSince: () => events,
     onEvent: () => () => undefined,
     pushEvent: (_event: unknown) => undefined,
+    socketOpen: () => true,
   }) as unknown as Session;
 
 /**
@@ -134,6 +135,29 @@ describe('phase 2 — gated on departure evidence already in the window', () => 
     expect(out.verdict.observationLost).toBe(true);
     expect(out.verdict.failureReason).toContain('left its document');
     expect(out.verdict.failureReason).toContain('no successor session connected');
+  });
+
+  // A click on a link to another origin (app.reticle.sh to www.reticle.sh) started a navigation
+  // that never left the page. The verdict said "the page was torn down" while the tab was live.
+  it('keeps the failure when a navigation started and the page is still connected', async () => {
+    const stayed = fakeSession('a', LOGIN, [DEPARTURE]);
+    const out = await followLostObservation({
+      sessions: registry([stayed]),
+      session: stayed,
+      verdict: failed(),
+      since: 0,
+      timeout: 5_000,
+      predicateStarted: 0,
+      failedFollowGraceMs: NAVIGATION_FOLLOW_GRACE_MS,
+      reevaluate: () => Promise.resolve(passed()),
+      clock: recordingClock(),
+    });
+
+    expect(out.followed).toBe(false);
+    expect(out.verdict.pass).toBe(false);
+    expect(out.verdict.observationLost).toBeUndefined();
+    expect(out.verdict.failureReason).toContain("current route '/login'");
+    expect(out.verdict.failureReason).toContain('did not leave');
   });
 
   it('returns a no-navigation failure AT ONCE — zero slept milliseconds, the grace untouched', async () => {

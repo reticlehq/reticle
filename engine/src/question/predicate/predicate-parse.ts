@@ -100,7 +100,9 @@ function withPrimary(
   if (PredicateKind.ELEMENT === kind) {
     return candidate['query'] === undefined ? { ...candidate, query: { text } } : undefined;
   }
-  const field = PRIMARY_FIELD[kind];
+  // A route value with no leading slash is a part of a path, not the whole one.
+  const field =
+    PredicateKind.ROUTE === kind && !text.startsWith('/') ? 'contains' : PRIMARY_FIELD[kind];
   if (field === undefined || candidate[field] !== undefined) {
     return undefined;
   }
