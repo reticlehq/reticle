@@ -103,6 +103,11 @@ export interface ActRequest {
    * action, so that a later change is still seen.
    */
   quietMs?: number;
+  /**
+   * The caller checked that a click reaches the target through what the hit test names over it
+   * (an overlay that lets clicks through). The action is sent, and the answer still names the cover.
+   */
+  occluded?: boolean;
   /** Folders where a written file is an effect too. The wait ends when they and the tree are quiet. */
   watch: readonly string[];
 }

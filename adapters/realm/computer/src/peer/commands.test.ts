@@ -1461,6 +1461,15 @@ describe('PeerCommands', () => {
       ]);
     });
 
+    // A pass-through overlay (a click-through assistant window) answers the hit test, and the
+    // click was refused as covered with no way to send it. allowOccluded now sends it.
+    it('sends a click over a cover only when the caller allows it', async () => {
+      const { act, asked } = acting();
+      await act(ActionType.CLICK, { foreground: true, allowOccluded: true });
+      await act(ActionType.CLICK, { foreground: true });
+      expect(asked.map((request) => request.occluded)).toEqual([true, undefined]);
+    });
+
     it('gives the menu of a right-click by name, and uses the real button in the foreground', async () => {
       const { act, asked } = acting();
       await act(ActionType.CLICK, { button: 'right' });
