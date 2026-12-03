@@ -40,10 +40,7 @@ describe('buildServerInstructions', () => {
     // connected (#1362). The local proxy handshake builds from the same text with no live session
     // list to consult, so the wording is the whole fix there.
     it('opens with a snapshot, not a present fact', () => {
-      // The computer lead comes first (see 'the page is not the edge'); the snapshot follows it.
-      expect(text.slice(0, 600)).toMatch(
-        /\n\nFIRST: when this session started, no app had connected/,
-      );
+      expect(text.slice(0, 200)).toMatch(/^FIRST: when this session started, no app had connected/);
       expect(text).not.toMatch(/no app has ever connected/i);
     });
 
@@ -145,7 +142,7 @@ describe('buildServerInstructions', () => {
     it('leads with what the tools are for', () => {
       // The LOOKING tool, whatever this surface calls it: `reticle_snapshot` unmerged,
       // `reticle_look {action:"page"}` on the nine.
-      expect(text.slice(0, 500)).toMatch(/reticle_snapshot|reticle_look/);
+      expect(text.slice(0, 200)).toMatch(/reticle_snapshot|reticle_look/);
     });
 
     it('keeps the verdict discipline and the feedback ask', () => {
@@ -271,15 +268,18 @@ describe('the page is not the edge', () => {
     }
   });
 
-  // Computer first: the briefing led with the web app and named the desktop last, so an agent met
-  // the computer realm only after a page could not answer. Every realm is named before any web step.
-  it('leads with every realm on the computer, in both states', () => {
+  // The desktop came last, after the writing rule, so agents met the computer realm only after a
+  // page could not answer. It now follows the first sentence, which still says Reticle VERIFIES:
+  // placed first, it cut how often an agent drove a web check through Reticle (3 of 8 against 8 of 8).
+  it('names the computer realm right after the sentence that says Reticle verifies', () => {
     for (const previouslyConnected of [true, false]) {
       const text = buildServerInstructions({ previouslyConnected, appHere: true });
-      expect(text).toMatch(/^Reticle works in every app on this computer/);
-      for (const realm of ['"computer"', '"terminal"', '"browser"']) {
-        expect(text.slice(0, 200)).toContain(realm);
-      }
+      const verifies = text.indexOf('Reticle verifies a running app from the inside');
+      const computer = text.indexOf('every app on this computer');
+      expect(verifies).toBeGreaterThanOrEqual(0);
+      expect(computer).toBeGreaterThan(verifies);
+      expect(text.slice(verifies, computer).split('\n\n')).toHaveLength(2);
+      expect(computer).toBeLessThan(text.indexOf(WRITING_RULE_SHORT));
     }
   });
 

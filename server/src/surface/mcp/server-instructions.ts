@@ -45,25 +45,25 @@ import { surfaceVocabulary, listOf, type SurfaceVocabulary } from './surface-voc
  * inside the sentence that already names the exact moment it applies to, and the cap did not move.
  */
 const verdictDiscipline = (v: SurfaceVocabulary): string =>
-  `In every realm: go (${v.navigate}), look (${listOf(v.look, v.find)}), act and prove in one hop (${v.actAndWait}), observe (${listOf(v.observe, v.state, v.network, v.console)}), assert (${v.assert}). Prove a user-facing change in the real app before you call it done. Never weaken a check to pass.
+  `Reticle verifies a running app from the inside: go (${v.navigate}), look (${listOf(v.look, v.find)}), act and prove in one hop (${v.actAndWait}), observe (${listOf(v.observe, v.state, v.network, v.console)}), assert (${v.assert}). Verify a user-facing change against the real app before you call it done — \`npx @reticlehq/server gate --since <ref>\` fails unless a passing artifact covers every flow your edits affect — and never weaken a check to make it pass.
 
 Only ${v.act.length > 0 ? `${v.actAndWait}, ${v.assert} and ${v.act}{steps}` : `${v.actAndWait} and ${v.assert}`} produce a verdict. Everything else proves nothing. Prefer ${v.actAndWait}({ ref, action, until }) — it names the expected consequence BEFORE the action. Only verified:"yes" is a pass; "unknown" and "no-fault" (nothing declared) are not proved, never failed. Do a result's \`next\`.
 
-Done is the journey's END proved, not its first step: drive each step your change touches and give the last an \`until\` naming the end state (\`durable: true\` if it must persist). A "yes" on it over a clean capture IS the answer — stop.${v.act.length > 0 ? ` Several steps? ONE ${v.act}{ steps: [{ target, action, expect }] } drives them all and stops at the first expect that fails.` : ''}
+Done is the journey's END proved, not its first step: drive each step your change touches and give the last an \`until\` naming the end state (\`durable: true\` if it must persist). A "yes" on it over a clean capture IS the answer — stop.
 
 DIAGNOSING a bug? Read the source first — Reticle proves what the app DOES, not why. Drive to CONFIRM a fix, not to find one.`;
 
-// Computer first: Reticle works on everything on the screen, and a web page is one app in it. The
-// briefing led with the web app and named the desktop last, so agents met the computer realm only
-// when a page could not answer. It leads both states now, before every cut a client makes. The agent
-// opens a realm itself, with a tool call: with no daemon it cannot, so it is told the command.
+// Every app on the computer, not only the page. The briefing named the desktop last, after the
+// writing rule, so agents met the computer realm only when a page could not answer. It now comes
+// right after the first sentence, before every rule and every cut a client makes. The agent opens a
+// realm itself, with a tool call: with no daemon it cannot, so it is told the command.
 const computerFirst = (v: SurfaceVocabulary): string =>
   '' === v.openRealm
     ? `${REALMS} Desktop app or OS dialog: \`npx -p @reticlehq/computer reticle-computer --app <name>\`.`
     : `${REALMS} Open one yourself, for any task: ${v.openRealm}.`;
 
 const REALMS =
-  'Reticle works in every app on this computer: desktop apps, OS dialogs (realm "computer"), command lines ("terminal"), your web app ("browser").';
+  'Not only the page: every app on this computer. Desktop apps and OS dialogs are realm "computer", command lines "terminal".';
 
 /**
  * Replay before you drive, when a saved flow already covers the change.
@@ -202,7 +202,7 @@ const reachFor = (v: SurfaceVocabulary): string => {
 
 /** The feedback ask. Constant: an agent that cannot get set up is the report we most need. */
 const feedbackAsk = (v: SurfaceVocabulary): string =>
-  `Feedback is first-class: once per session, when Reticle broke, lied, missed something, cost too many calls, or the install, wiring or setup gave you trouble, send \`${v.feedback}\` and carry on. Tools unreachable? \`npx @reticlehq/server feedback --agent --kind <kind> "what happened"\`. A bug in the app under test belongs in your answer to the user.`;
+  `Feedback is first-class: once per session, when Reticle broke, lied, missed something, cost too many calls, or the install, wiring or setup gave you trouble, send \`${v.feedback}\` and carry on. Tools unreachable? \`npx @reticlehq/server feedback --agent --kind <kind> "what happened"\`.`;
 
 export interface InstructionState {
   /**
@@ -258,9 +258,14 @@ export function buildServerInstructions(state: InstructionState): string {
   // The writing rule sits beside the feedback ask, the text it is most about, and not at the end:
   // a client that cuts the block cuts the end first.
   const feedback = `${feedbackAsk(v)}\n\n${WRITING_RULE_SHORT}`;
+  // The computer comes second, after the sentence that says Reticle VERIFIES. Placed first, it cut
+  // how often an agent drove a web check through Reticle (3 of 8 runs, and 6 of 8 with a
+  // verify-worded lead, against 8 of 8): agents read "works in every app" and checked with curl.
+  const [verifies = '', ...rules] = verdictDiscipline(v).split('\n\n');
+  const discipline = [verifies, computerFirst(v), ...rules].join('\n\n');
   const base = state.previouslyConnected
-    ? `${computerFirst(v)}\n\n${verdictDiscipline(v)}\n\n${reachFor(v)}\n\n${feedback}`
-    : `${computerFirst(v)}\n\n${firstMove}\n\n${verdictDiscipline(v)}\n\n${feedback}`;
+    ? `${discipline}\n\n${reachFor(v)}\n\n${feedback}`
+    : `${firstMove}\n\n${discipline}\n\n${feedback}`;
   const withReplay = replay.length > 0 ? `${base}\n\n${replay}` : base;
   return `${withReplay}\n\n${SHARED_PARAM_GUIDANCE}`;
 }
