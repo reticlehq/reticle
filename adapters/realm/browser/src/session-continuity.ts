@@ -17,6 +17,20 @@
 
 import { ReticleStorageKey } from '@/storage-keys.js';
 
+/** Remove a Reticle query param from the current URL via native replaceState, best-effort. */
+export function stripUrlParam(param: string, win: Window = window): void {
+  try {
+    const current = new URL(win.location.href);
+    if (!current.searchParams.has(param)) {
+      return;
+    }
+    current.searchParams.delete(param);
+    win.history.replaceState(win.history.state, '', current.toString());
+  } catch {
+    /* best-effort URL hygiene - never block connect() on it */
+  }
+}
+
 /** Where the id lives. Namespaced like the URL param it mirrors. */
 const STORAGE_KEY = ReticleStorageKey.SESSION;
 

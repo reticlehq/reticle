@@ -35,7 +35,7 @@ import {
   HudCorner,
   HudVisibility,
 } from '@reticlehq/core/page';
-import { rememberSessionLabel, tabSessionStore } from './session-continuity.js';
+import { rememberSessionLabel, stripUrlParam, tabSessionStore } from './session-continuity.js';
 import { editEpoch } from './edit-epoch.js';
 import {
   createCommandRegistry,
@@ -121,20 +121,6 @@ export function resolveSessionLabel(option: string | undefined, gen: () => strin
 
 // Re-exported from the protocol (the wire contract) so callers/tests can import it from the SDK too.
 export { RETICLE_URL_PARAM };
-
-/** Remove the `_reticle_reload` cache-buster a hard REFRESH left behind, via a native replaceState. */
-function stripReloadCacheBustParam(): void {
-  try {
-    const current = new URL(window.location.href);
-    if (!current.searchParams.has(RELOAD_CACHE_BUST_PARAM)) {
-      return;
-    }
-    current.searchParams.delete(RELOAD_CACHE_BUST_PARAM);
-    window.history.replaceState(window.history.state, '', current.toString());
-  } catch {
-    /* best-effort URL hygiene - never block connect() on it */
-  }
-}
 
 /**
  * Resolve the session + project identity for a connection: an explicit, non-`auto` option wins;
@@ -292,7 +278,7 @@ export class Reticle {
     // A `hard` REFRESH left a cache-busting `_reticle_reload=<nonce>` in the address bar. Strip it now
     // (before the route observer installs, so it emits no spurious ROUTE_CHANGE) - otherwise every hard
     // reload permanently pollutes the URL the app and the agent see.
-    stripReloadCacheBustParam();
+    stripUrlParam(RELOAD_CACHE_BUST_PARAM, window);
 
     const bridge = withBridgePath(options.url ?? bridgeWsUrl(RETICLE_DEFAULT_PORT));
     const url = bridge.url;
@@ -328,7 +314,8 @@ export class Reticle {
 
     // A pooled/headless launcher can stamp identity via namespaced URL params; explicit (non-auto)
     // options win, but the `auto` sentinel defers to the URL param so leases correlate.
-    const identity = resolveConnectIdentity(options, window.location.search);
+    const connectSearch = window.location.search;
+    const identity = resolveConnectIdentity(options, connectSearch);
     // Remembered per TAB, so a reload rejoins the same session instead of appearing as a new one and
     // stranding the agent's handle - see session-continuity. An explicit id (connect option, or the
     // lease's URL param) still wins.
@@ -341,6 +328,13 @@ export class Reticle {
           ? `s${globalThis.crypto.randomUUID()}`
           : `s${Date.now().toString(36)}`,
     );
+    // Once persisted in sessionStorage, strip __reticle_session from location (before route
+    // observation installs) so app redirects do not capture it in return URLs (#2629). Leave it
+    // intact when the app pinned its own session id, because the server resolves that lease by URL.
+    const urlSession = reticleParamsFromSearch(connectSearch).session;
+    if (urlSession !== undefined && this.#session === urlSession) {
+      stripUrlParam(RETICLE_URL_PARAM.SESSION, window);
+    }
     this.#token =
       options.token !== undefined && options.token.length > 0 ? options.token : undefined;
     this.#projectId = identity.projectId;
@@ -422,9 +416,9 @@ export class Reticle {
     }
 
     // A page Reticle opened for a drive may say the HUD starts hidden, or not at all.
-    this.#pendingHud = reticleParamsFromSearch(window.location.search).hud;
+    this.#pendingHud = reticleParamsFromSearch(connectSearch).hud;
     if (options.present !== false && HudVisibility.REMOVED !== this.#pendingHud) {
-      this.#fetchAndShowPanel(options);
+      this.#fetchAndShowPanel(options, connectSearch);
     }
 
     if (true === options.recorder) {
@@ -487,7 +481,7 @@ export class Reticle {
    * If the fetch fails, the session carries on without a panel. Losing the picture of what is
    * happening is bad; losing the session because the picture would not load is worse.
    */
-  #fetchAndShowPanel(options: ReticleConnectOptions): void {
+  #fetchAndShowPanel(options: ReticleConnectOptions, connectSearch: string): void {
     if (this.#panelRequested) {
       return;
     }
@@ -582,13 +576,13 @@ export class Reticle {
             storage: tour.safeLocalStorage(),
             // This file already reads that param; importing the panel-side reader for it pulled
             // 14 kB of the panel into every page load, which first-load-size caught.
-            projectId:
-              reticleParamsFromSearch(window.location.search).projectId ?? window.location.origin,
+            projectId: reticleParamsFromSearch(connectSearch).projectId ?? window.location.origin,
             isDriving: () => PresenterMode.IDLE !== panel.mode,
             // The stamp Reticle puts on every page it opens for itself. `isDriving` cannot answer
             // this yet at mount — the presenter is IDLE until the agent's first command — so without
             // the stamp the tour mounts over a leased page and its scrim swallows the drive.
-            search: window.location.search,
+            // Pass the pre-strip search so removing __reticle_session does not drop the stamp.
+            search: connectSearch,
             // And the case no stamp can cover: a driver that launched its OWN browser and navigated
             // to the app itself. There is no person on such a page and the scrim only eats its clicks.
             navigator,

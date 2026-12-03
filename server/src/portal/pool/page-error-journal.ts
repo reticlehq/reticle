@@ -221,7 +221,8 @@ export function makePageErrorJournal(deps: {
         mark(session.id, uncaughtIdentity(message));
       });
 
-      const leaseId = leaseParamOf(session.url);
+      const leaseId =
+        leaseParamOf(session.url) ?? (buffered.has(session.id) ? session.id : undefined);
       if (leaseId === undefined) {
         return;
       }
