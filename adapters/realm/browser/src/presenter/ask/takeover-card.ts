@@ -2,6 +2,7 @@ import { HumanControlKind } from '@reticlehq/core';
 import { isSyntheticInput } from '@/actions/synthetic/synthetic-input.js';
 import { nativeNow } from '@/timers/native/native-timers.js';
 import { TipTone, type PointerTip } from './pointer-tip.js';
+import { TipSide, tipRoom, type Box } from './tip-room.js';
 
 /**
  * The takeover card: the person uses the page while the agent drives, and the HUD asks once.
@@ -32,6 +33,8 @@ export interface TakeoverCardOptions {
   /** Did a person make this event? A real browser says so with `isTrusted`; tests inject it. */
   trusted?: (ev: Event) => boolean;
   now?: () => number;
+  /** Parts of Reticle the card must not cover (the control panel). */
+  avoid?: () => readonly Box[];
 }
 
 const TEXT = {
@@ -46,6 +49,8 @@ const TEXT = {
 } as const;
 
 const Tone = { ASK: 'ask', YOU: 'you' } as const;
+/** Every part of Reticle on the page carries this. */
+const OVERLAY = '[data-reticle-overlay]';
 type Tone = (typeof Tone)[keyof typeof Tone];
 
 const PERSON_INPUT = ['pointerdown', 'keydown'] as const;
@@ -53,15 +58,23 @@ const PERSON_INPUT = ['pointerdown', 'keydown'] as const;
 const DRIVING: ReadonlySet<string> = new Set([TipTone.ACT, TipTone.OK, TipTone.FAIL, TipTone.WORK]);
 const CARD = { WIDTH: 340, HEIGHT: 130, GAP: 16 } as const;
 
-/** Where the card goes: just past the person's cursor, kept inside the window. */
-function cardAt(x: number, y: number): { left: number; top: number } {
+/**
+ * Where the card goes: beside the person's cursor, on the side where it covers no part of Reticle
+ * (the control panel), kept inside the window.
+ */
+function cardAt(x: number, y: number, avoid: readonly Box[]): { left: number; top: number } {
+  const size = { width: CARD.WIDTH, height: CARD.HEIGHT };
+  const view = { width: window.innerWidth, height: window.innerHeight };
+  const side = tipRoom({ x, y }, size, view, avoid, { X: CARD.GAP, Y: CARD.GAP });
+  const right = TipSide.RIGHT_BELOW === side || TipSide.RIGHT_ABOVE === side;
+  const below = TipSide.RIGHT_BELOW === side || TipSide.LEFT_BELOW === side;
   const left = Math.min(
-    Math.max(CARD.GAP, x + CARD.GAP),
-    window.innerWidth - CARD.WIDTH - CARD.GAP,
+    Math.max(CARD.GAP, right ? x + CARD.GAP : x - CARD.GAP - CARD.WIDTH),
+    view.width - CARD.WIDTH - CARD.GAP,
   );
   const top = Math.min(
-    Math.max(CARD.GAP, y + CARD.GAP),
-    window.innerHeight - CARD.HEIGHT - CARD.GAP,
+    Math.max(CARD.GAP, below ? y + CARD.GAP : y - CARD.GAP - CARD.HEIGHT),
+    view.height - CARD.HEIGHT - CARD.GAP,
   );
   return { left, top };
 }
@@ -168,6 +181,10 @@ export class TakeoverCard {
       return false;
     }
     const target = ev.target;
+    // Any part of Reticle (this card, the control panel) is not the person working on the page.
+    if (target instanceof Element && null !== target.closest(OVERLAY)) {
+      return false;
+    }
     return !(target instanceof Node && true === this.#root?.contains(target));
   }
 
@@ -195,7 +212,7 @@ export class TakeoverCard {
       button(TEXT.PAUSE, TakeoverBtn.PAUSE, true, () => this.#pause()),
     ]);
     const { x, y } = inputPoint(ev);
-    const at = cardAt(x, y);
+    const at = cardAt(x, y, this.#options.avoid?.() ?? []);
     card.style.left = `${String(at.left)}px`;
     card.style.top = `${String(at.top)}px`;
     this.#show(Tone.ASK, card);
@@ -227,6 +244,10 @@ export class TakeoverCard {
     this.#options.emit({ kind: HumanControlKind.HANDBACK });
   }
 
+  /** The panel handed the controls back itself: forget the takeover, and say nothing. */
+  release(): void {
+    this.#hide();
+  }
   /** Whether a takeover card is on screen: nothing else speaks over it. */
   showing(): boolean {
     return this.#card !== undefined;

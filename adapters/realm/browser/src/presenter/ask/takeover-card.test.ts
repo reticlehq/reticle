@@ -151,4 +151,54 @@ describe('TakeoverCard: the person uses the page while the agent drives (design:
     driving = true;
     expect(press(page)).toBe(true);
   });
+
+  // Asked for (founder, 2026-12-03): the box where the person takes over must not overlap the
+  // control panel. It opened at the person's cursor whatever was there.
+  it('opens clear of the control panel', () => {
+    const sent: TakeoverIntent[] = [];
+    const panel = { left: 600, top: 300, right: 1000, bottom: 760 };
+    card = new TakeoverCard({
+      emit: (i) => sent.push(i),
+      tip: { now: () => ({ tone, text: 'Clicking' }), clear: () => undefined },
+      trusted: () => true,
+      now: () => clock,
+      avoid: () => [panel],
+    });
+    card.mount(root);
+    press(page, 560, 400);
+    const el = shown();
+    const left = Number.parseFloat(el?.style.left ?? '0');
+    const top = Number.parseFloat(el?.style.top ?? '0');
+    // The card is 340 by 130 (CARD): at the cursor it would cover the panel.
+    const over =
+      left < panel.right && panel.left < left + 340 && top < panel.bottom && panel.top < top + 130;
+    expect(over).toBe(false);
+  });
+
+  it('forgets a takeover the panel handed back, so the next click asks again', () => {
+    const sent = setup();
+    driving = true;
+    press(page, 40, 40);
+    btn('Pause agent')?.click();
+    card?.release();
+    driving = true;
+    press(page, 40, 40);
+    expect(btn('Pause agent')).toBeDefined();
+    expect(sent.map((i) => i.kind)).toEqual([HumanControlKind.TAKEOVER]);
+  });
+
+  // Seen in the e2e battery: a press on the control panel (its own root, not this card's) asked the
+  // person if the agent should pause. Nothing of Reticle's own is the person taking over.
+  it('does not ask when the person presses a part of Reticle', () => {
+    setup();
+    driving = true;
+    const panel = document.createElement('div');
+    panel.setAttribute('data-reticle-overlay', '');
+    const pause = document.createElement('button');
+    panel.append(pause);
+    document.body.append(panel);
+    press(pause, 900, 700);
+    expect(shown()).toBeNull();
+    panel.remove();
+  });
 });

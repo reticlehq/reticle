@@ -70,7 +70,7 @@ import {
 } from './chrome/presenter-effects.js';
 import { GlowController } from './presenter-glow.js';
 import { PresenterIcon, PRESENTER_ICON_SIZE, hiIcon } from './icons/presenter-icons.js';
-import { countVerdicts, renderTally } from './chrome/presenter-tally.js';
+import { renderTally } from './chrome/presenter-tally.js';
 import {
   CONTROLS_BANNER_HTML,
   CONTROLS_MARKS_HTML,
@@ -97,10 +97,6 @@ import { readRememberedLog, rememberLog, type RememberedRow } from './chrome/log
 import { trustedHtml } from '../dom/trusted-html.js';
 import { fillSecret } from '@/actions/value-input.js';
 import { ASK_CSS, AskCard, PointerTip, TakeoverCard, TIP_CSS } from './ask/ask-card.js';
-import { RUNBAR_CSS, RunBar } from './ask/run-bar.js';
-import { MARK_SVG } from './chrome/presenter-brand.js';
-import { isRedacting } from '@/dom/redaction-state.js';
-import { reachedFor } from './ask/run-bar.js';
 import { LivenessStep, livenessStep } from './presenter-liveness.js';
 import { applyImpact } from './presenter-impact.js';
 
@@ -118,9 +114,13 @@ type RunLogEntry = { at: number; kind: LogKind; text: string; result?: LogResult
 // so they're excluded from snapshots/observers (see dom-ignore.ts).
 /** On the overlay while the computer realm's HUD shows the run. */
 const ELSEWHERE_ATTR = 'data-reticle-elsewhere';
+/** The person turned the pointer tip off in the control panel. */
+const NO_TIP_ATTR = 'data-reticle-no-tip';
 
 export class Presenter {
   #paceMs: number;
+  readonly #avoid: NonNullable<PresenterOptions['avoid']>;
+  readonly #view: PresenterOptions['view'];
   #root: HTMLElement | undefined;
   #glow: HTMLElement | undefined;
   #cursor: HTMLElement | undefined;
@@ -174,33 +174,11 @@ export class Presenter {
     emit: (intent) => this.#onControl?.(intent),
     fillSecret: (ref, value) => fillSecret((r) => refs.resolve(r), ref, value),
   });
-  #takeover = new TakeoverCard({ emit: (i) => this.#onControl?.(i), tip: this.#tip });
-  /** The dock during a run: reads the tip, the ask card and the takeover card. */
-  #bar = new RunBar({
-    state: () => this.#panel.state,
-    tip: this.#tip,
-    ask: this.#ask,
-    takeover: this.#takeover,
-    // From the run log, not the header pill: the pill counts only while its setting is on.
-    tally: () => countVerdicts(this.#runLog),
-    runMs: () => (this.#endMs ?? this.#now()) - (this.#startMs ?? this.#now()),
-    harness: () => this.#harnessSteps !== undefined,
-    unreachable: () => this.#unreachableAt,
-    notes: {
-      count: () => (this.#notesLive() ? (this.#annotator?.markCount ?? 0) : undefined),
-      done: () => {
-        this.#shell.setAnnotateOn(false);
-        this.#syncAnnotator();
-      },
-    },
-    recording: isRedacting,
-    ran: () => 0 < this.#runLog.length,
-    now: () => this.#now(),
-    open: () => this.#shell.expand(),
+  #takeover = new TakeoverCard({
     emit: (i) => this.#onControl?.(i),
+    tip: this.#tip,
+    avoid: () => this.#avoid(),
   });
-  /** Where the page tried to reach Reticle, while it cannot: the capsule names it. */
-  #unreachableAt: string | undefined;
   /** The rows on screen, as they are kept across a reload. */
   #remembered: RememberedRow[] = [];
   /** now of the first row, the baseline for the +elapsed timestamps. */
@@ -215,6 +193,8 @@ export class Presenter {
   #removed = false;
   constructor(options: PresenterOptions = {}) {
     this.#paceMs = effectivePaceMs(options.paceMs);
+    this.#avoid = options.avoid ?? (() => []);
+    this.#view = options.view;
     this.#now = options.now ?? nativeNow;
     this.#heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
     this.#idleNoticeMs = options.idleNoticeMs ?? IDLE_NOTICE_MS;
@@ -319,9 +299,6 @@ export class Presenter {
     if (command.name === ReticleCommand.ASK) {
       return void this.#ask.show(a);
     }
-    if (command.name === ReticleCommand.AGENT_PLAN) {
-      return void this.#bar.planFrom(a);
-    }
     if (command.name === ReticleCommand.PLAN) {
       const view = parsePlanView(a);
       if (view !== undefined) {
@@ -363,7 +340,7 @@ export class Presenter {
     }
     const style = document.createElement('style');
     style.setAttribute('data-reticle-overlay', '');
-    style.textContent = PRESENTER_CSS + ASK_CSS + TIP_CSS + RUNBAR_CSS;
+    style.textContent = PRESENTER_CSS + ASK_CSS + TIP_CSS;
     document.head.appendChild(style);
     const root = document.createElement('div');
     root.setAttribute('data-reticle-overlay', '');
@@ -403,11 +380,12 @@ export class Presenter {
     this.#ask.mount(root, this.#cursor);
     this.#tip.mount(this.#cursor);
     const s = getPresenterSettings;
-    const quiet = (): boolean => !s().showSpotlight || this.#takeover.showing();
+    const view =
+      this.#view ?? (() => ({ spotlight: s().showSpotlight, sponsored: s().showSponsored }));
+    const quiet = (): boolean => !view().spotlight || this.#takeover.showing();
     const gate = (): boolean => quiet() || this.#ask.showing() !== undefined;
-    this.#tip.spotlight(gate, undefined, () => s().showSponsored);
+    this.#tip.spotlight(gate, undefined, () => view().sponsored);
     this.#takeover.mount(root);
-    this.#bar.mount(root, root.querySelector(`[${DOCK_ATTR}]`), MARK_SVG);
     if (this.#onHudUse !== undefined) {
       this.#hudTelemetryTeardown = installHudTelemetry(document, root, this.#onHudUse);
     }
@@ -462,6 +440,18 @@ export class Presenter {
       syncPageBlocker(this.#root, getPresenterSettings(), live);
     }
   }
+  /** The control panel handed the controls back: the takeover card forgets it, and says nothing. */
+  releaseTakeover(): void {
+    this.#takeover.release();
+  }
+  /** Pin notes on the page, or stop: the control panel's Notes switch. */
+  notesMode(on: boolean): void {
+    this.#shell.setAnnotateOn(on);
+    if (on) {
+      this.#shell.expand();
+    }
+    this.#syncAnnotator();
+  }
   /** Notes mode: the HUD is open and the person switched annotate on. */
   #notesLive(): boolean {
     return !this.#shell.isCollapsed() && this.#shell.isAnnotateOn();
@@ -474,7 +464,6 @@ export class Presenter {
     this.#heartbeatTimer = undefined;
     this.#hudTelemetryTeardown?.();
     this.#takeover.unmount();
-    this.#bar.unmount();
     this.#hudTelemetryTeardown = undefined;
     this.#shell.teardown();
     this.#panel.teardown();
@@ -509,7 +498,6 @@ export class Presenter {
     this.#sessionActive = true;
     this.#startMs ??= this.#now();
     this.#endMs = undefined;
-    this.#unreachableAt = undefined;
     this.#showSession();
     this.#glowCtl.resetActivity(this.#now());
     this.#startHeartbeat();
@@ -535,7 +523,6 @@ export class Presenter {
     if (this.#sessionActive) {
       return;
     }
-    this.#unreachableAt = reachedFor(url);
     this.#root?.setAttribute(STATE_ATTR, UNREACHABLE_STATE);
     // Dock and HUD, but NOT the border glow: the glow means the agent is working, and nothing is.
     const dock = this.#root?.querySelector('[data-reticle-dock]');
@@ -984,6 +971,7 @@ export class Presenter {
   async beforeAct(refId: string, action: string, label: string): Promise<void> {
     const el = refs.resolve(refId);
     this.status(`${actionVerb(action)} ${label}`);
+    this.#root?.toggleAttribute(NO_TIP_ATTR, false === this.#view?.().pointerTip);
     this.#tip.act(`${actionVerb(action)} ${label}`);
     if (!(el instanceof HTMLElement)) {
       await pace(this.#paceMs);
@@ -992,6 +980,7 @@ export class Presenter {
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
+    this.#tip.place(cx, cy, this.#avoid());
     moveCursor(this.#cursor, cx, cy);
     ringAround(this.#ring, rect);
     await pace(this.#paceMs);

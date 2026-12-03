@@ -14,6 +14,10 @@ import {
   type SpotlightCandidate,
   type SpotlightSources,
 } from './spotlight.js';
+import { TIP_GAP, tipRoom, type Box } from './tip-room.js';
+
+/** The tip's size before it was ever drawn: its widest, one line. */
+const TIP_SIZE_GUESS = { width: 340, height: 32 } as const;
 
 /**
  * The pointer tip: one line next to the agent's pointer that says what happens now.
@@ -101,6 +105,10 @@ const GLYPH: Record<TipTone, string> = {
 export const TIP_CSS: string = `
 [data-reticle-overlay] [${TIP_ATTR}]{position:absolute;left:22px;top:24px;display:none;align-items:center;gap:6px;max-width:340px;padding:6px 10px;border-radius:var(--reticle-hud-radius-md);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid var(--reticle-hud-border-strong);box-shadow:0 6px 18px rgba(0,0,0,.4);font:500 13px/18px 'Hanken Grotesk',ui-sans-serif,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
 [data-reticle-overlay] [${TIP_ATTR}][data-tone]{display:inline-flex}
+[data-reticle-overlay][data-reticle-no-tip] [${TIP_ATTR}]{display:none!important}
+[data-reticle-overlay] [${TIP_ATTR}][data-side="left-below"]{transform:translateX(calc(-100% - ${String(2 * TIP_GAP.X)}px))}
+[data-reticle-overlay] [${TIP_ATTR}][data-side="right-above"]{transform:translateY(calc(-100% - ${String(2 * TIP_GAP.Y)}px))}
+[data-reticle-overlay] [${TIP_ATTR}][data-side="left-above"]{transform:translate(calc(-100% - ${String(2 * TIP_GAP.X)}px),calc(-100% - ${String(2 * TIP_GAP.Y)}px))}
 [data-reticle-overlay] [data-reticle-cursor]:has([${TIP_ATTR}][data-tone]){opacity:1}
 [data-reticle-overlay] [${TIP_ATTR}] .reticle-tip-text{overflow:hidden;text-overflow:ellipsis;min-width:0}
 [data-reticle-overlay] [${TIP_ATTR}] .reticle-tip-why{display:block;font-size:11.5px;line-height:15px;color:var(--reticle-hud-text-muted);overflow:hidden;text-overflow:ellipsis}
@@ -166,6 +174,21 @@ export class PointerTip {
     this.#timing = { ...TIP_TIMING, ...timing };
     this.#now = now;
     this.#slot = new SpotlightSlot({ now: wallNow });
+  }
+
+  /**
+   * Put the tip on the side of the pointer at (x, y) where it covers none of `avoid` and stays on
+   * the screen: the control panel sits in a corner, and a step near it put the tip over it.
+   */
+  place(x: number, y: number, avoid: readonly Box[]): void {
+    const el = this.#el;
+    if (el === undefined) {
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    const size = 0 < r.width ? { width: r.width, height: r.height } : TIP_SIZE_GUESS;
+    const view = { width: innerWidth, height: innerHeight };
+    el.setAttribute('data-side', tipRoom({ x, y }, size, view, avoid));
   }
 
   mount(pointer: HTMLElement | undefined): void {

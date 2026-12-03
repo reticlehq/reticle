@@ -13,17 +13,17 @@ import { trustedHtml } from '../dom/trusted-html.js';
 import type { ControlIntent } from '../presenter/presenter-config.js';
 import { PRESENTER_DESIGN_TOKENS_CSS } from '../presenter/presenter-design-tokens.js';
 import { ConfirmValue, answerIntent } from '../presenter/ask/ask-card.js';
-import { CapsuleAct, capsuleView } from './capsule.js';
+import { CapsuleAct, CapsuleMode, capsuleView } from './capsule.js';
 import { HUD_CSS } from './hud-css.js';
 import { HUD_ROOT_ATTR, type HudPlace } from './hud-root.js';
 import {
+  HudRealm,
   HudSession,
   HudTab,
   initialHudState,
   reduceHud,
   reduceKeyed,
   type HudEvent,
-  type HudRealm,
   type HudState,
 } from './hud-state.js';
 import {
@@ -32,8 +32,10 @@ import {
   HUD_TAB_ATTR,
   HUD_VALUE_ATTR,
   HudSetting,
+  PANEL_WORDS,
   PanelAct,
   capsuleHtml,
+  panelKeyLabel,
   panelHtml,
   showsWelcome,
   welcomeHtml,
@@ -52,6 +54,14 @@ export interface HudHost {
   notesDone?(): void;
   /** Stop Reticle on this machine (the settings row). */
   stopReticle?(): void;
+  /** Put text on the clipboard (a run log, a prompt, a command). */
+  copy?(text: string): void;
+  /** The run as text, for Copy run log (a page). */
+  runLog?(): string;
+  /** Start pinning notes on the page. */
+  notesStart?(): void;
+  /** Hide the panel until the page reloads. */
+  hide?(): void;
   /** Where the person's choices live between runs. Absent: they last for this HUD only. */
   storage?: { get(key: string): string | null; set(key: string, value: string): void };
   version?: string;
@@ -125,6 +135,14 @@ function keepTyping(root: HTMLElement): () => void {
       }
     }
   };
+}
+
+/** Whether the person is typing in this element: a field, a text area or editable text. */
+function typingIn(target: EventTarget | null): boolean {
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+    return true;
+  }
+  return target instanceof HTMLElement && target.isContentEditable;
 }
 
 export class Hud {
@@ -225,7 +243,14 @@ export class Hud {
     const slot = (name: string): Element | null => root.querySelector(`.${name}`);
     const capsule = slot(SLOT.CAPSULE);
     if (capsule !== null) {
-      morphHtml(capsule, capsuleHtml(capsuleView(state), state.panel.open));
+      const view = capsuleView(state);
+      // The panel key, said where it works: in a page, at rest. A panel on the computer is never the
+      // window in front, so a key there would not reach it.
+      const hint =
+        HudRealm.PAGE === this.#host.realm && CapsuleMode.REST === view.mode
+          ? panelKeyLabel(navigator.platform)
+          : undefined;
+      morphHtml(capsule, capsuleHtml(view, state.panel.open, hint));
     }
     const panel = slot(SLOT.PANEL);
     const typed = keepTyping(root);
@@ -369,6 +394,17 @@ export class Hud {
         return this.#emit({ kind: HumanControlKind.HARNESS_RUN });
       case PanelAct.SETTING:
         return this.#toggleSetting(value);
+      case PanelAct.COPY_LOG:
+        return this.#host.copy?.(this.#host.runLog?.() ?? '');
+      case PanelAct.COPY_PROMPT:
+        return this.#host.copy?.(PANEL_WORDS.PROMPT(location.href));
+      case PanelAct.COPY_SIGNOUT:
+        return this.#host.copy?.(PANEL_WORDS.SIGN_OUT_COMMAND);
+      case PanelAct.NOTES_START:
+        this.#host.notesStart?.();
+        return this.dispatch({ type: 'notes', count: 0 });
+      case PanelAct.HIDE:
+        return this.#host.hide?.();
       case PanelAct.STOP_RETICLE:
         return this.#stop();
       case PanelAct.WELCOMED:
@@ -411,6 +447,20 @@ export class Hud {
   }
 
   #onKey(ev: KeyboardEvent): void {
+    // ⌥R (Alt+R off a Mac) opens and closes the panel in a page. By the key's place, not its letter:
+    // Option+R types "®" on a Mac. Never in a field: there the person is typing.
+    if (
+      HudRealm.PAGE === this.#host.realm &&
+      ev.altKey &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      'KeyR' === ev.code &&
+      !typingIn(ev.target)
+    ) {
+      ev.preventDefault();
+      this.toggle();
+      return;
+    }
     if ('Escape' === ev.key && this.#state.panel.open) {
       this.toggle(false);
       return;

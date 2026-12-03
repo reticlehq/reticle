@@ -3,7 +3,8 @@
  * the saved flows. From the daemon's own pushes (IMPACT, FLOWS), the same ones the page HUD read,
  * so the panel shows what the old HUD showed. Pure.
  */
-import { parseImpactSnapshot } from '../presenter/chrome/presenter-report-copy.js';
+import { buildShareText, parseImpactSnapshot } from '../presenter/chrome/presenter-report-copy.js';
+import { isSafeDashboardUrl } from '../presenter/chrome/presenter-safe-html.js';
 
 /** Days of the impact chart: two weeks, as on the mock's Impact tab. */
 export const IMPACT_DAYS = 14;
@@ -26,6 +27,12 @@ export interface ImpactView {
   account?: { signedIn: boolean; who?: string };
   /** The Harness: Reticle's own agent. Absent when the platform said nothing about it. */
   harness?: { enabled: boolean; entitled: boolean };
+  /** The coding agents connected now. Absent when the daemon said nothing about them. */
+  agents?: string[];
+  /** This project on the dashboard, once a repo is linked. Only a dashboard address. */
+  dashboardUrl?: string;
+  /** What Share posts about this project. Absent: no Share. */
+  shareText?: string;
 }
 
 export interface FlowView {
@@ -64,6 +71,11 @@ export function impactViewFrom(value: unknown): ImpactView | undefined {
             entitled: s.harnessConfig.harnessEntitled,
           },
         }),
+    ...(s.agent === undefined ? {} : { agents: [...s.agent.agents] }),
+    ...(s.dashboardUrl !== undefined && isSafeDashboardUrl(s.dashboardUrl)
+      ? { dashboardUrl: s.dashboardUrl }
+      : {}),
+    shareText: buildShareText(s.project, s.projectName),
   };
 }
 

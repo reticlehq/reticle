@@ -9,6 +9,10 @@
  */
 import { AskKind } from '@reticlehq/core';
 import { esc } from '../presenter/chrome/presenter-safe-html.js';
+import {
+  buildLinkedInShareUrl,
+  buildXShareUrl,
+} from '../presenter/chrome/presenter-report-copy.js';
 import { MARK_SVG } from '../presenter/chrome/presenter-brand.js';
 import {
   CAPSULE_WORDS,
@@ -64,6 +68,14 @@ export const PanelAct = {
   HARNESS_RUN: 'harness-run',
   /** The end of the person's turn from a yield. */
   TURN_DONE: 'turn-done',
+  /** Kept from the old page panel: copy the run, a prompt, the sign-out command. */
+  COPY_LOG: 'copy-log',
+  COPY_PROMPT: 'copy-prompt',
+  COPY_SIGNOUT: 'copy-signout',
+  /** Pin notes on the page (a page only). */
+  NOTES_START: 'notes-start',
+  /** Hide the panel until the page reloads (a page only). */
+  HIDE: 'hide',
 } as const;
 
 /** An ask that is the person's turn from a yield (no question to answer, only "Done"). */
@@ -164,6 +176,22 @@ export const PANEL_WORDS = {
   ],
   GOT_IT: 'Got it',
   SHOWS_ONCE: 'Shows once',
+  AGENT_NONE: 'No coding agent connected',
+  AGENT_ON: (names: string) => `${names} connected`,
+  COPY_PROMPT: 'Copy prompt',
+  PROMPT: (url: string) =>
+    `Use Reticle to check ${url} in my running app, then tell me the verdict.`,
+  COPY_LOG: 'Copy run log',
+  PIN_NOTES: 'Pin notes on the page',
+  PIN_NOTES_NOTE: 'Click a part of the page to pin a note to it for the agent.',
+  SIGN_OUT: 'Copy sign-out command',
+  SIGN_OUT_COMMAND: 'reticle logout',
+  DASHBOARD: 'Open dashboard ↗',
+  SHARE: 'Share',
+  SHARE_X: 'Post on X',
+  SHARE_LINKEDIN: 'Share on LinkedIn',
+  HIDE: ['Hide until reload', 'The panel comes back when the page reloads.'] as const,
+  HIDE_BUTTON: 'Hide',
 } as const;
 
 const ICON: Partial<Record<CapsuleButton['act'], string>> = {
@@ -189,7 +217,16 @@ function buttonHtml(b: CapsuleButton): string {
   return `<button type="button" class="${cls}" ${act(b.act)}>${esc(b.text ?? b.label)}</button>`;
 }
 
-export function capsuleHtml(view: CapsuleView, panelOpen: boolean): string {
+/** The key that opens the panel in a page: Option on a Mac, Alt elsewhere. */
+const PANEL_KEY = { MAC: '⌥R', OTHER: 'Alt+R' } as const;
+const MAC_PLATFORM = /Mac|iPhone|iPad|iPod/i;
+
+/** The panel key as this platform names it. */
+export function panelKeyLabel(platform: string): string {
+  return MAC_PLATFORM.test(platform) ? PANEL_KEY.MAC : PANEL_KEY.OTHER;
+}
+
+export function capsuleHtml(view: CapsuleView, panelOpen: boolean, keyHint?: string): string {
   const glyph =
     view.glyph === undefined
       ? ''
@@ -198,7 +235,7 @@ export function capsuleHtml(view: CapsuleView, panelOpen: boolean): string {
   const place = view.place === undefined ? '' : `<span class="rh-place">${esc(view.place)}</span>`;
   const rec = view.rec ? '<span class="rh-rec">REC</span>' : '';
   const buttons = view.buttons.map(buttonHtml).join('');
-  return `<div ${HUD_PART_ATTR}="${HudPart.CAPSULE}" class="rh-capsule" data-mode="${view.mode}" data-tone="${view.tone}" role="status" aria-live="polite"><button type="button" class="rh-mark" ${act(CapsuleAct.PANEL)} aria-label="${esc(CAPSULE_WORDS.PANEL)}" aria-expanded="${String(panelOpen)}">${MARK_SVG}</button><span class="rh-dot" aria-hidden="true"></span>${glyph}<span class="rh-text">${esc(view.text)}</span>${meta}${place}${rec}${buttons}</div>`;
+  return `<div ${HUD_PART_ATTR}="${HudPart.CAPSULE}" class="rh-capsule" data-mode="${view.mode}" data-tone="${view.tone}" role="status" aria-live="polite"><button type="button" class="rh-mark" ${act(CapsuleAct.PANEL)} aria-label="${esc(CAPSULE_WORDS.PANEL)}" aria-expanded="${String(panelOpen)}">${MARK_SVG}</button><span class="rh-dot" aria-hidden="true"></span>${glyph}<span class="rh-text">${esc(view.text)}</span>${meta}${place}${rec}${keyHint === undefined ? '' : `<span class="rh-key" aria-hidden="true">${esc(keyHint)}</span>`}${buttons}</div>`;
 }
 
 function stepGlyph(step: HudStep, current: boolean): string {
@@ -287,7 +324,7 @@ function nowHtml(state: HudState, canFill: boolean, chosen: readonly string[]): 
       true === harness?.enabled && harness.entitled
         ? `<div class="rh-row rh-between"><span class="rh-sub">${PANEL_WORDS.RUN_HARNESS_NOTE}</span><button type="button" class="rh-btn rh-btn-reticle" ${act(PanelAct.HARNESS_RUN)}>${PANEL_WORDS.RUN_HARNESS}</button></div>`
         : '';
-    return `${ask}<p class="rh-empty">${PANEL_WORDS.NO_RUN}</p>${run}${noteBox(state)}`;
+    return `${ask}<p class="rh-empty">${PANEL_WORDS.NO_RUN}</p>${agentHtml(state)}${run}${noteBox(state)}`;
   }
   const plan = run.plan ?? [];
   const done = run.steps.length;
@@ -321,6 +358,18 @@ function nowHtml(state: HudState, canFill: boolean, chosen: readonly string[]): 
   const whyLine = why === undefined ? '' : `<p class="rh-why">${esc(why)}</p>`;
   const time = `<span class="rh-sub">${clock((run.endedAt ?? state.now) - run.startedAt)}</span>`;
   return `${ask}<div class="rh-row rh-between"><span class="rh-lbl">${head}</span>${time}</div><ol class="rh-steps">${rows}</ol>${whyLine}${noteBox(state)}`;
+}
+
+/** The coding agent, on a page: who is connected, or a prompt to paste into one. */
+function agentHtml(state: HudState): string {
+  const agents = state.impact?.agents;
+  if (HudRealm.PAGE !== state.realm || agents === undefined) {
+    return '';
+  }
+  if (0 < agents.length) {
+    return `<div class="rh-row rh-agent"><span class="rh-dot-on" aria-hidden="true"></span><span class="rh-sub">${esc(PANEL_WORDS.AGENT_ON(agents.join(', ')))}</span></div>`;
+  }
+  return `<div class="rh-row rh-between rh-agent"><span class="rh-sub">${PANEL_WORDS.AGENT_NONE}</span><button type="button" class="rh-btn" ${act(PanelAct.COPY_PROMPT)}>${PANEL_WORDS.COPY_PROMPT}</button></div>`;
 }
 
 function noteBox(state: HudState): string {
@@ -361,7 +410,11 @@ function activityHtml(state: HudState): string {
       return `<li class="rh-ev${fail}"><span class="rh-t">${clock(step.at - run.startedAt)}</span>${stepGlyph(step, current)}<span class="rh-ev-body"><span>${esc(step.text)}</span>${chips(step, run.steps[i - 1])}</span></li>`;
     })
     .join('');
-  return `${resultHtml(state)}<ol class="rh-activity">${rows}</ol>`;
+  const copy =
+    HudRealm.PAGE === state.realm
+      ? `<div class="rh-row rh-end"><button type="button" class="rh-link" ${act(PanelAct.COPY_LOG)}>${PANEL_WORDS.COPY_LOG}</button></div>`
+      : '';
+  return `${resultHtml(state)}<ol class="rh-activity">${rows}</ol>${copy}`;
 }
 
 function impactHtml(state: HudState): string {
@@ -393,12 +446,20 @@ function impactHtml(state: HudState): string {
               `<li class="rh-row"><span class="rh-g rh-g-fail">${Glyph.FAIL}</span><span>${esc(d.title)}</span>${d.source === undefined ? '' : `<span class="rh-chip rh-chip-fail rh-push">${esc(d.source)}</span>`}</li>`,
           )
           .join('')}</ul>`;
-  return `<span class="rh-lbl">${esc(PANEL_WORDS.PROJECT(impact.projectName))}</span><div class="rh-stats">${cell(impact.passed, PANEL_WORDS.PASSED)}${cell(impact.failed, PANEL_WORDS.FAILED, 0 < impact.failed ? ' rh-num-fail' : '')}${cell(impact.unknown, PANEL_WORDS.UNKNOWN)}</div><div class="rh-chart" role="img" aria-label="${PANEL_WORDS.CHART_NOTE}">${bars}</div><p class="rh-sub">${PANEL_WORDS.CHART_NOTE}</p>${broke}${run}`;
+  const share =
+    impact.shareText === undefined
+      ? ''
+      : `<div class="rh-row rh-share"><span class="rh-lbl">${PANEL_WORDS.SHARE}</span><a class="rh-link" href="${esc(buildXShareUrl(impact.shareText))}" target="_blank" rel="noreferrer noopener">${PANEL_WORDS.SHARE_X}</a><a class="rh-link" href="${esc(buildLinkedInShareUrl())}" target="_blank" rel="noreferrer noopener">${PANEL_WORDS.SHARE_LINKEDIN}</a></div>`;
+  return `${share}<span class="rh-lbl">${esc(PANEL_WORDS.PROJECT(impact.projectName))}</span><div class="rh-stats">${cell(impact.passed, PANEL_WORDS.PASSED)}${cell(impact.failed, PANEL_WORDS.FAILED, 0 < impact.failed ? ' rh-num-fail' : '')}${cell(impact.unknown, PANEL_WORDS.UNKNOWN)}</div><div class="rh-chart" role="img" aria-label="${PANEL_WORDS.CHART_NOTE}">${bars}</div><p class="rh-sub">${PANEL_WORDS.CHART_NOTE}</p>${broke}${run}`;
 }
 
 function memoryHtml(state: HudState): string {
+  const notes =
+    HudRealm.PAGE === state.realm
+      ? `<div class="rh-row rh-between"><span class="rh-sub">${PANEL_WORDS.PIN_NOTES_NOTE}</span><button type="button" class="rh-btn" ${act(PanelAct.NOTES_START)}>${PANEL_WORDS.PIN_NOTES}</button></div>`
+      : '';
   if (0 === state.flows.length) {
-    return `<p class="rh-empty">${PANEL_WORDS.MEMORY_EMPTY}</p>`;
+    return `${notes}<p class="rh-empty">${PANEL_WORDS.MEMORY_EMPTY}</p>`;
   }
   const rows = state.flows
     .map(
@@ -406,7 +467,7 @@ function memoryHtml(state: HudState): string {
         `<li class="rh-row rh-flow"><span class="rh-flow-name">/${esc(f.name)}</span><button type="button" class="rh-btn rh-push" aria-label="${esc(PANEL_WORDS.REPLAY_LABEL(f.name))}" ${act(PanelAct.REPLAY, ` ${HUD_VALUE_ATTR}="${String(i)}"`)}>${PANEL_WORDS.REPLAY}</button></li>`,
     )
     .join('');
-  return `<span class="rh-lbl">${PANEL_WORDS.FLOWS(state.flows.length)}</span><ul class="rh-outbox rh-flows">${rows}</ul><p class="rh-sub">${PANEL_WORDS.MEMORY_EMPTY}</p>`;
+  return `${notes}<span class="rh-lbl">${PANEL_WORDS.FLOWS(state.flows.length)}</span><ul class="rh-outbox rh-flows">${rows}</ul><p class="rh-sub">${PANEL_WORDS.MEMORY_EMPTY}</p>`;
 }
 
 /** Settings a page reads. On the computer nothing reads them yet, so they are not offered there. */
@@ -421,8 +482,13 @@ function accountHtml(state: HudState): string {
   if (account === undefined) {
     return '';
   }
+  const url = state.impact?.dashboardUrl;
+  const dashboard =
+    url === undefined
+      ? ''
+      : `<a class="rh-link rh-dashboard" href="${esc(url)}" target="_blank" rel="noreferrer noopener">${PANEL_WORDS.DASHBOARD}</a>`;
   const line = account.signedIn
-    ? `<span class="rh-set-l">${esc(PANEL_WORDS.SIGNED_IN(account.who))}</span>`
+    ? `<span class="rh-set-l">${esc(PANEL_WORDS.SIGNED_IN(account.who))}</span>${dashboard}<button type="button" class="rh-link" ${act(PanelAct.COPY_SIGNOUT)}>${PANEL_WORDS.SIGN_OUT}</button>`
     : `<span><span class="rh-set-l">${PANEL_WORDS.ACCOUNT}</span><span class="rh-set-d">${PANEL_WORDS.NOT_SIGNED_IN}</span></span><button type="button" class="rh-btn rh-btn-primary" ${act(PanelAct.SIGN_IN)}>${PANEL_WORDS.SIGN_IN}</button>`;
   return `<div class="rh-set">${line}</div>`;
 }
@@ -459,7 +525,12 @@ function settingsHtml(
     version === undefined
       ? ''
       : `<div class="rh-set"><span class="rh-set-l">${esc(PANEL_WORDS.VERSION(version))}</span></div>`;
-  return `${rows}${harnessHtml(state)}${accountHtml(state)}<div class="rh-set"><span><span class="rh-set-l">${recL}</span><span class="rh-set-d">${recD}</span></span></div>${ver}<div class="rh-set"><span><span class="rh-set-l">${stopL}</span><span class="rh-set-d">${stopD}</span></span><button type="button" class="rh-btn rh-btn-danger" data-armed="${String(stopArmed)}" ${act(PanelAct.STOP_RETICLE)}>${stopText}</button></div>`;
+  const [hideL, hideD] = PANEL_WORDS.HIDE;
+  const hide =
+    HudRealm.PAGE === state.realm
+      ? `<div class="rh-set"><span><span class="rh-set-l">${hideL}</span><span class="rh-set-d">${hideD}</span></span><button type="button" class="rh-btn" ${act(PanelAct.HIDE)}>${PANEL_WORDS.HIDE_BUTTON}</button></div>`
+      : '';
+  return `${rows}${harnessHtml(state)}${accountHtml(state)}${hide}<div class="rh-set"><span><span class="rh-set-l">${recL}</span><span class="rh-set-d">${recD}</span></span></div>${ver}<div class="rh-set"><span><span class="rh-set-l">${stopL}</span><span class="rh-set-d">${stopD}</span></span><button type="button" class="rh-btn rh-btn-danger" data-armed="${String(stopArmed)}" ${act(PanelAct.STOP_RETICLE)}>${stopText}</button></div>`;
 }
 
 export interface PanelExtras {

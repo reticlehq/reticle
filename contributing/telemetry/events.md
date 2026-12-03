@@ -627,8 +627,20 @@ Eligibility is on rows that exist. It needs no field of its own. Deduplicate on 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `view` | `HudPanel`, `hud_viewed` only | `chat` (Agent Log), `flows`, `notes`, `harness`, `report` (Impact), `settings` or `account`. |
-| `surface` | `HudPromptSurface`, `hud_signin_prompted` only | `rail`, `harness` or `header`. |
+| `surface` | `HudPromptSurface`, `hud_signin_prompted` only | `rail`, `harness` or `header` (the old page HUD), or `panel` (the Sign in on the 4.0 control panel's Settings). |
 | `tabs` | `CountBucket` | Tabs with a HUD at that time. |
+
+**From 4.0, the page shows the control panel, not the old HUD.** Read HUD use across 4.0 with this map, or start a new baseline at 4.0:
+
+| 4.0 panel | Reported as | Old HUD |
+| --- | --- | --- |
+| Now tab, Activity tab | `view: chat` | the Agent Log |
+| Impact tab | `view: report` | Impact |
+| Memory tab | `view: flows` | Flows (Notes is a button on Memory now: `panel.notes-start`) |
+| Settings tab | `view: settings` | Settings |
+| a press | `hudControls` id `panel.<act>`, `panel-tab.<tab>`, `panel-setting.<key>` | the old `data-reticle-*` ids |
+
+The 4.0 panel sends no `view: harness`, `view: notes` or `view: account`, and no `surface: rail` or `surface: harness`: those pages are gone. A drop in them at 4.0 is the new panel, not people using the HUD less. The browser sends these from `adapters/realm/browser/src/page-hud/page-telemetry.ts`.
 
 ```json
 { "sessionId": "5e5e5e5e-0000-4000-8000-000000000003", "hud_view": "report", "hud_tabs": "1" }
