@@ -41,18 +41,55 @@ const METHOD_EVENT: Record<ConsoleMethod, EventType> = {
   assert: EventType.CONSOLE_ERROR,
 };
 
+/** One argument as DevTools prints it after `%s`, or on its own. */
+function argText(a: unknown): string {
+  if ('string' === typeof a) {
+    return a;
+  }
+  if (a instanceof Error) {
+    return a.message;
+  }
+  return safeStringify(a);
+}
+
+/** The printf-style specifiers DevTools applies when the first argument is a string. */
+const FORMAT_SPECIFIER = /%[sdifoOc%]/g;
+
+/**
+ * The message as DevTools shows it: a string first argument is a format string, so
+ * `console.error('Failed %s', url)` is "Failed <url>" and a `%c` style is consumed, not printed.
+ * A specifier with no argument left stays as written; the arguments it did not use follow, space-separated.
+ */
 function stringifyArgs(args: unknown[]): string {
-  return args
-    .map((a) => {
-      if ('string' === typeof a) {
-        return a;
-      }
-      if (a instanceof Error) {
-        return a.message;
-      }
-      return safeStringify(a);
-    })
-    .join(' ');
+  const [first, ...rest] = args;
+  if ('string' !== typeof first) {
+    return args.map(argText).join(' ');
+  }
+  let used = 0;
+  const message = first.replace(FORMAT_SPECIFIER, (spec) => {
+    if ('%%' === spec) {
+      return '%';
+    }
+    if (used >= rest.length) {
+      return spec;
+    }
+    const arg = rest[used];
+    used += 1;
+    switch (spec) {
+      case '%s':
+        return argText(arg);
+      case '%d':
+      case '%i':
+        return String(Math.trunc(Number(arg)));
+      case '%f':
+        return String(Number(arg));
+      case '%c':
+        return '';
+      default:
+        return safeStringify(arg);
+    }
+  });
+  return [message, ...rest.slice(used).map(argText)].join(' ');
 }
 
 /** Stacks can be long; cap so a deep async trace never blows the event budget. */
@@ -138,9 +175,12 @@ export function installConsole(emit: Emit): Teardown {
         // prefixes with ASSERTION_FAILED. `console.assert(true, ...)` prints nothing, so it emits nothing.
         if (false === Boolean(args[0])) {
           const [, ...detail] = args;
+          // The detail is formatted on its own first: it holds the format string, not the prefix.
           report(
             method,
-            0 === detail.length ? [ASSERTION_FAILED] : [`${ASSERTION_FAILED}:`, ...detail],
+            0 === detail.length
+              ? [ASSERTION_FAILED]
+              : [`${ASSERTION_FAILED}: ${stringifyArgs(detail)}`],
           );
         }
         return;

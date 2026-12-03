@@ -87,6 +87,38 @@ describe('installConsole', () => {
     expect(errors[1]?.data['message']).toBe('Assertion failed');
   });
 
+  it('applies the printf-style format string, as DevTools shows the message', () => {
+    const { emit, events } = collect();
+    teardown = installConsole(emit);
+
+    console.error('Failed to load %s (%d)', 'x.png', 404.7);
+    console.log('%cStyled', 'color: red', 'tail');
+    console.log('%o and %f%%', { a: 1 }, '1.5');
+    console.assert(false, 'got %s', 'y');
+
+    // Node's console.assert also writes through console.warn; look only at the other channels.
+    const messages = events
+      .filter((e) => EventType.CONSOLE_WARN !== e.type)
+      .map((e) => e.data['message']);
+    expect(messages).toEqual([
+      'Failed to load x.png (404)',
+      'Styled tail',
+      '{"a":1} and 1.5%',
+      'Assertion failed: got y',
+    ]);
+  });
+
+  it('leaves a specifier without an argument, and a non-string first argument, as written', () => {
+    const { emit, events } = collect();
+    teardown = installConsole(emit);
+
+    console.log('100%', 5);
+    console.log('missing %s');
+    console.log(42, '%s', 'x');
+
+    expect(events.map((e) => e.data['message'])).toEqual(['100% 5', 'missing %s', '42 %s x']);
+  });
+
   it('emits nothing for a console.assert that passes', () => {
     const { emit, events } = collect();
     teardown = installConsole(emit);
