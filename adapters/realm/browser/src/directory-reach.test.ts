@@ -82,7 +82,12 @@ describe('the browser SDK knows only what it is allowed to know', () => {
     // 25 -> 26 for `hud`, the control panel: one state, one capsule, one panel for every realm,
     // computer first. Its own directory because `native-hud` mounts it for the screen and the page
     // will mount it too, and it needs nothing from the old presenter's shell.
-    expect(directories(BROWSER).length).toBe(26);
+    //
+    // 26 -> 27 for `page-hud`, the page's host of that panel: the page showed the new run bar over
+    // the old panel, and during a run Settings and Flows were out of reach. Its own directory
+    // because it replaces the presenter's shell, which is deleted after it, and the presenter's
+    // effects (pointer, ring, glow, tip) stay where they are.
+    expect(directories(BROWSER).length).toBe(27);
   });
 
   it('has no two directories sharing a basename', () => {

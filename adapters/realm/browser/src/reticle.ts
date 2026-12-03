@@ -62,12 +62,8 @@ import { installOverlay, type OverlayHandle } from './presenter/chrome/overlay.j
 // TYPES only. Naming the panel's class here would put the whole panel in the first thing a page
 // downloads, and the panel is wanted only once an agent connects. It is fetched below instead, at
 // the moment the page says it wants one. Types cost nothing: they are gone once the code is built.
-import type {
-  Presenter,
-  PresenterOptions,
-  LogHandle,
-  ControlIntent,
-} from './presenter/presenter.js';
+import type { PresenterOptions, LogHandle, ControlIntent } from './presenter/presenter.js';
+import type { PageHost } from './page-hud/page-host.js';
 // Values, from a leaf file that pulls nothing in behind it. See log-kinds.ts.
 import { LOG_ACTOR, LOG_KIND, LOG_RESULT, type LogActor } from './presenter/chrome/log-kinds.js';
 import { actionVerb } from './presenter/chrome/presenter-verbs.js';
@@ -213,7 +209,7 @@ export class Reticle {
   readonly #documentId = newDocumentId(Math.random);
   #start = 0;
   #overlay: OverlayHandle | undefined;
-  #presenter: Presenter | undefined;
+  #presenter: PageHost | undefined;
   /** Presenter pushes that arrived before the presenter existed, replayed on construction. */
   readonly #pendingPushes = new Map<string, { name: string; args: Record<string, unknown> }>();
   /**
@@ -496,11 +492,11 @@ export class Reticle {
       return;
     }
     this.#panelRequested = true;
-    void import('./presenter/presenter.js')
-      .then(({ Presenter }) =>
-        import('./presenter/presenter-settings.js').then((settings) => ({ Presenter, settings })),
+    void import('./page-hud/page-host.js')
+      .then(({ PageHost }) =>
+        import('./presenter/presenter-settings.js').then((settings) => ({ PageHost, settings })),
       )
-      .then(({ Presenter, settings }) => {
+      .then(({ PageHost, settings }) => {
         // The page may have disconnected while this was in flight. Mounting a panel for a session
         // that is over would leave it on screen with nothing behind it.
         if (!this.#connected) {
@@ -543,7 +539,7 @@ export class Reticle {
           this.disconnect();
           nativeWarn(KILLED_MESSAGE);
         };
-        const panel = new Presenter(panelOptions);
+        const panel = new PageHost(panelOptions);
         this.#presenter = panel;
         panel.mount();
         panel.showSdkVersion(this.#sdkVersion);
