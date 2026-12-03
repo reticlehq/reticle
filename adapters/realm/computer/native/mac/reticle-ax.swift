@@ -1311,6 +1311,8 @@ func run(_ args: [String]) throws {
 
   var appBefore: NSRunningApplication?
   var pointerBefore: CGPoint?
+  /// A restore brought a window from another Space or Stage Manager set: the app stays in front.
+  var keptInFront = false
   if foreground {
     // Not while the person at the machine types or moves the pointer: a key or a click of theirs
     // would land in the application that is brought to the front. Wait for a moment with no
@@ -1343,7 +1345,7 @@ func run(_ args: [String]) throws {
   /// Puts the pointer and the application in front back as they were. Not after a hover or a
   /// raise: what those are for is gone when the pointer or the application goes away.
   func putBack() {
-    guard foreground, action != "hover", action != "raise" else { return }
+    guard foreground, action != "hover", action != "raise", !keptInFront else { return }
     if let was = pointerBefore { CGWarpMouseCursorPosition(was) }
     if let was = appBefore, was.processIdentifier != pid {
       // The same two ways as above: the plain request alone can be passed over, and the person
@@ -1602,12 +1604,28 @@ func run(_ args: [String]) throws {
     // The window of the element, arranged as a person does it with its buttons and the Window
     // menu. No pointer: the window is set through the Accessibility API, also in the background.
     var window = target
+    var broughtHere: AXUIElement? = nil
     if text(now[0]) == "AXApplication" {
       // On the application, as a person uses its tile in the Dock: `restore` brings back a window
       // that is minimized or in full screen, and the others arrange the main window.
       var all: AnyObject?
       AXUIElementCopyAttributeValue(target, kAXWindowsAttribute as CFString, &all)
-      let windows = (all as? [AXUIElement]) ?? []
+      var windows = (all as? [AXUIElement]) ?? []
+      // No window to read: the window is on another Space or in another Stage Manager set, so the
+      // look said "ask the person", and restore said "no such window". A click on the Dock tile
+      // brings that window here, and so does this.
+      if value == "restore" && windows.isEmpty {
+        AXUIElementSetAttributeValue(target, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
+        for _ in 0..<20 where windows.isEmpty {
+          Thread.sleep(forTimeInterval: 0.1)
+          AXUIElementCopyAttributeValue(target, kAXWindowsAttribute as CFString, &all)
+          windows = (all as? [AXUIElement]) ?? []
+        }
+        broughtHere = windows.first
+        // Put back, the app in front before would send this window away again.
+        keptInFront = broughtHere != nil
+      }
       func flag(_ w: AXUIElement, _ name: String) -> Bool {
         var v: AnyObject?
         AXUIElementCopyAttributeValue(w, name as CFString, &v)
@@ -1617,7 +1635,7 @@ func run(_ args: [String]) throws {
       AXUIElementCopyAttributeValue(target, kAXMainWindowAttribute as CFString, &main)
       let hidden = windows.first { flag($0, kAXMinimizedAttribute) || flag($0, "AXFullScreen") }
       let chosen =
-        value == "restore" ? hidden : (main.map { $0 as! AXUIElement } ?? windows.first)
+        value == "restore" ? (hidden ?? broughtHere) : (main.map { $0 as! AXUIElement } ?? windows.first)
       guard let found = chosen else {
         try emit(["refused": "no-window", "detail": "the application has no such window"])
       }

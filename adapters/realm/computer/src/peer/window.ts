@@ -157,7 +157,7 @@ export function elsewhere(windows: number, away: number): { readable?: false; wh
   if (0 === windows) {
     return {
       readable: false,
-      why: `${String(away)} window(s) of this application are on another Space or made small. They cannot be read from here. Ask the person to bring the application to this Space.`,
+      why: `${String(away)} window(s) of this application are on another Space or made small. They cannot be read from here. To bring them here, act on the application with action "window" and args { arrange: "restore" }. If the tree stays empty, ask the person to bring the application to this Space.`,
     };
   }
   return {
