@@ -564,7 +564,7 @@ function configsElsewhereClause(facts: NoSessionFacts): string {
     .map((c) => (c.projectId === undefined ? c.directory : `${c.directory} ('${c.projectId}')`))
     .join(', ');
   return (
-    `A \`.reticle.json\` WAS found outside this daemon's directory: ${named}. So the app is wired ` +
+    `A \`.reticle.json\` IS in another folder than this daemon's: ${named}. So the app is wired ` +
     'and this is a SCOPE problem, not an install problem. Restart the daemon from the ' +
     "app's directory (or point it there) rather than installing anything."
   );

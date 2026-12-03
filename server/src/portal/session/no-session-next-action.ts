@@ -374,7 +374,7 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
     return {
       action: NoSessionAction.OPEN_APP,
       reason:
-        `a \`.reticle.json\` was found outside this daemon's directory: ${named}. This is a ` +
+        `a \`.reticle.json\` is in another folder than this daemon's: ${named}. This is a ` +
         "scope problem, not an install problem. Restart the daemon from the app's directory (or " +
         `point it there), then open the app.${leaseAlternative}`,
     };
