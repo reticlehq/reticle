@@ -1062,6 +1062,17 @@ describe('a covered target on the desktop is a known refusal', () => {
     expect(payload.feedback).toBeUndefined();
     expect(payload.recovery).toBe(RECOVERY.COVERED_TARGET);
   });
+
+  // Seen in a routing check: Reticle's own lease browser, left open by an earlier web task, covered
+  // Calculator. The agent was told to close "a dialog, a menu or a toast" and gave up.
+  it("says when the cover is Reticle's own browser, and how to release it", () => {
+    const payload = buildErrorPayload(
+      'a person cannot reach button "All Clear": a AXScrollArea of Google Chrome for Testing; front window: Dock layer 20 is over it.',
+    );
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toBe(RECOVERY.RETICLE_BROWSER_COVERS);
+    expect(payload.recovery).toContain('"reticle_lease"');
+  });
 });
 
 describe('a desktop app that did not answer in time', () => {

@@ -268,6 +268,11 @@ export const RECOVERY = {
     'on purpose. If you mean it, send the SAME call again with ' +
     '`args: { confirmDangerous: true }` — it goes inside the `args` object, not beside it. This is ' +
     'a deliberate refusal, not a defect: there is nothing to report.',
+  RETICLE_BROWSER_COVERS:
+    "The window over the target is Reticle's own browser (Google Chrome for Testing), opened by a " +
+    'lease for a web task. When the web part is done, release it: reticle_run({ tool: "reticle_lease", ' +
+    'args: { action: "release" } }) closes its window. Then act again. This is a deliberate ' +
+    'refusal, not a defect: there is nothing to report.',
   COVERED_TARGET:
     'Another element covers the target, so a person could not click it, and Reticle did not send ' +
     'the click. Close or dismiss what covers it first (the refusal names it: usually a dialog, a ' +
@@ -415,6 +420,7 @@ const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
   NOT_EDITABLE: RefusalReason.UNSUPPORTED,
   CONFIRM_DANGEROUS: RefusalReason.UNSUPPORTED,
   COVERED_TARGET: RefusalReason.UNSUPPORTED,
+  RETICLE_BROWSER_COVERS: RefusalReason.UNSUPPORTED,
   WRONG_TARGET: RefusalReason.UNSUPPORTED,
   // The call was valid; the drive's policy refuses what it asked for, as for a destructive control.
   PRODUCTION_POLICY: RefusalReason.UNSUPPORTED,
@@ -459,6 +465,7 @@ const DETAIL_OF: Record<keyof typeof RECOVERY, RefusalDetail> = {
   NOT_EDITABLE: RefusalDetail.NOT_EDITABLE,
   CONFIRM_DANGEROUS: RefusalDetail.CONFIRM_DANGEROUS,
   COVERED_TARGET: RefusalDetail.COVERED_TARGET,
+  RETICLE_BROWSER_COVERS: RefusalDetail.COVERED_TARGET,
   WRONG_TARGET: RefusalDetail.WRONG_TARGET,
   PRODUCTION_POLICY: RefusalDetail.PRODUCTION_POLICY,
   BAD_ARGUMENTS: RefusalDetail.BAD_ARGUMENTS,
@@ -588,6 +595,11 @@ const RULES: readonly RecoveryRule[] = [
   },
   { match: /^click refused: .* covers the target/i, hint: RECOVERY.COVERED_TARGET },
   // The computer realm's words for the same refusal (peer/commands.ts).
+  // Reticle's own lease browser over a desktop app: first, so the generic cover hint does not win.
+  {
+    match: /^a person cannot reach .* of Google Chrome for Testing\b.* is over it\.?$/,
+    hint: RECOVERY.RETICLE_BROWSER_COVERS,
+  },
   { match: /^a person cannot reach .* is over it\.?$/, hint: RECOVERY.COVERED_TARGET },
   // Split in two because `^` binds to the FIRST alternative only. As one pattern this read as though
   // the anchor governed all four spellings; it never did, and the next person to add a fifth would
