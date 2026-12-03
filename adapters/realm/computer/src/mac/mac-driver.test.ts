@@ -117,6 +117,24 @@ describe('MacDriver', () => {
     expect(outcome.after.unread).toBe(1);
   });
 
+  it('tells the helper when a cover is allowed', async () => {
+    const { driver, calls } = driverAnswering({ refused: 'unreachable' });
+    const read = await driver.read();
+    const target = place(read.root)[2];
+    if (target === undefined) {
+      throw new Error('no target');
+    }
+    const base = { target, kind: ActKind.CLICK, budgetMs: 500, watch: [] };
+    await driver.act({ ...base, delivery: Delivery.FOREGROUND, occluded: true });
+    await driver.act({ ...base, delivery: Delivery.FOREGROUND, quietMs: 250, occluded: true });
+    await driver.act({ ...base, delivery: Delivery.FOREGROUND });
+    expect(calls.slice(-3).map((call) => call[8])).toEqual([
+      'foreground::occluded',
+      'foreground:250:occluded',
+      'foreground',
+    ]);
+  });
+
   it('passes a refusal on, and refuses by itself before any read', async () => {
     const { driver, calls } = driverAnswering({ refused: 'unreachable' });
     const read = await driver.read();

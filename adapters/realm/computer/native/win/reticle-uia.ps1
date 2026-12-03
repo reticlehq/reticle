@@ -9,7 +9,7 @@
 #   apps
 #   tree    <pid>
 #   reach   <pid> <path> <role> <name>
-#   act     <pid> <path> <role> <name> <kind> <value> <budgetMs> <delivery[:quietMs]> [folder...]
+#   act     <pid> <path> <role> <name> <kind> <value> <budgetMs> <delivery[:quietMs[:occluded]]> [folder...]
 #   capture <pid> <file> [screen]
 #
 # Windows PowerShell 5.1 and PowerShell 7 both run it. It needs no install: UI Automation is part
@@ -364,8 +364,9 @@ function Send-KeyToWindow($el, [string]$value) {
 function Invoke-Act($words) {
   $procId = [int]$words[1]; $path = $words[2]; $role = $words[3]; $name = $words[4]; $kind = $words[5]
   $value = $words[6]; $budgetMs = [int]$words[7]; $how = $words[8].Split(':')
-  $quiet = $(if ($how.Count -gt 1) { [int]$how[1] } else { $QuietMs })
-  $foreground = $how[0] -eq 'foreground'; $direct = $how[0] -eq 'direct'
+  $quiet = $(if ($how.Count -gt 1 -and $how[1]) { [int]$how[1] } else { $QuietMs })
+  # 'occluded': the caller checked that a click goes through what is over the target.
+  $foreground = $how[0] -eq 'foreground'; $direct = $how[0] -eq 'direct' -or ($how.Count -gt 2 -and $how[2] -eq 'occluded')
   if ($null -eq (Get-Process -Id $procId -ErrorAction SilentlyContinue)) { return @{ error = 'app-gone' } }
   $found = Find-Element $procId $path
   if ($null -eq $found) { return @{ refused = 'stale'; detail = 'no element at the path' } }

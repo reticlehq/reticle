@@ -598,7 +598,7 @@ export class PeerCommands {
     ref: string,
     kind: ActKind,
     value: string | undefined,
-    how: { delivery: Delivery; budgetMs: number },
+    how: { delivery: Delivery; budgetMs: number; occluded?: boolean },
   ): Promise<{ outcome: ActOutcome; changes: Change[]; byItself: number; offScreen: number }> {
     const workspace = this.#deps.workspace;
     const hud = this.#deps.hud;
@@ -651,7 +651,7 @@ export class PeerCommands {
     }
     if (outcome.refused === ActRefusal.UNREACHABLE) {
       throw new Error(
-        `a person cannot reach ${target.node.role} "${target.node.name}": ${outcome.detail ?? 'another view or window'} is over it.`,
+        `a person cannot reach ${target.node.role} "${target.node.name}": ${outcome.detail ?? 'another view or window'} is over it. If that window lets clicks through (an overlay that draws only), act again with args { allowOccluded: true }.`,
       );
     }
     if (true === outcome.appGone) {
@@ -919,6 +919,7 @@ export class PeerCommands {
     }
     const how = {
       delivery: foreground ? Delivery.FOREGROUND : Delivery.USER_PATH,
+      ...(true === more['allowOccluded'] ? { occluded: true } : {}),
       budgetMs: 'number' === typeof more['settleMs'] ? more['settleMs'] : DEFAULT_SETTLE_MS,
     };
     // True when the field took a new value and the application moved it in the tree.

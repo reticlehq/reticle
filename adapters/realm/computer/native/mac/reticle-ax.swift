@@ -550,12 +550,20 @@ func arrange(_ window: AXUIElement, _ how: String) -> (AXError, CGRect?)? {
     _ = set(kAXPositionAttribute, p)
     return sized
   }
+  // A layout is asked for: the window leaves full screen first, as a person does with the green
+  // button. Full screen ends with an animation, and a frame set in it is lost.
+  var full: AnyObject?
+  AXUIElementCopyAttributeValue(window, "AXFullScreen" as CFString, &full)
+  if (full as? Bool) == true, how == "zoom" || how == "left" || how == "right" || how.hasPrefix("frame:") {
+    _ = set("AXFullScreen", kCFBooleanFalse)
+    Thread.sleep(forTimeInterval: 1.0)
+  }
   let area = visibleArea(of: window)
   switch how {
   case "minimize": return (set(kAXMinimizedAttribute, kCFBooleanTrue), nil)
   case "fullscreen": return (set("AXFullScreen", kCFBooleanTrue), nil)
   case "restore":
-    _ = set("AXFullScreen", kCFBooleanFalse)
+    // Full screen is kept: the caller brings its Space to the front. Only a minimize is undone.
     return (set(kAXMinimizedAttribute, kCFBooleanFalse), nil)
   case "zoom":
     guard let a = area else { return (.failure, nil) }
@@ -1238,6 +1246,9 @@ func run(_ args: [String]) throws {
   // The way to deliver, and after ":" the quiet time for this action when the caller gives one.
   let how = args.count > 9 ? args[9].split(separator: ":").map(String.init) : []
   let direct = how.first == "direct"
+  // The caller checked that a click goes through what is over the target: an overlay that only
+  // draws (an assistant next to the pointer) answers the hit test, and takes no click.
+  let occluded = how.count > 2 && how[2] == "occluded"
   // In the foreground: the application is brought to the front and the real pointer is used, as
   // a person uses it. It takes the pointer and the keyboard of the person at the machine for a
   // moment, so a caller asks for it by name. The pointer and the application that was in front
@@ -1420,7 +1431,7 @@ func run(_ args: [String]) throws {
   let keyToApp =
     (action == "key" || action == "type")
     && (keyRoles.contains(text(now[0]) ?? "") || holdsKeyboard)
-  let needsReach = !direct && action != "raise" && !atPoint && !keyToApp
+  let needsReach = !direct && !occluded && action != "raise" && !atPoint && !keyToApp
   var reached = frame(now[7], now[8]).map({ reach(target, $0) }) ?? .unknown(code: -1)
   // Stage Manager keeps a window in its strip at the side until its application comes to the
   // front, and then slides it to the middle. The element is then covered by the strip, and its
@@ -1638,7 +1649,18 @@ func run(_ args: [String]) throws {
       }
       var main: AnyObject?
       AXUIElementCopyAttributeValue(target, kAXMainWindowAttribute as CFString, &main)
-      let hidden = windows.first { flag($0, kAXMinimizedAttribute) || flag($0, "AXFullScreen") }
+      let hidden = windows.first { flag($0, kAXMinimizedAttribute) }
+      // A window in full screen is on its own Space. Restore brings that Space to the front, as a
+      // click on the Dock tile does, and keeps full screen: it took Dia out of it each time.
+      if value == "restore" && hidden == nil && broughtHere == nil,
+        let full = windows.first(where: { flag($0, "AXFullScreen") })
+      {
+        try waitForPersonIdle()
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
+        AXUIElementPerformAction(full, kAXRaiseAction as CFString)
+        broughtHere = full
+        keptInFront = true
+      }
       let chosen =
         value == "restore" ? (hidden ?? broughtHere) : (main.map { $0 as! AXUIElement } ?? windows.first)
       guard let found = chosen else {

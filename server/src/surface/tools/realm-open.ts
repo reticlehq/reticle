@@ -113,6 +113,9 @@ interface Opened {
 const LAUNCH_NEXT =
   'If the application is not running, call this tool again with launch: true. It starts the application, then joins it.';
 
+/** The computer realm's error when the application is not running (`attach.ts`). */
+const NOT_OPEN = /^No application named .+ is open\./m;
+
 /** Every realm opened through `open` on this daemon, by session id. */
 const opened = new Map<string, Opened>();
 const leaving = new Map<string, NodeJS.Timeout>();
@@ -132,10 +135,29 @@ function releaseVersion(): string {
     .version;
 }
 
+/**
+ * The computer realm next to this server, of the same version: in the repository it is a
+ * workspace package. `npx` cannot find an unpublished version there, and the join failed with
+ * "reticle-computer: command not found". Absent in a published install, which uses `npx`.
+ */
+function localComputerBin(): string | undefined {
+  try {
+    const manifest = createRequire(import.meta.url).resolve('@reticlehq/computer/package.json');
+    const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as { version?: unknown };
+    return version === releaseVersion() ? join(dirname(manifest), 'bin', 'attach.mjs') : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function defaultComputerCommand(): { cmd: string; args: string[] } {
   const own = process.env[ReticleEnv.COMPUTER_BIN];
   if (own !== undefined && '' !== own) {
     return { cmd: own, args: [] };
+  }
+  const local = localComputerBin();
+  if (local !== undefined) {
+    return { cmd: process.execPath, args: [local] };
   }
   const npx = ['-y', '-p', `@reticlehq/computer@${releaseVersion()}`, 'reticle-computer'];
   if ('win32' === process.platform) {
@@ -290,7 +312,7 @@ async function openComputer(
       ok: false,
       realm: Realm.COMPUTER,
       error: joined.error,
-      ...(true === args['launch'] ? {} : { next: LAUNCH_NEXT }),
+      ...(true !== args['launch'] && NOT_OPEN.test(joined.error) ? { next: LAUNCH_NEXT } : {}),
     };
   }
   opened.set(joined.sessionId, {
