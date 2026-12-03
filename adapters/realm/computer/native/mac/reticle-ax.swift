@@ -1313,10 +1313,10 @@ func run(_ args: [String]) throws {
   var pointerBefore: CGPoint?
   /// A restore brought a window from another Space or Stage Manager set: the app stays in front.
   var keptInFront = false
-  if foreground {
-    // Not while the person at the machine types or moves the pointer: a key or a click of theirs
-    // would land in the application that is brought to the front. Wait for a moment with no
-    // input from them, and refuse when there is none in five seconds.
+  // Not while the person at the machine types or moves the pointer: a key or a click of theirs
+  // would land in the application that is brought to the front. Wait for a moment with no input
+  // from them, and refuse when there is none in five seconds.
+  func waitForPersonIdle() throws {
     func idleSeconds() -> Double {
       let any = CGEventType(rawValue: ~0)!
       return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: any)
@@ -1329,6 +1329,9 @@ func run(_ args: [String]) throws {
     guard idleSeconds() >= 0.8 else {
       try emit(["refused": "person-active", "detail": "the person at the machine is typing or moving the pointer"])
     }
+  }
+  if foreground {
+    try waitForPersonIdle()
     RunLoop.current.run(until: Date())
     appBefore = NSWorkspace.shared.frontmostApplication
     pointerBefore = CGEvent(source: nil)?.location
@@ -1615,6 +1618,8 @@ func run(_ args: [String]) throws {
       // look said "ask the person", and restore said "no such window". A click on the Dock tile
       // brings that window here, and so does this.
       if value == "restore" && windows.isEmpty {
+        // This takes the front, as a click does: the same wait for the person first.
+        try waitForPersonIdle()
         AXUIElementSetAttributeValue(target, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
         for _ in 0..<20 where windows.isEmpty {
