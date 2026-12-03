@@ -97,6 +97,13 @@ fn over_panel(window: &WebviewWindow, area: Area) -> bool {
 }
 
 fn main() {
+    // WebKitGTK's DMA-BUF renderer draws a blank page where there is no GPU for it: a virtual
+    // display, a VM, some NVIDIA drivers. The panel page then never loaded on Linux in CI. The
+    // renderer is turned off unless the person set the variable themselves.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
     let shared = Arc::new(Mutex::new(Shared::default()));
     let for_load = shared.clone();
     tauri::Builder::default()

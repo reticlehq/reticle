@@ -63,3 +63,14 @@ jobs:
       - name: Smoke (Windows)
         if: runner.os == 'Windows'
         run: node adapters/realm/computer/native/panel/smoke.mjs adapters/realm/computer/native/panel/target/release/reticle-panel.exe
+      # The pictures the smoke check compared, to see what the screen showed when it fails.
+      - name: Smoke pictures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: panel-smoke-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/panel-smoke-*/*.png
+            /tmp/panel-smoke-*/*.png
+          if-no-files-found: ignore
+          retention-days: 7
