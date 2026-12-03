@@ -24,7 +24,7 @@ import {
 } from '@reticlehq/core';
 import type { Session } from '@/portal/session/session.js';
 import type { SessionManager } from '@/portal/session/session-manager.js';
-import { claimedSessionOf } from '../../../../portal/session/session-successor.js';
+import { claimOf } from '../../../../portal/session/session-successor.js';
 import {
   ARRIVAL_POLL_MS,
   REAL_ARRIVAL_CLOCK,
@@ -109,14 +109,14 @@ function lookForMove(snapshot: readonly Session[], scope: HistoryScope): Seen | 
     // Still connected, and not moved through its history yet.
     return null;
   }
-  const identity = claimedSessionOf(scope.navigatedFrom);
+  const identity = claimOf({ id: scope.navigatedSession.id, url: scope.navigatedFrom });
   for (const s of snapshot) {
     // Connected at dispatch: another tab, not this tab's new document.
     if (scope.priorIds.has(s.id)) {
       continue;
     }
     // A tab that claims another identity (a lease) is another tab.
-    if (claimedSessionOf(s.url) !== identity) {
+    if (claimOf(s) !== identity) {
       continue;
     }
     return seen(s);

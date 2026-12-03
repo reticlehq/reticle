@@ -25,6 +25,10 @@ describe('a session that claims an identity only succeeds to the same claim', ()
     expect(pickDocumentSuccessor([plain('s-human')], departed)).toBeUndefined();
   });
 
+  it('does NOT hand an ordinary tab to a lease whose URL marker was stripped (#2629)', () => {
+    expect(pickDocumentSuccessor([plain('lease-a')], plain('s-human'))).toBeUndefined();
+  });
+
   it('does not hand a lease to a DIFFERENT lease at the same origin', () => {
     // Two concurrent leases are two isolated contexts; neither may adopt the other's work.
     expect(pickDocumentSuccessor([leased('lease-b')], leased('lease-a'))).toBeUndefined();

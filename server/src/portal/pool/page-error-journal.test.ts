@@ -83,6 +83,21 @@ describe('page errors the SDK never sees', () => {
     expect(event.data['line']).toBe(1);
   });
 
+  it('flushes buffered errors when the lease session registers with a stripped URL (#2629)', async () => {
+    const state: { session: JournalableSession | undefined } = { session: undefined };
+    const journal = makePageErrorJournal({ resolveSession: () => state.session, sleep: immediate });
+    journal.onPoolPageError('lease-1', MODULE_ERROR);
+
+    // SDK stripped __reticle_session before HELLO, so the session url is clean while id is lease-1.
+    const session = fakeSession('lease-1', 'http://app.test/');
+    state.session = session;
+    journal.onSessionCreate(session);
+    await flush();
+
+    expect(session.eventsSince(0)).toHaveLength(1);
+    expect(session.eventsSince(0)[0]?.data['message']).toBe('boom at module evaluation');
+  });
+
   it('journals an error on a session that is already connected', async () => {
     const session = fakeSession('sess-1');
     const journal = makePageErrorJournal({ resolveSession: () => session, sleep: immediate });
