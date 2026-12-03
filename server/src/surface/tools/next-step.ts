@@ -65,6 +65,27 @@ export const NextText = {
     `This app has ${String(flows)} saved flow(s). Replay them before driving anything by hand: reticle_verify { action: "flows" } re-verifies them with no model.`,
 } as const;
 
+/** Names that only resolve on this machine or its network: a dev server, never a deployed site. */
+const LOCAL_SUFFIXES = ['.test', '.local', '.localhost', '.internal', '.lan', '.home.arpa'];
+
+/**
+ * True for a site with a public name, which no folder on this machine builds. `init` does not
+ * apply to it. A bare name, an IP address and a reserved suffix count as local.
+ * ponytail: a name in /etc/hosts with a public suffix reads as deployed; then only the line is lost.
+ */
+export function isDeployedOrigin(origin: string): boolean {
+  let host: string;
+  try {
+    host = new URL(origin).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (!host.includes('.') || /^[\d.]+$/.test(host) || host.startsWith('[')) {
+    return false;
+  }
+  return !LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
 interface RootState {
   calls: number;
   lastQuietAt: number;
