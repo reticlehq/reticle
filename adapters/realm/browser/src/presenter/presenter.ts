@@ -114,9 +114,13 @@ type RunLogEntry = { at: number; kind: LogKind; text: string; result?: LogResult
 // so they're excluded from snapshots/observers (see dom-ignore.ts).
 /** On the overlay while the computer realm's HUD shows the run. */
 const ELSEWHERE_ATTR = 'data-reticle-elsewhere';
+/** The person turned the pointer tip off in the control panel. */
+const NO_TIP_ATTR = 'data-reticle-no-tip';
 
 export class Presenter {
   #paceMs: number;
+  readonly #avoid: NonNullable<PresenterOptions['avoid']>;
+  readonly #view: PresenterOptions['view'];
   #root: HTMLElement | undefined;
   #glow: HTMLElement | undefined;
   #cursor: HTMLElement | undefined;
@@ -170,7 +174,11 @@ export class Presenter {
     emit: (intent) => this.#onControl?.(intent),
     fillSecret: (ref, value) => fillSecret((r) => refs.resolve(r), ref, value),
   });
-  #takeover = new TakeoverCard({ emit: (i) => this.#onControl?.(i), tip: this.#tip });
+  #takeover = new TakeoverCard({
+    emit: (i) => this.#onControl?.(i),
+    tip: this.#tip,
+    avoid: () => this.#avoid(),
+  });
   /** The rows on screen, as they are kept across a reload. */
   #remembered: RememberedRow[] = [];
   /** now of the first row, the baseline for the +elapsed timestamps. */
@@ -185,6 +193,8 @@ export class Presenter {
   #removed = false;
   constructor(options: PresenterOptions = {}) {
     this.#paceMs = effectivePaceMs(options.paceMs);
+    this.#avoid = options.avoid ?? (() => []);
+    this.#view = options.view;
     this.#now = options.now ?? nativeNow;
     this.#heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
     this.#idleNoticeMs = options.idleNoticeMs ?? IDLE_NOTICE_MS;
@@ -370,9 +380,11 @@ export class Presenter {
     this.#ask.mount(root, this.#cursor);
     this.#tip.mount(this.#cursor);
     const s = getPresenterSettings;
-    const quiet = (): boolean => !s().showSpotlight || this.#takeover.showing();
+    const view =
+      this.#view ?? (() => ({ spotlight: s().showSpotlight, sponsored: s().showSponsored }));
+    const quiet = (): boolean => !view().spotlight || this.#takeover.showing();
     const gate = (): boolean => quiet() || this.#ask.showing() !== undefined;
-    this.#tip.spotlight(gate, undefined, () => s().showSponsored);
+    this.#tip.spotlight(gate, undefined, () => view().sponsored);
     this.#takeover.mount(root);
     if (this.#onHudUse !== undefined) {
       this.#hudTelemetryTeardown = installHudTelemetry(document, root, this.#onHudUse);
@@ -427,6 +439,10 @@ export class Presenter {
     if (this.#root !== undefined) {
       syncPageBlocker(this.#root, getPresenterSettings(), live);
     }
+  }
+  /** The control panel handed the controls back: the takeover card forgets it, and says nothing. */
+  releaseTakeover(): void {
+    this.#takeover.release();
   }
   /** Pin notes on the page, or stop: the control panel's Notes switch. */
   notesMode(on: boolean): void {
@@ -955,6 +971,7 @@ export class Presenter {
   async beforeAct(refId: string, action: string, label: string): Promise<void> {
     const el = refs.resolve(refId);
     this.status(`${actionVerb(action)} ${label}`);
+    this.#root?.toggleAttribute(NO_TIP_ATTR, false === this.#view?.().pointerTip);
     this.#tip.act(`${actionVerb(action)} ${label}`);
     if (!(el instanceof HTMLElement)) {
       await pace(this.#paceMs);
@@ -963,6 +980,7 @@ export class Presenter {
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
+    this.#tip.place(cx, cy, this.#avoid());
     moveCursor(this.#cursor, cx, cy);
     ringAround(this.#ring, rect);
     await pace(this.#paceMs);

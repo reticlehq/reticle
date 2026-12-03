@@ -38,7 +38,7 @@ describe('the page host of the control panel', () => {
   it('draws no card of the old panel', () => {
     mount();
     const css = [...document.querySelectorAll('style')].map((s) => s.textContent).join('');
-    expect(css).toContain('[data-reticle-takeover]');
+    expect(css).toContain('[data-reticle-takeover][data-tone="you"]');
     expect(css).toContain('[data-reticle-dock]');
   });
 
@@ -61,5 +61,28 @@ describe('the page host of the control panel', () => {
     expect(
       document.querySelector('[data-reticle-ask]:not([data-reticle-ask="takeover"])'),
     ).toBeNull();
+  });
+
+  // The panel's Settings switches were not connected: the old page code read the old settings.
+  it("hides the pointer tip when the panel's switch is off", async () => {
+    const h = mount();
+    document.querySelector<HTMLElement>('[data-hud-act="panel"]')?.click();
+    document.querySelector<HTMLElement>('[data-hud-act="tab"][data-hud-tab="settings"]')?.click();
+    document
+      .querySelector<HTMLElement>('[data-hud-act="setting"][data-hud-value="pointerTip"]')
+      ?.click();
+    await h.beforeAct('e404', 'click', 'button "Add"');
+    expect(document.querySelector('[data-reticle-no-tip]')).not.toBeNull();
+  });
+
+  it("gates Spotlight and sponsored lines on the panel's switches", () => {
+    const h = mount();
+    expect(h.view()).toEqual({ pointerTip: true, spotlight: true, sponsored: false });
+    document.querySelector<HTMLElement>('[data-hud-act="panel"]')?.click();
+    document.querySelector<HTMLElement>('[data-hud-act="tab"][data-hud-tab="settings"]')?.click();
+    document
+      .querySelector<HTMLElement>('[data-hud-act="setting"][data-hud-value="spotlight"]')
+      ?.click();
+    expect(h.view().spotlight).toBe(false);
   });
 });

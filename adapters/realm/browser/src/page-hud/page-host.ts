@@ -10,6 +10,8 @@
 import {
   HudVisibility,
   HumanControlKind,
+  NARRATION_ELSEWHERE,
+  NARRATION_HERE,
   NARRATION_WHY,
   ReticleCommand,
   type HudCorner,
@@ -37,8 +39,11 @@ import { PagePanel, type PageStep } from './page-panel.js';
 import { installPanelTelemetry } from './page-telemetry.js';
 
 /** The old shell's root. It stays in the page for the parts the effects still read, unseen. */
+// The old dock and the old ask card: the panel shows both now. The takeover card's "You have the
+// controls" is the capsule's now too. Its first question ("Keep going / Pause agent") still shows
+// at the person's cursor, clear of the panel.
 const OLD_SHELL_CSS =
-  '[data-reticle-overlay] :is([data-reticle-dock],[data-reticle-takeover],[data-reticle-ask]){display:none!important}';
+  '[data-reticle-overlay] :is([data-reticle-dock],[data-reticle-ask]:not([data-reticle-takeover]),[data-reticle-takeover][data-tone="you"]){display:none!important}';
 const STYLE_ATTR = 'data-reticle-page-host-style';
 
 /** What a finished action was, as a step's result on the panel. */
@@ -73,9 +78,25 @@ export class PageHost {
     // reporter would count views of a panel nobody sees.
     const { onHudUse, ...rest } = options;
     this.#onHudUse = onHudUse;
-    this.#presenter = new Presenter({ ...rest, onControl: (intent) => this.control(intent) });
+    this.#presenter = new Presenter({
+      ...rest,
+      onControl: (intent) => this.control(intent),
+      view: () => this.view(),
+      // The tip goes where it covers none of the panel.
+      avoid: () => {
+        const dock = this.#panel.hud.root?.querySelector('.rh-dock');
+        return null === dock || undefined === dock ? [] : [dock.getBoundingClientRect()];
+      },
+    });
     this.#panel = new PagePanel({
-      emit: (intent) => options.onControl?.(intent),
+      emit: (intent) => {
+        // The capsule's Hand back: the page's takeover card must forget the takeover too, or it
+        // would ignore the person's next click.
+        if (HumanControlKind.HANDBACK === intent.kind) {
+          this.#presenter.releaseTakeover();
+        }
+        options.onControl?.(intent);
+      },
       fillSecret: (target, value) => fillSecret((r) => refs.resolve(r), target, value),
       notesDone: () => this.#presenter.notesMode(false),
       stopReticle: () => options.onKill?.(),
@@ -95,6 +116,12 @@ export class PageHost {
       this.#panel.hud.dispatch({ type: 'takeover', holding: false });
     }
     this.#onControl?.(intent);
+  }
+
+  /** What the person turned on in the panel's Settings, for the page's own parts. */
+  view(): { pointerTip: boolean; spotlight: boolean; sponsored: boolean } {
+    const s = this.#panel.hud.settings;
+    return { pointerTip: s.pointerTip, spotlight: s.spotlight, sponsored: s.sponsored };
   }
 
   /** The panel, for a test. */
@@ -175,7 +202,7 @@ export class PageHost {
   setElsewhere(elsewhere: unknown): void {
     this.#presenter.setElsewhere(elsewhere);
     if ('boolean' === typeof elsewhere) {
-      this.#panel.elsewhere(elsewhere);
+      this.#panel.stepAside(elsewhere);
     }
   }
 
@@ -229,6 +256,11 @@ export class PageHost {
     summary?: boolean,
   ): LogHandle | undefined {
     const handle = this.#presenter.narrate(text, level, actor, summary);
+    // Where the agent works: Reticle's own browser, or back in this tab. Not a step.
+    if (NARRATION_ELSEWHERE === level || NARRATION_HERE === level) {
+      this.#panel.agentAway(NARRATION_ELSEWHERE === level);
+      return handle;
+    }
     // A reason is not a step of its own: it goes under the step it is for.
     if (NARRATION_WHY === level) {
       this.#why = text;

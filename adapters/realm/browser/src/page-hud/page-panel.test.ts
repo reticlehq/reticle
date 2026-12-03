@@ -122,9 +122,18 @@ describe('the control panel of a page', () => {
     const p = mount();
     p.unreachable('http://localhost:4400');
     expect(p.hud.state.unreachable).toBeDefined();
-    p.elsewhere(true);
+    p.stepAside(true);
     expect(q('[data-reticle-panel]')?.hasAttribute('hidden')).toBe(true);
-    p.elsewhere(false);
+    p.stepAside(false);
     expect(q('[data-reticle-panel]')?.hasAttribute('hidden')).toBe(false);
+  });
+
+  it("says when the agent works in Reticle's own browser, not in this tab", () => {
+    const p = mount();
+    p.start();
+    p.agentAway(true);
+    expect(capsule()).toContain("Reticle's browser");
+    p.agentAway(false);
+    expect(capsule()).not.toContain("Reticle's browser");
   });
 });

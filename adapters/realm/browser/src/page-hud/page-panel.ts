@@ -178,10 +178,14 @@ export class PagePanel {
     this.hud.dispatch({ type: 'unreachable', at });
   }
 
-  /** A panel elsewhere (on the computer) shows this run: this one steps aside. */
-  elsewhere(on: boolean): void {
-    this.hud.dispatch({ type: 'elsewhere', on });
+  /** A panel on the computer shows this run: this one steps aside, and the page keeps its pointer. */
+  stepAside(on: boolean): void {
     this.hud.root?.toggleAttribute('hidden', on);
+  }
+
+  /** The agent drives Reticle's own browser (a lease), not this tab: the capsule says where. */
+  agentAway(on: boolean): void {
+    this.hud.dispatch({ type: 'elsewhere', on });
   }
 
   /** Notes mode, with the count of pinned notes; undefined leaves it. */

@@ -19,6 +19,13 @@ export const BUSY_ON = '1';
 export const BUSY_OFF = '0';
 
 export interface PresenterOptions {
+  /**
+   * What the person turned on in the control panel's Settings. Read at each decision, so a switch
+   * counts from the next step. Absent: the old page settings decide.
+   */
+  view?: () => { pointerTip: boolean; spotlight: boolean; sponsored: boolean };
+  /** Parts of Reticle on the page that the pointer tip must not cover (the control panel). */
+  avoid?: () => readonly { left: number; top: number; right: number; bottom: number }[];
   paceMs?: number;
   /** Settings' Kill Reticle was confirmed. The SDK disconnects itself from the page. */
   onKill?: () => void;
