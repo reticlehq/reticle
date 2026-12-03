@@ -880,6 +880,11 @@ function textWasHidden(element: unknown): boolean {
   return '' === text.trim() && 'string' === typeof name && '' !== name.trim();
 }
 
+/** No `text` field at all: a computer or terminal realm, whose words are the name. Nothing was redacted. */
+function hasNoTextField(element: unknown): boolean {
+  return 'object' === typeof element && null !== element && !('text' in element);
+}
+
 export function withTextProperty(
   base: EvalResult,
   assertion: PropertyAssertion,
@@ -899,6 +904,12 @@ export function withTextProperty(
   // Text that was never read decides nothing, either way: the redaction marker itself satisfies
   // `contains "RED"` or `nonEmpty`, which was a false yes. Body checks answer the same way.
   if (matched.some(textWasHidden)) {
+    if (matched.every(hasNoTextField)) {
+      const reason =
+        `this realm gives ${subject} a name and no text of its own, so ` +
+        `${assertion.property} was not decided. Use \`contains\` with the words you expect: it matches the name`;
+      return { pass: false, failureReason: reason, inconclusive: reason, evidence: described };
+    }
     const reason =
       `the text of ${subject} was redacted or hidden before Reticle read it, so ` +
       `${assertion.property} was not decided. Check a field the app does not redact`;
