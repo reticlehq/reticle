@@ -1642,7 +1642,13 @@ func run(_ args: [String]) throws {
       let chosen =
         value == "restore" ? (hidden ?? broughtHere) : (main.map { $0 as! AXUIElement } ?? windows.first)
       guard let found = chosen else {
-        try emit(["refused": "no-window", "detail": "the application has no such window"])
+        // Restore with every window already here has nothing to do, and "no such window" sent an
+        // agent looking for a window that it could already read.
+        let detail =
+          value == "restore" && !windows.isEmpty
+          ? "no window of the application is minimized, in full screen or away: nothing to restore"
+          : "the application has no such window"
+        try emit(["refused": "no-window", "detail": detail])
       }
       window = found
     } else if text(now[0]) != "AXWindow" {
