@@ -81,6 +81,10 @@ child.stdout.on('data', (chunk) => {
     } catch {
       continue;
     }
+    if (message.debug) {
+      // What the page reported: when it never mounts, this line is the only evidence in the log.
+      console.log(`panel smoke: page says ${JSON.stringify(message.debug).slice(0, 400)}`);
+    }
     if (message.debug && 'object' === message.debug.native && true === message.debug.cap) {
       seen.mounted = true;
       if (pixels) {

@@ -60,6 +60,14 @@ jobs:
       - name: Smoke (Linux, under Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a node adapters/realm/computer/native/panel/smoke.mjs adapters/realm/computer/native/panel/target/release/reticle-panel
+      # A probe, not a gate: the same check with WebKit's compositing off. It says whether the
+      # blank window on Xvfb comes from accelerated compositing.
+      - name: Smoke probe (Linux, compositing off)
+        if: always() && runner.os == 'Linux'
+        continue-on-error: true
+        env:
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+        run: xvfb-run -a node adapters/realm/computer/native/panel/smoke.mjs adapters/realm/computer/native/panel/target/release/reticle-panel
       - name: Smoke (Windows)
         if: runner.os == 'Windows'
         run: node adapters/realm/computer/native/panel/smoke.mjs adapters/realm/computer/native/panel/target/release/reticle-panel.exe

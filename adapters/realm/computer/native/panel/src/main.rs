@@ -112,6 +112,9 @@ fn main() {
         .on_page_load(move |webview, payload| {
             // Called when the load starts and when it ends: before the end, the panel's script has
             // not run, and a line handed to the page then is lost.
+            if std::env::var_os("RETICLE_PANEL_DEBUG").is_some() {
+                eprintln!("reticle-panel: page load {:?} {}", payload.event(), payload.url());
+            }
             if payload.event() != tauri::webview::PageLoadEvent::Finished {
                 return;
             }
@@ -139,6 +142,14 @@ fn main() {
                 .get_webview_window("main")
                 .expect("the panel window is in tauri.conf.json");
             cover_screen(&window);
+            if std::env::var_os("RETICLE_PANEL_DEBUG").is_some() {
+                eprintln!(
+                    "reticle-panel: window at {:?} size {:?} visible {:?}",
+                    window.outer_position(),
+                    window.outer_size(),
+                    window.is_visible()
+                );
+            }
             // Until the page says where the panel is, every click goes through.
             let _ = window.set_ignore_cursor_events(true);
             // The window starts visible (tauri.conf.json). A window that started hidden and was
