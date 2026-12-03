@@ -205,13 +205,17 @@ describe('what the person presses in the HUD', () => {
 describe('a panel program that cannot start', () => {
   it('is not started; a program that runs is', async () => {
     const missing = macHud(join(tmpdir(), 'no-such-panel-program'));
-    const ends = macHud('/usr/bin/false');
-    const runs = macHud('/bin/cat');
+    // Node with no arguments reads its stdin and keeps running: a program that runs, on every system.
+    const runs = macHud(process.execPath);
     expect(await missing.started).toBe(false);
-    expect(await ends.started).toBe(false);
     expect(await runs.started).toBe(true);
     missing.close();
-    ends.close();
     runs.close();
+  });
+
+  it.skipIf('win32' === process.platform)('is not started when it ends at once', async () => {
+    const ends = macHud('/usr/bin/false');
+    expect(await ends.started).toBe(false);
+    ends.close();
   });
 });
