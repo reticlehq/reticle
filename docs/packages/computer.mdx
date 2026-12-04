@@ -35,7 +35,7 @@ The package root is the part of the realm that needs no operating system, plus t
 | `ActKind`, `ActRefusal`, `Delivery`, `PIXELS_CHANGED_SIGNAL` | The kinds of action, the reasons for a refusal, and whether an action needs a person to be able to reach the element. |
 | `PeerCommands`, `PEER_ACTIONS`, `PEER_COMMANDS`, `HUMAN_DONE` | The commands and actions the peer serves, and the message the agent gets when the person presses **Done** in the HUD. |
 | `FILE_SIGNAL_PREFIX`, `DISK_WROTE_SIGNAL`, `SETTINGS_CHANGED_SIGNAL`, `CLIPBOARD_CHANGED_SIGNAL` | The names of the evidence signals. |
-| `attachPlan`, `withOwnerLimits`, `OWNER_SETTINGS_FILE`, `STOPPED_FILE` | The flags of `reticle-computer`, and the person's limits in `~/.reticle/computer.json` and `~/.reticle/computer.stopped`. |
+| `attachPlan`, `withOwnerLimits`, `OWNER_SETTINGS_FILE`, `STOPPED_FILE` | The flags of `reticle-computer`, and the person's limits in `~/.reticle/computer.json` (a `computer.stopped` file from version 4.0.0 is removed at the next join). |
 | `pickApp`, `isElectron`, `electronWarning`, `joinedAnswer` | Find the application, detect Electron, and the line printed after the join. |
 | `doctorReport` | The checks of `--doctor`. |
 | `macHud`, `HudEffect` | The HUD on macOS. |

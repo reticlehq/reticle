@@ -15,7 +15,7 @@
 //
 // The terminal needs Accessibility permission. The command stays open until you stop it.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +32,8 @@ import {
   connectPeer,
   OWNER_SETTINGS_FILE,
   STOPPED_FILE,
+  STOPPED_THIS_TASK,
+  clearLegacyStop,
   doctorReport,
   electronWarning,
   helperLaunch,
@@ -74,15 +76,13 @@ if (inCoworkVm(process.platform, process.cwd(), homedir())) {
 const ownerDir = `${homedir()}/.reticle`;
 const stoppedPath = `${ownerDir}/${STOPPED_FILE}`;
 const asked = attachPlan(process.argv.slice(2), process.env, homedir(), read);
+// A Stop of an earlier release wrote a file that blocked every later join. Stop now ends one task.
+clearLegacyStop(stoppedPath, {
+  exists: existsSync,
+  remove: (path) => rmSync(path, { force: true }),
+});
 const plan =
-  'error' in asked
-    ? asked
-    : withOwnerLimits(
-        asked,
-        read(`${ownerDir}/${OWNER_SETTINGS_FILE}`),
-        read(stoppedPath),
-        stoppedPath,
-      );
+  'error' in asked ? asked : withOwnerLimits(asked, read(`${ownerDir}/${OWNER_SETTINGS_FILE}`));
 const LIST = process.argv.includes('--list');
 const PANEL = wantsPanel(process.argv);
 if ('error' in plan && !LIST && !PANEL) {
@@ -302,13 +302,8 @@ const hudBinary = plan.hud ? panelBinary() : undefined;
 const hud =
   undefined !== hudBinary
     ? macHud(hudBinary, () => {
-        // Stop in the window: leave the application, as Ctrl-C does.
-        // Stop is for good: the file stays until the person removes it, and no join works before.
-        mkdirSync(ownerDir, { recursive: true });
-        writeFileSync(stoppedPath, `${new Date().toISOString()}\n`);
-        say(
-          `Stopped in the window of Reticle. No application is joined until you remove the file: rm ${stoppedPath}`,
-        );
+        // Stop in the window: leave the application, as Ctrl-C does. It ends this task only.
+        say(STOPPED_THIS_TASK);
         leave();
       })
     : undefined;

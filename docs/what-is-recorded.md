@@ -49,7 +49,7 @@ Files under `~/.reticle`:
 | --- | --- | --- |
 | `computer.json` | you | Your limits: `backgroundOnly` and `hud`. Reticle only reads it. |
 | `computer-open.json` | you, or an agent after you say yes | The applications that an agent may open with `reticle_open_realm`. Reticle only reads it. |
-| `computer.stopped` | `reticle-computer`, after **Stop** in the HUD | The time of the stop. No application is joined until you remove it. |
+| `computer.stopped` | `reticle-computer` 4.0.0, after **Stop** in the HUD | The time of the stop. Later versions write no such file, and remove an old one at the next join. |
 
 What the realm reads goes into runs and episodes like any other session, under the same rules as above.
 

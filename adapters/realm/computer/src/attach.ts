@@ -312,7 +312,27 @@ export function pickApp(
 /** The file of the person at the machine: limits that no flag of the command can lift. */
 export const OWNER_SETTINGS_FILE = 'computer.json';
 /** The file that is there after Stop in the window: no application is joined while it is. */
+/**
+ * The file a Stop of an earlier release wrote, which blocked every later join. Removed at the next join: Stop
+ * now ends the task in progress only.
+ */
 export const STOPPED_FILE = 'computer.stopped';
+
+/** What the realm says when the person pressed Stop in its window. */
+export const STOPPED_THIS_TASK =
+  'Stopped in the window of Reticle: this task ends, and the pointer is free. Do not join an application again in this task unless the person asks for it.';
+
+/** Remove a stop file left by an earlier release, which locks the person out. True when one was removed. */
+export function clearLegacyStop(
+  path: string,
+  io: { exists: (path: string) => boolean; remove: (path: string) => void },
+): boolean {
+  if (!io.exists(path)) {
+    return false;
+  }
+  io.remove(path);
+  return true;
+}
 
 function ownerSettings(text: string | undefined): { backgroundOnly: boolean; hud: boolean } {
   let parsed: unknown;
@@ -330,8 +350,8 @@ function ownerSettings(text: string | undefined): { backgroundOnly: boolean; hud
  * The plan with the limits of the person at the machine. An agent starts the command, so an
  * agent picks its flags. These limits are in a file of the person's own and a flag cannot lift
  * them: `backgroundOnly` forbids the real pointer, and `hud` keeps the window and the pointer of
- * the realm on the screen. After Stop in the window, no application is joined until the person
- * removes the file that Stop wrote.
+ * the realm on the screen. Stop in the window ends the task in progress and blocks nothing after
+ * it: a Stop that blocked every later join locked a person out until they deleted a hidden file.
  *
  * ponytail: a file in the home folder. A program with a shell can change a file, so this states
  * what the person wants and makes a change to it a deliberate act. It is not a wall.
@@ -339,14 +359,7 @@ function ownerSettings(text: string | undefined): { backgroundOnly: boolean; hud
 export function withOwnerLimits(
   plan: AttachPlan,
   settingsText: string | undefined,
-  stoppedAt: string | undefined,
-  stoppedPath: string,
 ): AttachPlan | { error: string } {
-  if (stoppedAt !== undefined) {
-    return {
-      error: `The person at this machine stopped Reticle in its window (${stoppedAt.trim()}). Reticle joins no application until they remove the file ${stoppedPath}. Do not remove it for them: tell them what you wanted to do.`,
-    };
-  }
   const limits = ownerSettings(settingsText);
   return {
     ...plan,

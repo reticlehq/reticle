@@ -56,7 +56,7 @@ The names do not depend on case. When the application is not on the list, nothin
 2. If the person agrees, add the name to the `open` list, or make the file with `{ "open": ["<name>"] }`. The agent's own approval prompt for a file change then asks the person again.
 3. Call `reticle_open_realm` again.
 
-An agent never changes `~/.reticle/computer.json`. That file holds the person's limits, such as `backgroundOnly`. **Stop** in the HUD and `~/.reticle/computer.stopped` still apply to a realm that an agent opened.
+An agent never changes `~/.reticle/computer.json`. That file holds the person's limits, such as `backgroundOnly`. **Stop** in the HUD ends the task of a realm that an agent opened, as it does for any realm.
 
 A password vault (Bitwarden, 1Password, LastPass, Dashlane, Keeper) and a sign-in page are never joined.
 

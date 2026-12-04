@@ -47,6 +47,8 @@ export type { Peer, PeerInput } from './peer/peer.js';
 export {
   OWNER_SETTINGS_FILE,
   STOPPED_FILE,
+  STOPPED_THIS_TASK,
+  clearLegacyStop,
   attachPlan,
   panelPlan,
   wantsPanel,

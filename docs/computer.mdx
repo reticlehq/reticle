@@ -69,7 +69,7 @@ An agent can also open the realm itself, with `reticle_open_realm`. See [Open an
 
 - **The realm's own pointer.** It goes to the element that the realm acts on. A click goes through it.
 - **The HUD.** A circle at the bottom right. Press it to see the action that runs, the last actions and what each one did. **Pause** stops the realm until you press it again, and the agent is told why. **Stop** ends the realm and leaves the application.
-- After **Stop**, the command writes `~/.reticle/computer.stopped`. No application is joined until you remove that file.
+- **Stop** ends the task in progress and frees the pointer. It blocks no later join.
 
 The realm does not read its own window and does not act on it, so an agent cannot press your buttons.
 
