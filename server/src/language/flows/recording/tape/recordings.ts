@@ -502,6 +502,13 @@ export class RecordingStore {
     return tape;
   }
 
+  /** The ambient tape of one tab as it is now, left in place: what session end saves if it ends now. */
+  peekAmbient(
+    session: string | undefined,
+  ): { readonly steps: readonly RecordedStep[]; readonly startPath?: string } | undefined {
+    return this.#active.get(ambientRecordingOf(session));
+  }
+
   /**
    * Names of recordings that have been STOPPED and compiled.
    *

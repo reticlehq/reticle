@@ -13,11 +13,14 @@
 import { z } from 'zod';
 import { timeoutMsSchema } from './args/numeric-bounds.js';
 import {
+  captureVerdictedAct,
   compileSequenceStep,
   markBlockedWrite,
   pageOf,
   wroteSince,
+  type WriteOutcome,
 } from '@/language/flows/replay.js';
+import { driveFlowsFrom } from '@/memory/journal/drive-flow.js';
 import { DEFAULT_SEQUENCE_STEP_TIMEOUT_MS } from '@/language/flows/flow-step-runners.js';
 import { assertSequenceSteps, dispatchAct, sequenceStepArgs } from './act/act-preflight.js';
 import {
@@ -29,7 +32,7 @@ import {
   type JournalVerdictEffect,
   checkIntent,
 } from '@reticlehq/core';
-import type { RecordedStep } from '@/language/flows/recording/tape/recordings.js';
+import type { RecordedStep, RecordingStore } from '@/language/flows/recording/tape/recordings.js';
 import { healthEnvelope } from '@/portal/session/session-health.js';
 import {
   pausedShortCircuit,
@@ -58,6 +61,7 @@ import {
   gradeSequence,
   JOURNEY_NOT_KEPT,
   JOURNEY_RECORDING,
+  journeyOvertaken,
   offerToKeep,
   type StepExpectation,
 } from './act/sequence-grade.js';
@@ -684,3 +688,29 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
     }
   },
 };
+
+/**
+ * Capture an act_and_wait once its verdict is known, and retire an older `last-journey`.
+ *
+ * `last-journey` is the last reticle_act { steps }. When an act_and_wait proved something after
+ * it, a save of that name kept the older journey as if it were the action just proved (#2637). The
+ * save now refuses and names the flow that session end saves the act_and_wait as.
+ */
+export function captureProvedAct(
+  recordings: RecordingStore,
+  args: Record<string, unknown>,
+  res: unknown,
+  route: string | undefined,
+  held: boolean,
+  session?: string,
+  wrote?: WriteOutcome,
+): void {
+  captureVerdictedAct(recordings, args, res, route, held, session, wrote);
+  if (!held) {
+    return;
+  }
+  const driveFlow = driveFlowsFrom(recordings.peekAmbient(session)).programs.at(-1);
+  if (driveFlow !== undefined) {
+    recordings.discardCompiled(JOURNEY_RECORDING, journeyOvertaken(driveFlow.name));
+  }
+}
