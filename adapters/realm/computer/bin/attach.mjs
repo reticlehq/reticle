@@ -15,7 +15,7 @@
 //
 // The terminal needs Accessibility permission. The command stays open until you stop it.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +33,8 @@ import {
   OWNER_SETTINGS_FILE,
   STOPPED_FILE,
   STOPPED_THIS_TASK,
+  ASK_AGAIN_FILE,
+  withAskAgain,
   clearLegacyStop,
   doctorReport,
   electronWarning,
@@ -302,7 +304,15 @@ const hudBinary = plan.hud ? panelBinary() : undefined;
 const hud =
   undefined !== hudBinary
     ? macHud(hudBinary, () => {
-        // Stop in the window: leave the application, as Ctrl-C does. It ends this task only.
+        // Stop in the window: leave the application, as Ctrl-C does. It ends this task only, and
+        // the next open of this application asks the person once more on the screen.
+        const askAgainPath = `${ownerDir}/${ASK_AGAIN_FILE}`;
+        try {
+          mkdirSync(ownerDir, { recursive: true });
+          writeFileSync(askAgainPath, withAskAgain(plan.app, read(askAgainPath)));
+        } catch {
+          // The mark is a courtesy: the task still ends.
+        }
         say(STOPPED_THIS_TASK);
         leave();
       })

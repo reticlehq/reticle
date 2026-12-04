@@ -90,7 +90,7 @@ The applications that an agent may open with `reticle_open_realm` are in a diffe
 { "open": ["TextEdit", "Mail"] }
 ```
 
-An agent adds an application to that list only when you say yes. An agent never changes `computer.json`. A program with a shell can change a file, so these files say what you want. They are not a wall.
+When the application is not listed and the control panel or a page with Reticle is on the screen, Reticle asks you there: **Allow once**, **Always** or **No**. The agent's call waits for your answer. **Always** adds the application to `computer-open.json` for you. **No** starts nothing. With nothing on the screen to ask on, the application is refused, and the refusal tells the agent to ask you. **Stop** in the HUD ends the task, and the next open of that application asks you again, also when it is listed. An agent adds an application to that list only when you say yes. An agent never changes `computer.json`. A program with a shell can change a file, so these files say what you want. They are not a wall.
 
 ## Actions and the foreground
 

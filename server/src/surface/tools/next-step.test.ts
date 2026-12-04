@@ -297,3 +297,14 @@ describe('saved flows and a desktop app', () => {
     );
   });
 });
+
+/** Driven: the call that opens a desktop app was told to replay a web page's saved flows. */
+describe('saved flows and the call that opens a desktop app', () => {
+  it('are not offered on reticle_open_realm', () => {
+    const dir = root();
+    mkdirSync(join(dir, 'flows'), { recursive: true });
+    writeFileSync(join(dir, 'flows', 'upload.json'), '{}');
+    const line = nextStep({ tool: 'reticle_open_realm', verdict: false, root: dir, now: 0 });
+    expect(line ?? '').not.toContain('saved flow');
+  });
+});

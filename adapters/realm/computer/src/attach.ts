@@ -322,6 +322,27 @@ export const STOPPED_FILE = 'computer.stopped';
 export const STOPPED_THIS_TASK =
   'Stopped in the window of Reticle: this task ends, and the pointer is free. Do not join an application again in this task unless the person asks for it.';
 
+/** The apps the person pressed Stop in: the next open of one asks the person once more. */
+export const ASK_AGAIN_FILE = 'computer-ask-again.json';
+
+/** The ask-again file's text with `app` added. A file that is not a list starts a new one. */
+export function withAskAgain(app: string, text: string | undefined): string {
+  let apps: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(text ?? '');
+    const listed = (parsed as { apps?: unknown } | null)?.apps;
+    if (Array.isArray(listed)) {
+      apps = listed.filter((one): one is string => 'string' === typeof one);
+    }
+  } catch {
+    // Not JSON: a new list.
+  }
+  if (!apps.some((one) => one.toLowerCase() === app.toLowerCase())) {
+    apps.push(app);
+  }
+  return `${JSON.stringify({ apps })}\n`;
+}
+
 /** Remove a stop file left by an earlier release, which locks the person out. True when one was removed. */
 export function clearLegacyStop(
   path: string,

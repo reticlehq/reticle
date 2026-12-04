@@ -7,7 +7,7 @@
  * who pressed Stop once was locked out of the computer realm, and the agent was told not to help.
  */
 import { describe, expect, it } from 'vitest';
-import { attachPlan, clearLegacyStop, withOwnerLimits } from './attach.js';
+import { attachPlan, clearLegacyStop, withAskAgain, withOwnerLimits } from './attach.js';
 
 const plan = () => {
   const made = attachPlan(['--app', 'Notes'], {}, '/home', () => undefined);
@@ -30,5 +30,21 @@ describe('Stop in the window of Reticle', () => {
     ).toBe(true);
     expect(removed).toEqual([stopFile]);
     expect(clearLegacyStop(stopFile, { exists: () => false, remove: () => undefined })).toBe(false);
+  });
+});
+
+/**
+ * The person chose: Stop in an app that is on the allowed list ends the task, and the next open of
+ * that app asks once more on the screen. The mark is a file of its own, and the list is not changed.
+ */
+describe('Stop marks the app to ask again', () => {
+  it('adds the app once, and keeps the apps already marked', () => {
+    expect(JSON.parse(withAskAgain('Dia', undefined))).toEqual({ apps: ['Dia'] });
+    expect(JSON.parse(withAskAgain('Dia', '{"apps":["Mail"]}'))).toEqual({ apps: ['Mail', 'Dia'] });
+    expect(JSON.parse(withAskAgain('dia', '{"apps":["Dia"]}'))).toEqual({ apps: ['Dia'] });
+  });
+
+  it('starts a new list when the file is not a list', () => {
+    expect(JSON.parse(withAskAgain('Dia', 'not json'))).toEqual({ apps: ['Dia'] });
   });
 });

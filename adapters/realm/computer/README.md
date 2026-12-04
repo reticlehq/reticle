@@ -68,7 +68,7 @@ A tool call does not show the approval prompt that an agent shows before a termi
 { "open": ["Mail", "Notes"] }
 ```
 
-An application that is not listed is refused, and nothing starts. The refusal tells the agent to ask you. If you agree, the agent adds that one application to the list, through its own approval prompt for a file change. The list has a file of its own, so the agent never writes `computer.json`, which holds your limits. `close` ends only a session that the same agent opened. When the agent leaves, every realm it opened is closed after 30 seconds, unless the agent comes back first. The other limits in the file, and **Stop**, still apply.
+When the application is not listed and the control panel or a page with Reticle is on the screen, Reticle asks you there: **Allow once**, **Always** or **No**. The agent's call waits for your answer. **Always** adds the application to `computer-open.json` for you. **No** starts nothing. With nothing on the screen to ask on, the application is refused, and the refusal tells the agent to ask you. If you agree there, the agent adds that one application to the list, through its own approval prompt for a file change. The list has a file of its own, so the agent never writes `computer.json`, which holds your limits. `close` ends only a session that the same agent opened. When the agent leaves, every realm it opened is closed after 30 seconds, unless the agent comes back first. The other limits in the file, and **Stop**, still apply. **Stop** ends the task, and the next open of that application asks you again, also when it is listed.
 
 ## Use it
 

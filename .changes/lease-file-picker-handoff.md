@@ -9,3 +9,8 @@
 
 - **`@reticlehq/server` — a sequence step that the page refused for its arguments is not a failure of the app.** `upload` with `args: { files: [...] }` was refused before it was sent, and the plan was graded `verified: "no"`. It is now undecided, and the refusal names `args: { path }`.
 - **`@reticlehq/server` — a desktop app is not told to replay a web page's saved flows.**
+
+### Changed
+
+- **`@reticlehq/server` — Reticle asks you on the screen before an agent opens an application you did not list.** Before, the agent was told to have you edit `~/.reticle/computer-open.json` by hand. Now the control panel, and every page with Reticle, shows "An agent wants to open <app> to finish its task. Allow it?" with **Allow once**, **Always** and **No**. The agent's call waits for the answer. **Always** adds the application to the list for you. The answer goes to Reticle, never to the agent's inbox. With nothing on the screen to ask on, the refusal is as before.
+- **`@reticlehq/computer` — Stop asks again next time.** Stop in the HUD ends the task, and the next open of that application asks you again, also when it is on your list. Your list is not changed.

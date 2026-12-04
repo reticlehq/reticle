@@ -272,8 +272,9 @@ export function nextStep(input: NextStepInput): string | undefined {
   }
   // Measured on a whole-app drive: an agent re-drove everything by hand while saved flows sat
   // unreplayed, though the skill says to replay first. Said on the first call, where it is in time.
-  // Not for a desktop app either: the saved flows are a web page's, and its session hears it.
-  if (!state.replayTold && true !== input.desktop && !input.tool.endsWith('verify')) {
+  // Not for a desktop app, nor the call that opens one: the saved flows are a web page's.
+  const realmCall = true === input.desktop || REALM_TOOLS.has(input.tool);
+  if (!state.replayTold && !realmCall && !input.tool.endsWith('verify')) {
     state.replayTold = true;
     const saved = savedFlows(join(root, ReticleDir.FLOWS_SUBDIR));
     if (0 < saved) {

@@ -50,13 +50,15 @@ A tool call does not show the approval prompt that an agent shows before a termi
 { "open": ["TextEdit", "Mail"] }
 ```
 
-The names do not depend on case. When the application is not on the list, nothing starts, and the refusal tells the agent what to do:
+The names do not depend on case. When the application is not on the list, and the control panel or a page with Reticle is on the screen, Reticle asks the person there: **Allow once**, **Always** or **No**. The call waits for the answer, for up to 45 seconds. With no answer yet, it says that the person was asked; call it again to wait, and the person is not asked twice. **Always** adds the application to the list. **No** starts nothing.
+
+With nothing on the screen to ask on, nothing starts, and the refusal tells the agent what to do:
 
 1. Ask the person if an agent may open that application.
 2. If the person agrees, add the name to the `open` list, or make the file with `{ "open": ["<name>"] }`. The agent's own approval prompt for a file change then asks the person again.
 3. Call `reticle_open_realm` again.
 
-An agent never changes `~/.reticle/computer.json`. That file holds the person's limits, such as `backgroundOnly`. **Stop** in the HUD ends the task of a realm that an agent opened, as it does for any realm.
+An agent never changes `~/.reticle/computer.json`. That file holds the person's limits, such as `backgroundOnly`. **Stop** in the HUD ends the task of a realm that an agent opened, as it does for any realm. The next open of that application asks the person again, also when it is listed.
 
 A password vault (Bitwarden, 1Password, LastPass, Dashlane, Keeper) and a sign-in page are never joined.
 

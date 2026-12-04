@@ -6,7 +6,7 @@
  * router, and the per-project lookups the daemon closes over. `daemon-parity.test.ts` checks both
  * entry points still call them.
  */
-import { askOwner } from '@/portal/session/human/ask-owners.js';
+import { answerOwnAsk, askOwner } from '@/portal/session/human/ask-owners.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -481,6 +481,9 @@ export function attachHudOwner(
     }
     // An answer on the panel to an ask made in another session goes to the session that asked:
     // the agent reads that session's inbox, not the panel's (ask-owners.ts).
+    if (answerOwnAsk(control.data)) {
+      return;
+    }
     if (HumanControlKind.ANSWER === control.data.kind && control.data.askId !== undefined) {
       const owner = askOwner(control.data.askId);
       if (owner !== undefined && owner !== from.id) {

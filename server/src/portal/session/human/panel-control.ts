@@ -6,7 +6,7 @@
  * the panel names: the agent reads that session's inbox.
  */
 import { HumanControlKind, type HumanControlData } from '@reticlehq/core';
-import { askOwner } from './ask-owners.js';
+import { OWN_ASK_OWNER, answerOwnAsk, askOwner } from './ask-owners.js';
 
 interface Target {
   id: string;
@@ -24,6 +24,9 @@ export function routePanelControl(
   control: HumanControlData,
   sessionId: string | undefined,
 ): PanelControlResult {
+  if (answerOwnAsk(control)) {
+    return { applied: true, sessionId: OWN_ASK_OWNER };
+  }
   const asked =
     HumanControlKind.ANSWER === control.kind && control.askId !== undefined
       ? askOwner(control.askId)
