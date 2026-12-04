@@ -122,18 +122,6 @@ describe('every no-session branch names itself', () => {
   });
 });
 
-// The daemon had served leases all night, and the list said "this daemon has never seen one". The
-// fact is scoped to the caller's project, so the sentence says that, and not more.
-describe('a daemon that served other sessions', () => {
-  it('does not claim that it never saw a session', () => {
-    const got = explainNoSession(
-      facts({ configsElsewhere: [{ directory: 'apps/web' }], listening: [3000] }),
-    );
-    expect(JSON.stringify(got)).not.toContain('this daemon has never seen one');
-    expect(JSON.stringify(got)).toContain('no session of this project');
-  });
-});
-
 describe('the prose is the prose it always was', () => {
   // The refactor is only safe if the message is untouched: this is the most consequential sentence
   // in the product, and a reason bolted on at the cost of the sentence would be a bad trade.

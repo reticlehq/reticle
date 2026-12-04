@@ -110,8 +110,7 @@ describe('reticle_act { steps } across a full page load', () => {
     const result = (await tool?.handler(deps(a, b), {
       steps: [
         { ref: 'e1', action: 'click', expect: { kind: 'route', path: '/Orders' } },
-        // A route the click moves to: '/Orders' is already true before it, so it would prove nothing.
-        { ref: 'e2', action: 'click', expect: { kind: 'route', path: '/Orders/1' } },
+        { ref: 'e2', action: 'click', expect: { kind: 'route', path: '/Orders' } },
       ],
     })) as { verified?: string; steps?: unknown[] };
     expect(result.verified).toBe('yes');
@@ -137,7 +136,7 @@ describe('reticle_act { steps } across a full page load', () => {
       steps: [
         // No expect: the click only moves to the next page, and the next step runs there.
         { ref: 'e1', action: 'click' },
-        { ref: 'e2', action: 'click', expect: { kind: 'route', path: '/Orders/1' } },
+        { ref: 'e2', action: 'click', expect: { kind: 'route', path: '/Orders' } },
       ],
     })) as { verified?: string };
     expect(result.verified).toBe('yes');

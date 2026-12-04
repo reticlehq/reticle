@@ -639,10 +639,7 @@ describe('cloud-cli verb contracts (#555)', () => {
       [SESSION_FILE],
       `{"token":"tok","orgName":"Acme","orgId":"org_mine","url":"${TEST_URL}"}`,
     );
-    await writeHomeFile(
-      [CREDENTIALS_FILE],
-      JSON.stringify({ proj_1: { key: 'rk_live_theirs000', url: TEST_URL } }),
-    );
+    await writeHomeFile([CREDENTIALS_FILE], JSON.stringify({ proj_1: 'rk_live_theirs000' }));
     responder = (url) => {
       if (true === url.endsWith('/v1/projects'))
         return { body: { projects: [{ projectId: 'proj_1', name: 'Storefront' }] } };
@@ -667,7 +664,7 @@ describe('cloud-cli verb contracts (#555)', () => {
     expect(creds[`${TEST_URL}::org::org_mine::proj_1`]).toBe('rk_live_mine00000');
     // ...and THEIR entry is left exactly as it was. Overwriting it would be the same disclosure
     // pointing the other way: their repo would start pushing with our key.
-    expect(creds['proj_1']).toEqual({ key: 'rk_live_theirs000', url: TEST_URL });
+    expect(creds['proj_1']).toBe('rk_live_theirs000');
     expect(creds[`${TEST_URL}::proj_1`]).toBeUndefined();
   });
 
@@ -679,10 +676,7 @@ describe('cloud-cli verb contracts (#555)', () => {
       [SESSION_FILE],
       `{"token":"tok","orgName":"Acme","orgId":"org_mine","url":"${TEST_URL}"}`,
     );
-    await writeHomeFile(
-      [CREDENTIALS_FILE],
-      JSON.stringify({ proj_1: { key: 'rk_live_unknown00', url: TEST_URL } }),
-    );
+    await writeHomeFile([CREDENTIALS_FILE], JSON.stringify({ proj_1: 'rk_live_unknown00' }));
     responder = (url) => {
       if (true === url.endsWith('/v1/projects'))
         return { body: { projects: [{ projectId: 'proj_1', name: 'Storefront' }] } };
@@ -710,10 +704,7 @@ describe('cloud-cli verb contracts (#555)', () => {
       [SESSION_FILE],
       `{"token":"tok","orgName":"Acme","orgId":"org_acme","url":"${TEST_URL}"}`,
     );
-    await writeHomeFile(
-      [CREDENTIALS_FILE],
-      JSON.stringify({ proj_1: { key: 'rk_live_existing00', url: TEST_URL } }),
-    );
+    await writeHomeFile([CREDENTIALS_FILE], JSON.stringify({ proj_1: 'rk_live_existing00' }));
     responder = (url) => {
       if (true === url.endsWith('/v1/projects'))
         return { body: { projects: [{ projectId: 'proj_1', name: 'Storefront' }] } };
@@ -745,10 +736,7 @@ describe('cloud-cli verb contracts (#555)', () => {
     // A revoked or rotated key must not strand the repo. Validation is the whoami call the mint
     // path already makes for dashboardUrl, so reuse costs no extra round trip.
     await writeHomeFile([SESSION_FILE], `{"token":"tok","orgName":"Acme","url":"${TEST_URL}"}`);
-    await writeHomeFile(
-      [CREDENTIALS_FILE],
-      JSON.stringify({ proj_1: { key: 'rk_live_revoked000', url: TEST_URL } }),
-    );
+    await writeHomeFile([CREDENTIALS_FILE], JSON.stringify({ proj_1: 'rk_live_revoked000' }));
     responder = (url) => {
       if (true === url.endsWith('/v1/projects'))
         return { body: { projects: [{ projectId: 'proj_1', name: 'Storefront' }] } };
@@ -1023,10 +1011,7 @@ describe('cloud-cli verb contracts (#555)', () => {
         [CLOUD_LINK_FILE],
         JSON.stringify({ projectId: 'proj_1', projectName: 'Proj', url: TEST_URL }),
       );
-      await writeHomeFile(
-        [CREDENTIALS_FILE],
-        JSON.stringify({ proj_1: { key: TEST_KEY, url: TEST_URL } }),
-      );
+      await writeHomeFile([CREDENTIALS_FILE], JSON.stringify({ proj_1: TEST_KEY }));
     };
 
     it('names the linked project on the wire and prints what comes back', async () => {

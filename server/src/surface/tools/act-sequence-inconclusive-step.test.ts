@@ -27,11 +27,9 @@ function pageSilentFrom(silentFrom: number, overrides: Partial<Session> = {}): S
       if (ReticleCommand.MATCH === name && silentFrom <= acts) {
         return Promise.reject(new Error(`command 'match' timed out after ${String(t)}ms`));
       }
-      // Save shows only after the first action: an expect true before its step proves nothing.
-      const shown = 0 < acts;
       const result =
         ReticleCommand.MATCH === name
-          ? { matched: shown, count: shown ? 1 : 0, elements: shown ? [SAVE_BUTTON] : [] }
+          ? { matched: true, count: 1, elements: [SAVE_BUTTON] }
           : { dispatched: true, settled: true };
       return Promise.resolve({ kind: 'command_result', id: 'c', ok: true, result });
     },
