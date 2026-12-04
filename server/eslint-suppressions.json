@@ -57,11 +57,6 @@
       "count": 1
     }
   },
-  "src/command/cli/cli-update-commands.ts": {
-    "curly": {
-      "count": 4
-    }
-  },
   "src/command/cli/cloud-cli-verbs.test.ts": {
     "curly": {
       "count": 30
@@ -585,11 +580,6 @@
   "src/command/version/version-skew.delivery.test.ts": {
     "curly": {
       "count": 3
-    }
-  },
-  "src/command/version/version-skew.ts": {
-    "curly": {
-      "count": 10
     }
   },
   "src/config-search-depth.test.ts": {

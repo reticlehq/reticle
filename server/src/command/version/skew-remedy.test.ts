@@ -22,6 +22,10 @@ describe('the daemon remedy branches on which half is behind', () => {
     expect(fix).toContain('will not converge');
     expect(fix).not.toMatch(/Run `reticle stop`/);
     expect(fix).toContain('restart the agent');
+    // #2475: a restart reloads the same pin, so the advice must name the pin and the command that
+    // rewrites it, not only "restart the agent".
+    expect(fix).toContain('@reticlehq/server@2.4.1');
+    expect(fix).toContain('`reticle update`');
   });
 
   it('falls back to the restart-the-daemon advice when a version cannot be compared', () => {
@@ -103,6 +107,7 @@ describe('daemon advice names the MCP server when the pages are newer than it', 
     expect(fix).toContain("agent's MCP server is 3.2.0");
     expect(fix).toContain('3.7.0');
     expect(fix).toContain('plugin');
+    expect(fix).toContain('`reticle update`');
   });
 
   it('daemon older than an agent that is still older than the pages: update the MCP server', () => {

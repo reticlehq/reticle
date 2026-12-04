@@ -133,7 +133,9 @@ function versionPhrase(peer: PeerIdentity, self: SelfIdentity): string {
  * inventing a warning would be as dishonest as staying silent about a real one.
  */
 export function describeSkew(given: PeerIdentity, self: SelfIdentity): string | undefined {
-  if (given.contract !== undefined && given.contract === self.contract) return undefined;
+  if (given.contract !== undefined && given.contract === self.contract) {
+    return undefined;
+  }
   // One version, two builds (a daemon running code older than its install, a cached page bundle):
   // installing that version again changes nothing, so the fix is the restart and the reload.
   const peer = given.version === self.version ? { ...given, fix: SAME_VERSION_FIX } : given;
@@ -142,7 +144,9 @@ export function describeSkew(given: PeerIdentity, self: SelfIdentity): string | 
   // Both sides said which names they speak, so compare the names rather than a hash over them.
   if (peer.contractParts !== undefined && self.contractParts !== undefined) {
     const unknown = namesWeDoNotKnow(peer.contractParts, self.contractParts);
-    if (0 === unknown.length) return undefined;
+    if (0 === unknown.length) {
+      return undefined;
+    }
     // Direction comes from the versions when both are known. An older peer naming something we do
     // not know has a name we removed without retiring it, not a newer contract.
     const order = compareVersions(peer.version, self.version);
@@ -157,7 +161,9 @@ export function describeSkew(given: PeerIdentity, self: SelfIdentity): string | 
     );
   }
   if (peer.contract === undefined) {
-    if (peer.version === undefined || peer.version === self.version) return undefined;
+    if (peer.version === undefined || peer.version === self.version) {
+      return undefined;
+    }
     return (
       `${VERSION_SKEW_OPENING} ${versionPhrase(peer, self)}, and it is too old to report which wire contract ` +
       `it speaks. They connect anyway and then disagree about behaviour, which usually surfaces as ` +
@@ -205,17 +211,25 @@ export function sdkFix(daemonVersion: string): string {
 export function compareVersions(a: string | undefined, b: string): number | undefined {
   const parts = (v: string): number[] | undefined => {
     const head = v.split('-')[0];
-    if (head === undefined) return undefined;
+    if (head === undefined) {
+      return undefined;
+    }
     const nums = head.split('.').map((n) => parseInt(n, 10));
     return nums.some(isNaN) ? undefined : nums;
   };
-  if (a === undefined) return undefined;
+  if (a === undefined) {
+    return undefined;
+  }
   const left = parts(a);
   const right = parts(b);
-  if (left === undefined || right === undefined) return undefined;
+  if (left === undefined || right === undefined) {
+    return undefined;
+  }
   for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
     const diff = (left[i] ?? 0) - (right[i] ?? 0);
-    if (0 !== diff) return diff;
+    if (0 !== diff) {
+      return diff;
+    }
   }
   return 0;
 }
@@ -262,7 +276,9 @@ export function describeSdkBehind(
   daemon: string,
   fix: () => string,
 ): string | undefined {
-  if (sdk === undefined || !sdkIsBehind(sdk, daemon)) return undefined;
+  if (sdk === undefined || !sdkIsBehind(sdk, daemon)) {
+    return undefined;
+  }
   return (
     `This page runs Reticle SDK ${sdk}, older than Reticle ${daemon}. It connects and verifies, ` +
     `but everything added since is missing from the page, the overlay's newer controls included. ` +
@@ -280,7 +296,9 @@ function pagesMatchDaemon(
   pageSdkVersions: readonly (string | undefined)[],
   daemonVersion: string,
 ): boolean {
-  if (0 === pageSdkVersions.length) return false;
+  if (0 === pageSdkVersions.length) {
+    return false;
+  }
   return pageSdkVersions.every((version) => 0 === compareVersions(version, daemonVersion));
 }
 
@@ -327,7 +345,8 @@ function mcpServerIsOld(agentVersion: string, pageVersion: string): string {
   return (
     `The connected pages run SDK ${pageVersion}, but the agent's MCP server is ${agentVersion}. ` +
     `The MCP server starts the daemon, so \`reticle stop\` starts a ${agentVersion} daemon again. ` +
-    'Do not stop the daemon. Tell the human to update the MCP entry (or the Reticle plugin) to ' +
+    'Do not stop the daemon. Tell the human to run `reticle update`: it rewrites an older ' +
+    '`@reticlehq/server@X` pin in the MCP config. Or update the MCP entry (or the Reticle plugin) to ' +
     `@reticlehq/server@${pageVersion} or later, clear a cached npx copy, and restart the agent.`
   );
 }
@@ -337,9 +356,9 @@ function mcpServerIsOld(agentVersion: string, pageVersion: string): string {
  *
  * Branches on DIRECTION, which the old unconditional `reticle stop` did not (#618). Restarting the
  * daemon converges the pair only when the daemon is the OLDER half. When the daemon is newer — the
- * common case, because the MCP registration is deliberately unpinned and so resolves fresh while a
- * long-lived daemon does not — `reticle stop` starts another newer daemon and leaves the same two
- * contract hashes with the roles unchanged. Nothing the agent can do converges that, so say so and
+ * common case, because the MCP registration pins one `@reticlehq/server` version (`init` writes it,
+ * see `npxServerArgs`) and the agent keeps starting that pin while a CLI update moved the daemon on
+ * — `reticle stop` starts another newer daemon and leaves the same two contract hashes with the roles unchanged. Nothing the agent can do converges that, so say so and
  * ask for the one thing that does, exactly as the SDK branch already does when the page is stale.
  *
  * It also branches on the connected pages' SDK versions (#1709). When the daemon is the older half
@@ -361,8 +380,10 @@ export function daemonFix(
   if (order !== undefined && order > 0) {
     return (
       'The daemon is NEWER than this process, so `reticle stop` will not converge them — it would ' +
-      'replace it with another newer daemon and leave the same mismatch. Tell the human to restart ' +
-      'the agent so it spawns a current MCP server (or update the package it spawns), then retry.'
+      'replace it with another newer daemon and leave the same mismatch. The MCP entry of the agent ' +
+      `probably pins \`@reticlehq/server@${String(agentVersion)}\`, and a restart of the agent loads ` +
+      'that same pin. Tell the human to run `reticle update`, which rewrites an older pin in the MCP ' +
+      'config, then restart the agent so it spawns a current MCP server, then retry.'
     );
   }
   const pageAhead =
@@ -407,6 +428,8 @@ export function isPlaywrightClosedError(error: unknown): boolean {
  * mismatched. Undefined when there is no skew to name, or the throw is something else.
  */
 export function rewriteClosedAsSkew(error: unknown, skew: string | undefined): Error | undefined {
-  if (skew === undefined || !isPlaywrightClosedError(error)) return undefined;
+  if (skew === undefined || !isPlaywrightClosedError(error)) {
+    return undefined;
+  }
   return new Error(skew);
 }
