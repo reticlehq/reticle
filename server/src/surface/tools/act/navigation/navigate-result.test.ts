@@ -22,7 +22,11 @@ describe('navigation reporting strips Reticle lease params', () => {
   it('strips __reticle_session from historyResult and leftAppResult urls', () => {
     const settled = historyResult(
       NavigateHistory.BACK,
-      { sessionId: 'lease-1', url: 'https://app.test/orders?__reticle_session=lease-1', settled: true },
+      {
+        sessionId: 'lease-1',
+        url: 'https://app.test/orders?__reticle_session=lease-1',
+        settled: true,
+      },
       50,
     );
     expect(settled.url).toBe('https://app.test/orders');
