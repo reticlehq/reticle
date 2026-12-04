@@ -286,6 +286,12 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
                   saveAs: (path) => download.saveAs(path),
                 }),
               ),
+            onNavigated: (handler) =>
+              page.on('framenavigated', (frame) => {
+                if (frame === page.mainFrame()) {
+                  handler();
+                }
+              }),
             onDialog: (handler) =>
               page.on('dialog', (dialog) =>
                 handler({

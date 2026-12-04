@@ -243,6 +243,8 @@ interface Opened {
   seq: number;
   /** The number of the last thing an answer reported. */
   reported: number;
+  /** How many times the page went to another address. */
+  navigations: number;
   chooser?: PendingFileChooser;
   popup?: SeenPopup;
   download?: SeenDownload;
@@ -263,8 +265,17 @@ const waiting = new Map<string, Set<() => void>>();
  */
 export const FILE_CHOOSER_WAIT_MS = 150;
 
+/**
+ * How long a click on a link waits. On a real site the browser reports a download or a new window
+ * only after a round trip to the server, which took longer than the wait above. The wait ends when
+ * the page goes to another address, so an ordinary link answers as soon as it navigated.
+ * ponytail: a link that neither navigates nor opens anything waits all of it; if the benchmark
+ * shows it, have the page SDK say whether the link has a target or a download attribute.
+ */
+export const LINK_HANDOFF_WAIT_MS = 1500;
+
 function openedOf(leaseId: string): Opened {
-  const found = opened.get(leaseId) ?? { seq: 0, reported: 0 };
+  const found = opened.get(leaseId) ?? { seq: 0, reported: 0, navigations: 0 };
   opened.set(leaseId, found);
   return found;
 }
@@ -281,7 +292,7 @@ function record(leaseId: string, add: (into: Opened, seq: number) => void): void
 
 /** Listen on a leased page for what it opens outside itself. */
 export function watchHandoffs(
-  page: Pick<PooledPage, 'onFileChooser' | 'onPopup' | 'onDownload'>,
+  page: Pick<PooledPage, 'onFileChooser' | 'onPopup' | 'onDownload' | 'onNavigated'>,
   leaseId: string,
   now: () => number,
 ): void {
@@ -308,6 +319,18 @@ export function watchHandoffs(
       into.download = { download, seq };
     });
   });
+  // The page went to another address: the click did what it was for, so nobody waits longer.
+  page.onNavigated?.(() => {
+    openedOf(leaseId).navigations += 1;
+    for (const wake of waiting.get(leaseId) ?? []) {
+      wake();
+    }
+  });
+}
+
+/** How many times the lease's page went to another address: the mark a link click takes. */
+export function navigationSeq(leaseId: string): number {
+  return opened.get(leaseId)?.navigations ?? 0;
 }
 
 /** The number of the last thing this lease opened: the mark an action takes before it runs. */
@@ -344,8 +367,13 @@ export async function handoffsAfter(
   leaseId: string,
   mark: number,
   ms: number,
+  navigationMark = Number.POSITIVE_INFINITY,
 ): Promise<OpenedAfter> {
-  if (!watched.has(leaseId) || handoffSeq(leaseId) > mark) {
+  if (
+    !watched.has(leaseId) ||
+    handoffSeq(leaseId) > mark ||
+    navigationSeq(leaseId) > navigationMark
+  ) {
     return openedAfter(leaseId, mark);
   }
   const wakers = waiting.get(leaseId) ?? new Set<() => void>();

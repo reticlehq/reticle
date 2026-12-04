@@ -273,3 +273,27 @@ describe('an app with saved flows', () => {
     expect(line ?? '').not.toContain('saved flow');
   });
 });
+
+/**
+ * Driven: a desktop app's first look was told "This app has 4 saved flow(s). Replay them". All four
+ * were flows of a web page the same project had driven. A desktop session hears nothing about them,
+ * and the page's session is still told on its own first call.
+ */
+describe('saved flows and a desktop app', () => {
+  it('are not offered to a desktop session, and are still offered to the page after it', () => {
+    const dir = root();
+    mkdirSync(join(dir, 'flows'), { recursive: true });
+    writeFileSync(join(dir, 'flows', 'upload.json'), '{}');
+    const desktop = nextStep({
+      tool: 'reticle_look',
+      verdict: false,
+      root: dir,
+      now: 0,
+      desktop: true,
+    });
+    expect(desktop ?? '').not.toContain('saved flow');
+    expect(nextStep({ tool: 'reticle_look', verdict: false, root: dir, now: 0 })).toBe(
+      NextText.REPLAY(1),
+    );
+  });
+});

@@ -10,6 +10,7 @@
 
 import {
   ActionType,
+  HandoffBy,
   HandoffKind,
   ReticleCommand,
   asRecord,
@@ -23,17 +24,23 @@ import {
 import { basename, join } from 'node:path';
 import {
   FILE_CHOOSER_WAIT_MS,
+  LINK_HANDOFF_WAIT_MS,
   forgetHandoffs,
   handoffSeq,
   handoffsAfter,
   markReported,
+  navigationSeq,
   openedSinceReported,
   pendingFileChooser,
   type OpenedAfter,
 } from '@/portal/pool/lease-page-error.js';
 import type { Session } from '@/portal/session/session.js';
 import type { ToolDeps } from './tool-kit.js';
-import { rewriteUploadArgs, tryRealInput, HOVER_NEEDS_POINTER_MSG } from './real-input-attempt.js';
+import {
+  rewriteUploadArgs,
+  tryRealInput as tryRealInputOnly,
+  HOVER_NEEDS_POINTER_MSG,
+} from './real-input-attempt.js';
 import { sessionRoot } from '@/memory/project/session-root.js';
 import { normalizeTypeSpelling } from './type-spelling.js';
 
@@ -97,30 +104,123 @@ export async function actCommand(
   }
   const bridgeArgs: Record<string, unknown> = { ...actArgs, args: rewritten };
   // What the lease opened before this action is not this action's: take the mark first.
-  const mark = handoffSeq(session.id);
+  const marks = handoffMarks(session.id);
   // What the acted element shows (test id, source) is noted in `Session.command`, Harness acts too.
   const answer = await session.command(command, bridgeArgs, timeoutMs);
   if (!answer.ok) {
     return answer;
   }
-  const ref = asString(actArgs['ref']) ?? '<ref>';
+  const result = await withHandoffs(deps, session, actArgs, marks, asRecord(answer.result));
+  return result === undefined ? answer : { ...answer, result };
+}
+
+/**
+ * `tryRealInput`, and what the real pointer or key opened outside the page. A press on a lease
+ * goes through the page's real keyboard and returned before anything was reported: Enter on a
+ * download link said nothing.
+ */
+export async function tryRealInput(
+  ...[deps, session, ref, action, args]: Parameters<typeof tryRealInputOnly>
+): ReturnType<typeof tryRealInputOnly> {
+  const marks = handoffMarks(session.id);
+  const real = await tryRealInputOnly(deps, session, ref, action, args);
+  if (real.result === undefined) {
+    return real;
+  }
+  const said = await withHandoffs(deps, session, { ref, action }, marks, asRecord(real.result));
+  return said === undefined ? real : { ...real, result: said };
+}
+
+/** Where the lease stood before an action: what it opened, and where it went, until now. */
+interface HandoffMarks {
+  seq: number;
+  navigations: number;
+}
+
+function handoffMarks(leaseId: string): HandoffMarks {
+  return { seq: handoffSeq(leaseId), navigations: navigationSeq(leaseId) };
+}
+
+/** Link attributes that say where a click on it goes. */
+const LINK_ATTRS = ['href', 'target', 'download'] as const;
+
+/**
+ * Whether a link that did nothing yet can still open something: a download, a new window, or
+ * another document (which turns out to be a download, or navigates and ends the wait). A link that
+ * only runs code (`href="#"`, `javascript:`) cannot. A link that cannot be read is taken as one
+ * that can, so a slow download is never missed for want of a read.
+ */
+async function linkMayOpen(session: Session, ref: string): Promise<boolean> {
+  const answer = await session
+    .command(ReticleCommand.MATCH, { query: { scope: ref, self: true, attrs: [...LINK_ATTRS] } })
+    .catch(() => undefined);
+  const elements = asRecord(answer?.result)['elements'];
+  const attrs = asRecord(Array.isArray(elements) ? asRecord(elements[0])['attrs'] : undefined);
+  if (true !== answer?.ok || !Array.isArray(elements) || 0 === elements.length) {
+    return true;
+  }
+  const target = asString(attrs['target'])?.toLowerCase();
+  if ('download' in attrs || (target !== undefined && !SAME_WINDOW_TARGETS.has(target))) {
+    return true;
+  }
+  const href = asString(attrs['href']) ?? '';
+  if (0 === href.length || href.startsWith('#') || /^javascript:/i.test(href)) {
+    return false;
+  }
+  try {
+    const to = new URL(href, session.url);
+    const here = new URL(session.url ?? '');
+    return to.origin + to.pathname + to.search !== here.origin + here.pathname + here.search;
+  } catch {
+    return true;
+  }
+}
+
+/** Targets that keep the click in the same window. */
+const SAME_WINDOW_TARGETS: ReadonlySet<string> = new Set(['', '_self', '_parent', '_top']);
+
+/** The answer with `left` and `openedEarlier` added, or undefined when nothing opened. */
+async function withHandoffs(
+  deps: ToolDeps,
+  session: Session,
+  actArgs: Record<string, unknown>,
+  marks: HandoffMarks,
+  answered: Record<string, unknown>,
+): Promise<Record<string, unknown> | undefined> {
+  const named = asString(actArgs['ref']);
+  const ref = named === undefined || 0 === named.length ? '<ref>' : named;
+  const since = openedSinceReported(session.id, marks.seq);
   // What opened after the last answer and before this action: said now, or never.
-  const earlier = await leftOf(deps, session, openedSinceReported(session.id, mark), ref);
+  const earlier = await leftOf(deps, session, since, ref, HandoffBy.EARLIER);
   // Only an action a person makes with the pointer or a key opens a picker, a window or a
   // download, and the browser reports it a moment after the action's answer.
-  const left = OPENING_ACTIONS.has(String(actArgs['action']))
-    ? await leftOf(deps, session, await handoffsAfter(session.id, mark, FILE_CHOOSER_WAIT_MS), ref)
-    : undefined;
+  let left: Record<string, unknown> | undefined;
+  if (OPENING_ACTIONS.has(String(actArgs['action']))) {
+    let after = await handoffsAfter(session.id, marks.seq, FILE_CHOOSER_WAIT_MS, marks.navigations);
+    const quiet =
+      undefined === after.fileChooser && undefined === after.popup && undefined === after.download;
+    if (
+      quiet &&
+      'link' === answered['role'] &&
+      navigationSeq(session.id) === marks.navigations &&
+      (await linkMayOpen(session, ref))
+    ) {
+      const rest = LINK_HANDOFF_WAIT_MS - FILE_CHOOSER_WAIT_MS;
+      after = await handoffsAfter(session.id, marks.seq, rest, marks.navigations);
+    }
+    left = await leftOf(deps, session, after, ref, HandoffBy.THIS);
+  }
   markReported(session.id);
   if (left === undefined && earlier === undefined) {
-    return answer;
+    return undefined;
   }
-  const result = {
-    ...asRecord(answer.result),
+  // A click that opened something did something: "may do nothing" beside it is wrong.
+  const { warning: _warning, ...rest } = answered;
+  return {
+    ...(left === undefined ? answered : rest),
     ...(left === undefined ? {} : { left }),
     ...(earlier === undefined ? {} : { openedEarlier: earlier }),
   };
-  return { ...answer, result };
 }
 
 /** How long an action waits for a download it started to finish before it answers. */
@@ -135,9 +235,10 @@ async function leftOf(
   session: Session,
   seen: OpenedAfter,
   ref: string,
+  by: HandoffBy,
 ): Promise<Record<string, unknown> | undefined> {
   if (seen.fileChooser !== undefined) {
-    const next = fileChooserNext(ref);
+    const next = fileChooserNext(ref, by);
     return { kind: HandoffKind.FILE_CHOOSER, multiple: seen.fileChooser.multiple, next };
   }
   if (seen.download !== undefined) {
@@ -156,13 +257,13 @@ async function leftOf(
       name,
       path,
       ...(finished ? {} : { finished: false, note: DOWNLOAD_NOT_FINISHED }),
-      next: downloadNext(path),
+      next: downloadNext(path, by),
     };
   }
   if (seen.popup !== undefined) {
     const url = await seen.popup.popup.url();
     const sameSite = sameSiteOf(url, session.url);
-    return { kind: HandoffKind.POPUP, url, sameSite, next: popupNext(url, sameSite) };
+    return { kind: HandoffKind.POPUP, url, sameSite, next: popupNext(url, sameSite, by) };
   }
   return undefined;
 }

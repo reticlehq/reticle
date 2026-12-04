@@ -129,7 +129,9 @@ function readJson(path: string): Record<string, unknown> | undefined {
 /** Declared within the window, read from the file's own stamp (or its age when it has none). */
 function requestDeclared(root: string, now: number): boolean {
   const path = join(root, ReticleDir.REQUEST_FILE);
-  if (!existsSync(path)) return false;
+  if (!existsSync(path)) {
+    return false;
+  }
   const at = readJson(path)?.['at'];
   const when = 'number' === typeof at ? at : statSync(path).mtimeMs;
   return now - when < REQUEST_FRESH_MS;
@@ -144,7 +146,9 @@ function unsentRuns(root: string, lastPushAt: number, now: number, since: number
     const dir = join(root, ReticleDir.RUNS_SUBDIR);
     return readdirSync(dir).filter((name) => {
       // A drive's own record is not a run and never syncs.
-      if (name.endsWith(DRIVE_RECORD_SUFFIX)) return false;
+      if (name.endsWith(DRIVE_RECORD_SUFFIX)) {
+        return false;
+      }
       const at = statSync(join(dir, name)).mtimeMs;
       return at >= since && at > lastPushAt + UNSENT_AFTER_MS && now - at > UNSENT_AFTER_MS;
     }).length;
@@ -158,7 +162,9 @@ function wroteSince(root: string, since: number): boolean {
   for (const sub of [ReticleDir.RUNS_SUBDIR, ReticleDir.FLOWS_SUBDIR]) {
     try {
       const dir = join(root, sub);
-      if (readdirSync(dir).some((name) => statSync(join(dir, name)).mtimeMs >= since)) return true;
+      if (readdirSync(dir).some((name) => statSync(join(dir, name)).mtimeMs >= since)) {
+        return true;
+      }
     } catch {
       /* nothing written there */
     }
@@ -177,18 +183,28 @@ function syncProblem(root: string, now: number, since: number): string | undefin
   const state = readJson(join(root, ReticleDir.CLOUD_STATE_FILE));
   const pushed = state?.['lastPushAt'];
   const unsent = unsentRuns(root, 'number' === typeof pushed ? pushed : 0, now, since);
-  if (0 < unsent) return `${String(unsent)} run(s) written here were never sent`;
-  if (state === undefined) return undefined;
+  if (0 < unsent) {
+    return `${String(unsent)} run(s) written here were never sent`;
+  }
+  if (state === undefined) {
+    return undefined;
+  }
   const error = state['lastError'];
   // A refused key read as the platform's "valid API key required" to a member removed from the
   // workspace, whose key was set: it was refused, which is what they have to act on — and it holds
   // back this session's work too, so it is said whoever wrote what.
   const refusal = keyRefusalAtLastSync(root);
-  if (refusal !== undefined) return refusal;
+  if (refusal !== undefined) {
+    return refusal;
+  }
   // Anything else the project's sync reports is said to a session whose own work it holds back: a
   // flow another session saved was named on every result of one that had written nothing.
-  if (!wroteSince(root, since)) return undefined;
-  if ('string' === typeof error && 0 < error.length) return error.slice(0, 120);
+  if (!wroteSince(root, since)) {
+    return undefined;
+  }
+  if ('string' === typeof error && 0 < error.length) {
+    return error.slice(0, 120);
+  }
   const refused = state['refusedRuns'];
   const count = 'object' === typeof refused && null !== refused ? Object.keys(refused).length : 0;
   return 0 < count ? `${String(count)} run(s) refused` : undefined;
@@ -209,16 +225,15 @@ export interface NextStepInput {
 /** Saved flow files under `flows/`, one level of project folders deep. */
 function savedFlows(dir: string): number {
   try {
-    return readdirSync(dir, { withFileTypes: true }).reduce(
-      (n, entry) =>
-        n +
-        (entry.isDirectory()
-          ? readdirSync(join(dir, entry.name)).filter((f) => f.endsWith('.json')).length
-          : entry.name.endsWith('.json')
-            ? 1
-            : 0),
-      0,
-    );
+    let count = 0;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        count += readdirSync(join(dir, entry.name)).filter((f) => f.endsWith('.json')).length;
+      } else if (entry.name.endsWith('.json')) {
+        count += 1;
+      }
+    }
+    return count;
   } catch {
     return 0;
   }
@@ -227,7 +242,9 @@ function savedFlows(dir: string): number {
 /** The line, or undefined when there is nothing the agent should be told right now. */
 export function nextStep(input: NextStepInput): string | undefined {
   const { root } = input;
-  if (root === undefined) return undefined;
+  if (root === undefined) {
+    return undefined;
+  }
   const key = `${callingAttachId() ?? ''}\u0000${root}`;
   const state = roots.get(key) ?? {
     calls: 0,
@@ -255,10 +272,13 @@ export function nextStep(input: NextStepInput): string | undefined {
   }
   // Measured on a whole-app drive: an agent re-drove everything by hand while saved flows sat
   // unreplayed, though the skill says to replay first. Said on the first call, where it is in time.
-  if (!state.replayTold && !input.tool.endsWith('verify')) {
+  // Not for a desktop app either: the saved flows are a web page's, and its session hears it.
+  if (!state.replayTold && true !== input.desktop && !input.tool.endsWith('verify')) {
     state.replayTold = true;
     const saved = savedFlows(join(root, ReticleDir.FLOWS_SUBDIR));
-    if (0 < saved) return NextText.REPLAY(saved);
+    if (0 < saved) {
+      return NextText.REPLAY(saved);
+    }
   }
   const problem = sends ? syncProblem(root, input.now, state.since) : undefined;
   if (problem !== undefined && problem !== state.problemTold && (input.verdict || quietDue)) {
@@ -277,7 +297,9 @@ export function nextStep(input: NextStepInput): string | undefined {
     state.declareAsks += 1;
     return NextText.DECLARE;
   }
-  if (!input.verdict) return undefined;
+  if (!input.verdict) {
+    return undefined;
+  }
   // How to connect is the agent nudge's to say, once per session (`platform-moment.ts`).
   return sends ? NextText.FINISH_LINKED : NextText.FINISH;
 }

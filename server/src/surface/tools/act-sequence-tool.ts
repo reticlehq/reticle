@@ -216,7 +216,7 @@ function journalStep(session: Session, args: Record<string, unknown>, effect: un
  * refused for a cover never reached the app, so it says nothing about the app either.
  */
 const UNJUDGED_STEP =
-  /matched no element|no longer resolves|session disconnected|session (was )?replaced|click refused: .* covers the target/i;
+  /matched no element|no longer resolves|session disconnected|session (was )?replaced|click refused: .* covers the target|upload needs the file described/i;
 
 export const ACT_SEQUENCE_TOOL: ToolDef = {
   name: ReticleTool.ACT_SEQUENCE,
