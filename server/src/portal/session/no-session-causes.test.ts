@@ -37,7 +37,7 @@ describe('a daemon that restarted does not claim the install never worked', () =
       port: 4400,
     });
     expect(why).toMatch(/restart|earlier|before|previous/i);
-    expect(why).not.toMatch(/never seen one|no session of this project/i);
+    expect(why).not.toMatch(/never seen one/i);
   });
 
   it('leads with the SDK failing to initialise, because the wiring is proven', () => {
@@ -61,7 +61,7 @@ describe('a daemon that restarted does not claim the install never worked', () =
       listening: [3000],
       port: 4400,
     });
-    expect(why).toMatch(/never seen one|no session of this project/i);
+    expect(why).toMatch(/never seen one/i);
   });
 
   it('does not soften the claim on the strength of ANOTHER project on the same port', () => {

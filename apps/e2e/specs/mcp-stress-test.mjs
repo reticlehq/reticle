@@ -26,8 +26,6 @@ const PORT = process.env.MCP_STRESS_PORT ?? '4731';
 const SQUAT_PORT = process.env.MCP_SQUAT_PORT ?? '4732';
 const RESET_PORT = process.env.MCP_RESET_PORT ?? '4733';
 const FLAP_PORT = process.env.MCP_FLAP_PORT ?? '4734';
-/** The flapping fake answers /status as a daemon of this release does. */
-const SERVER_VERSION = JSON.parse(fs.readFileSync('server/package.json', 'utf8')).version;
 const proxyLogPath = (port) => path.join(process.env.RETICLE_STATE_DIR ?? path.join(os.homedir(), '.reticle'), `proxy-${port}.log`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -314,14 +312,7 @@ killDaemon();
   } catch {
     /* no log yet */
   }
-  // A Reticle daemon that flaps answers /status, as every daemon does. A listener that does not is
-  // a program that is not Reticle, and the proxy moves to a free port instead of retrying there.
   const flapper = http.createServer((req, res) => {
-    if (req.url?.startsWith('/status')) {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ running: true, version: SERVER_VERSION, sessions: [] }));
-      return;
-    }
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.end(); // headers, then gone
   });

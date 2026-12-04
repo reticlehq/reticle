@@ -32,6 +32,11 @@
       "count": 1
     }
   },
+  "src/command/cli/auth/cloud-keystore.ts": {
+    "curly": {
+      "count": 14
+    }
+  },
   "src/command/cli/auth/cloud-session.ts": {
     "curly": {
       "count": 1

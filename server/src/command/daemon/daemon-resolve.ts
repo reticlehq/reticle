@@ -379,8 +379,6 @@ export async function resolveMcpPort(
     alive: (pid: number) => boolean;
     daemonPresent: (port: number) => Promise<boolean>;
     pickPort: (preferred: number) => Promise<number>;
-    /** True when a program that is not a usable Reticle daemon holds the port. */
-    held?: (port: number) => Promise<boolean>;
   },
   /** The port this project's `.reticle.json` names: the one its app dials. */
   own?: number,
@@ -393,10 +391,7 @@ export async function resolveMcpPort(
   if (mine !== undefined) {
     return mine;
   }
-  // A program that is not Reticle holds the port: no daemon can bind it, so it is not free. Each
-  // wake chose it, failed, and was refused, and the agent lost Reticle until a person freed it.
-  const strangerHolds = true === (await deps.held?.(preferred));
-  if (!strangerHolds && !(await deps.daemonPresent(preferred))) {
+  if (!(await deps.daemonPresent(preferred))) {
     // A caller outside any project (an editor's user-scope MCP, launched from $HOME) used to dial the
     // default and never see the one project that had moved off it (#1240). With exactly one project
     // daemon live, that is the one; with several, the no-session answer names them instead.
@@ -408,7 +403,7 @@ export async function resolveMcpPort(
         : [];
     return 1 === projects.length ? (projects[0]?.port ?? preferred) : preferred;
   }
-  if (!strangerHolds && mayAdopt(preferred)) {
+  if (mayAdopt(preferred)) {
     return preferred;
   }
   // Moved off a port another project holds: to the one this project's app dials, when it is free or
