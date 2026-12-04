@@ -23,4 +23,18 @@ describe('the page address the SDK sends', () => {
     history.replaceState(null, '', '/app#/users/5');
     expect(pageRoute()).toBe('/app#/users/5');
   });
+
+  it('strips Reticle lease params from pageRoute while keeping them in pageHref', () => {
+    history.replaceState(
+      null,
+      '',
+      '/upload?tab=files&__reticle_session=lease-3143cd20&__reticle_project=proj-1#top',
+    );
+    expect(pageRoute()).toBe('/upload?tab=files#top');
+    expect(pageRoute(false)).toBe('/upload?tab=files');
+    expect(pageHref()).toContain('__reticle_session=lease-3143cd20');
+
+    history.replaceState(null, '', '/upload?__reticle_session=lease-3143cd20');
+    expect(pageRoute()).toBe('/upload');
+  });
 });

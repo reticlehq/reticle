@@ -6,7 +6,11 @@
  * (history-arrival.ts), and `confirmed:true` is only for a tab that was seen to stop. The move
  * itself is sent from navigate-history.ts, beside the tool.
  */
-import { NavigateHistory, type NavigateHistory as NavigateHistoryValue } from '@reticlehq/core';
+import {
+  NavigateHistory,
+  type NavigateHistory as NavigateHistoryValue,
+  withoutReticleMarks,
+} from '@reticlehq/core';
 import type { HistoryArrival } from './history-arrival.js';
 
 /** What the tool says about a history move, beside the page's own refusals. */
@@ -54,12 +58,17 @@ export function historyResult(
     return { ...base, confirmed: false, waitedMs, note: HistoryNavigateMessage.NOT_SEEN };
   }
   if (arrival.settled) {
-    return { ...base, confirmed: true, url: arrival.url, sessionId: arrival.sessionId };
+    return {
+      ...base,
+      confirmed: true,
+      url: withoutReticleMarks(arrival.url),
+      sessionId: arrival.sessionId,
+    };
   }
   return {
     ...base,
     confirmed: false,
-    url: arrival.url,
+    url: withoutReticleMarks(arrival.url),
     sessionId: arrival.sessionId,
     waitedMs,
     note: HistoryNavigateMessage.STILL_MOVING,
@@ -79,7 +88,7 @@ export function leftAppResult(
     ok: true,
     history: direction,
     confirmed: false,
-    url,
+    url: withoutReticleMarks(url),
     waitedMs,
     note: HistoryNavigateMessage.LEFT_APP,
   };

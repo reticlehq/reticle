@@ -1,4 +1,4 @@
-import { REDACTED_VALUE } from './constants/constants.js';
+import { REDACTED_VALUE, RETICLE_URL_PARAM } from './constants/constants.js';
 import { URL_RAW } from './net.js';
 
 /**
@@ -433,4 +433,39 @@ const KNOWN_SECRET =
 /** Redact high-confidence secret shapes anywhere in a text/value, independent of any surrounding key. */
 export function scrubKnownSecrets(text: string): string {
   return text.replace(KNOWN_SECRET, REDACTED_VALUE);
+}
+
+const RETICLE_MARKS: ReadonlySet<string> = new Set(Object.values(RETICLE_URL_PARAM));
+
+/**
+ * Remove Reticle's own lease/HUD query params (`__reticle_session`, etc.) from a URL or route
+ * before reporting it to an agent; returned as given when none are present.
+ */
+export function withoutReticleMarks(raw: string): string {
+  const hashStart = raw.indexOf('#');
+  const hash = -1 === hashStart ? '' : raw.slice(hashStart);
+  const beforeHash = -1 === hashStart ? raw : raw.slice(0, hashStart);
+  const queryStart = beforeHash.indexOf('?');
+  if (-1 === queryStart) {
+    return raw;
+  }
+
+  const beforeQuery = beforeHash.slice(0, queryStart);
+  const query = beforeHash.slice(queryStart + 1);
+  if ('' === query) {
+    return raw;
+  }
+
+  const params = new URLSearchParams(query);
+  if (![...params.keys()].some((key) => RETICLE_MARKS.has(key))) {
+    return raw;
+  }
+
+  for (const key of [...params.keys()]) {
+    if (RETICLE_MARKS.has(key)) {
+      params.delete(key);
+    }
+  }
+  const nextQuery = params.toString();
+  return `${beforeQuery}${nextQuery ? `?${nextQuery}` : ''}${hash}`;
 }

@@ -10,7 +10,7 @@
  * `reticle_act` already draws this line — `dispatched` (sent) versus `settled` (a frame flushed).
  * This gives navigate the same honesty without changing what it does.
  */
-import { NAVIGATION_REDIRECT_NOTE } from '@reticlehq/core';
+import { NAVIGATION_REDIRECT_NOTE, withoutReticleMarks } from '@reticlehq/core';
 
 /** The session the SDK reconnected as after the page moved, when one was observed in the window. */
 export interface NavigateArrival {
@@ -43,15 +43,20 @@ export function navigateResult(
   waitedMs: number,
 ): Record<string, unknown> {
   const ok = true === result.ok;
+  const reportedUrl = 'string' === typeof result.url ? withoutReticleMarks(result.url) : undefined;
   const base: Record<string, unknown> = {
     ok,
-    ...('string' === typeof result.url ? { url: result.url } : {}),
+    ...(reportedUrl !== undefined ? { url: reportedUrl } : {}),
     ...('string' === typeof result.reason ? { reason: result.reason } : {}),
   };
   // A refusal is conclusive: the page never moved, so there is nothing unconfirmed to report.
-  if (!ok) return base;
+  if (!ok) {
+    return base;
+  }
   if (arrival !== null) {
-    const redirected = 'string' === typeof arrival.landedOn;
+    const landedOn =
+      'string' === typeof arrival.landedOn ? withoutReticleMarks(arrival.landedOn) : undefined;
+    const redirected = landedOn !== undefined;
 
     return {
       ...base,
@@ -59,8 +64,8 @@ export function navigateResult(
       sessionId: arrival.sessionId,
       ...(redirected
         ? {
-            landedOn: arrival.landedOn,
-            note: `${NAVIGATION_REDIRECT_NOTE} Landed on: ${arrival.landedOn}`,
+            landedOn,
+            note: `${NAVIGATION_REDIRECT_NOTE} Landed on: ${landedOn}`,
           }
         : {}),
     };
