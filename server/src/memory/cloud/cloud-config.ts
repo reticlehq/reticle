@@ -158,9 +158,9 @@ function parseLink(raw: unknown): CloudLink | null {
  * at all is better than one belonging to somewhere else.
  *
  * Two shapes are accepted. `{ key, url }` is what is written now and is checked against the URL
- * being dialled. A bare string is the legacy shape, has no URL to check, and is still honoured —
- * refusing it would silently unlink every repo that predates this change, which is a worse outage
- * than the collision. Re-linking upgrades a repo to the safe shape.
+ * being dialled. A bare string is the legacy shape and has no URL to check. It is honoured only for
+ * the hosted cloud: a repo's `cloud.json` names any host, and the key went there (#2512).
+ * Re-linking upgrades a repo to the safe shape.
  */
 export const credentialSlot = (url: string, projectId: string, orgId?: string): string =>
   orgId === undefined || 0 === orgId.length
@@ -200,8 +200,11 @@ function credentialFor(
     return composite;
   }
   const entry = store[projectId];
+  // A legacy slot names no cloud. It goes only to the hosted cloud, never to a host that a repo's
+  // `cloud.json` names (#2512). A self-hosted repo with an old slot runs `reticle connect` once.
+  const hosted = normalizeCloudUrl(url) === normalizeCloudUrl(DEFAULT_PLATFORM_URL);
   if ('string' === typeof entry) {
-    return entry.length > 0 ? entry : null;
+    return hosted && entry.length > 0 ? entry : null;
   }
   if (typeof entry !== 'object' || null === entry) {
     return null;
@@ -210,6 +213,9 @@ function credentialFor(
   const key = record['key'];
   const forUrl = record['url'];
   if ('string' !== typeof key || 0 === key.length) {
+    return null;
+  }
+  if ('string' !== typeof forUrl && !hosted) {
     return null;
   }
   // A credential stamped with a DIFFERENT cloud is not this project's credential, however much the

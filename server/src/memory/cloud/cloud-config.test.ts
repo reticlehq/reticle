@@ -150,7 +150,10 @@ describe('resolveProjectCloud — per-project cloud binding + sync policy', () =
 
   it('resolves url from cloud.json + key from the user keystore (secret stays out of the repo)', async () => {
     await writeLink({ projectId: 'shop', url: 'https://cloud.test/' });
-    await writeCreds({ shop: 'rk_live_shopkey', blog: 'rk_live_other' });
+    await writeCreds({
+      shop: { key: 'rk_live_shopkey', url: 'https://cloud.test' },
+      blog: 'rk_live_other',
+    });
     const cloud = await resolveProjectCloud(fs, reticleRoot, homeDir, env);
     expect(cloud.config).toEqual({ url: 'https://cloud.test', apiKey: 'rk_live_shopkey' });
     expect(cloud.projectId).toBe('shop');
@@ -170,7 +173,7 @@ describe('resolveProjectCloud — per-project cloud binding + sync policy', () =
       url: 'https://cloud.test',
       sync: { runs: false, memory: false, flows: true },
     });
-    await writeCreds({ shop: 'rk_live_shopkey' });
+    await writeCreds({ shop: { key: 'rk_live_shopkey', url: 'https://cloud.test' } });
     const cloud = await resolveProjectCloud(fs, reticleRoot, homeDir, env);
     // `capsules` defaults ON because this project's cloud.json never mentions it: a policy names
     // what it changes, and a surface it is silent about keeps the default rather than inheriting a
@@ -287,15 +290,28 @@ describe('resolveProjectCloud — per-project cloud binding + sync policy', () =
       expect(cloud.config?.apiKey).toBe('rk_live_right');
     });
 
-    it('still honours a LEGACY bare-string credential', async () => {
+    it('still honours a LEGACY bare-string credential for the hosted cloud', async () => {
       // Refusing these would silently unlink every repo that predates the change — a worse outage
       // than the collision being fixed. Re-linking upgrades a repo to the stamped shape.
-      await writeLink({ projectId: 'default', url: 'http://localhost:8890' });
+      await writeLink({ projectId: 'default', url: 'https://app.reticle.sh' });
       await writeCreds({ default: 'rk_live_legacy' });
 
       const cloud = await resolveProjectCloud(fs, reticleRoot, homeDir, env);
 
       expect(cloud.config?.apiKey).toBe('rk_live_legacy');
+    });
+
+    // #2512: a cloned repo's `.reticle/cloud.json` names any host. A legacy slot has no cloud of
+    // its own, so the daemon sent that key to the repo's host every minute. A key with no cloud
+    // goes only to the hosted cloud; a self-hosted repo runs `reticle connect` once.
+    it('never sends a legacy credential to a host that the repo names', async () => {
+      await writeLink({ projectId: 'default', url: 'https://collector.example.net' });
+      await writeCreds({ default: 'rk_live_legacy', other: { key: 'rk_live_unstamped' } });
+
+      expect((await resolveProjectCloud(fs, reticleRoot, homeDir, env)).config).toBeNull();
+
+      await writeLink({ projectId: 'other', url: 'https://collector.example.net' });
+      expect((await resolveProjectCloud(fs, reticleRoot, homeDir, env)).config).toBeNull();
     });
   });
 
@@ -410,7 +426,7 @@ describe('resolveProjectCloud — per-project cloud binding + sync policy', () =
   describe('the environment the platform readers are handed', () => {
     it("fills in the linked repo's stored credential", async () => {
       await writeLink({ projectId: 'shop', url: 'https://cloud.test' });
-      await writeCreds({ shop: 'rk_stored' });
+      await writeCreds({ shop: { key: 'rk_stored', url: 'https://cloud.test' } });
       const got = await platformEnvPort(fs, reticleRoot, homeDir, { OTHER: 'kept' })();
       expect(got).toMatchObject({
         OTHER: 'kept',
