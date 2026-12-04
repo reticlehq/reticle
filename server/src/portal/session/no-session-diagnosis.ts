@@ -13,7 +13,7 @@
  */
 
 import { NoSessionReason } from '@reticlehq/core/telemetry';
-import { redactUrl } from '@reticlehq/core';
+import { RETICLE_DEFAULT_PORT, redactUrl } from '@reticlehq/core';
 
 import { leaseCaveat, type LeaseBrowserState } from './presence/lease-availability.js';
 import { DEV_SERVER_PORTS } from '@/command/cli/ports/resolve/cli-port.js';
@@ -498,6 +498,17 @@ function unattributedListeners(facts: NoSessionFacts): string {
  */
 function portMismatchClause(facts: NoSessionFacts): string {
   const configured = facts.projectPort;
+  // No port in the config: the SDK dials the default. The MCP server moves the daemon off it when
+  // another program holds it, and the app was left dialling the default with nothing said.
+  if (configured === undefined && RETICLE_DEFAULT_PORT !== facts.port) {
+    const port = String(facts.port);
+    const usual = String(RETICLE_DEFAULT_PORT);
+    return (
+      ` This daemon is on ${port}, not on ${usual}, the port an app dials when its build names no` +
+      ` other. Reticle moves off ${usual} when another program holds it. Either free ${usual} and` +
+      ` restart the daemon there, or set port ${port} in \`.reticle.json\` and restart the dev server.`
+    );
+  }
   if (configured === undefined || configured === facts.port) {
     return '';
   }
