@@ -25,7 +25,7 @@ import {
 } from '@reticlehq/core';
 import { ReticleTool } from '@reticlehq/core';
 import { asNumber, asString } from '@reticlehq/core';
-import { callStep } from './dispatch/call-deadline.js';
+import { callStep } from '@/portal/session/timing/call-deadline.js';
 import { sessionIdShape, commandOrThrow } from './tool-kit.js';
 import { timeoutMsSchema } from './args/numeric-bounds.js';
 import { assertNotPaymentNavigation } from './act/act-danger.js';

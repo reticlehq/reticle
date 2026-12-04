@@ -60,7 +60,7 @@ import { dirname } from 'node:path';
 import { HOST_STUB_NOTE, type ToolDef, type ToolDeps } from './tool-kit.js';
 import { type BrowserPool, PoolAtCapacityError } from '@/portal/pool/browser-pool.js';
 import { NARRATION_ELSEWHERE, asNumber, asString } from '@reticlehq/core';
-import { callAbandoned, callSignal, callStep } from './dispatch/call-deadline.js';
+import { callAbandoned, callSignal, callStep } from '@/portal/session/timing/call-deadline.js';
 import { timeoutMsSchema } from './args/numeric-bounds.js';
 import { chromiumPreflightRefusal } from '@/command/cli/doctor/browser/chromium-hint.js';
 import {

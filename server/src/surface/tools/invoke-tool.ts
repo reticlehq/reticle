@@ -73,7 +73,7 @@ import { takeFeedbackUndelivered } from '@/telemetry/feedback-delivery.js';
 import type { Session } from '@/portal/session/session.js';
 import { noteRefsMinted, wrongTabRefusal } from '@/portal/session/facts/ref-provenance.js';
 import { span } from '@/trace.js';
-import { DEADLINED_TOOLS, withCallDeadline } from './dispatch/call-deadline.js';
+import { DEADLINED_TOOLS, withCallDeadline } from '@/portal/session/timing/call-deadline.js';
 import { takeStepShot } from '@/features/visual/step-shots.js';
 import {
   defectForToolResult,

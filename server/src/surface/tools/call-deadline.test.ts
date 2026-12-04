@@ -19,10 +19,10 @@ import {
   callSignal,
   callStep,
   withCallDeadline,
-} from './call-deadline.js';
-import { runTool } from '../invoke-tool.js';
-import { LEASE_ACQUIRE_TOOL } from '../lease-tools.js';
-import type { ToolDef, ToolDeps } from '../tool-kit.js';
+} from '@/portal/session/timing/call-deadline.js';
+import { runTool } from './invoke-tool.js';
+import { LEASE_ACQUIRE_TOOL } from './lease-tools.js';
+import type { ToolDef, ToolDeps } from './tool-kit.js';
 import type { BrowserPool, Lease } from '@/portal/pool/browser-pool.js';
 
 /** A promise that never settles: a server that took the connection and never answered. */
