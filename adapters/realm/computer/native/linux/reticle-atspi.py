@@ -720,8 +720,8 @@ def act(words):
     budget_ms = int(words[7])
     how = words[8].split(':')
     quiet = int(how[1]) if len(how) > 1 and how[1] else QUIET_MS
-    # 'occluded': the caller checked that a click goes through what is over the target.
-    foreground, direct = how[0] == 'foreground', how[0] == 'direct' or how[2:3] == ['occluded']
+    # A third part ('occluded') is not read here: no check yet keeps it off a normal window.
+    foreground, direct = how[0] == 'foreground', how[0] == 'direct'
     if app_of(pid) is None:
         return {'error': 'app-gone'}
     found = find(pid, path)
