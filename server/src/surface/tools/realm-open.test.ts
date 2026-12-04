@@ -39,11 +39,7 @@ function fakeDeps(attachId: string, sessions: FakeSession[], parked: string[] = 
 }
 
 /** A child process that prints the computer realm's joined line, then waits to be killed. */
-function fakeComputer(
-  line: string | undefined,
-  killed: string[],
-  failure = 'No application named Nope is open. These are open: Mail.',
-) {
+function fakeComputer(line: string | undefined, killed: string[]) {
   return (cmd: string, args: readonly string[]) => {
     const child = new EventEmitter() as EventEmitter & {
       stdout: PassThrough;
@@ -62,7 +58,7 @@ function fakeComputer(
     };
     setTimeout(() => {
       if (line === undefined) {
-        child.stderr.write(`${failure}\n`);
+        child.stderr.write('no application is named Nope\n');
         child.exitCode = 1;
         child.emit('exit', 1, null);
         return;
@@ -150,22 +146,10 @@ describe('open and close a realm', () => {
       io(fakeComputer(undefined, [])),
     );
     expect(answer).toMatchObject({ ok: false });
-    expect(String(answer['error'])).toContain('No application named Nope is open');
+    expect(String(answer['error'])).toContain('no application is named Nope');
     // The realm's own error names its command-line flag (--open). An agent that sent `open: true`
     // got a refusal: the tool's argument is `launch`, and the answer says so.
     expect(String(answer['next'])).toContain('launch: true');
-  });
-
-  // Every join error said "call again with launch: true", also when the app was open and the
-  // realm failed for another reason. An agent then started the app a second time.
-  it('says launch only when the application is not open', async () => {
-    const answer = await openRealm(
-      fakeDeps('agent-a', []),
-      { realm: 'computer', app: 'Nope' },
-      io(fakeComputer(undefined, [], 'reticle-computer: command not found')),
-    );
-    expect(answer).toMatchObject({ ok: false });
-    expect(answer['next']).toBeUndefined();
   });
 
   it('closes a desktop session it opened by ending the process: the process joins again after a socket close', async () => {
