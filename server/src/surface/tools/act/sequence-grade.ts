@@ -246,7 +246,8 @@ export function journeyOvertaken(driveFlow: string): string {
   return (
     `the newest proved action was a ${ReticleTool.ACT_AND_WAIT}, after the last ${ReticleTool.ACT} ` +
     `{ steps }, so "${JOURNEY_RECORDING}" holds an older journey. Session end saves the ${ReticleTool.ACT_AND_WAIT} ` +
-    `as the flow '${driveFlow}'. Find it with ${ReticleTool.FLOW_LIST} after the session ends. To save it under ` +
+    `in a flow named about '${driveFlow}'. If it extends a flow that is already saved, it keeps that flow's name. ` +
+    `Find it with ${ReticleTool.FLOW_LIST} after the session ends. To save it under ` +
     `a name of your own now, drive it again as ${ReticleTool.ACT} { steps } and save "${JOURNEY_RECORDING}"`
   );
 }
