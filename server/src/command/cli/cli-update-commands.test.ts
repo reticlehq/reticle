@@ -1,18 +1,33 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { checkForUpdate, exec, refreshAgentRules } = vi.hoisted(() => ({
-  checkForUpdate: vi.fn(),
-  exec: vi.fn(() => true),
-  refreshAgentRules: vi.fn<typeof import('@reticlehq/init').refreshAgentRules>(() => ({
-    updated: [],
-    unchanged: [],
-  })),
+const { applyUpdate, checkForUpdate, exec, fetchStatus, refreshAgentRules, spawnSync } = vi.hoisted(
+  () => ({
+    applyUpdate: vi.fn((_target: string, _afterInstall?: () => Promise<unknown>): Promise<void> =>
+      Promise.resolve(),
+    ),
+    checkForUpdate: vi.fn(),
+    exec: vi.fn(() => true),
+    fetchStatus: vi.fn<(port: number) => Promise<unknown>>(() => Promise.resolve(undefined)),
+    refreshAgentRules: vi.fn<typeof import('@reticlehq/init').refreshAgentRules>(() => ({
+      updated: [],
+      unchanged: [],
+    })),
+    spawnSync: vi.fn(() => ({ status: 0 })),
+  }),
+);
+
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+  // `reticle stop` is never run for real: the test reads the arguments it would get.
+  spawnSync,
 }));
-
 vi.mock('@/command/update/update-checker.js', () => ({ checkForUpdate }));
-// No test may reach a real daemon on the default port, and never restart one.
-vi.mock('@/command/daemon/binding/daemon-status-probe.js', () => ({
-  fetchStatus: () => Promise.resolve(undefined),
+// `applyUpdate` execs the installer and exits the process: the update branch must not reach it.
+vi.mock('@/command/update/updater.js', () => ({ applyUpdate, rollback: vi.fn() }));
+// The one helper that reads a daemon's version. No test dials a real daemon.
+vi.mock('@/command/daemon/binding/daemon-status-probe.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/command/daemon/binding/daemon-status-probe.js')>()),
+  fetchStatus,
 }));
 vi.mock('@reticlehq/init', async (importOriginal) => {
   // The real detection and file access, so a workspace's lockfile is read as it is on disk; only the
@@ -29,11 +44,30 @@ vi.mock('@reticlehq/init', async (importOriginal) => {
   };
 });
 
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { RETICLE_DEFAULT_PORT } from '@reticlehq/core';
 import { SERVER_VERSION } from '@/command/version/identity/server-version.js';
 import { handleUpdate, settleOldDaemon } from './cli-update-commands.js';
+
+/** A temp home for every test: `reticle update` reads agent configs there and must never see the real ones. */
+let home = '';
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'reticle-update-home-'));
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('USERPROFILE', home);
+  vi.stubEnv('CLAUDE_CONFIG_DIR', undefined);
+  vi.stubEnv('RETICLE_PORT', undefined);
+});
 
 /** An app whose package.json declares the SDK and whose node_modules holds `installed`. */
 function appWithSdk(installed: string): string {
@@ -57,6 +91,10 @@ describe('handleUpdate', () => {
     Object.defineProperty(process, 'platform', { value: platform });
     process.exitCode = undefined;
     exec.mockClear();
+    applyUpdate.mockClear();
+    fetchStatus.mockReset();
+    fetchStatus.mockImplementation(() => Promise.resolve(undefined));
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -232,5 +270,399 @@ describe('settleOldDaemon', () => {
 
   it('says when the stop failed', async () => {
     expect(await settleOldDaemon('2.0.0', { status: old(), stop: () => false })).toBe('failed');
+  });
+});
+
+/**
+ * #2475: `reticle update` said "already on the latest version" while the daemon on the bridge port
+ * and the `@reticlehq/server@X` pin in the agent's MCP config were older, so the skew never cleared.
+ */
+describe('handleUpdate and version skew (#2475)', () => {
+  const OLDER = '0.0.1';
+  const NEWER = '999.0.0';
+
+  afterEach(() => {
+    process.exitCode = undefined;
+    exec.mockClear();
+    applyUpdate.mockClear();
+    fetchStatus.mockReset();
+    fetchStatus.mockImplementation(() => Promise.resolve(undefined));
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  /** Silence stderr, capture stdout, and make the registry say the CLI is current. */
+  function current(): () => string {
+    checkForUpdate.mockResolvedValueOnce({ latestVersion: SERVER_VERSION });
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    return () => out.mock.calls.flat().join('');
+  }
+
+  const pinned = (version: string): { command: string; args: string[] } => ({
+    command: 'npx',
+    args: [`@reticlehq/server@${version}`, 'mcp'],
+  });
+
+  /** Write a JSON config and return its exact text, to compare byte for byte after the run. */
+  function writeConfig(path: string, value: unknown): string {
+    mkdirSync(dirname(path), { recursive: true });
+    const text = JSON.stringify(value, null, 2);
+    writeFileSync(path, text);
+    return text;
+  }
+
+  // The maintainer's #2583 reads the daemon on the default port, but `reticle stop` resolves the port
+  // from the environment and `.reticle.json`. In a project on another port, `update` judged the
+  // daemon on 4400 and then stopped the project's own, which may be current or in use.
+  describe('the daemon of this project', () => {
+    const older = { version: OLDER, mcpPeers: [] };
+
+    it('asks the project port for the daemon when the CLI is current', async () => {
+      current();
+      fetchStatus.mockResolvedValue({ version: SERVER_VERSION, mcpPeers: [] });
+
+      await handleUpdate(appWithSdk(SERVER_VERSION), 14999);
+
+      expect(fetchStatus).toHaveBeenCalledTimes(1);
+      expect(fetchStatus).toHaveBeenCalledWith(14999);
+    });
+
+    it('asks the project port for the daemon in the branch that installs an update', async () => {
+      checkForUpdate.mockResolvedValueOnce({ latestVersion: NEWER });
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      applyUpdate.mockImplementationOnce(async (_target, afterInstall) => {
+        await afterInstall?.();
+      });
+
+      await handleUpdate(appWithSdk(SERVER_VERSION), 14999);
+
+      expect(fetchStatus).toHaveBeenCalledTimes(1);
+      expect(fetchStatus).toHaveBeenCalledWith(14999);
+    });
+
+    it('stops the daemon of the project port, and no other', async () => {
+      current();
+      spawnSync.mockClear();
+      fetchStatus.mockResolvedValue(older);
+
+      await handleUpdate(appWithSdk(SERVER_VERSION), 14999);
+
+      expect(spawnSync).toHaveBeenCalledTimes(1);
+      expect(spawnSync).toHaveBeenCalledWith(
+        process.execPath,
+        [process.argv[1] ?? '', 'stop', '--port', '14999'],
+        { stdio: 'inherit' },
+      );
+    });
+
+    it('reads the default port, as before, when no port is given', async () => {
+      current();
+      spawnSync.mockClear();
+      fetchStatus.mockResolvedValue(older);
+
+      await handleUpdate(appWithSdk(SERVER_VERSION));
+
+      expect(fetchStatus).toHaveBeenCalledWith(RETICLE_DEFAULT_PORT);
+      expect(spawnSync).toHaveBeenCalledWith(process.execPath, [process.argv[1] ?? '', 'stop'], {
+        stdio: 'inherit',
+      });
+    });
+  });
+
+  describe('the MCP pin in an agent config', () => {
+    it('rewrites a project .mcp.json that pins an older server, keeps the rest, and names both versions', async () => {
+      const printed = current();
+      const dir = appWithSdk(SERVER_VERSION);
+      const file = join(dir, '.mcp.json');
+      writeConfig(file, {
+        mcpServers: { reticle: pinned(OLDER), other: { command: 'node', args: ['x.js'] } },
+        extra: true,
+      });
+
+      await handleUpdate(dir);
+
+      const onDisk = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+      expect(onDisk).toEqual({
+        mcpServers: { reticle: pinned(SERVER_VERSION), other: { command: 'node', args: ['x.js'] } },
+        extra: true,
+      });
+      const text = printed();
+      expect(text).toContain(file);
+      expect(text).toContain(OLDER);
+      expect(text).toContain(SERVER_VERSION);
+      expect(text).toMatch(/restart your agent/i);
+      expect(exec).not.toHaveBeenCalled();
+    });
+
+    it('rewrites a pin in a client config under the home folder', async () => {
+      current();
+      const file = join(home, '.cursor', 'mcp.json');
+      writeConfig(file, { mcpServers: { reticle: pinned(OLDER) } });
+
+      await handleUpdate(appWithSdk(SERVER_VERSION));
+
+      expect(readFileSync(file, 'utf8')).toContain(`@reticlehq/server@${SERVER_VERSION}`);
+      expect(readFileSync(file, 'utf8')).not.toContain(`@${OLDER}`);
+    });
+
+    it('rewrites to the NEW version in the branch that installs an update, before the CLI swap', async () => {
+      checkForUpdate.mockResolvedValueOnce({ latestVersion: NEWER });
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      const dir = appWithSdk(SERVER_VERSION);
+      const file = join(dir, '.mcp.json');
+      writeConfig(file, { mcpServers: { reticle: pinned(SERVER_VERSION) } });
+      let onDiskAtSwap = '';
+      applyUpdate.mockImplementationOnce(() => {
+        onDiskAtSwap = readFileSync(file, 'utf8');
+        return Promise.resolve();
+      });
+
+      await handleUpdate(dir);
+
+      expect(applyUpdate).toHaveBeenCalledWith(NEWER, expect.any(Function));
+      expect(onDiskAtSwap).toContain(`@reticlehq/server@${NEWER}`);
+    });
+
+    it('leaves a newer pin, an unpinned entry, a launcher entry and a config with no Reticle entry as they are', async () => {
+      current();
+      const dir = appWithSdk(SERVER_VERSION);
+      const cases: Record<string, unknown> = {
+        [join(dir, '.mcp.json')]: { mcpServers: { reticle: pinned(NEWER) } },
+        [join(home, '.cursor', 'mcp.json')]: {
+          mcpServers: { reticle: { command: 'npx', args: ['@reticlehq/server', 'mcp'] } },
+        },
+        [join(home, '.gemini', 'settings.json')]: {
+          mcpServers: {
+            reticle: {
+              command: 'node',
+              args: ['/opt/node_modules/@reticlehq/server/bin/reticle.js', 'mcp'],
+            },
+          },
+        },
+        [join(home, '.codeium', 'windsurf', 'mcp_config.json')]: {
+          mcpServers: { other: { command: 'npx', args: ['something', 'mcp'] } },
+        },
+      };
+      const before = Object.entries(cases).map(([path, value]) => [path, writeConfig(path, value)]);
+
+      await handleUpdate(dir);
+
+      for (const [path, text] of before) {
+        expect(readFileSync(path ?? '', 'utf8')).toBe(text);
+      }
+    });
+
+    it('does not create a config for an agent that has none', async () => {
+      const printed = current();
+      const dir = appWithSdk(SERVER_VERSION);
+
+      await handleUpdate(dir);
+
+      expect(existsSync(join(dir, '.mcp.json'))).toBe(false);
+      expect(existsSync(join(home, '.cursor'))).toBe(false);
+      expect(printed()).not.toContain('.mcp.json');
+    });
+
+    it('names the file, the old version and the edit for a config it cannot rewrite, and leaves it alone', async () => {
+      const printed = current();
+      const dir = appWithSdk(SERVER_VERSION);
+      const broken = join(dir, '.mcp.json');
+      writeFileSync(broken, `{ "mcpServers": { "reticle": { "args": ["@reticlehq/server@${OLDER}"`);
+      const toml = join(home, '.codex', 'config.toml');
+      mkdirSync(dirname(toml), { recursive: true });
+      const tomlText = `[mcp_servers.reticle]\ncommand = "npx"\nargs = ["@reticlehq/server@${OLDER}", "mcp"]\n`;
+      writeFileSync(toml, tomlText);
+
+      await handleUpdate(dir);
+
+      expect(readFileSync(toml, 'utf8')).toBe(tomlText);
+      expect(readFileSync(broken, 'utf8')).toContain(`@${OLDER}"`);
+      const text = printed();
+      for (const path of [broken, toml]) {
+        expect(text).toContain(path);
+      }
+      expect(text).toContain(`@reticlehq/server@${OLDER}`);
+      expect(text).toContain(`@reticlehq/server@${SERVER_VERSION}`);
+    });
+
+    it('prints the exact Claude Code commands for an older user entry and runs none of them', async () => {
+      const printed = current();
+      const state = join(home, '.claude.json');
+      const text = writeConfig(state, { mcpServers: { reticle: pinned(OLDER) } });
+
+      await handleUpdate(appWithSdk(SERVER_VERSION));
+
+      const out = printed();
+      expect(out).toContain('claude mcp remove reticle -s user');
+      expect(out).toContain(
+        `claude mcp add reticle -s user -- npx @reticlehq/server@${SERVER_VERSION} mcp`,
+      );
+      expect(exec).not.toHaveBeenCalled();
+      expect(readFileSync(state, 'utf8')).toBe(text);
+    });
+    describe('the Claude Code local-scope entry', () => {
+      /** Write `~/.claude.json` with a local entry per project dir, and a user entry when asked. */
+      function writeClaudeState(local: Record<string, string>, user?: string): void {
+        const projects = Object.fromEntries(
+          Object.entries(local).map(([dir, version]) => [
+            dir,
+            { mcpServers: { reticle: pinned(version) } },
+          ]),
+        );
+        writeConfig(join(home, '.claude.json'), {
+          ...(user === undefined ? {} : { mcpServers: { reticle: pinned(user) } }),
+          projects,
+        });
+      }
+
+      it('prints the exact commands, in the project folder, for an older local pin, and runs none', async () => {
+        const printed = current();
+        const dir = appWithSdk(SERVER_VERSION);
+        writeClaudeState({ [dir]: OLDER });
+
+        await handleUpdate(dir);
+
+        const out = printed();
+        expect(out).toContain(`cd ${dir} && claude mcp remove reticle -s local`);
+        expect(out).toContain(
+          `claude mcp add reticle -s local -- npx @reticlehq/server@${SERVER_VERSION} mcp`,
+        );
+        expect(out).not.toContain('-s user');
+        expect(exec).not.toHaveBeenCalled();
+      });
+
+      it('prints nothing for a newer local pin', async () => {
+        const printed = current();
+        const dir = appWithSdk(SERVER_VERSION);
+        writeClaudeState({ [dir]: NEWER });
+
+        await handleUpdate(dir);
+
+        expect(printed()).not.toContain('-s local');
+      });
+
+      it('prints nothing for a local entry that belongs to a different project folder', async () => {
+        const printed = current();
+        const dir = appWithSdk(SERVER_VERSION);
+        writeClaudeState({ [join(tmpdir(), 'some-other-project')]: OLDER });
+
+        await handleUpdate(dir);
+
+        expect(printed()).not.toContain('-s local');
+      });
+
+      it('also reads the entry of the repository root when the app is in a sub-folder', async () => {
+        const printed = current();
+        const root = mkdtempSync(join(tmpdir(), 'reticle-update-repo-'));
+        mkdirSync(join(root, '.git'));
+        const app = join(root, 'apps', 'web');
+        mkdirSync(app, { recursive: true });
+        writeFileSync(join(app, 'package.json'), '{}');
+        writeClaudeState({ [root]: OLDER });
+
+        await handleUpdate(app);
+
+        expect(printed()).toContain(`cd ${root} && claude mcp remove reticle -s local`);
+      });
+
+      it('prints both entries with one restart line when the user and local pins are older', async () => {
+        const printed = current();
+        const dir = appWithSdk(SERVER_VERSION);
+        writeClaudeState({ [dir]: OLDER }, OLDER);
+
+        await handleUpdate(dir);
+
+        const out = printed();
+        expect(out).toContain('claude mcp remove reticle -s user');
+        expect(out).toContain(`cd ${dir} && claude mcp remove reticle -s local`);
+        expect(out.match(/Restart your agent/g)).toHaveLength(1);
+      });
+
+      it('names a project .mcp.json once, not again as a Claude Code entry', async () => {
+        const printed = current();
+        const dir = appWithSdk(SERVER_VERSION);
+        writeConfig(join(dir, '.mcp.json'), { mcpServers: { reticle: pinned(OLDER) } });
+
+        await handleUpdate(dir);
+
+        const out = printed();
+        expect(out.split(join(dir, '.mcp.json'))).toHaveLength(2);
+        expect(out).not.toContain('-s local');
+        expect(out.match(/Restart your agent/g)).toHaveLength(1);
+      });
+    });
+  });
+
+  describe('a symlinked node_modules', () => {
+    /** An app whose node_modules is a symlink to a folder that other apps share. */
+    function appWithLinkedModules(installed: string): { dir: string; shared: string } {
+      const dir = mkdtempSync(join(tmpdir(), 'reticle-update-link-'));
+      const shared = mkdtempSync(join(tmpdir(), 'reticle-update-shared-'));
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({ devDependencies: { '@reticlehq/react': installed } }),
+      );
+      mkdirSync(join(shared, 'node_modules', '@reticlehq', 'react'), { recursive: true });
+      writeFileSync(
+        join(shared, 'node_modules', '@reticlehq', 'react', 'package.json'),
+        JSON.stringify({ version: installed }),
+      );
+      symlinkSync(join(shared, 'node_modules'), join(dir, 'node_modules'), 'dir');
+      return { dir, shared };
+    }
+
+    it('does not install into it, says why, and prints the command to run by hand', async () => {
+      const printed = current();
+      const { dir } = appWithLinkedModules(OLDER);
+
+      await handleUpdate(dir);
+
+      expect(exec).not.toHaveBeenCalled();
+      const text = printed();
+      expect(text).toMatch(/symlink/i);
+      expect(text).toContain(`npm i @reticlehq/react@${SERVER_VERSION}`);
+    });
+
+    it('does the same when the symlink is the workspace root node_modules', async () => {
+      const printed = current();
+      const root = mkdtempSync(join(tmpdir(), 'reticle-update-wslink-'));
+      const shared = mkdtempSync(join(tmpdir(), 'reticle-update-shared-'));
+      writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'ws', private: true }));
+      writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n');
+      writeFileSync(join(root, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+      symlinkSync(shared, join(root, 'node_modules'), 'dir');
+      const app = join(root, 'apps', 'web');
+      mkdirSync(join(app, 'node_modules', '@reticlehq', 'react'), { recursive: true });
+      writeFileSync(
+        join(app, 'package.json'),
+        JSON.stringify({ name: 'web', devDependencies: { '@reticlehq/react': OLDER } }),
+      );
+      writeFileSync(
+        join(app, 'node_modules', '@reticlehq', 'react', 'package.json'),
+        JSON.stringify({ version: OLDER }),
+      );
+
+      await handleUpdate(app);
+
+      expect(exec).not.toHaveBeenCalled();
+      const text = printed();
+      expect(text).toMatch(/symlink/i);
+      expect(text).toContain(`pnpm i @reticlehq/react@${SERVER_VERSION}`);
+    });
+
+    it('also stops in the branch that installs an update', async () => {
+      checkForUpdate.mockResolvedValueOnce({ latestVersion: NEWER });
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      const { dir } = appWithLinkedModules(OLDER);
+
+      await handleUpdate(dir);
+
+      expect(exec).not.toHaveBeenCalled();
+      expect(out.mock.calls.flat().join('')).toContain(`npm i @reticlehq/react@${NEWER}`);
+    });
   });
 });

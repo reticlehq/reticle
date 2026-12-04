@@ -895,7 +895,7 @@ export function main(): void {
       void handleContext(parsed.session);
       break;
     case 'update':
-      void handleUpdate();
+      void handleUpdate(process.cwd(), defaultPort);
       break;
     case 'rollback':
       void handleRollback();
