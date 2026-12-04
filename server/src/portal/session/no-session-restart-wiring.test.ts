@@ -68,7 +68,9 @@ describe('the watch reads the durable bit and hands it to the diagnosis', () => 
       probe: () => Promise.resolve([3000]),
     });
     try {
-      expect(sessions.noSessionHint() ?? '').not.toMatch(/never seen one/i);
+      expect(sessions.noSessionHint() ?? '').not.toMatch(
+        /never seen one|no session of this project/i,
+      );
     } finally {
       stop();
     }
@@ -85,7 +87,9 @@ describe('the watch reads the durable bit and hands it to the diagnosis', () => 
       probe: () => Promise.resolve([]),
     });
     try {
-      expect(sessions.noSessionHint() ?? '').toMatch(/never seen one|no `\.reticle\.json`/i);
+      expect(sessions.noSessionHint() ?? '').toMatch(
+        /never seen one|no session of this project|no `\.reticle\.json`/i,
+      );
     } finally {
       stop();
     }
