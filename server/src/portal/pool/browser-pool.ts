@@ -67,8 +67,8 @@ import {
   type Lease,
 } from './pool-lease.js';
 import {
-  listenForPageErrors,
-  reportLeaseClosed,
+  closeLeaseListeners,
+  listenOnLeasePage,
   type LeasePageErrorHooks,
 } from './lease-page-error.js';
 export {
@@ -693,7 +693,7 @@ export class BrowserPool {
         this.#pageErrorHooks?.onDialog?.(sessionId, { message, accepted, ...kindField });
       });
       // Listener on BEFORE goto — an import-time throw lands during it (#1966).
-      await listenForPageErrors(page, sessionId, this.#pageErrorHooks);
+      await listenOnLeasePage(page, sessionId, this.#pageErrorHooks, this.#now);
       const marker = leaseMarkerOf(url);
       if (marker?.session === sessionId) {
         await installLeaseMarker(page, sessionId, targetOriginOf(url), marker.project);
@@ -815,7 +815,7 @@ export class BrowserPool {
       return;
     } // already released or lost to a crash
     this.#active.delete(sessionId);
-    reportLeaseClosed(this.#pageErrorHooks, sessionId);
+    closeLeaseListeners(this.#pageErrorHooks, sessionId);
     // Drop any alias pointing here, or the map grows for the life of the daemon and a later lease
     // reusing that registered name would resolve to a context that is already closed.
     for (const [registered, leaseId] of this.#aliases) {

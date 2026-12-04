@@ -257,6 +257,13 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
                   ...(error.stack === undefined ? {} : { stack: error.stack }),
                 }),
               ),
+            onFileChooser: (handler) =>
+              page.on('filechooser', (chooser) =>
+                handler({
+                  multiple: chooser.isMultiple(),
+                  setFiles: (files) => chooser.setFiles([...files]),
+                }),
+              ),
             onDialog: (handler) =>
               page.on('dialog', (dialog) =>
                 handler({

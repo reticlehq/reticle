@@ -1,6 +1,6 @@
 /**
- * The page-error side of a lease: listen for the throws the SDK will never see, and tell the
- * wiring when the lease is gone.
+ * What a leased page reports from outside its SDK: the throws the SDK will never see, and what the
+ * page opened outside itself (a file picker). Also tells the wiring when the lease is gone.
  *
  * An app whose module graph throws during the first navigation fires its `error` event while the
  * page still has no Reticle SDK in it — the zero-install reader is only evaluated after `goto`
@@ -10,7 +10,12 @@
  * journal that buffers and journals what arrives lives in `page-error-journal.ts`.
  */
 import { RETICLE_EARLY_CAPTURE } from '@reticlehq/core';
-import type { AnsweredDialog, PooledPage, PooledPageError } from './pool-contract.js';
+import type {
+  AnsweredDialog,
+  PooledFileChooser,
+  PooledPage,
+  PooledPageError,
+} from './pool-contract.js';
 
 /** The page-error hooks `BrowserPoolOptions` carries, forwarded here verbatim. */
 export interface LeasePageErrorHooks {
@@ -198,4 +203,118 @@ export function queueEarlyConsole(arg: EarlyCaptureArg): void {
       win.console.warn(`reticle: ${String(capture.dropped)} early console entries were not kept`);
     }
   }, arg.pollMs);
+}
+
+// ── What a leased page opened outside itself ───────────────────────────────────────────────────
+
+/**
+ * What a leased page opened outside itself, kept per lease until the agent acts on it.
+ *
+ * A click that opened a native file picker did nothing the agent could see: headless Chromium
+ * drops a picker that nobody listens to. The lease keeps the picker, the act's answer says that one
+ * opened (`left`), and an `upload` with no ref fills it.
+ */
+
+/** A picker the page opened, and when. */
+export interface PendingFileChooser {
+  readonly chooser: PooledFileChooser;
+  readonly multiple: boolean;
+  readonly openedAt: number;
+}
+
+/** One pending picker per lease: a new picker replaces an older one, as in a browser. */
+const choosers = new Map<string, PendingFileChooser>();
+/** Leases whose page reports pickers. Only these wait for one after a click. */
+const watched = new Set<string>();
+/** Who waits for the next picker of a lease. */
+const waiting = new Map<string, Set<() => void>>();
+
+/**
+ * How long a click on a lease waits for a picker that has not arrived. The browser reports the
+ * picker a moment after the click's own answer; seen on a lease, the first click said nothing.
+ * ponytail: a fixed wait on every click on a lease; if it shows in the benchmark's time per task,
+ * have the page SDK report a file input click instead.
+ */
+export const FILE_CHOOSER_WAIT_MS = 150;
+
+/** Listen on a leased page for what it opens outside itself. */
+export function watchHandoffs(
+  page: Pick<PooledPage, 'onFileChooser'>,
+  leaseId: string,
+  now: () => number,
+): void {
+  if (page.onFileChooser === undefined) {
+    return;
+  }
+  watched.add(leaseId);
+  page.onFileChooser((chooser) => {
+    choosers.set(leaseId, { chooser, multiple: chooser.multiple, openedAt: now() });
+    for (const wake of waiting.get(leaseId) ?? []) {
+      wake();
+    }
+  });
+}
+
+/**
+ * The picker that opened after `before`, waiting up to `ms` for it. Undefined when the lease reports
+ * no pickers, or none opened. Returns at once when one is already there.
+ */
+export async function fileChooserAfter(
+  leaseId: string,
+  before: PendingFileChooser | undefined,
+  ms: number,
+): Promise<PendingFileChooser | undefined> {
+  const fresh = (): PendingFileChooser | undefined => {
+    const now = choosers.get(leaseId);
+    return now === before ? undefined : now;
+  };
+  if (!watched.has(leaseId) || fresh() !== undefined) {
+    return fresh();
+  }
+  const wakers = waiting.get(leaseId) ?? new Set<() => void>();
+  waiting.set(leaseId, wakers);
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done(): void {
+      clearTimeout(timer);
+      wakers.delete(done);
+      resolve();
+    }
+    wakers.add(done);
+  });
+  return fresh();
+}
+
+/** The picker this lease has open, or undefined. */
+export function pendingFileChooser(leaseId: string): PendingFileChooser | undefined {
+  return choosers.get(leaseId);
+}
+
+/** The picker was filled, or the lease closed: nothing is pending any more. */
+export function forgetHandoffs(leaseId: string): void {
+  choosers.delete(leaseId);
+}
+
+/** The lease closed: it reports nothing more. */
+function unwatch(leaseId: string): void {
+  forgetHandoffs(leaseId);
+  watched.delete(leaseId);
+  waiting.delete(leaseId);
+}
+
+/** Every listener a leased page gets before its first load: its errors, and what it opens. */
+export async function listenOnLeasePage(
+  page: PooledPage,
+  leaseId: string,
+  hooks: LeasePageErrorHooks | undefined,
+  now: () => number,
+): Promise<void> {
+  watchHandoffs(page, leaseId, now);
+  await listenForPageErrors(page, leaseId, hooks);
+}
+
+/** A lease closed: say so, and keep nothing it opened. */
+export function closeLeaseListeners(hooks: LeasePageErrorHooks | undefined, leaseId: string): void {
+  unwatch(leaseId);
+  reportLeaseClosed(hooks, leaseId);
 }

@@ -8,7 +8,20 @@
  * the send.
  */
 
-import { ActionType, ReticleCommand, asRecord, asString } from '@reticlehq/core';
+import {
+  ActionType,
+  HandoffKind,
+  ReticleCommand,
+  asRecord,
+  asString,
+  fileChooserNext,
+} from '@reticlehq/core';
+import {
+  FILE_CHOOSER_WAIT_MS,
+  fileChooserAfter,
+  forgetHandoffs,
+  pendingFileChooser,
+} from '@/portal/pool/lease-page-error.js';
 import type { Session } from '@/portal/session/session.js';
 import type { ToolDeps } from './tool-kit.js';
 import { rewriteUploadArgs, tryRealInput, HOVER_NEEDS_POINTER_MSG } from './real-input-attempt.js';
@@ -59,7 +72,52 @@ export async function actCommand(
       return { kind: 'command_result', id: action, ok: true, result };
     }
   }
+  // A file picker the page opened waits for its file, and blocks the page as in a browser: an
+  // `upload` fills it, whichever ref it names (the tools take no action without one).
+  const pickerBefore = pendingFileChooser(session.id);
+  if (ActionType.UPLOAD === actArgs['action'] && pickerBefore !== undefined) {
+    await pickerBefore.chooser.setFiles([fileOf(rewritten)]);
+    forgetHandoffs(session.id);
+    const result = {
+      action: ActionType.UPLOAD,
+      dispatched: true,
+      settled: true,
+      filledFileChooser: true,
+    };
+    return { kind: 'command_result', id: ActionType.UPLOAD, ok: true, result };
+  }
   const bridgeArgs: Record<string, unknown> = { ...actArgs, args: rewritten };
   // What the acted element shows (test id, source) is noted in `Session.command`, Harness acts too.
-  return session.command(command, bridgeArgs, timeoutMs);
+  const answer = await session.command(command, bridgeArgs, timeoutMs);
+  // A picker that is new since the dispatch is one this action opened. Only an action a person
+  // makes with the pointer or a key can open one, and the browser reports it a moment late.
+  const opens = PICKER_ACTIONS.has(String(actArgs['action']));
+  const picker =
+    answer.ok && opens
+      ? await fileChooserAfter(session.id, pickerBefore, FILE_CHOOSER_WAIT_MS)
+      : undefined;
+  if (picker === undefined) {
+    return answer;
+  }
+  const next = fileChooserNext(asString(actArgs['ref']) ?? '<ref>');
+  const left = { kind: HandoffKind.FILE_CHOOSER, multiple: picker.multiple, next };
+  return { ...answer, result: { ...asRecord(answer.result), left } };
+}
+
+/** The actions that can open a file picker: a click, a key, or a tap on a control. */
+const PICKER_ACTIONS: ReadonlySet<string> = new Set([
+  ActionType.CLICK,
+  ActionType.DBLCLICK,
+  ActionType.PRESS,
+  ActionType.TAP,
+]);
+
+/** The file for a picker, from upload args: a path already read to base64, or inline text. */
+function fileOf(args: Record<string, unknown>): { name: string; mimeType: string; buffer: Buffer } {
+  const content = asString(args['content']) ?? '';
+  return {
+    name: asString(args['name']) ?? 'file',
+    mimeType: asString(args['type']) ?? 'application/octet-stream',
+    buffer: Buffer.from(content, true === args['__base64'] ? 'base64' : 'utf8'),
+  };
 }

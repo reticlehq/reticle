@@ -18,6 +18,12 @@ export interface PooledCoverage {
   take(): Promise<ScriptCoverage[] | undefined>;
 }
 
+/** A native file picker the page opened, held until it is filled. */
+export interface PooledFileChooser {
+  readonly multiple: boolean;
+  setFiles(files: readonly { name: string; mimeType: string; buffer: Buffer }[]): Promise<void>;
+}
+
 /** The minimal page surface the pool drives. Real Playwright `Page` satisfies this. */
 export interface PooledPage {
   goto(url: string, opts?: { timeoutMs?: number }): Promise<unknown>;
@@ -38,6 +44,11 @@ export interface PooledPage {
    * listener attached after it reads a broken page as healthy (#1966).
    */
   onPageError?(handler: (error: PooledPageError) => void): void;
+  /**
+   * Fires when the page opens a native file picker. OPTIONAL: a page without it reports no picker,
+   * and an action that opened one says nothing about it, as before.
+   */
+  onFileChooser?(handler: (chooser: PooledFileChooser) => void): void;
   /**
    * Capture the page as a PNG, or a JPEG at `jpegQuality` (a live picture, where size matters more). OPTIONAL, like `onConsole`: a fake that does not implement it makes
    * the pool report "no provider", which is the correct degradation — an absent screenshotter must
