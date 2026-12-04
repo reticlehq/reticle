@@ -28,6 +28,9 @@ import type { SessionManager } from '@/portal/session/session-manager.js';
 const ROOT = '/tmp/reticle-act-sequence-already-true/.reticle';
 
 /** A page that already shows the row, and a click that changes nothing. */
+/** What each step journaled: the run report reads these, not the tool's answer. */
+const journaled: unknown[] = [];
+
 function rowAlreadyShownSession(): Session {
   const start = Date.now();
   const clock = (): number => Date.now() - start;
@@ -57,7 +60,10 @@ function rowAlreadyShownSession(): Session {
     lastAct: new LastAct(),
     beginAction: () => 'a0',
     finishAction: () => undefined,
-    recordAction: () => 'a1',
+    recordAction: (_tool: string, _args: unknown, effect: unknown) => {
+      journaled.push(effect);
+      return 'a1';
+    },
     readJournalActions: () => Promise.resolve([]),
     setState: () => undefined,
     command,
@@ -115,5 +121,9 @@ describe('a journey step whose expect was already true', () => {
       timeout_ms: 2000,
     })) as Answer;
     expect(result.verified).not.toBe('yes');
+    // The run report said "proved · 2 of 2 checks held" from the journal after the tool said unknown.
+    expect(journaled).toEqual([
+      expect.objectContaining({ verified: 'no-fault', reason: 'already_true' }),
+    ]);
   });
 });
