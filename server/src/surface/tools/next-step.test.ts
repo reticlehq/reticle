@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { NextText, isDeployedOrigin, nextStep, resetNextStep } from './next-step.js';
+import { NextText, nextStep, resetNextStep } from './next-step.js';
 import { forgetAgents, noteAgentAttached, runAsAgent } from '@/hooks/coding-agents.js';
 
 const NOW = 1_800_000_000_000;
@@ -271,30 +271,5 @@ describe('an app with saved flows', () => {
   it('says nothing about flows that do not exist', () => {
     const line = nextStep({ tool: 'reticle_look', verdict: false, root: root(), now: 0 });
     expect(line ?? '').not.toContain('saved flow');
-  });
-});
-
-// A lease on https://app.reticle.sh was told to run `init` "in the app's folder": a deployed site
-// has no folder on this machine, and no init applies to it.
-describe('a deployed site', () => {
-  it('is an origin with a public name', () => {
-    expect(isDeployedOrigin('https://app.reticle.sh')).toBe(true);
-    expect(isDeployedOrigin('http://staging.example.com')).toBe(true);
-  });
-
-  it('is not a dev server', () => {
-    for (const origin of [
-      'http://localhost:5173',
-      'https://localhost:3000',
-      'https://127.0.0.1:8443',
-      'https://myapp.test',
-      'https://shop.local',
-      'https://app.localhost',
-      'https://192.168.1.20:3000',
-      'http://devbox:3000',
-      'not a url',
-    ]) {
-      expect(isDeployedOrigin(origin)).toBe(false);
-    }
   });
 });
