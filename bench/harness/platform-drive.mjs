@@ -136,7 +136,7 @@ try {
   // The one failure worth translating, because Reticle cannot see the cause from inside: the page
   // dials the port its bundle was built with, so "never seen a session" usually means this daemon
   // is on the wrong one rather than that anything is broken.
-  const portHint = reason.includes('never seen one')
+  const portHint = /never seen one|no session of this project/.test(reason)
     ? ` The app at ${APP_URL} dials the port baked into its bundle; this daemon is on ${PORT}. If they differ, no session can ever connect.`
     : '';
   console.log(JSON.stringify({ status: 'FAILED', reason: `${reason}${portHint}` }));
