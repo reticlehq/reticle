@@ -47,6 +47,10 @@ export const LEASE_RELEASE_TOOL: ToolDef = {
     }
     // An id that holds no lease (a typo, or one that expired) answered `released: true`.
     if (pool.leaseUrl(sessionId) === undefined) {
+      // Aged out: the right call, made after the pool closed it. Not a wrong id.
+      if (true === pool.wasReapedLease?.(sessionId)) {
+        return { released: false, leased: pool.leasedSessionIds().length, note: LEASE_EXPIRED };
+      }
       const held = pool.leasedSessionIds();
       throw new Error(
         `reticle_lease{action:"release"}: no lease '${sessionId}' is held, so nothing was released. ` +
@@ -56,6 +60,9 @@ export const LEASE_RELEASE_TOOL: ToolDef = {
     return { released: true, ...(await releaseLease(deps, pool, sessionId)) };
   },
 };
+
+const LEASE_EXPIRED =
+  'This lease expired and the pool closed it already, so there is nothing to release. Acquire a new lease to drive the page again.';
 
 const NO_OWN_LEASE =
   'This agent holds no lease, so nothing was released. reticle_session { action: "end" } releases the lease of the session it ends.';
