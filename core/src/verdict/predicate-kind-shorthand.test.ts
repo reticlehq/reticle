@@ -98,3 +98,13 @@ describe('a predicate with no kind', () => {
     expect(predicateAliasesUsed({ kind: 'text', contains: 'a' })).toEqual([]);
   });
 });
+
+// An agent reported "there is no url kind": it wrote `{ kind: "url" }` to check where the
+// page went, was refused, and spent calls to find `route`.
+describe('a kind named by another word', () => {
+  it('reads `url` as route', () => {
+    expect(PredicateSchema.parse({ kind: 'url', contains: '/done' })).toEqual(
+      PredicateSchema.parse({ kind: 'route', contains: '/done' }),
+    );
+  });
+});
