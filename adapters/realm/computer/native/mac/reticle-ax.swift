@@ -1465,9 +1465,19 @@ func run(_ args: [String]) throws {
   case .yes: canReach = true
   case .no(let by):
     coveredBy = by
-    if needsReach {
+    // allowOccluded passes an overlay that floats over windows, or a view of the application
+    // itself. It never passes a normal window of another application (Slack, a mail): the real
+    // pointer would click that window, not the target.
+    var normalWindowOver = false
+    if occluded, let rect = frame(now[7], now[8]),
+      let front = windowOwner(at: CGPoint(x: rect.midX, y: rect.midY))
+    {
+      normalWindowOver = front.pid != pid && front.layer == 0
+    }
+    if needsReach || normalWindowOver {
       putBack()
-      try emit(["refused": "unreachable", "detail": by])
+      let why = normalWindowOver ? "; allowOccluded does not click through a normal window of another application" : ""
+      try emit(["refused": "unreachable", "detail": by + why])
     }
   case .unknown(let code):
     if needsReach {
