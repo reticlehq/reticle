@@ -63,6 +63,8 @@ export const WORKSPACE_TIERS: Readonly<Record<string, WorkspaceTier>> = {
   [ReticleDir.VISUAL_SUBDIR]: localDir,
   // Screenshots of the app, blurred but not proven clean: never in a repository, swept by age.
   [ReticleDir.RECORDINGS_SUBDIR]: localDir,
+  // Files the app under test downloaded: its data, so never in a repository, swept by age.
+  [ReticleDir.DOWNLOADS_SUBDIR]: localDir,
   // Write-only: a local copy of what was already sent. The outbox is the record.
   [ReticleDir.FEEDBACK_SUBDIR]: localDir,
   // What the Harness planned on this machine, and how it went. The platform keeps the team's copy.

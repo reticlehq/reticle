@@ -346,6 +346,7 @@ export const ReticleDir = {
   VISUAL_SUBDIR: 'visual',
   /** A recording's frames and manifest (`reticle_lease` record: true). Local evidence, never committed. */
   RECORDINGS_SUBDIR: 'recordings',
+  DOWNLOADS_SUBDIR: 'downloads', // files a leased page downloaded: local, never committed
   /** verification-run artifacts —.reticle/runs/<runId>.json (the OEM/CI-consumable verdict). */
   RUNS_SUBDIR: 'runs',
   /** Dev-server logs, only when the state home cannot be written. Machine-local, like `runs/`. */

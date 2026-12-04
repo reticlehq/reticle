@@ -12,9 +12,11 @@
 import { RETICLE_EARLY_CAPTURE } from '@reticlehq/core';
 import type {
   AnsweredDialog,
+  PooledDownload,
   PooledFileChooser,
   PooledPage,
   PooledPageError,
+  PooledPopup,
 } from './pool-contract.js';
 
 /** The page-error hooks `BrowserPoolOptions` carries, forwarded here verbatim. */
@@ -210,9 +212,10 @@ export function queueEarlyConsole(arg: EarlyCaptureArg): void {
 /**
  * What a leased page opened outside itself, kept per lease until the agent acts on it.
  *
- * A click that opened a native file picker did nothing the agent could see: headless Chromium
- * drops a picker that nobody listens to. The lease keeps the picker, the act's answer says that one
- * opened (`left`), and an `upload` with no ref fills it.
+ * A click that opened a native file picker, a new window or a download said nothing the agent
+ * could see: headless Chromium drops a picker nobody listens to, a new window is a page the agent
+ * never looked at, and a download lands in a temp folder that closes with the lease. The lease keeps
+ * each one, numbered in the order it happened, and the act's answer says what opened (`left`).
  */
 
 /** A picker the page opened, and when. */
@@ -220,56 +223,130 @@ export interface PendingFileChooser {
   readonly chooser: PooledFileChooser;
   readonly multiple: boolean;
   readonly openedAt: number;
+  readonly seq: number;
 }
 
-/** One pending picker per lease: a new picker replaces an older one, as in a browser. */
-const choosers = new Map<string, PendingFileChooser>();
-/** Leases whose page reports pickers. Only these wait for one after a click. */
+/** A new window, numbered in the lease's order. */
+export interface SeenPopup {
+  readonly popup: PooledPopup;
+  readonly seq: number;
+}
+
+/** A download, numbered in the lease's order. */
+export interface SeenDownload {
+  readonly download: PooledDownload;
+  readonly seq: number;
+}
+
+/** The newest of each kind a lease opened, and the number of the last thing it opened. */
+interface Opened {
+  seq: number;
+  /** The number of the last thing an answer reported. */
+  reported: number;
+  chooser?: PendingFileChooser;
+  popup?: SeenPopup;
+  download?: SeenDownload;
+}
+
+const opened = new Map<string, Opened>();
+/** Leases whose page reports what it opens. Only these wait after a click. */
 const watched = new Set<string>();
-/** Who waits for the next picker of a lease. */
+/** Who waits for the next thing a lease opens. */
 const waiting = new Map<string, Set<() => void>>();
 
 /**
- * How long a click on a lease waits for a picker that has not arrived. The browser reports the
- * picker a moment after the click's own answer; seen on a lease, the first click said nothing.
+ * How long a click on a lease waits for something it opened and that has not arrived. The browser
+ * reports a picker a moment after the click's own answer; seen on a lease, the first click said
+ * nothing.
  * ponytail: a fixed wait on every click on a lease; if it shows in the benchmark's time per task,
  * have the page SDK report a file input click instead.
  */
 export const FILE_CHOOSER_WAIT_MS = 150;
 
+function openedOf(leaseId: string): Opened {
+  const found = opened.get(leaseId) ?? { seq: 0, reported: 0 };
+  opened.set(leaseId, found);
+  return found;
+}
+
+/** Record one thing the page opened, and wake whoever waits for it. */
+function record(leaseId: string, add: (into: Opened, seq: number) => void): void {
+  const into = openedOf(leaseId);
+  into.seq += 1;
+  add(into, into.seq);
+  for (const wake of waiting.get(leaseId) ?? []) {
+    wake();
+  }
+}
+
 /** Listen on a leased page for what it opens outside itself. */
 export function watchHandoffs(
-  page: Pick<PooledPage, 'onFileChooser'>,
+  page: Pick<PooledPage, 'onFileChooser' | 'onPopup' | 'onDownload'>,
   leaseId: string,
   now: () => number,
 ): void {
-  if (page.onFileChooser === undefined) {
+  if (
+    undefined === page.onFileChooser &&
+    undefined === page.onPopup &&
+    undefined === page.onDownload
+  ) {
     return;
   }
   watched.add(leaseId);
-  page.onFileChooser((chooser) => {
-    choosers.set(leaseId, { chooser, multiple: chooser.multiple, openedAt: now() });
-    for (const wake of waiting.get(leaseId) ?? []) {
-      wake();
-    }
+  page.onFileChooser?.((chooser) => {
+    record(leaseId, (into, seq) => {
+      into.chooser = { chooser, multiple: chooser.multiple, openedAt: now(), seq };
+    });
+  });
+  page.onPopup?.((popup) => {
+    record(leaseId, (into, seq) => {
+      into.popup = { popup, seq };
+    });
+  });
+  page.onDownload?.((download) => {
+    record(leaseId, (into, seq) => {
+      into.download = { download, seq };
+    });
   });
 }
 
-/**
- * The picker that opened after `before`, waiting up to `ms` for it. Undefined when the lease reports
- * no pickers, or none opened. Returns at once when one is already there.
- */
-export async function fileChooserAfter(
-  leaseId: string,
-  before: PendingFileChooser | undefined,
-  ms: number,
-): Promise<PendingFileChooser | undefined> {
-  const fresh = (): PendingFileChooser | undefined => {
-    const now = choosers.get(leaseId);
-    return now === before ? undefined : now;
+/** The number of the last thing this lease opened: the mark an action takes before it runs. */
+export function handoffSeq(leaseId: string): number {
+  return opened.get(leaseId)?.seq ?? 0;
+}
+
+/** What opened after a mark: the newest of each kind. */
+export interface OpenedAfter {
+  fileChooser?: PendingFileChooser;
+  popup?: SeenPopup;
+  download?: SeenDownload;
+}
+
+function openedAfter(leaseId: string, mark: number, upTo = Number.POSITIVE_INFINITY): OpenedAfter {
+  const now = opened.get(leaseId);
+  const after = <T extends { seq: number }>(item: T | undefined): T | undefined =>
+    item !== undefined && item.seq > mark && item.seq <= upTo ? item : undefined;
+  const fileChooser = after(now?.chooser);
+  const popup = after(now?.popup);
+  const download = after(now?.download);
+  return {
+    ...(fileChooser === undefined ? {} : { fileChooser }),
+    ...(popup === undefined ? {} : { popup }),
+    ...(download === undefined ? {} : { download }),
   };
-  if (!watched.has(leaseId) || fresh() !== undefined) {
-    return fresh();
+}
+
+/**
+ * What the lease opened after `mark`, waiting up to `ms` for the first thing when nothing came yet.
+ * Empty for a lease whose page reports nothing. Returns at once when something is already there.
+ */
+export async function handoffsAfter(
+  leaseId: string,
+  mark: number,
+  ms: number,
+): Promise<OpenedAfter> {
+  if (!watched.has(leaseId) || handoffSeq(leaseId) > mark) {
+    return openedAfter(leaseId, mark);
   }
   const wakers = waiting.get(leaseId) ?? new Set<() => void>();
   waiting.set(leaseId, wakers);
@@ -282,22 +359,43 @@ export async function fileChooserAfter(
     }
     wakers.add(done);
   });
-  return fresh();
+  return openedAfter(leaseId, mark);
+}
+
+/**
+ * What opened after the last answer reported and up to `mark`: a popup of another site comes after
+ * the click's answer (the browser reports it once its first page loaded), so the next answer says it.
+ */
+export function openedSinceReported(leaseId: string, mark: number): OpenedAfter {
+  return openedAfter(leaseId, opened.get(leaseId)?.reported ?? 0, mark);
+}
+
+/** Everything up to the lease's last number has been said in an answer. */
+export function markReported(leaseId: string): void {
+  const now = opened.get(leaseId);
+  if (now !== undefined) {
+    now.reported = now.seq;
+  }
 }
 
 /** The picker this lease has open, or undefined. */
 export function pendingFileChooser(leaseId: string): PendingFileChooser | undefined {
-  return choosers.get(leaseId);
+  return opened.get(leaseId)?.chooser;
 }
 
 /** The picker was filled, or the lease closed: nothing is pending any more. */
 export function forgetHandoffs(leaseId: string): void {
-  choosers.delete(leaseId);
+  const now = opened.get(leaseId);
+  if (now !== undefined) {
+    delete now.chooser;
+    delete now.popup;
+    delete now.download;
+  }
 }
 
 /** The lease closed: it reports nothing more. */
 function unwatch(leaseId: string): void {
-  forgetHandoffs(leaseId);
+  opened.delete(leaseId);
   watched.delete(leaseId);
   waiting.delete(leaseId);
 }

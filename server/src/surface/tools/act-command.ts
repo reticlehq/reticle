@@ -13,14 +13,23 @@ import {
   HandoffKind,
   ReticleCommand,
   asRecord,
+  DOWNLOAD_NOT_FINISHED,
+  ReticleDir,
   asString,
+  downloadNext,
   fileChooserNext,
+  popupNext,
 } from '@reticlehq/core';
+import { basename, join } from 'node:path';
 import {
   FILE_CHOOSER_WAIT_MS,
-  fileChooserAfter,
   forgetHandoffs,
+  handoffSeq,
+  handoffsAfter,
+  markReported,
+  openedSinceReported,
   pendingFileChooser,
+  type OpenedAfter,
 } from '@/portal/pool/lease-page-error.js';
 import type { Session } from '@/portal/session/session.js';
 import type { ToolDeps } from './tool-kit.js';
@@ -87,25 +96,92 @@ export async function actCommand(
     return { kind: 'command_result', id: ActionType.UPLOAD, ok: true, result };
   }
   const bridgeArgs: Record<string, unknown> = { ...actArgs, args: rewritten };
+  // What the lease opened before this action is not this action's: take the mark first.
+  const mark = handoffSeq(session.id);
   // What the acted element shows (test id, source) is noted in `Session.command`, Harness acts too.
   const answer = await session.command(command, bridgeArgs, timeoutMs);
-  // A picker that is new since the dispatch is one this action opened. Only an action a person
-  // makes with the pointer or a key can open one, and the browser reports it a moment late.
-  const opens = PICKER_ACTIONS.has(String(actArgs['action']));
-  const picker =
-    answer.ok && opens
-      ? await fileChooserAfter(session.id, pickerBefore, FILE_CHOOSER_WAIT_MS)
-      : undefined;
-  if (picker === undefined) {
+  if (!answer.ok) {
     return answer;
   }
-  const next = fileChooserNext(asString(actArgs['ref']) ?? '<ref>');
-  const left = { kind: HandoffKind.FILE_CHOOSER, multiple: picker.multiple, next };
-  return { ...answer, result: { ...asRecord(answer.result), left } };
+  const ref = asString(actArgs['ref']) ?? '<ref>';
+  // What opened after the last answer and before this action: said now, or never.
+  const earlier = await leftOf(deps, session, openedSinceReported(session.id, mark), ref);
+  // Only an action a person makes with the pointer or a key opens a picker, a window or a
+  // download, and the browser reports it a moment after the action's answer.
+  const left = OPENING_ACTIONS.has(String(actArgs['action']))
+    ? await leftOf(deps, session, await handoffsAfter(session.id, mark, FILE_CHOOSER_WAIT_MS), ref)
+    : undefined;
+  markReported(session.id);
+  if (left === undefined && earlier === undefined) {
+    return answer;
+  }
+  const result = {
+    ...asRecord(answer.result),
+    ...(left === undefined ? {} : { left }),
+    ...(earlier === undefined ? {} : { openedEarlier: earlier }),
+  };
+  return { ...answer, result };
 }
 
-/** The actions that can open a file picker: a click, a key, or a tap on a control. */
-const PICKER_ACTIONS: ReadonlySet<string> = new Set([
+/** How long an action waits for a download it started to finish before it answers. */
+const DOWNLOAD_WAIT_MS = 10_000;
+
+/**
+ * What the action opened outside the page, as the answer says it: a picker first (it blocks the
+ * page), then a download, then a new window.
+ */
+async function leftOf(
+  deps: ToolDeps,
+  session: Session,
+  seen: OpenedAfter,
+  ref: string,
+): Promise<Record<string, unknown> | undefined> {
+  if (seen.fileChooser !== undefined) {
+    const next = fileChooserNext(ref);
+    return { kind: HandoffKind.FILE_CHOOSER, multiple: seen.fileChooser.multiple, next };
+  }
+  if (seen.download !== undefined) {
+    const { download } = seen.download;
+    const name = basename(download.suggestedFilename()) || 'download';
+    const path = join(sessionRoot(deps, session.id), ReticleDir.DOWNLOADS_SUBDIR, name);
+    const finished = await Promise.race([
+      download.saveAs(path).then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), DOWNLOAD_WAIT_MS)),
+    ]).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+    if ('string' === typeof finished) {
+      return { kind: HandoffKind.DOWNLOAD, name, error: finished };
+    }
+    return {
+      kind: HandoffKind.DOWNLOAD,
+      name,
+      path,
+      ...(finished ? {} : { finished: false, note: DOWNLOAD_NOT_FINISHED }),
+      next: downloadNext(path),
+    };
+  }
+  if (seen.popup !== undefined) {
+    const url = await seen.popup.popup.url();
+    const sameSite = sameSiteOf(url, session.url);
+    return { kind: HandoffKind.POPUP, url, sameSite, next: popupNext(url, sameSite) };
+  }
+  return undefined;
+}
+
+/** One site: the same host, with or without `www.`. A popup of another site is not read. */
+function sameSiteOf(url: string, pageUrl: string | undefined): boolean {
+  const host = (raw: string | undefined): string | undefined => {
+    try {
+      return new URL(raw ?? '').hostname.replace(/^www\./, '');
+    } catch {
+      return undefined;
+    }
+  };
+  const there = host(url);
+  return there !== undefined && there === host(pageUrl);
+}
+
+/** The actions that can open a picker, a window or a download: a click, a key, or a tap. */
+const OPENING_ACTIONS: ReadonlySet<string> = new Set([
   ActionType.CLICK,
   ActionType.DBLCLICK,
   ActionType.PRESS,

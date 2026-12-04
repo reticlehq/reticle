@@ -24,6 +24,17 @@ export interface PooledFileChooser {
   setFiles(files: readonly { name: string; mimeType: string; buffer: Buffer }[]): Promise<void>;
 }
 
+/** A new window or tab the page opened. `url` waits a moment for its first address. */
+export interface PooledPopup {
+  url(): Promise<string>;
+}
+
+/** A file the page downloaded. `saveAs` resolves when the file is complete. */
+export interface PooledDownload {
+  suggestedFilename(): string;
+  saveAs(path: string): Promise<void>;
+}
+
 /** The minimal page surface the pool drives. Real Playwright `Page` satisfies this. */
 export interface PooledPage {
   goto(url: string, opts?: { timeoutMs?: number }): Promise<unknown>;
@@ -49,6 +60,10 @@ export interface PooledPage {
    * and an action that opened one says nothing about it, as before.
    */
   onFileChooser?(handler: (chooser: PooledFileChooser) => void): void;
+  /** Fires when the page opens a new window or tab. OPTIONAL, like `onFileChooser`. */
+  onPopup?(handler: (popup: PooledPopup) => void): void;
+  /** Fires when the page starts a download. OPTIONAL, like `onFileChooser`. */
+  onDownload?(handler: (download: PooledDownload) => void): void;
   /**
    * Capture the page as a PNG, or a JPEG at `jpegQuality` (a live picture, where size matters more). OPTIONAL, like `onConsole`: a fake that does not implement it makes
    * the pool report "no provider", which is the correct degradation — an absent screenshotter must
