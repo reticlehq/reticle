@@ -532,6 +532,32 @@ func windowState(_ window: AXUIElement, wanted: CGRect?) -> [String: Any] {
   return state
 }
 
+/// The window a person means by "the window of this app": its main window, else one in full
+/// screen, else the largest. The first window in the list can be a strip or a palette.
+func mainWindow(of app: AXUIElement, among windows: [AXUIElement]) -> AXUIElement? {
+  var main: AnyObject?
+  if AXUIElementCopyAttributeValue(app, kAXMainWindowAttribute as CFString, &main) == .success,
+    let found = main, CFGetTypeID(found) == AXUIElementGetTypeID()
+  {
+    return (found as! AXUIElement)
+  }
+  func isFull(_ w: AXUIElement) -> Bool {
+    var v: AnyObject?
+    AXUIElementCopyAttributeValue(w, "AXFullScreen" as CFString, &v)
+    return (v as? Bool) ?? false
+  }
+  if let full = windows.first(where: isFull) { return full }
+  func area(_ w: AXUIElement) -> CGFloat {
+    var position: AnyObject?
+    var size: AnyObject?
+    AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &position)
+    AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &size)
+    guard let p = position, let s = size, let rect = frame(p, s) else { return 0 }
+    return rect.width * rect.height
+  }
+  return windows.max(by: { area($0) < area($1) })
+}
+
 /// Gives `window` an arrangement: minimize, zoom, fullscreen, restore, left, right, or
 /// "frame:x,y,width,height". The position is set again after the size: a window that grows
 /// against the edge of the screen is moved by the system. Absent answer: no such arrangement.
@@ -1648,7 +1674,9 @@ func run(_ args: [String]) throws {
           AXUIElementCopyAttributeValue(target, kAXWindowsAttribute as CFString, &all)
           windows = (all as? [AXUIElement]) ?? []
         }
-        broughtHere = windows.first
+        // The main window, not the first one: Dia's first window is a strip at the top of the
+        // screen, and restore read that strip as the window it brought back.
+        broughtHere = mainWindow(of: target, among: windows)
         // Put back, the app in front before would send this window away again.
         keptInFront = broughtHere != nil
       }
