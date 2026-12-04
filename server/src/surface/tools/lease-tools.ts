@@ -60,6 +60,7 @@ import { dirname } from 'node:path';
 import { HOST_STUB_NOTE, type ToolDef, type ToolDeps } from './tool-kit.js';
 import { type BrowserPool, PoolAtCapacityError } from '@/portal/pool/browser-pool.js';
 import { NARRATION_ELSEWHERE, asNumber, asString } from '@reticlehq/core';
+import { callAbandoned, callSignal, callStep } from './dispatch/call-deadline.js';
 import { timeoutMsSchema } from './args/numeric-bounds.js';
 import { chromiumPreflightRefusal } from '@/command/cli/doctor/browser/chromium-hint.js';
 import {
@@ -509,9 +510,16 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       originAcquireLocks.set(origin, lockPromise);
     }
     if (priorLock !== undefined) {
-      await priorLock.catch(() => undefined);
+      // A call that passed its deadline can still hold this lock until its page load ends (#2301).
+      await callStep(`an earlier acquire on ${origin ?? url} to finish`, () =>
+        priorLock.catch(() => undefined),
+      );
     }
     try {
+      // Nobody waits for this call now. Stop before a new tab is opened; `finally` frees the lock.
+      if (callAbandoned()) {
+        throw new Error(`the acquire of ${url} passed its deadline before it started`);
+      }
       // Only a lease THIS caller took: another agent's tab is never reused or released (#1226).
       // A window asked for is never answered with the headless tab on that origin, nor the reverse.
       // A held lease that already runs the SAME stub is exactly what the caller asked for, so it is
@@ -638,20 +646,24 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       const navUrl = appendReticleParams(activated?.url ?? url, sessionId, projectId, hud);
       let lease;
       try {
-        lease = await pool.acquire(navUrl, {
-          sessionId,
-          // An agent, or `reticle drive` behind it, is waiting on this answer and cannot see a queue:
-          // a full pool is said at once, not discovered as a 60 s silence (#1535).
-          whenFull: 'refuse',
-          ...(headed ? { headed } : {}),
-          ...(deps.attachId === undefined ? {} : { owner: deps.attachId }),
-          ...(validatedSeed !== undefined ? { seedStorage: validatedSeed } : {}),
-          ...(initScript !== undefined ? { initScript } : {}),
-          ...(permissions !== undefined ? { permissions } : {}),
-          ...(true === args['ignoreHTTPSErrors'] ? { ignoreHTTPSErrors: true } : {}),
-          ...(emulate === undefined ? {} : { emulate }),
-          ...(jsCoverage ? { jsCoverage } : {}),
-        });
+        const signal = callSignal();
+        lease = await callStep(`the page to load (${url})`, () =>
+          pool.acquire(navUrl, {
+            sessionId,
+            // An agent, or `reticle drive` behind it, is waiting on this answer and cannot see a queue:
+            // a full pool is said at once, not discovered as a 60 s silence (#1535).
+            whenFull: 'refuse',
+            ...(headed ? { headed } : {}),
+            ...(deps.attachId === undefined ? {} : { owner: deps.attachId }),
+            ...(validatedSeed !== undefined ? { seedStorage: validatedSeed } : {}),
+            ...(initScript !== undefined ? { initScript } : {}),
+            ...(permissions !== undefined ? { permissions } : {}),
+            ...(true === args['ignoreHTTPSErrors'] ? { ignoreHTTPSErrors: true } : {}),
+            ...(emulate === undefined ? {} : { emulate }),
+            ...(jsCoverage ? { jsCoverage } : {}),
+            ...(signal === undefined ? {} : { signal }),
+          }),
+        );
       } catch (err) {
         if (err instanceof PoolAtCapacityError) {
           throw err;
@@ -674,6 +686,14 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         );
         throw new Error(navFailureMessage(url, err, validatedSeed, accepted));
       }
+      // The call passed its deadline while the page loaded (#2301): the agent already has its refusal
+      // and will never learn this id. Release the tab now instead of holding a slot until the reaper.
+      if (callAbandoned()) {
+        await pool.release(lease.sessionId);
+        throw new Error(
+          `lease ${lease.sessionId} loaded after the call's deadline and was released`,
+        );
+      }
       // Wait for the leased tab's SDK to connect so the returned sessionId is usable right away.
       // Resolved rather than assumed: an app that names its own session registers under that name,
       // and the id we hand back has to be the one the agent can actually drive.
@@ -684,19 +704,26 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       };
       const waitStartedAt = deps.now();
       const deadline = waitStartedAt + (asNumber(args['timeout_ms']) ?? LEASE_READY_TIMEOUT_MS);
-      const waited = await production.guardedForProduction(pool, lease, activated);
+      const waited = await callStep('the production-build check', () =>
+        production.guardedForProduction(pool, lease, activated),
+      );
       const {
         ready: connected,
         zeroInstall,
         stillLoading,
         readerFailure,
-      } = await connectOrInject(waited, isRegistered, connectWaitUntil(deadline, deps.now));
+      } = await callStep('the Reticle SDK in the page to connect', () =>
+        connectOrInject(waited, isRegistered, connectWaitUntil(deadline, deps.now)),
+      );
       // Connected is a row in the sessions map. Ready is a reply from it, so the next call works.
       const answerReason = connected
-        ? await awaitLeaseAnswering(
-            () => (isRegistered() ? deps.sessions.get(registeredId ?? lease.sessionId) : undefined),
-            deadline,
-            deps.now,
+        ? await callStep('the connected page to answer', () =>
+            awaitLeaseAnswering(
+              () =>
+                isRegistered() ? deps.sessions.get(registeredId ?? lease.sessionId) : undefined,
+              deadline,
+              deps.now,
+            ),
           )
         : undefined;
       // Tell the pool the other name this lease answers to. Every later touch and release arrives

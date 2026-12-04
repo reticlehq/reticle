@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — `reticle_lease` and `reticle_navigate` did not return for minutes while a dev server compiled.** `timeout_ms` bounded only one wait inside the call. The page load waited for the pool's own navigation timeout, so the agent host had to stop the call. Now these calls return by a total deadline: `timeout_ms` plus 5 seconds. After the deadline the call gives a refusal that names the step that was still waiting, for example `the page to load (http://localhost:3000/)`. A tab that loads after the deadline is released, so it does not hold a pool slot. A retry on the same origin says that it waits for the earlier acquire, and opens no tab when nobody waits for it. Closes [#2301](https://github.com/reticlehq/reticle/issues/2301).
