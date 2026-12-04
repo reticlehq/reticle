@@ -1372,6 +1372,19 @@ describe('reticle_lease_release', () => {
     expect(result.leased).toBe(1);
   });
 
+  // A release after the lease aged out was refused as "did not match the tool's schema". The call
+  // was right: the lease was closed already. Say so, and do not throw.
+  it('answers an expired lease as closed already, not as a wrong call', async () => {
+    const { pool } = fakePool();
+    const aged = Object.assign(pool, { wasReapedLease: (id: string) => 'lease-aged' === id });
+    const result = (await tool(ReticleTool.LEASE_RELEASE)(
+      { ...baseDeps, pool: aged },
+      { sessionId: 'lease-aged' },
+    )) as { released: boolean; note?: string };
+    expect(result.released).toBe(false);
+    expect(result.note).toMatch(/expired/);
+  });
+
   it('refuses an id that holds no lease, instead of answering released: true', async () => {
     const { pool, released } = fakePool();
     await tool(ReticleTool.LEASE_ACQUIRE)({ ...baseDeps, pool }, { url: 'http://localhost:3000/' });
