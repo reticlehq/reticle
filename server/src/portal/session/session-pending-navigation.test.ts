@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { EventType, NetInitiator } from '@reticlehq/core';
+import { EventType, HealthReason, NetInitiator, SESSION_HEALTH } from '@reticlehq/core';
 import type { ReticleEvent } from '@reticlehq/core';
 import { pendingNavigationMs, PENDING_NAVIGATION_NOTICE_MS } from './session-health.js';
 
@@ -26,11 +26,13 @@ const pending = (
   t: number,
   initiator?: NetInitiator,
   sessionId?: string,
+  documentId?: string,
 ): ReticleEvent =>
   ({
     type: EventType.NET_PENDING,
     t,
     ...(sessionId === undefined ? {} : { sessionId }),
+    ...(documentId === undefined ? {} : { documentId }),
     data: {
       id,
       url: '/dashboard?_rsc=abc',
@@ -42,12 +44,40 @@ const pending = (
 const settled = (id: string, t: number): ReticleEvent =>
   ({ type: EventType.NET_REQUEST, t, data: { id, status: 200 } }) as unknown as ReticleEvent;
 
-const activity = (t: number, sessionId?: string): ReticleEvent =>
+const heartbeat = (
+  t: number,
+  sessionId?: string,
+  documentId?: string,
+  reason: HealthReason | undefined = HealthReason.HEARTBEAT,
+): ReticleEvent =>
   ({
     type: EventType.PAGE_HEALTH,
     t,
     ...(sessionId === undefined ? {} : { sessionId }),
-    data: { hidden: false, focused: true },
+    ...(documentId === undefined ? {} : { documentId }),
+    data: {
+      hidden: false,
+      focused: true,
+      ...(reason === undefined ? {} : { reason }),
+    },
+  }) as unknown as ReticleEvent;
+
+const domActivity = (t: number, sessionId?: string, documentId?: string): ReticleEvent =>
+  ({
+    type: EventType.DOM_ADDED,
+    t,
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(documentId === undefined ? {} : { documentId }),
+    data: { count: 1 },
+  }) as unknown as ReticleEvent;
+
+const routeChange = (t: number, sessionId?: string, documentId?: string): ReticleEvent =>
+  ({
+    type: EventType.ROUTE_CHANGE,
+    t,
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(documentId === undefined ? {} : { documentId }),
+    data: { from: '/home', to: '/settings' },
   }) as unknown as ReticleEvent;
 
 describe('a long-pending request is reported on session health', () => {
@@ -101,25 +131,76 @@ describe('a long-pending request is reported on session health', () => {
     expect(age).toBe(29_000);
   });
 
-  it('ignores a cancelled navigation when the same session sends later events', () => {
+  it('ignores a cancelled navigation when the same session sends later non-health events', () => {
     const age = pendingNavigationMs(
-      [pending('nav-1', 100, NetInitiator.NAVIGATION, 's1'), activity(500, 's1')],
+      [
+        pending('nav-1', 100, NetInitiator.NAVIGATION, 's1', 'doc-1'),
+        domActivity(500, 's1', 'doc-1'),
+      ],
       20_000,
     );
     expect(age).toBeUndefined();
   });
 
-  it('ignores a cancelled navigation when a later same-session event lands in the same millisecond', () => {
+  it('ignores a cancelled navigation when a later same-session non-health event lands in the same millisecond', () => {
     const age = pendingNavigationMs(
-      [pending('nav-1', 100, NetInitiator.NAVIGATION), activity(100)],
+      [pending('nav-1', 100, NetInitiator.NAVIGATION), domActivity(100)],
       20_000,
     );
     expect(age).toBeUndefined();
+  });
+
+  it('ignores a cancelled navigation when the same session changes route', () => {
+    const age = pendingNavigationMs(
+      [
+        pending('nav-1', 100, NetInitiator.NAVIGATION, 's1', 'doc-1'),
+        routeChange(500, 's1', 'doc-1'),
+      ],
+      20_000,
+    );
+    expect(age).toBeUndefined();
+  });
+
+  it('ignores a pending navigation once a new document connects on the same session', () => {
+    const age = pendingNavigationMs(
+      [
+        pending('nav-1', 100, NetInitiator.NAVIGATION, 's1', 'doc-1'),
+        heartbeat(500, 's1', 'doc-2', HealthReason.INITIAL),
+      ],
+      20_000,
+    );
+    expect(age).toBeUndefined();
+  });
+
+  it('keeps an in-flight navigation pending while PAGE_HEALTH heartbeats arrive from a hung server', () => {
+    const start = 100;
+    const age = pendingNavigationMs(
+      [
+        pending('nav-1', start, NetInitiator.NAVIGATION, 's1', 'doc-1'),
+        heartbeat(start + SESSION_HEALTH.HEARTBEAT_MS, 's1', 'doc-1'),
+        heartbeat(start + 2 * SESSION_HEALTH.HEARTBEAT_MS, 's1', 'doc-1'),
+        heartbeat(start + 3 * SESSION_HEALTH.HEARTBEAT_MS, 's1', 'doc-1'),
+      ],
+      20_000,
+    );
+    expect(age).toBe(19_900);
+  });
+
+  it('keeps an in-flight navigation pending when non-heartbeat PAGE_HEALTH events arrive on the same document', () => {
+    const age = pendingNavigationMs(
+      [
+        pending('nav-1', 100, NetInitiator.NAVIGATION, 's1', 'doc-1'),
+        heartbeat(500, 's1', 'doc-1', HealthReason.VISIBILITY),
+        heartbeat(700, 's1', 'doc-1', undefined),
+      ],
+      20_000,
+    );
+    expect(age).toBe(19_900);
   });
 
   it('still reports an in-flight navigation with no later same-session events', () => {
     const age = pendingNavigationMs(
-      [activity(50, 's1'), pending('nav-1', 100, NetInitiator.NAVIGATION, 's1')],
+      [domActivity(50, 's1'), pending('nav-1', 100, NetInitiator.NAVIGATION, 's1')],
       20_000,
     );
     expect(age).toBe(19_900);
@@ -127,7 +208,7 @@ describe('a long-pending request is reported on session health', () => {
 
   it('does not clear a navigation pending when later events belong to a different session', () => {
     const age = pendingNavigationMs(
-      [pending('nav-1', 100, NetInitiator.NAVIGATION, 's1'), activity(500, 's2')],
+      [pending('nav-1', 100, NetInitiator.NAVIGATION, 's1'), domActivity(500, 's2')],
       20_000,
     );
     expect(age).toBe(19_900);
@@ -135,7 +216,7 @@ describe('a long-pending request is reported on session health', () => {
 
   it('does not clear a non-navigation pending request merely because later events arrived', () => {
     const age = pendingNavigationMs(
-      [pending('req-1', 100, NetInitiator.FETCH, 's1'), activity(500, 's1')],
+      [pending('req-1', 100, NetInitiator.FETCH, 's1'), domActivity(500, 's1')],
       20_000,
     );
     expect(age).toBe(19_900);
@@ -146,7 +227,7 @@ describe('a long-pending request is reported on session health', () => {
       [
         pending('nav-1', 100, NetInitiator.NAVIGATION, 's1'),
         pending('req-1', 2_000, NetInitiator.XHR, 's1'),
-        activity(2_500, 's1'),
+        domActivity(2_500, 's1'),
       ],
       20_000,
     );

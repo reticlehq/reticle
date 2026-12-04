@@ -1,3 +1,3 @@
 ### Fixed
 
-- **`@reticlehq/server` — Session health no longer counts a cancelled navigation as pending forever.** When the browser cancelled an outbound navigation or opened it in another window, `pendingNavigationMs` kept counting the unmatched `navigation` pending event and grew on every call. Now `pendingNavigationMs` ignores a `navigation` pending event once the same session sends later events. Closes [#2628](https://github.com/reticlehq/reticle/issues/2628).
+- **`@reticlehq/server` — Session health clears cancelled navigations once the page stays active.** `pendingNavigationMs` ignores a `navigation` pending event after a later non-heartbeat event or document change on the same session. Heartbeats alone keep the pending navigation active. Closes [#2628](https://github.com/reticlehq/reticle/issues/2628).

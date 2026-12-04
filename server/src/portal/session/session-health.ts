@@ -103,21 +103,28 @@ function isSameSession(a: ReticleEvent, b: ReticleEvent): boolean {
   if (a.sessionId !== undefined && b.sessionId !== undefined && a.sessionId !== b.sessionId) {
     return false;
   }
-  if (a.documentId !== undefined && b.documentId !== undefined && a.documentId !== b.documentId) {
-    return false;
-  }
   return true;
 }
 
 /**
- * True when the same session sent another event after `event`.
+ * True when `later` proves the document stayed active or moved to a new document.
  *
- * A `NetInitiator.NAVIGATION` `NET_PENDING` records that the browser was about to leave this
- * document, so no `NET_REQUEST` will ever close it. If the same session keeps emitting events
- * afterwards, the document survived (the navigation was cancelled or opened in another window) and
- * the pending navigation must not count as stuck.
+ * `PAGE_HEALTH` events fire passively while a page waits on a hung server, so they do not clear
+ * a pending navigation on the same document. A new `documentId` or any non-health event proves
+ * the pending navigation is no longer stuck.
  */
-function hasLaterSameSessionEvent(
+function provesPageStayedOrReplaced(nav: ReticleEvent, later: ReticleEvent): boolean {
+  if (
+    nav.documentId !== undefined &&
+    later.documentId !== undefined &&
+    later.documentId !== nav.documentId
+  ) {
+    return true;
+  }
+  return later.type !== EventType.PAGE_HEALTH;
+}
+
+function isSupersededNavigation(
   events: readonly ReticleEvent[],
   index: number,
   event: ReticleEvent,
@@ -126,7 +133,8 @@ function hasLaterSameSessionEvent(
     (other, j) =>
       j !== index &&
       isSameSession(event, other) &&
-      (other.t > event.t || (j > index && other.t >= event.t)),
+      (other.t > event.t || (j > index && other.t >= event.t)) &&
+      provesPageStayedOrReplaced(event, other),
   );
 }
 
@@ -155,7 +163,7 @@ export function pendingNavigationMs(
     if (e === undefined || e.type !== EventType.NET_PENDING || settled.has(e.data['id'])) {
       continue;
     }
-    if (e.data['initiator'] === NetInitiator.NAVIGATION && hasLaterSameSessionEvent(events, i, e)) {
+    if (e.data['initiator'] === NetInitiator.NAVIGATION && isSupersededNavigation(events, i, e)) {
       continue;
     }
     if (oldest === undefined || e.t < oldest) {
