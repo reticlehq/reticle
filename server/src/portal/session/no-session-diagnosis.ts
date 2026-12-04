@@ -798,7 +798,7 @@ export function explainNoSession(facts: NoSessionFacts): {
   if (!initialized && (facts.configsElsewhere ?? []).length > 0) {
     return reason(
       NoSessionReason.CONFIG_ELSEWHERE,
-      'no browser session connected, and this daemon has never seen one. ' +
+      'no browser session connected, and no session of this project has connected to this daemon yet. ' +
         `${configsElsewhereClause(facts)} ${openTheApp(facts)} ${leaseAdvice(SELF_SERVE, facts)} ${RETRY}`,
       'This daemon was started somewhere that is not the project, which is the normal outcome when ' +
         `an editor launches it from your home directory. ${unattributedListeners(facts)} ` +
@@ -846,7 +846,7 @@ export function explainNoSession(facts: NoSessionFacts): {
     if ((facts.slowListeners ?? []).length > 0) {
       return reason(
         NoSessionReason.NO_LISTENER,
-        `${stallClause(facts)}no browser session connected, and this daemon has never seen one. ` +
+        `${stallClause(facts)}no browser session connected, and no session of this project has connected to this daemon yet. ` +
           `${slowListenerClause(facts)} Do not start a second dev server. ` +
           `Wait for the first compile to finish, then open the app (the command is in \`next_action\`). ${RETRY}`,
         `${leaseAdvice(URL_THEN_LEASE, facts)}${siblingListenerClause(facts)}`,
@@ -854,7 +854,7 @@ export function explainNoSession(facts: NoSessionFacts): {
     }
     return reason(
       NoSessionReason.NO_LISTENER,
-      `${stallClause(facts)}no browser session connected, and this daemon has never seen one. ${openTheApp(facts)} ` +
+      `${stallClause(facts)}no browser session connected, and no session of this project has connected to this daemon yet. ${openTheApp(facts)} ` +
         `${
           folderListenerClause(facts) ||
           'Nothing is listening on the ports Reticle scans either, and the usual reason is a dev server that is not running: '
@@ -879,7 +879,7 @@ export function explainNoSession(facts: NoSessionFacts): {
   if (!initialized) {
     return reason(
       NoSessionReason.NO_CONFIG,
-      'no browser session connected, and this daemon has never seen one. ' +
+      'no browser session connected, and no session of this project has connected to this daemon yet. ' +
         `What was actually checked: there is no \`.reticle.json\` in ${where}, which is the file ` +
         `${INIT_CMD} writes, so the app may carry no Reticle SDK. Check the app's OWN directory: ` +
         `if it has no config, run ${INIT_CMD} ` +

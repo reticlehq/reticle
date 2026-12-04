@@ -113,6 +113,9 @@ interface Opened {
 const LAUNCH_NEXT =
   'If the application is not running, call this tool again with launch: true. It starts the application, then joins it.';
 
+/** The computer realm's error when the application is not running (`attach.ts`). */
+const NOT_OPEN = /^No application named .+ is open\./m;
+
 /** Every realm opened through `open` on this daemon, by session id. */
 const opened = new Map<string, Opened>();
 const leaving = new Map<string, NodeJS.Timeout>();
@@ -309,7 +312,7 @@ async function openComputer(
       ok: false,
       realm: Realm.COMPUTER,
       error: joined.error,
-      ...(true === args['launch'] ? {} : { next: LAUNCH_NEXT }),
+      ...(true !== args['launch'] && NOT_OPEN.test(joined.error) ? { next: LAUNCH_NEXT } : {}),
     };
   }
   opened.set(joined.sessionId, {
