@@ -12,6 +12,7 @@
 import { RETICLE_EARLY_CAPTURE } from '@reticlehq/core';
 import type {
   AnsweredDialog,
+  DownloadedUrl,
   PooledDownload,
   PooledFileChooser,
   PooledPage,
@@ -25,6 +26,8 @@ export interface LeasePageErrorHooks {
   onLeaseClosed?: ((leaseId: string) => void) | undefined;
   /** Each native dialog the pool answered. See `BrowserPoolOptions.onDialog`. */
   onDialog?: ((leaseId: string, dialog: AnsweredDialog) => void) | undefined;
+  /** Each request the lease's page turned into a download (#2649). */
+  onDownload?: ((leaseId: string, download: DownloadedUrl) => void) | undefined;
 }
 
 /**
@@ -40,6 +43,13 @@ export async function listenForPageErrors(
 ): Promise<void> {
   page.onPageError?.((error) => {
     hooks?.onPageError?.(leaseId, error);
+  });
+  // A request the page turns into a download never reaches it as a response, so the lease's
+  // session hears it from here or not at all (#2649).
+  page.onDownload?.((download) => {
+    if (download.url !== undefined) {
+      hooks?.onDownload?.(leaseId, { url: download.url });
+    }
   });
   await page.addInitScript?.(queueEarlyConsole, EARLY_CAPTURE_ARG);
 }

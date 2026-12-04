@@ -9,6 +9,7 @@ import type {
   PooledBrowser,
   PooledContext,
   AnsweredDialog,
+  DownloadedUrl,
   PooledPage,
   PooledPageError,
 } from './pool-contract.js';
@@ -121,6 +122,12 @@ export interface BrowserPoolOptions {
    * one `confirm` a press with the caller's `confirmDangerous` said yes to (#2167). Optional.
    */
   onDialog?: (leaseId: string, dialog: AnsweredDialog) => void;
+  /**
+   * Sink for each request a lease's page turned into a download, with the lease id. The page never
+   * sees that response, so the wiring tells the session, and a pending navigation to that URL is not
+   * reported as stuck (#2649). Optional: without it a download stays pending on session health.
+   */
+  onDownload?: (leaseId: string, download: DownloadedUrl) => void;
   /**
    * Launches a browser with a window, for a lease somebody wants to watch. Launched only when the
    * first headed lease is asked for. Absent: a headed lease is refused.

@@ -2411,11 +2411,6 @@
       "count": 3
     }
   },
-  "src/portal/session/session-health.ts": {
-    "curly": {
-      "count": 11
-    }
-  },
   "src/portal/session/session-manager.scope.test.ts": {
     "curly": {
       "count": 1

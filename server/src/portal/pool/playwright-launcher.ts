@@ -284,6 +284,9 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
                 handler({
                   suggestedFilename: () => download.suggestedFilename(),
                   saveAs: (path) => download.saveAs(path),
+                  // A click that becomes a download never reaches the page as a response; this
+                  // event is the one witness that it ended as a file (#2649).
+                  url: download.url(),
                 }),
               ),
             onNavigated: (handler) =>

@@ -33,6 +33,8 @@ export interface PooledPopup {
 export interface PooledDownload {
   suggestedFilename(): string;
   saveAs(path: string): Promise<void>;
+  /** The URL the browser requested. Absent: session health cannot match it to a navigation. */
+  readonly url?: string;
 }
 
 /** The minimal page surface the pool drives. Real Playwright `Page` satisfies this. */
@@ -182,6 +184,14 @@ export interface PooledDialog {
   dismiss(): Promise<void>;
   /** Answer yes. OPTIONAL: only a `confirm` that the press said yes to is accepted (#2167). */
   accept?(): Promise<void>;
+}
+
+/**
+ * A request the browser turned into a file download, by the URL it was requested at. Session health
+ * reads it: a pending navigation to that URL ended as a file, so it is not stuck (#2649).
+ */
+export interface DownloadedUrl {
+  readonly url: string;
 }
 
 /** A native dialog the pool answered: `accepted` when it said yes to a `confirm` (#2167). */
