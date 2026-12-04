@@ -439,6 +439,17 @@ function visit(child: Element, depth: number, ctx: WalkCtx, inLive: boolean): vo
     ctx.hiddenSkipped += 1;
     return;
   }
+  // Not painted, and takes no click: a closed drawer listed its controls, and a click on one gave
+  // "outside the viewport". A child can set visibility back, so the walk goes on below it. Counted
+  // once, at the root of the hidden part.
+  if (style !== null && 'visible' !== style.visibility) {
+    const parent = child.parentElement;
+    if (null === parent || 'visible' === view?.getComputedStyle(parent).visibility) {
+      ctx.hiddenSkipped += 1;
+    }
+    walk(child, depth, ctx, inLive);
+    return;
+  }
   // Its text is already in its parent's sentence (see directText); what it holds is still walked.
   if (style !== null && 'inline' === style.display && !inLive && foldsIntoParent(child)) {
     walk(child, depth, ctx, inLive);
