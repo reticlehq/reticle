@@ -119,6 +119,8 @@ function effectOf(session: Session, since: number, expect: unknown): StepEffect 
 interface StepCheck {
   readonly expect: Predicate;
   readonly held: boolean;
+  /** The expect held before the step ran, so the step proved nothing. */
+  readonly alreadyTrue?: boolean;
   /** The page went away (or the predicate could not be read) before the consequence was decided. */
   readonly undecided: boolean;
   /** Undecided because no person could have made the click, not because the page went away. */
@@ -163,6 +165,10 @@ function actionOf(step: Record<string, unknown>): { action?: string } {
 
 /** One step's verdict and its reason. */
 function stepVerdict(check: StepCheck): { verified: Verified; reason: VerifiedReason | undefined } {
+  // As act_and_wait journals it: a consequence true before the step proves nothing about it.
+  if (true === check.alreadyTrue) {
+    return { verified: Verified.NO_FAULT, reason: VerifiedReason.ALREADY_TRUE };
+  }
   if (check.held) {
     return 0 < check.contradicted.length
       ? { verified: Verified.NO, reason: VerifiedReason.CONTRADICTED }
@@ -530,6 +536,7 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
               stepVerdictEffect({
                 expect: parsed.data,
                 held,
+                alreadyTrue,
                 undecided,
                 ...(unreachable === undefined ? {} : { unreachable: true }),
                 contradicted,
