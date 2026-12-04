@@ -1,6 +1,8 @@
 import {
   BrowserBrand,
   EventType,
+  NetInitiator,
+  urlForMatch,
   BUFFER_EVICTION_WARNING,
   THROTTLED_STARVED_NOTE,
   SESSION_HEALTH,
@@ -98,6 +100,93 @@ export const SKEW_VERDICT_WARNING =
   'data-state, its text) before trusting any verdict from this session, and converge the versions ' +
   '(see session.versionSkew).';
 
+/** True when a response is a file the server sent to be saved (`Content-Disposition: attachment`). */
+function isAttachmentDetail(data: Readonly<Record<string, unknown>>): boolean {
+  const headers = data['headers'];
+  if ('object' !== typeof headers || null === headers) {
+    return false;
+  }
+  const disposition = (headers as Record<string, unknown>)['content-disposition'];
+  return 'string' === typeof disposition && /^\s*attachment\b/i.test(disposition);
+}
+
+/**
+ * The URLs this session's tab turned into downloads, from the events and from what the browser told
+ * the daemon directly (`downloaded`). Keyed by `urlForMatch`, the raw URL, because the page and the
+ * daemon redact the displayed one independently.
+ */
+function downloadedUrls(
+  events: readonly ReticleEvent[],
+  downloaded: Iterable<string>,
+): ReadonlySet<string> {
+  const urls = new Set<string>(downloaded);
+  for (const e of events) {
+    const capturedDownload =
+      (e.type === EventType.NET_DETAIL && isAttachmentDetail(e.data)) ||
+      (e.type === EventType.NET_REQUEST && e.data['initiator'] === NetInitiator.DOWNLOAD);
+    if (capturedDownload) {
+      urls.add(urlForMatch(e.data));
+    }
+  }
+  return urls;
+}
+
+/** How many downloaded URLs one session remembers. Older ones give way: the daemon runs for days. */
+export const MAX_NOTED_DOWNLOADS = 64;
+
+/**
+ * The URLs each session's tab turned into downloads, as the browser told the daemon (a leased tab's
+ * `download` event). Kept beside the session rather than on it, and weakly, so it goes when the
+ * session does and the session itself does not grow a field for one health fact.
+ */
+const notedDownloads = new WeakMap<object, Set<string>>();
+
+/**
+ * Record that the browser turned a request of `session`'s tab for `url` into a download. The page
+ * never sees that response, so this is the only way the session learns a pending navigation to
+ * `url` will not end (#2649).
+ */
+export function noteDownload(session: object, url: string): void {
+  if (0 === url.length) {
+    return;
+  }
+  const urls = notedDownloads.get(session) ?? new Set<string>();
+  urls.delete(url); // re-adding moves it to the newest end
+  urls.add(url);
+  if (urls.size > MAX_NOTED_DOWNLOADS) {
+    const oldest = urls.values().next().value;
+    if (oldest !== undefined) {
+      urls.delete(oldest);
+    }
+  }
+  notedDownloads.set(session, urls);
+}
+
+/**
+ * True when a NET_PENDING with no NET_REQUEST is not a stuck request but a DOWNLOAD (#2649).
+ *
+ * A navigation the browser turns into a file never reaches the page as a response, so no
+ * NET_REQUEST can close it, and the page does not wait for it either. Counting it put a
+ * `pendingNavigationMs` that grew forever on a healthy tab, and an agent read it as a hung app.
+ *
+ * Two ways to know, and only for a NAVIGATION pending, so a fetch to the same URL is never closed by
+ * someone else's download:
+ * - the anchor said so up front (`<a download>`, recorded by the departure observer); or
+ * - the browser reported a download of that URL: the driven page's attachment capture
+ *   (`NET_DETAIL`), or a leased tab's download event (`downloaded`).
+ *
+ * A navigation to a server that never answers stays counted: that wedge is what this field is for.
+ */
+function becameDownload(
+  data: Readonly<Record<string, unknown>>,
+  downloads: ReadonlySet<string>,
+): boolean {
+  if (data['initiator'] !== NetInitiator.NAVIGATION) {
+    return false;
+  }
+  return true === data['download'] || downloads.has(urlForMatch(data));
+}
+
 /**
  * The age of the oldest request that STARTED and never completed, or undefined when there is none
  * worth reporting.
@@ -106,16 +195,24 @@ export const SKEW_VERDICT_WARNING =
  * NET_PENDING with no NET_REQUEST carrying the same id. Three readings of one fact is two too many,
  * but they read different windows — this one is the whole session, which is the point: a wedge that
  * began before the current action is exactly the case a per-window reading cannot see.
+ *
+ * A navigation that became a download is not counted (see `becameDownload`). `downloaded` is the
+ * URLs the browser reported as downloads outside the event stream (a leased tab's download event).
  */
 export function pendingNavigationMs(
   events: readonly ReticleEvent[],
   nowMs: number,
+  downloaded: Iterable<string> = [],
 ): number | undefined {
   const settled = new Set<unknown>();
   for (const e of events) if (e.type === EventType.NET_REQUEST) settled.add(e.data['id']);
+  const downloads = downloadedUrls(events, downloaded);
   let oldest: number | undefined;
   for (const e of events) {
     if (e.type !== EventType.NET_PENDING || settled.has(e.data['id'])) continue;
+    if (becameDownload(e.data, downloads)) {
+      continue;
+    }
     if (oldest === undefined || e.t < oldest) oldest = e.t;
   }
   if (oldest === undefined) return undefined;
@@ -304,10 +401,13 @@ export function healthNotices(
   events: readonly ReticleEvent[],
   elapsed: number,
   ledger: { bytes: number; capBytes: number } | undefined,
+  /** The session these events belong to, for the downloads noted on it (`noteDownload`). */
+  session?: object,
 ): { pendingNavigationMs?: number; ledger?: { bytes: number; capBytes: number } } {
   // From event t=0, not a cursor: a wedge that began before the current action is exactly the case
   // a per-window reading cannot see, and is the one both reporters hit.
-  const stuck = pendingNavigationMs(events, elapsed);
+  const downloaded = session === undefined ? undefined : notedDownloads.get(session);
+  const stuck = pendingNavigationMs(events, elapsed, downloaded);
   return {
     ...(stuck === undefined ? {} : { pendingNavigationMs: stuck }),
     ...ledgerNotice(ledger),
