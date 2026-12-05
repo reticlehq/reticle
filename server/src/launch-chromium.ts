@@ -33,9 +33,9 @@ import {
 import {
   BrowserSource,
   preferredBrowser,
+  runsNow,
   readBrowserFacts,
   type BrowserFacts,
-  type PreferredBrowser,
 } from './machine/browser-preference.js';
 
 export { BrowserSource, type BrowserFacts };
@@ -177,8 +177,6 @@ const installingLine = (command: string): string =>
 const INSTALL_FAILED_LINE = '[reticle] The Chromium install did not complete.\n';
 
 const PREFERRED_LINE: Record<BrowserSource, (label: string) => string> = {
-  [BrowserSource.RUNNING]: (label) =>
-    `[reticle] Using the running ${label} as a separate instance with its own profile.\n`,
   [BrowserSource.DEFAULT]: (label) =>
     `[reticle] Using ${label}, the default browser, as a separate instance with its own profile.\n`,
 };
@@ -187,12 +185,12 @@ const preferredFailedLine = (label: string): string =>
   `[reticle] ${label} did not start for automation; using Playwright's Chromium instead.\n`;
 
 /** The browser the person uses, when the OS can name one that is Chromium-family. */
-async function preferredOf(deps: ChromiumTargetDeps): Promise<PreferredBrowser | undefined> {
+async function factsOf(deps: ChromiumTargetDeps): Promise<BrowserFacts | undefined> {
   if (deps.browserFacts === undefined) {
     return undefined;
   }
   try {
-    return preferredBrowser(await deps.browserFacts(), deps);
+    return await deps.browserFacts();
   } catch {
     return undefined;
   }
@@ -200,9 +198,9 @@ async function preferredOf(deps: ChromiumTargetDeps): Promise<PreferredBrowser |
 
 /**
  * Decide which browser a launch will use, installing the pinned Chromium only as the last resort.
- * Order: RETICLE_CHROMIUM_PATH → a Chromium-family browser that runs now → the default browser when
- * it is Chromium-family → bundled build on disk → installed Chrome → installed Edge → install, then
- * bundled. The two browsers the person uses come from `machine/browser-preference.ts`.
+ * Order: RETICLE_CHROMIUM_PATH → the default browser when it is Chromium-family and does not run
+ * now (never a copy of a running browser, never Dia or Arc) → bundled build on disk → installed
+ * Chrome → installed Edge → install, then bundled. See `machine/browser-preference.ts`.
  *
  * A named executable ends the search either way. It is set on a machine where the usual places are
  * empty or unusable, so falling back from a typo to a download would only hide the typo.
@@ -215,7 +213,8 @@ export async function resolveChromiumTarget(deps: ChromiumTargetDeps): Promise<C
       ? { found: true, executablePath: configured }
       : { found: false, unusableConfigured: { path: configured, problem } };
   }
-  const preferred = await preferredOf(deps);
+  const facts = await factsOf(deps);
+  const preferred = facts === undefined ? undefined : preferredBrowser(facts, deps);
   if (preferred !== undefined) {
     deps.announce(PREFERRED_LINE[preferred.source](preferred.label));
     return {
@@ -237,7 +236,13 @@ export async function resolveChromiumTarget(deps: ChromiumTargetDeps): Promise<C
   if (deps.exists(bundled)) {
     return { found: true };
   }
-  const installed = findInstalledBrowser(deps);
+  // An installed Chrome or Edge that runs now is not launched again: a copy with its own profile
+  // would open next to the person's. Playwright's own Chromium is installed instead.
+  const found = findInstalledBrowser(deps);
+  const installed =
+    found !== undefined && facts !== undefined && runsNow(CHANNEL_LABEL[found.channel], facts, deps)
+      ? undefined
+      : found;
   if (undefined !== installed) {
     deps.announce(usingChannelLine(installed.channel));
     return undefined === installed.executablePath
