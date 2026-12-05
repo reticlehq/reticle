@@ -39,8 +39,9 @@ function collect(): { emit: Emit; events: Emitted[] } {
  */
 function eventOf(events: Emitted[], type: EventType): Record<string, unknown> {
   const hit = events.filter((e) => e.type === type).at(-1);
-  if (hit === undefined)
+  if (hit === undefined) {
     throw new Error(`no ${type} event emitted (got: ${events.map((e) => e.type).join(', ')})`);
+  }
   return hit.data;
 }
 
@@ -216,8 +217,11 @@ describe('installNetwork (sendBeacon)', () => {
   afterEach(() => {
     teardown?.();
     teardown = undefined;
-    if (hadBeacon !== undefined) Object.defineProperty(navProto, 'sendBeacon', hadBeacon);
-    else Reflect.deleteProperty(navProto, 'sendBeacon');
+    if (hadBeacon !== undefined) {
+      Object.defineProperty(navProto, 'sendBeacon', hadBeacon);
+    } else {
+      Reflect.deleteProperty(navProto, 'sendBeacon');
+    }
   });
 
   it('emits a completed NET_REQUEST for a beacon and preserves its boolean result', () => {
@@ -738,7 +742,9 @@ class FakeXHR {
   complete(opts: { status?: number; contentType?: string; responseText?: string } = {}): void {
     this.status = opts.status ?? 200;
     this.statusText = 'OK';
-    if (opts.contentType !== undefined) this.#headers['content-type'] = opts.contentType;
+    if (opts.contentType !== undefined) {
+      this.#headers['content-type'] = opts.contentType;
+    }
     this.responseText = opts.responseText ?? '';
     (this.#listeners['loadend'] ?? []).forEach((cb) => cb({}));
   }
@@ -836,9 +842,11 @@ describe('document-initiated subresources (PerformanceObserver)', () => {
   afterEach(() => {
     teardown?.();
     teardown = undefined;
-    if (hadPO)
+    if (hadPO) {
       (globalThis as unknown as { PerformanceObserver: unknown }).PerformanceObserver = originalPO;
-    else Reflect.deleteProperty(globalThis, 'PerformanceObserver');
+    } else {
+      Reflect.deleteProperty(globalThis, 'PerformanceObserver');
+    }
   });
 
   function fakeEntry(
@@ -864,7 +872,9 @@ describe('document-initiated subresources (PerformanceObserver)', () => {
     expect(observedTypes).toContain('resource');
 
     const cb = FakePO.instances.at(0)?.callback;
-    if (cb === undefined) throw new Error('observer callback missing');
+    if (cb === undefined) {
+      throw new Error('observer callback missing');
+    }
     cb({
       getEntries: () => [
         fakeEntry('link', 'https://app.test/favicon.ico'),
@@ -937,7 +947,9 @@ describe('document-initiated subresources (PerformanceObserver)', () => {
 
     const net = events.find((e) => e.type === EventType.NET_REQUEST);
     expect(net).toBeDefined();
-    if (net === undefined) return;
+    if (net === undefined) {
+      return;
+    }
     expect(net.data).not.toHaveProperty('status');
     expect(net.data).not.toHaveProperty('ok');
     expect(net.data['initiator']).toBe('img');
@@ -1320,5 +1332,92 @@ describe('installNetwork (Next-Action header)', () => {
     teardown = installNetwork(emit);
     await window.fetch('http://localhost:8787/api/x', { method: 'POST' });
     expect(eventOf(events, EventType.NET_REQUEST)).not.toHaveProperty(NEXT_ACTION_FIELD);
+  });
+});
+
+/*
+ * The browser names a resource-timing entry by its absolute URL, and writes the entry only after the
+ * body ends. The lookup used the URL as the app wrote it, and took the last entry for that name. So a
+ * relative fetch never had TTFB, and a repeat call to one URL reported the previous call's TTFB and
+ * transfer size, which is a wrong value, not a missing one.
+ */
+describe('resource timing on a patched request', () => {
+  const origXHR = window.XMLHttpRequest;
+  const origFetch = requireCapturedMethod<typeof window.fetch>(window, 'fetch');
+  let teardown: Teardown | undefined;
+
+  /** Stub the timeline: exact-name lookup, like the browser. `startTime` decides which call it is. */
+  function timeline(entries: Array<{ name: string; startTime: number }>): void {
+    // jsdom has no getEntriesByName; define it for the test and delete it after.
+    Object.defineProperty(performance, 'getEntriesByName', {
+      configurable: true,
+      value: (name: string): PerformanceEntry[] =>
+        entries
+          .filter((e) => e.name === name)
+          .map(
+            (e) =>
+              ({
+                ...e,
+                requestStart: 10,
+                responseStart: 25,
+                transferSize: 300,
+              }) as unknown as PerformanceEntry,
+          ),
+    });
+  }
+
+  beforeEach(() => {
+    window.fetch = vi.fn(() => Promise.resolve(fakeResponse(200)));
+  });
+  afterEach(() => {
+    teardown?.();
+    teardown = undefined;
+    window.fetch = origFetch;
+    window.XMLHttpRequest = origXHR;
+    Reflect.deleteProperty(performance, 'getEntriesByName');
+  });
+
+  it('finds the entry of a relative fetch under its absolute name', async () => {
+    timeline([
+      { name: new URL('/api/rel', location.href).href, startTime: Number.MAX_SAFE_INTEGER },
+    ]);
+    const { emit, events } = collect();
+    teardown = installNetwork(emit);
+    await window.fetch('/api/rel');
+    expect(eventOf(events, EventType.NET_REQUEST)).toMatchObject({ ttfbMs: 15, transferSize: 300 });
+  });
+
+  it('does not give a fetch the timing of an earlier call to the same url', async () => {
+    timeline([{ name: 'http://localhost:8787/api/x', startTime: 0 }]);
+    const { emit, events } = collect();
+    teardown = installNetwork(emit);
+    await window.fetch('http://localhost:8787/api/x');
+    const data = eventOf(events, EventType.NET_REQUEST);
+    expect(data['ttfbMs'], 'the only entry started before this call').toBeUndefined();
+    expect(data['transferSize']).toBeUndefined();
+  });
+
+  it('does not give an XHR the timing of an earlier call to the same url', () => {
+    timeline([{ name: 'http://localhost:8787/api/x', startTime: 0 }]);
+    window.XMLHttpRequest = FakeXHR as unknown as typeof XMLHttpRequest;
+    const { emit, events } = collect();
+    teardown = installNetwork(emit);
+    const xhr = new window.XMLHttpRequest() as unknown as FakeXHR;
+    xhr.open('GET', 'http://localhost:8787/api/x');
+    xhr.send();
+    xhr.complete({ status: 200 });
+    expect(eventOf(events, EventType.NET_REQUEST)['ttfbMs']).toBeUndefined();
+  });
+
+  it('gives an XHR the timing of its own call', () => {
+    timeline([{ name: new URL('/api/x', location.href).href, startTime: Number.MAX_SAFE_INTEGER }]);
+    window.XMLHttpRequest = FakeXHR as unknown as typeof XMLHttpRequest;
+    const { emit, events } = collect();
+    teardown = installNetwork(emit);
+    const xhr = new window.XMLHttpRequest() as unknown as FakeXHR;
+    xhr.open('GET', '/api/x');
+    xhr.send();
+    xhr.complete({ status: 200 });
+    expect(eventOf(events, EventType.NET_REQUEST)).toMatchObject({ ttfbMs: 15 });
   });
 });
