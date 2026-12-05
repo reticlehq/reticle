@@ -53,6 +53,7 @@ import {
   type InjectedConnect,
 } from './portal/pool/zero-install.js';
 import { offLoopbackOrigin } from './portal/pool/context-permissions.js';
+import { leaseMarkerOf } from './portal/pool/lease-marker-stamp.js';
 import type { NonceMinter } from './portal/production/production-activation.js';
 
 /**
@@ -83,14 +84,21 @@ export function zeroInstallLoader(
   let script: string | null | undefined;
   return (url) => {
     const origin = offLoopbackOrigin(url);
-    if (origin !== undefined && nonces !== undefined) {
+    const minting = origin !== undefined && nonces !== undefined;
+    // A leased tab's url carries the lease marker. The reader then names the lease itself, so the
+    // tab keeps its session when it goes to another origin.
+    const lease = url === undefined ? undefined : leaseMarkerOf(url);
+    if (minting || lease !== undefined) {
       const bundle = readReaderBundle();
       if (bundle === undefined) {
         return undefined;
       }
+      const token = minting ? nonces.mint({ origin }).nonce : reader.token;
       return zeroInstallScriptFor(bundle, {
         url: reader.url,
-        token: nonces.mint({ origin }).nonce,
+        ...(token === undefined ? {} : { token }),
+        ...(lease === undefined ? {} : { session: lease.session }),
+        ...(lease?.project === undefined ? {} : { projectId: lease.project }),
       });
     }
     if (script === undefined) {
@@ -98,6 +106,26 @@ export function zeroInstallLoader(
       script = bundle === undefined ? null : zeroInstallScriptFor(bundle, reader);
     }
     return script ?? undefined;
+  };
+}
+
+/**
+ * The daemon's rule for a leased tab that moves to another origin (`followNavigation` on the bridge).
+ *
+ * A leased page can follow a link off its first origin (`example.com` to `www.iana.org`). The reader
+ * in the new document dials the bridge under the lease id, from an origin the bridge does not admit.
+ * The bridge then asks this rule, after its token or nonce check.
+ *
+ * The rule allows the move only when the pool's own page for that lease is on the new origin now.
+ * The pool reads that from the browser, so a page cannot claim it. A session that is not a lease, or
+ * a page on an origin the lease is not on, is refused.
+ */
+export function leaseFollowPolicy(
+  leasePageUrl: (sessionId: string) => string | undefined,
+): (request: { sessionId: string; to: string }) => boolean {
+  return ({ sessionId, to }) => {
+    const at = leasePageUrl(sessionId);
+    return at !== undefined && URL.canParse(at) && new URL(at).origin === to;
   };
 }
 
