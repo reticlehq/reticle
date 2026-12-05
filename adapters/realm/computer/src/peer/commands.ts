@@ -23,7 +23,8 @@ import {
 import { ActKind, Delivery, PIXELS_CHANGED_SIGNAL, Reach } from '../driver.js';
 import { missingPermission } from '../doctor.js';
 import type { ActOutcome, UiDriver, UiRead } from '../driver.js';
-import { askedToQuit, pause, pixelEffect, quitNote, refusalWords } from './act-effect.js';
+import { NOTHING_SEEN_NOTE, askedToQuit, pause, pixelEffect, quitNote } from './act-effect.js';
+import { refusalWords } from './act-effect.js';
 import { sawNothing, withLateEffect } from './act-effect.js';
 import type { Sleep } from './act-effect.js';
 import { ChangeKind, effectOf } from '../effect.js';
@@ -65,6 +66,7 @@ import {
   placesOf,
   windowFramesOf,
   windowMoved,
+  pictureWindowOf,
   dragValue,
   pointFor,
   usesPicture,
@@ -74,7 +76,7 @@ import { WHEEL_AT, scrollBy } from './scroll.js';
 import { selectChoice } from './select.js';
 import type { Seen } from './seen.js';
 import { stepLabel } from '../hud/step-label.js';
-import { UiRole, isAddressable, place, quoted } from '../ui-node.js';
+import { UiRole, isAddressable, place, quoted, subtreeOf } from '../ui-node.js';
 import type { UiNode } from '../ui-node.js';
 
 export type Emit = (type: EventType, data: Record<string, unknown>) => void;
@@ -126,12 +128,6 @@ const LOOKS_AFTER_ACT = 2;
 const RESTLESS_LOOKS = 2;
 /** The places in one parent that must change by themselves before the whole parent does. */
 const RESTLESS_PLACES = 3;
-/**
- * Said with a press after which the realm saw no effect of any kind. "Dispatched" means that the
- * application took the call, and an application can take it and do nothing with it.
- */
-const NOTHING_SEEN_NOTE =
-  'The press was sent, and nothing changed: not on the screen, not on disk, not in a setting, not on the clipboard. The control may do nothing here, or the application did not act on the press. Do not take the press for done. Read the window again, and give `until` with the consequence you expect.';
 
 /** Each check is one question to the operating system. A search this wide is not a check. */
 const MAX_REACH_CHECKS = 8;
@@ -322,7 +318,7 @@ export class PeerCommands {
   async answer(name: string, args: Args, outward?: readonly string[]): Promise<unknown> {
     switch (name) {
       case ReticleCommand.SNAPSHOT:
-        return this.#snapshot();
+        return this.#snapshot(args);
       case ReticleCommand.QUERY:
         return this.#query(args, undefined);
       case ReticleCommand.MATCH:
@@ -373,9 +369,14 @@ export class PeerCommands {
     }
   }
 
-  async #snapshot(): Promise<unknown> {
+  async #snapshot(args: Args): Promise<unknown> {
     const read = await this.#deps.driver.read();
-    const written = writeWindows(read.root, this.#refs);
+    const scope = text(args['scope']);
+    const under = scope === undefined ? undefined : this.#refs.keyOf(scope);
+    if (scope !== undefined && under === undefined) {
+      return { tree: '', nodes: 0, truncated: false, scopeMissing: true };
+    }
+    const written = writeWindows(read.root, this.#refs, under);
     const windows = see(read.root).filter((s) => s.node.role === UiRole.WINDOW).length;
     return {
       tree: written.tree,
@@ -423,7 +424,14 @@ export class PeerCommands {
     const exact = true === query['matchCase'];
     const fold = (s: string): string => (exact ? s : s.toLowerCase());
     const read = await this.#deps.driver.read();
-    return see(read.root).filter(
+    // `scope`: a ref from a look. Only that element and what is inside it are searched.
+    const scope = text(query['scope']);
+    const under = scope === undefined ? undefined : this.#refs.keyOf(scope);
+    if (scope !== undefined && under === undefined) {
+      throw new Error(`the scope '${scope}' is not a ref of this session. Give a ref from a look.`);
+    }
+    const all = see(read.root);
+    return (under === undefined ? all : subtreeOf(all, under)).filter(
       (s) =>
         isAddressable(s.node) &&
         (role === undefined || role === s.node.role) &&
@@ -553,7 +561,7 @@ export class PeerCommands {
   async #capture(args: Args): Promise<unknown> {
     const screen = true === args['screen'];
     const shown = await this.#deps.driver.read();
-    const window = this.#pictureWindow(shown.root);
+    const window = pictureWindowOf(shown.root, this.#actedKey);
     const how = { ...(screen ? { screen } : {}), ...(window === undefined ? {} : { window }) };
     const taken = await this.#deps.driver.capture?.(
       screen || window !== undefined ? how : undefined,
@@ -580,21 +588,6 @@ export class PeerCommands {
     };
     const words = wordsOfPicture(await this.#deps.driver.texts?.(taken.path));
     return { ok: true, path: taken.path, ...(screen ? { screen } : {}), ...words };
-  }
-
-  /**
-   * The window a picture is of, when the application has more than one: the window of the element
-   * of the last action, else the first window, which is the one in front. A picture of the largest
-   * window showed a window that the agent did not act on.
-   */
-  #pictureWindow(root: UiNode): readonly [number, number, number, number] | undefined {
-    const all = see(root);
-    const windows = all.filter((s) => s.node.role === UiRole.WINDOW);
-    if (windows.length < 2) {
-      return undefined;
-    }
-    const acted = all.find((s) => s.key === this.#actedKey)?.windowFrame;
-    return acted ?? windows[0]?.node.frame;
   }
 
   #send(change: Change): void {

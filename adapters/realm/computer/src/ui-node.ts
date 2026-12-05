@@ -115,6 +115,20 @@ export interface Placed {
 }
 
 /**
+ * The element with `key` and every element inside it, in document order. Empty: no element has
+ * the key. `placed` is in document order, so what is inside an element follows it, deeper.
+ */
+export function subtreeOf<T extends Placed>(placed: readonly T[], key: string): T[] {
+  const at = placed.findIndex((p) => p.key === key);
+  const top = placed[at];
+  if (top === undefined) {
+    return [];
+  }
+  const end = placed.findIndex((p, i) => i > at && p.depth <= top.depth);
+  return placed.slice(at, -1 === end ? placed.length : end);
+}
+
+/**
  * Every element in document order, each with a key that stays the same from one read to the next.
  *
  * The accessibility tree gives no stable id, so the key is the path. Two siblings with the same

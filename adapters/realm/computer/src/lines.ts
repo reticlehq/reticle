@@ -5,7 +5,7 @@
  * ponytail: the format has two writers now. Move one pure writer into `core` when the browser
  * adopts it.
  */
-import { isAddressable, label, place, placeShown, quoted } from './ui-node.js';
+import { isAddressable, label, place, placeShown, quoted, subtreeOf } from './ui-node.js';
 import type { Placed, UiNode } from './ui-node.js';
 
 const INDENT = '  ';
@@ -71,10 +71,16 @@ export interface Written {
   omitted: number;
 }
 
-/** The tree of what is on the screen. See `placeShown`. */
-export function writeWindows(root: UiNode, refs: RefTable): Written {
+/**
+ * The tree of what is on the screen. See `placeShown`. `under`: only the element with that key and
+ * what is inside it, written from depth 0.
+ */
+export function writeWindows(root: UiNode, refs: RefTable, under?: string): Written {
   const { shown, omitted, outOfView } = placeShown(root);
-  return { tree: writePlaced(shown, refs, outOfView), omitted };
+  const scoped = under === undefined ? shown : subtreeOf(shown, under);
+  const top = scoped[0]?.depth ?? 0;
+  const placed = scoped.map((p) => ({ ...p, depth: p.depth - top }));
+  return { tree: writePlaced(placed, refs, outOfView), omitted };
 }
 
 export function writeLines(root: UiNode, refs: RefTable): string {

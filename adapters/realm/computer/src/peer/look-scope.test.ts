@@ -1,0 +1,81 @@
+import { ReticleCommand } from '@reticlehq/core';
+import { describe, expect, it } from 'vitest';
+
+import type { UiDriver, UiRead } from '../driver.js';
+import { UiRole } from '../ui-node.js';
+import type { UiNode } from '../ui-node.js';
+import { PeerCommands } from './commands.js';
+
+function node(role: UiRole, name: string, more: Partial<UiNode> = {}): UiNode {
+  return { role, name, states: [], children: [], ...more };
+}
+
+/** Finder with two windows, each with pictures of its files. */
+function finder(): UiRead {
+  const window = (name: string, x: number): UiNode =>
+    node(UiRole.WINDOW, name, {
+      frame: [x, 0, 300, 300],
+      children: [
+        node(UiRole.IMAGE, `${name} a`, { frame: [x + 10, 10, 40, 40] }),
+        node(UiRole.IMAGE, `${name} b`, { frame: [x + 60, 10, 40, 40] }),
+      ],
+    });
+  const root = node(UiRole.APPLICATION, 'Finder', {
+    children: [window('Documents', 0), window('Downloads', 400)],
+  });
+  return { root, unread: 0, unmapped: [] };
+}
+
+function looking(read: () => UiRead = finder): PeerCommands {
+  const driver: UiDriver = {
+    subject: () => ({ app: 'Finder', pid: 9 }),
+    read: () => Promise.resolve(read()),
+    reach: () => Promise.resolve({ reach: 'yes' }),
+    act: () => Promise.reject(new Error('this test does not act')),
+  };
+  return new PeerCommands({ driver, emit: () => undefined });
+}
+
+async function windowRef(commands: PeerCommands, name: string): Promise<string> {
+  const found = (await commands.answer(ReticleCommand.QUERY, { role: UiRole.WINDOW, name })) as {
+    elements: { ref: string }[];
+  };
+  return found.elements[0]?.ref ?? '';
+}
+
+// `find` with `scope` set to one Finder window gave the pictures of every window of the app.
+describe('scope on a computer session', () => {
+  it('limits a find to the subtree of the ref', async () => {
+    const commands = looking();
+    const scope = await windowRef(commands, 'Downloads');
+    const found = (await commands.answer(ReticleCommand.QUERY, {
+      by: 'role',
+      value: UiRole.IMAGE,
+      scope,
+    })) as { elements: { name: string }[]; count: number };
+    expect(found.elements.map((e) => e.name)).toEqual(['Downloads a', 'Downloads b']);
+    expect(found.count).toBe(2);
+  });
+
+  it('limits a look at the page to the subtree of the ref', async () => {
+    const commands = looking();
+    const scope = await windowRef(commands, 'Documents');
+    const page = (await commands.answer(ReticleCommand.SNAPSHOT, { scope })) as {
+      tree: string;
+      nodes: number;
+    };
+    expect(page.tree).toContain('Documents a');
+    expect(page.tree).not.toContain('Downloads');
+    expect(page.nodes).toBe(3);
+  });
+
+  it('says that a scope names nothing, and does not give the whole tree', async () => {
+    const commands = looking();
+    const page = (await commands.answer(ReticleCommand.SNAPSHOT, { scope: 'e999' })) as {
+      tree: string;
+      scopeMissing?: boolean;
+    };
+    expect(page.scopeMissing).toBe(true);
+    expect(page.tree).toBe('');
+  });
+});

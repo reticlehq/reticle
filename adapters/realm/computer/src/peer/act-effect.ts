@@ -19,6 +19,13 @@ export function pixelEffect({ pixels }: ActOutcome): Record<string, number> {
   return pixels === undefined ? {} : { pixelsChanged: pixels.changed, ...moving };
 }
 
+/**
+ * Said with a press after which the realm saw no effect of any kind. "Dispatched" means that the
+ * application took the call, and an application can take it and do nothing with it.
+ */
+export const NOTHING_SEEN_NOTE =
+  'The press was sent, and nothing changed: not on the screen, not on disk, not in a setting, not on the clipboard. The control may do nothing here, or the application did not act on the press. Do not take the press for done. Read the window again, and give `until` with the consequence you expect.';
+
 /** The looks after an action that showed no effect, and the time between two of them. */
 const LATE_LOOKS = 6;
 const LATE_LOOK_MS = 250;
