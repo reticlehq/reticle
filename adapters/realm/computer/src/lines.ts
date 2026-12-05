@@ -88,9 +88,11 @@ export function writeWindows(root: UiNode, refs: RefTable, under?: string, max?:
   const placed = scoped.map((p) => ({ ...p, depth: p.depth - top }));
   const kept = max === undefined ? placed : placed.slice(0, max);
   const inTree = new Set(kept.map((p) => p.key));
+  // Each part that was not entered gets a ref, also a group with no name: `scope` takes any ref.
+  // Only addressable ones left the list empty when every part after the cut was such a group.
   const unread = placed
     .slice(kept.length)
-    .filter((p) => p.parentKey !== undefined && inTree.has(p.parentKey) && isAddressable(p.node))
+    .filter((p) => p.parentKey !== undefined && inTree.has(p.parentKey))
     .map((p) => refs.refFor(p.key, p.node));
   return {
     tree: writePlaced(kept, refs, outOfView),

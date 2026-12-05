@@ -99,6 +99,39 @@ describe('limit on a computer session', () => {
     expect(page.unread).toContain(downloads);
   });
 
+  // A real window cut at 60 elements answered unread: []: each element after the cut was a group
+  // with no name, which got no ref, so the list named nothing the agent could read with scope.
+  it('names a ref for each part it did not enter, also for a group with no name', async () => {
+    const page = (): UiRead => ({
+      root: node(UiRole.APPLICATION, 'Dia', {
+        children: [
+          node(UiRole.WINDOW, 'Task', {
+            frame: [0, 0, 300, 300],
+            children: [
+              node(UiRole.GROUP, '', {
+                frame: [0, 0, 300, 300],
+                children: [node(UiRole.BUTTON, 'Go', { frame: [10, 10, 40, 20] })],
+              }),
+            ],
+          }),
+        ],
+      }),
+      unread: 0,
+      unmapped: [],
+    });
+    const commands = looking(page);
+    const cut = (await commands.answer(ReticleCommand.SNAPSHOT, { maxNodes: 2 })) as {
+      truncated: boolean;
+      unread?: string[];
+    };
+    expect(cut.truncated).toBe(true);
+    expect(cut.unread).toHaveLength(1);
+    const inside = (await commands.answer(ReticleCommand.SNAPSHOT, {
+      scope: cut.unread?.[0],
+    })) as { tree: string };
+    expect(inside.tree).toContain('button "Go"');
+  });
+
   it('is not cut when the tree is smaller than the limit', async () => {
     const page = (await looking().answer(ReticleCommand.SNAPSHOT, { maxNodes: 60 })) as {
       truncated: boolean;
