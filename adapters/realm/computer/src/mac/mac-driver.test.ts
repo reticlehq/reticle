@@ -124,6 +124,34 @@ describe('MacDriver', () => {
     expect(outcome.after.unread).toBe(1);
   });
 
+  // Focus raised a Finder window, and the next Meta+w closed another one: the window was not the
+  // key window. The helper now says so, and the words reach the caller.
+  it('passes on why an action that ran was not done', async () => {
+    const { driver } = driverAnswering({
+      delivered: false,
+      reachable: true,
+      settled: true,
+      before: tree,
+      after: tree,
+      unreadBefore: 0,
+      unreadAfter: 0,
+      detail: 'the window did not become the key window',
+    });
+    const target = place((await driver.read()).root)[2];
+    if (target === undefined) {
+      throw new Error('no target');
+    }
+    const outcome = await driver.act({
+      target,
+      kind: ActKind.RAISE,
+      delivery: Delivery.FOREGROUND,
+      budgetMs: 500,
+      watch: [],
+    });
+    expect(outcome.delivered).toBe(false);
+    expect(outcome.detail).toBe('the window did not become the key window');
+  });
+
   it('tells the helper when a cover is allowed', async () => {
     const { driver, calls } = driverAnswering({ refused: 'unreachable' });
     const read = await driver.read();

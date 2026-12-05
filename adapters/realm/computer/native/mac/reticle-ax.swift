@@ -1629,6 +1629,8 @@ func run(_ args: [String]) throws {
 
   let started = Date()
   let result: AXError
+  /// Why an action that ran was not done, for the caller. Empty: nothing to say.
+  var actDetail = ""
   /// The window that `window` arranged, and the frame it was given: read again after the wait.
   var arranged: AXUIElement?
   var wantedFrame: CGRect?
@@ -1842,8 +1844,38 @@ func run(_ args: [String]) throws {
   case "raise":
     // The application is in front already: that was done above. Give the element the keyboard.
     guard foreground else { try emit(["refused": "needs-foreground"]) }
-    _ = AXUIElementSetAttributeValue(target, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-    result = isInFront(pid) ? .success : .cannotComplete
+    if text(now[0]) == "AXWindow" {
+      // A window is made the main and the key window, and raised, as a click on its title bar
+      // does. A raise alone left another window as the key window: the next Meta+w closed that one.
+      _ = AXUIElementSetAttributeValue(target, kAXMainAttribute as CFString, kCFBooleanTrue)
+      _ = AXUIElementSetAttributeValue(target, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+      _ = AXUIElementPerformAction(target, kAXRaiseAction as CFString)
+      AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+      NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+      func isKey() -> Bool {
+        var key: AnyObject?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &key) == .success,
+          let found = key, CFGetTypeID(found) == AXUIElementGetTypeID()
+        else { return false }
+        return CFEqual(found as! AXUIElement, target) && isInFront(pid)
+      }
+      for _ in 0..<20 where !isKey() { Thread.sleep(forTimeInterval: 0.05) }
+      if isKey() {
+        result = .success
+      } else {
+        var key: AnyObject?
+        AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &key)
+        let other = key.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? values($0 as! AXUIElement) : nil }
+          .flatMap { text($0[2]) }
+        actDetail = "the window did not become the key window"
+          + (other.map { "; the key window is \"\($0)\"" } ?? "")
+          + (isInFront(pid) ? "" : "; the application is not in front")
+        result = .cannotComplete
+      }
+    } else {
+      _ = AXUIElementSetAttributeValue(target, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+      result = isInFront(pid) ? .success : .cannotComplete
+    }
   case "click", "dblclick", "rightclick", "hover", "drag", "wheel":
     // The real pointer. Only in the foreground: a pointer event that is sent to one application
     // in the background is not taken by it.
@@ -2081,6 +2113,7 @@ func run(_ args: [String]) throws {
     "before": before.tree, "after": after.tree, "unreadBefore": before.unread,
     "unreadAfter": after.unread,
   ].merging(wrote.map { ["bytesWritten": $0] } ?? [:]) { $1 }
+    .merging(actDetail.isEmpty ? [:] : ["detail": actDetail]) { $1 }
     .merging(changedSettings.map { ["settingsChanged": $0] } ?? [:]) { $1 }
     .merging(["clipboardChanged": clipboard.changeCount != clipboardBefore]) { $1 }
     .merging(pixels.map { ["pixels": $0] } ?? [:]) { $1 }

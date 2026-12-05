@@ -78,6 +78,8 @@ const ActedSchema = z.object({
   unreadBefore: z.number(),
   unreadAfter: z.number(),
   appGone: z.boolean().optional(),
+  /** Why an action that ran was not done: a window that did not become the key window. */
+  detail: z.string().optional(),
   bytesWritten: z.number().optional(),
   clipboardChanged: z.boolean().optional(),
   pixels: z
@@ -431,6 +433,7 @@ export class MacDriver implements UiDriver {
       reachable: acted.reachable,
       settled: acted.settled,
       ...(true === acted.appGone ? { appGone: true as const } : {}),
+      ...(acted.detail === undefined ? {} : { detail: acted.detail }),
       before: toRead(acted.before, acted.unreadBefore),
       after: toRead(acted.after, acted.unreadAfter),
       ...(acted.bytesWritten === undefined ? {} : { bytesWritten: acted.bytesWritten }),
