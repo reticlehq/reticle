@@ -1,0 +1,90 @@
+name: Contributor Triage
+
+# Enforces the 1-active-issue-per-contributor rule on claim comments, posts a Day 4 check-in,
+# and returns unclaimed issues without an open linked PR to the pool at Day 6.
+# Does not touch `needs-info` or `stale` labels (managed separately by stale.yml).
+
+on:
+  issue_comment:
+    types: [created]
+  schedule:
+    - cron: '0 */12 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Log planned actions without modifying issues
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: contributor-triage-${{ github.event.issue.number || 'scheduled' }}
+  cancel-in-progress: false
+
+jobs:
+  claim-issue:
+    if: >-
+      github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Process contributor claim comment
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        with:
+          script: |
+            const path = require('node:path');
+            const { pathToFileURL } = require('node:url');
+            const mod = await import(
+              pathToFileURL(path.join(process.env.GITHUB_WORKSPACE, '.github/scripts/contributor-triage.mjs')).href
+            );
+            const result = await mod.handleClaimComment({
+              github,
+              context,
+              dryRun: process.env.DRY_RUN === 'true',
+            });
+            core.info(`Claim triage result: ${JSON.stringify(result)}`);
+
+  stale-unassign:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check assigned issues for Day 4 / Day 6 SLA
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        with:
+          script: |
+            const path = require('node:path');
+            const { pathToFileURL } = require('node:url');
+            const mod = await import(
+              pathToFileURL(path.join(process.env.GITHUB_WORKSPACE, '.github/scripts/contributor-triage.mjs')).href
+            );
+            const summary = await mod.runStaleUnassign({
+              github,
+              context,
+              dryRun: process.env.DRY_RUN === 'true',
+            });
+            await core.summary
+              .addHeading('Contributor Triage SLA Summary')
+              .addRaw(
+                [
+                  `- Scanned open assigned issues: ${summary.scanned}`,
+                  `- Dry run: ${summary.dryRun}`,
+                  `- Day 4 check-ins: ${summary.checkedIn.length ? summary.checkedIn.map((n) => `#${n}`).join(', ') : 'none'}`,
+                  `- Day 6 unassigned: ${summary.unassigned.length ? summary.unassigned.map((n) => `#${n}`).join(', ') : 'none'}`,
+                ].join('\n'),
+              )
+              .write();
