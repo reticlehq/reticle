@@ -11,6 +11,7 @@ import {
   MessageKind,
   PlatformProfile,
   RETICLE_PROTOCOL_VERSION,
+  SESSION_REPLACED_PREFIX,
 } from '@reticlehq/core';
 import type { WorkspacePort } from '@reticlehq/terminal';
 import { WebSocket } from 'ws';
@@ -78,6 +79,11 @@ export interface PeerInput {
   now: () => number;
   /** The runtime the peer reports: the computer (the default), or a terminal. */
   runtime?: string;
+  /**
+   * Called once when the peer stops for good because a newer connection took its id, with the
+   * bridge's reason. The process then has nothing to do: a dial would take the id back.
+   */
+  onEnded?: (why: string) => void;
 }
 
 export interface Peer {
@@ -255,9 +261,15 @@ export function connectPeer(input: PeerInput): Peer {
         onFirst?.reject(error);
       }
     });
-    next.on('close', () => {
+    next.on('close', (_code: number, reason: Buffer) => {
       stopTimers();
       if (closed || !joinedOnce) {
+        return;
+      }
+      const why = reason.toString('utf8');
+      if (why.startsWith(SESSION_REPLACED_PREFIX)) {
+        closed = true;
+        input.onEnded?.(why);
         return;
       }
       retry = setTimeout(() => {

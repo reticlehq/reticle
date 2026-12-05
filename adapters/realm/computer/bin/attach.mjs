@@ -344,6 +344,11 @@ const peer = connectPeer({
   ...(hud === undefined ? {} : { hud }),
   ...(0 === plan.watch.length ? {} : { workspace: nodeWorkspace(plan.watch, { exclude: [] }) }),
   now: () => Date.now(),
+  // A newer helper took this session's id: this one has nothing left to do.
+  onEnded: (why) => {
+    say(`${plan.app} (${String(pid)}): ${why}. This helper stops.`);
+    leave();
+  },
 });
 
 try {
@@ -410,5 +415,16 @@ process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 // The terminal was closed.
 process.on('SIGHUP', stop);
-// The heartbeat timer does not hold the process open, so this one does.
-setInterval(() => {}, 60_000);
+// This timer holds the process open (the heartbeat timer does not), and it ends the helper when
+// the application quits: the session names that process, so the helper of a quit application
+// only stayed, and joined the next daemon under the same id.
+setInterval(() => {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if ('ESRCH' === error?.code) {
+      say(`${plan.app} (${String(pid)}) quit. This helper stops.`);
+      stop();
+    }
+  }
+}, 5_000);
