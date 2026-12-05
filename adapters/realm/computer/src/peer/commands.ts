@@ -20,10 +20,10 @@ import {
   ReticleCommand,
 } from '@reticlehq/core';
 
-import { ActKind, ActRefusal, Delivery, PIXELS_CHANGED_SIGNAL, Reach } from '../driver.js';
+import { ActKind, Delivery, PIXELS_CHANGED_SIGNAL, Reach } from '../driver.js';
 import { missingPermission } from '../doctor.js';
 import type { ActOutcome, UiDriver } from '../driver.js';
-import { pixelEffect, sawNothing } from './act-effect.js';
+import { pixelEffect, refusalWords, sawNothing } from './act-effect.js';
 import { ChangeKind, effectOf } from '../effect.js';
 import type { Change } from '../effect.js';
 import { REWRITTEN, rewrittenSince, writeTimeOnDisk, writeTimesOf } from '../files.js';
@@ -647,51 +647,9 @@ export class PeerCommands {
     } finally {
       this.#acting -= 1;
     }
-    if (outcome.refused === ActRefusal.STALE) {
-      throw new Error(`ref '${ref}' no longer resolves to an element`);
-    }
-    if (outcome.refused === ActRefusal.UNREACHABLE) {
-      throw new Error(
-        `a person cannot reach ${target.node.role} "${target.node.name}": ${outcome.detail ?? 'another view or window'} is over it. If that window lets clicks through (an overlay that draws only), act again with args { allowOccluded: true }.`,
-      );
-    }
-    if (true === outcome.appGone) {
-      throw new Error(
-        `${this.#deps.driver.subject().app} ended while the action on ${target.node.role} "${target.node.name}" ran: it quit, or it crashed. The action can be the cause. Do not send it again before you know.`,
-      );
-    }
-    if (outcome.refused === ActRefusal.NO_KEYBOARD) {
-      throw new Error(
-        `${this.#deps.driver.subject().app} did not keep the keyboard (${outcome.detail ?? 'no real key was sent'}): a real key goes to whatever application has the keyboard. Send the keys without the foreground, or bring the application to the front first with the action ${ActionType.FOCUS}.`,
-      );
-    }
-    if (outcome.refused === ActRefusal.PERSON_ACTIVE) {
-      throw new Error(
-        `the person at the machine is using the keyboard or the pointer, so the realm did not take the pointer for ${target.node.role} "${target.node.name}". It waited five seconds. Try again when they are not typing, or do the step without the foreground.`,
-      );
-    }
-    if (outcome.refused === ActRefusal.NO_REAL_INPUT) {
-      throw new Error(
-        `no real pointer or key was sent: ${outcome.detail ?? 'the desktop takes none from a program'}. Do the step without args.foreground, through the accessibility interface, or log in to an X session.`,
-      );
-    }
-    if (outcome.refused === ActRefusal.NEEDS_FOREGROUND) {
-      throw new Error(needsForeground(kind, this.#deps.driver.subject().app));
-    }
-    if (outcome.refused === ActRefusal.REACH_UNKNOWN) {
-      throw new Error(
-        `could not tell if a person can reach ${target.node.role} "${target.node.name}": ${outcome.detail ?? 'the operating system did not answer'}. The menu bar of an application is on the screen only when the application is in front. Bring ${this.#deps.driver.subject().app} to the front, or use a control in its window.`,
-      );
-    }
-    // The application has no menu to give by name for this element. The real button can try.
-    if (kind === ActKind.MENU && outcome.refused === undefined && !outcome.delivered) {
-      throw new Error(needsForeground('a right-click here', this.#deps.driver.subject().app));
-    }
-    if (outcome.refused !== undefined || !outcome.delivered) {
-      throw new Error(
-        // The driver's own words first: a driver that is not a desktop (a terminal) says why.
-        `${target.node.role} "${target.node.name}" did not take the action: ${outcome.detail ?? outcome.refused ?? 'the operating system refused it'}.`,
-      );
+    const refused = refusalWords(outcome, kind, target, ref, this.#deps.driver.subject().app);
+    if (refused !== undefined) {
+      throw new Error(refused);
     }
     const restless = new Set([
       ...[...this.#restless].filter(([, looks]) => looks >= RESTLESS_LOOKS).map(([at]) => at),
