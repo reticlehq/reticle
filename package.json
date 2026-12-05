@@ -125,7 +125,7 @@
     "@vitest/coverage-v8": "4.1.12",
     "eslint": "^9.18.0",
     "eslint-plugin-react-hooks": "^5.1.0",
-    "jsdom": "^30.0.1",
+    "jsdom": "^31.0.1",
     "playwright": "^1.64.1",
     "prettier": "^3.9.10",
     "tsc-alias": "^1.9.10",
