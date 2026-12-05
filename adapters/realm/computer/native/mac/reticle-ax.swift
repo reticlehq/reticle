@@ -22,6 +22,7 @@
 //   reticle-ax capture <pid> <file.png> [screen]   (a picture of the application's window, or of
 //                                                  the whole display that holds it)
 //   reticle-ax apps                    (the applications that are open: name, process, pid)
+//   reticle-ax own-surface <owner> <bundle> <title> <layer>   (is it a window of Reticle's own)
 //   reticle-ax serve      (one command for each line on standard input, as a JSON list of words)
 import AppKit
 import ApplicationServices
@@ -651,6 +652,49 @@ func arrange(_ window: AXUIElement, _ how: String) -> (AXError, CGRect?)? {
 /// The name of the HUD program of the realm. Its windows take no click: the pointer and the glow
 /// let every click through to what is under them.
 let hudProgram = "reticle-hud"
+/// Reticle Desktop, and the title of its overlay: a floating panel at the bottom of the screen that
+/// shows the task while it runs. It is a surface of Reticle, as the HUD is.
+let desktopBundle = "sh.reticle.desktop"
+let desktopOverlayTitle = "Reticle overlay"
+
+/// True for a window of Reticle's own: the HUD, or the overlay of Reticle Desktop. Such a window
+/// is never the cover of a target. The main window of Reticle Desktop is a normal window, and it is
+/// a cover. The window server gives a title only with Screen Recording: with no title, the overlay
+/// is the window of Reticle Desktop that floats above the normal layer.
+func isOwnSurface(owner: String, bundle: String?, title: String?, layer: Int) -> Bool {
+  if owner == hudProgram { return true }
+  guard bundle == desktopBundle else { return false }
+  if let title, !title.isEmpty { return title == desktopOverlayTitle }
+  return layer != 0
+}
+
+/// `isOwnSurface` for one window of the window server's list.
+func isOwnSurface(_ window: [String: Any]) -> Bool {
+  let pid = window[kCGWindowOwnerPID as String] as? pid_t ?? 0
+  return isOwnSurface(
+    owner: window[kCGWindowOwnerName as String] as? String ?? "",
+    bundle: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,
+    title: window[kCGWindowName as String] as? String,
+    layer: window[kCGWindowLayer as String] as? Int ?? 0)
+}
+
+/// `isOwnSurface` for the element that a hit test names: its program and the title of its window.
+func isOwnSurface(element: AXUIElement) -> Bool {
+  var pid: pid_t = 0
+  AXUIElementGetPid(element, &pid)
+  let app = NSRunningApplication(processIdentifier: pid)
+  var window: AnyObject?
+  var title: AnyObject?
+  if AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &window) == .success,
+    let found = window, CFGetTypeID(found) == AXUIElementGetTypeID()
+  {
+    AXUIElementCopyAttributeValue(found as! AXUIElement, kAXTitleAttribute as CFString, &title)
+  }
+  // The Accessibility API gives no layer. A window of Reticle Desktop with no title is not taken.
+  return isOwnSurface(
+    owner: app?.executableURL?.lastPathComponent ?? "", bundle: app?.bundleIdentifier,
+    title: title as? String ?? "", layer: 0)
+}
 
 /// The application that owns the frontmost window at a point, from the window server's own list.
 /// It needs no answer from any application. The windows of the HUD are not counted: the pointer
@@ -664,7 +708,7 @@ func windowOwner(at point: CGPoint) -> (pid: pid_t, name: String, layer: Int)? {
     guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
       let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point),
       (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-      window[kCGWindowOwnerName as String] as? String != hudProgram,
+      !isOwnSurface(window),
       let pid = window[kCGWindowOwnerPID as String] as? pid_t
     else { continue }
     return (
@@ -686,7 +730,7 @@ func frontWindow(at point: CGPoint) -> (pid: pid_t, name: String, title: String)
       let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point),
       (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
       (window[kCGWindowLayer as String] as? Int ?? 0) == 0,
-      window[kCGWindowOwnerName as String] as? String != hudProgram,
+      !isOwnSurface(window),
       let pid = window[kCGWindowOwnerPID as String] as? pid_t
     else { continue }
     return (
@@ -716,7 +760,7 @@ func systemDialog(at point: CGPoint, over pid: pid_t) -> String? {
     guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
       let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point),
       (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-      window[kCGWindowOwnerName as String] as? String != hudProgram,
+      !isOwnSurface(window),
       let owner = window[kCGWindowOwnerPID as String] as? pid_t
     else { continue }
     if owner == pid { return nil }
@@ -900,11 +944,10 @@ func reach(_ target: AXUIElement, _ rect: CGRect) -> Reach {
       }
     }
     // The panel of Reticle takes no click: a click goes through it. The hit test still names its
-    // text, and the realm named its own panel as the cover of a row in System Settings. Ask the
-    // window server, whose answer leaves the panel out.
-    var hitPid: pid_t = 0
-    AXUIElementGetPid(top, &hitPid)
-    if NSRunningApplication(processIdentifier: hitPid)?.executableURL?.lastPathComponent == hudProgram {
+    // text, and the realm named its own panel as the cover of a row in System Settings. The
+    // overlay of Reticle Desktop was named over a link of a pinned tab. Ask the window server,
+    // whose answer leaves both out.
+    if isOwnSurface(element: top) {
       var targetPid: pid_t = 0
       AXUIElementGetPid(target, &targetPid)
       let under = windowOwner(at: CGPoint(x: rect.midX, y: rect.midY))
@@ -1174,6 +1217,12 @@ func run(_ args: [String]) throws {
     try emit(["texts": found])
   }
 
+  if args.count >= 6, args[1] == "own-surface" {
+    // The rule of the windows that are surfaces of Reticle, for a test: owner, bundle, title, layer.
+    try emit([
+      "own": isOwnSurface(owner: args[2], bundle: args[3], title: args[4], layer: Int(args[5]) ?? 0)
+    ])
+  }
   guard args.count >= 3, let pid = Int32(args[2]) else {
     try emit(["error": "usage"])
   }
@@ -1955,9 +2004,11 @@ func run(_ args: [String]) throws {
           AXUIElementCreateSystemWide(), Float(at.x), Float(at.y), &hit) == .success
       if let top = hit { AXUIElementGetPid(top, &owner) }
       // A part of a window that gives no element (the pinned tabs of Dia's sidebar) fails the hit
-      // test. The window server still knows whose window is in front at that point.
-      let frontIsOwn = !found && windowOwner(at: at)?.pid == pid
-      guard (found && owner == pid) || frontIsOwn else {
+      // test. The window server still knows whose window is in front at that point. So does it
+      // when the hit test names a surface of Reticle, which is no cover.
+      let ownSurface = hit.map(isOwnSurface(element:)) ?? false
+      let frontIsOwn = (!found || ownSurface) && windowOwner(at: at)?.pid == pid
+      guard (found && owner == pid && !ownSurface) || frontIsOwn else {
         putBack()
         let other = NSRunningApplication(processIdentifier: owner)?.localizedName ?? "another application"
         try emit([
