@@ -143,13 +143,16 @@ export function installStorage(emit: Emit): Teardown {
     // The app's write happens FIRST and outside the guard — it must succeed or fail on its own terms.
     const old = observeValue(() => readOld(this, key)) ?? null;
     origSet.call(this, key, value);
+    // The browser stores String(value). Apps pass numbers and booleans, so compare and report what
+    // was stored. The raw value made scrubKnownSecrets throw, and the write emitted nothing.
+    const stored = String(value);
     // A rewrite of the same bytes is not a change, and emitting it is not free. One field app wrote a
     // single UI key thousands of times a minute with byte-identical content; those no-ops filled the
     // ring buffer (held 2000, dropped 70482), and the verdict taken in that window reported
     // `net.total: 0` and "state never changed" while the request carrying the root cause was on the
     // wire. Dropped HERE rather than at the verdict, because the cost is the buffer slot, not the
     // rendering — and a diff whose `old` equals its `new` carries nothing to render either way.
-    if (old === value) {
+    if (old === stored) {
       return;
     }
     // The HUD's own bookkeeping is not the app changing its storage; see storage-keys.ts.
@@ -161,7 +164,7 @@ export function installStorage(emit: Emit): Teardown {
         area: areaOf(this),
         key,
         ...(redactFor(key, old) === undefined ? {} : { old: redactFor(key, old) }),
-        new: redactFor(key, value) ?? REDACTED_VALUE,
+        new: redactFor(key, stored) ?? REDACTED_VALUE,
       });
     });
   };
@@ -170,6 +173,10 @@ export function installStorage(emit: Emit): Teardown {
   const patchedRemoveItem = function (this: Storage, key: string): void {
     const old = observeValue(() => readOld(this, key)) ?? null;
     origRemove.call(this, key);
+    // Removing an absent key changes nothing. Like a same-value setItem, it must not use a buffer slot.
+    if (null === old) {
+      return;
+    }
     if (isReticleStorageKey(key)) {
       return;
     }
