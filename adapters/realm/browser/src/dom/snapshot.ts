@@ -9,7 +9,7 @@ import { identifyComponent } from '@/registry/stores/adapters.js';
 import { auditLayout, type LayoutFinding } from './layout-audit.js';
 import { readCharts, type ChartReading } from './chart-geometry.js';
 import { pageRoute } from '@/security/page-location.js';
-import { isIgnored, isReticleOverlay } from './dom-ignore.js';
+import { ignoreSelector, isIgnored, isReticleOverlay } from './dom-ignore.js';
 
 export const INTERACTIVE = new Set([
   'button',
@@ -193,6 +193,11 @@ interface SnapshotResult {
    */
   unread?: string[];
   /**
+   * How many DOM elements sit inside the unread subtrees, present ONLY when `unreadElements > 0`.
+   * Keeps a capped snapshot honest even when `unread` names only a small sample of branch refs.
+   */
+  unreadElements?: number;
+  /**
    * True when the frontier itself did not fit in `MAX_UNREAD_BRANCHES`, so `unread` is a prefix of
    * the branches that were cut. Completion is then impossible from this read, and the difference
    * between "impossible" and "not attempted" is the whole point of saying so.
@@ -230,13 +235,12 @@ interface SnapshotOptions {
 /**
  * Cap on how many cut branches one snapshot names.
  *
- * A hostile or merely huge DOM can cut thousands of siblings at once (a non-virtualized grid does it
- * routinely), and a frontier that large is neither affordable to send nor useful to re-read one at a
- * time. Fifty is well above what a real page's cut produces — the frontier is the branches at the
- * node cap, not the nodes themselves — and small enough that the list stays a hint rather than a
- * second snapshot. Past it the read declares `unreadOverflow` instead of quietly sending fewer.
+ * A hostile or large DOM can cut dozens or thousands of siblings at once (such as a file list or a
+ * non-virtualized grid). Sending 50 sibling refs on a small `limit` read made `unread` larger than
+ * the tree itself. Five keeps the frontier a small hint, and `unreadElements` + `unreadOverflow`
+ * still report how much was not read.
  */
-export const MAX_UNREAD_BRANCHES = 50;
+export const MAX_UNREAD_BRANCHES = 5;
 
 /** Cheap skips that need no computed style (tags, overlays, aria-hidden, [hidden]). */
 /**
@@ -361,7 +365,11 @@ interface WalkCtx {
   hiddenSkipped: number;
   maxDepth: number;
   unread: string[];
+  unreadElements: number;
   unreadOverflow: boolean;
+  countedUnread: Set<Element>;
+  /** Cached ignore selector for this snapshot walk — avoids rebuilding it per node. */
+  ignoreSel: string;
   /** Walk into subtrees an overlay library stamped aria-hidden (see `overlayStamped`). */
   throughOverlay?: boolean;
   /** Annotate each control's line with its test id (`SnapshotOptions.ids`). */
@@ -372,15 +380,105 @@ interface WalkCtx {
 const overlayStamped = (el: Element): boolean =>
   el.hasAttribute('data-aria-hidden') && 'true' === el.getAttribute('aria-hidden');
 
-/** Record a cut branch on the frontier, declaring an overflow rather than shortening it silently. */
-function recordUnread(branches: readonly Element[], ctx: WalkCtx): void {
-  for (const branch of branches) {
-    if (ctx.unread.length >= MAX_UNREAD_BRANCHES) {
-      ctx.unreadOverflow = true;
-      return;
+/** Append elements from a live HTMLCollection without spreading into a temporary array. */
+function appendCollection(collection: HTMLCollection, into: Element[]): void {
+  for (let i = 0; i < collection.length; i += 1) {
+    const child = collection[i];
+    if (child !== undefined) {
+      into.push(child);
     }
-    ctx.unread.push(refs.refFor(branch));
   }
+}
+
+/**
+ * Push direct, shadow, and same-origin iframe children into `into` without temporary array
+ * allocations. When `ignoreSel` is provided, skips an iframe body that matches it.
+ */
+function pushPiercedChildren(parent: Element, into: Element[], ignoreSel?: string): void {
+  appendCollection(parent.children, into);
+  // A CLOSED root reports `shadowRoot === null` forever, but the registry captured it at the moment
+  // `attachShadow` returned it. `query` has been able to reach that content since; the snapshot could
+  // not, so the two tools disagreed about what is on the page — and the snapshot is the one an agent
+  // reads to decide what to query for, which makes its omission the one that actually costs.
+  const shadow = parent.shadowRoot ?? capturedRootOf(parent);
+  if (shadow !== null) {
+    appendCollection(shadow.children, into);
+  }
+  // Realm-aware: an iframe nested INSIDE another frame's body belongs to that frame's realm, so the
+  // top window's constructor never matches it and nested embeds were silently never pierced.
+  if (isFrame(parent)) {
+    try {
+      const body = parent.contentDocument?.body;
+      if (
+        body !== null &&
+        body !== undefined &&
+        (ignoreSel === undefined || 0 === ignoreSel.length || null === body.closest(ignoreSel))
+      ) {
+        appendCollection(body.children, into);
+      }
+    } catch {
+      /* cross-origin frame — inaccessible by design */
+    }
+  }
+}
+
+/** Count DOM elements across unread subtrees, draining one reused stack per root. */
+function countUnreadSubtrees(
+  roots: readonly Element[],
+  counted: Set<Element>,
+  ignoreSel: string,
+): number {
+  const stack: Element[] = [];
+  let total = 0;
+  for (const root of roots) {
+    if (counted.has(root) || (ignoreSel.length > 0 && null !== root.closest(ignoreSel))) {
+      continue;
+    }
+    counted.add(root);
+    total += 1;
+    pushPiercedChildren(root, stack, ignoreSel);
+    while (stack.length > 0) {
+      const current = stack.pop();
+      // Descendants only need matches(): `root.closest` and top-down pruning already ruled out
+      // ignored ancestors in the same tree, and iframe body checks cover frame crossings.
+      if (
+        current === undefined ||
+        counted.has(current) ||
+        (ignoreSel.length > 0 && current.matches(ignoreSel))
+      ) {
+        continue;
+      }
+      counted.add(current);
+      total += 1;
+      pushPiercedChildren(current, stack, ignoreSel);
+    }
+  }
+  return total;
+}
+
+/**
+ * Record cut branches on the frontier and count every unread DOM element under them.
+ *
+ * `countRoots` defaults to `branches`. A depth cut passes `[parent]` as the branch to re-read
+ * (because `scope` needs that root) while counting `children` (the unvisited elements beneath it).
+ */
+function recordUnread(
+  branches: readonly Element[],
+  ctx: WalkCtx,
+  countRoots: readonly Element[] = branches,
+): void {
+  const { ignoreSel } = ctx;
+  for (const branch of branches) {
+    if (ignoreSel.length > 0 && null !== branch.closest(ignoreSel)) {
+      continue;
+    }
+    if (ctx.unread.length < MAX_UNREAD_BRANCHES) {
+      ctx.unread.push(refs.refFor(branch));
+    } else {
+      ctx.unreadOverflow = true;
+    }
+  }
+  ctx.unreadElements += countUnreadSubtrees(countRoots, ctx.countedUnread, ignoreSel);
 }
 
 /**
@@ -390,27 +488,8 @@ function recordUnread(branches: readonly Element[], ctx: WalkCtx): void {
  * an entire category of modern apps is invisible to reticle_snapshot (systematic false negative).
  */
 function pierceChildren(parent: Element): Element[] {
-  const out: Element[] = [...parent.children];
-  // A CLOSED root reports `shadowRoot === null` forever, but the registry captured it at the moment
-  // `attachShadow` returned it. `query` has been able to reach that content since; the snapshot could
-  // not, so the two tools disagreed about what is on the page — and the snapshot is the one an agent
-  // reads to decide what to query for, which makes its omission the one that actually costs.
-  const shadow = parent.shadowRoot ?? capturedRootOf(parent);
-  if (shadow !== null) {
-    out.push(...shadow.children);
-  }
-  // Realm-aware: an iframe nested INSIDE another frame's body belongs to that frame's realm, so the
-  // top window's constructor never matches it and nested embeds were silently never pierced.
-  if (isFrame(parent)) {
-    try {
-      const body = parent.contentDocument?.body;
-      if (body !== null && body !== undefined) {
-        out.push(...body.children);
-      }
-    } catch {
-      /* cross-origin frame — inaccessible by design */
-    }
-  }
+  const out: Element[] = [];
+  pushPiercedChildren(parent, out);
   return out;
 }
 
@@ -541,7 +620,7 @@ function walk(parent: Element, depth: number, ctx: WalkCtx, inLive = false): voi
     // with nothing said, so a deeply nested form read as a page without it.
     if (children.length > 0) {
       ctx.truncated = true;
-      recordUnread([parent], ctx);
+      recordUnread([parent], ctx, children);
     }
     return;
   }
@@ -704,7 +783,10 @@ export function buildSnapshot(options: SnapshotOptions = {}): SnapshotResult {
     maxNodes: Math.max(1, Math.min(options.maxNodes ?? SNAPSHOT_MAX_NODES, SNAPSHOT_MAX_NODES)),
     maxDepth: options.maxDepth ?? 20,
     unread: [],
+    unreadElements: 0,
     unreadOverflow: false,
+    countedUnread: new Set<Element>(),
+    ignoreSel: ignoreSelector(),
     ...(true === options.ids ? { ids: true } : {}),
   };
   if (true === options.includeRoot) {
@@ -735,6 +817,7 @@ export function buildSnapshot(options: SnapshotOptions = {}): SnapshotResult {
     ...(ctx.leanSkipped > 0 ? { leanSkipped: ctx.leanSkipped } : {}),
     ...(ctx.hiddenSkipped > 0 ? { hiddenSkipped: ctx.hiddenSkipped } : {}),
     ...(ctx.unread.length > 0 ? { unread: ctx.unread } : {}),
+    ...(ctx.unreadElements > 0 ? { unreadElements: ctx.unreadElements } : {}),
     ...(ctx.unreadOverflow ? { unreadOverflow: true as const } : {}),
     ...(true === options.audit ? { audit: auditLayout(root) } : {}),
     ...(true === options.charts ? { charts: readCharts(root) } : {}),

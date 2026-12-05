@@ -1,5 +1,14 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { isReticleOverlay, isIgnored, isReticleUi, RETICLE_OVERLAY } from './dom-ignore.js';
+import {
+  isReticleOverlay,
+  isIgnored,
+  isReticleUi,
+  ignoreSelector,
+  setIgnoreSelectors,
+  setPresenterViewer,
+  setPresenterVisible,
+  RETICLE_OVERLAY,
+} from './dom-ignore.js';
 import { RETICLE_OVERLAY_SELECTOR } from '@reticlehq/core';
 
 afterEach(() => {
@@ -186,5 +195,24 @@ describe('the first-run tour is Reticle UI, not the app', () => {
 describe('RETICLE_OVERLAY', () => {
   it("is core's selector list", () => {
     expect(RETICLE_OVERLAY).toBe(RETICLE_OVERLAY_SELECTOR);
+  });
+});
+
+describe('ignoreSelector cache stays synced with ignore state setters', () => {
+  afterEach(() => {
+    setPresenterVisible(false);
+    setPresenterViewer(false);
+    setIgnoreSelectors([]);
+  });
+
+  it('updates when presenter visibility, viewer, and extra ignore selectors change', () => {
+    expect(ignoreSelector()).toContain('data-reticle-hud');
+    setPresenterVisible(true);
+    expect(ignoreSelector()).not.toContain('data-reticle-hud');
+    expect(ignoreSelector()).toContain('data-reticle-log');
+    setPresenterViewer(true);
+    expect(ignoreSelector()).toContain('data-reticle-hud');
+    setIgnoreSelectors(['.custom-dev-overlay']);
+    expect(ignoreSelector()).toContain('.custom-dev-overlay');
   });
 });
