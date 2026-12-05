@@ -10,7 +10,7 @@ import {
   PORT_FLAG,
   missingOperand,
   missingValue,
-  notANumber,
+  parseWholeNumber,
   unknownArgument,
   type ParseError,
 } from './cli-parse-grammar.js';
@@ -71,9 +71,9 @@ export function parseCompareArgs(args: readonly string[], defaultPort: number): 
         report = value;
         continue;
       }
-      const n = Number(value);
-      if (!Number.isInteger(n)) {
-        return notANumber(arg, value);
+      const n = parseWholeNumber(arg, value);
+      if (typeof n !== 'number') {
+        return n;
       }
       port = n;
       continue;

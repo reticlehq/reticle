@@ -16,7 +16,7 @@ import {
   VERIFY_COMMAND,
   missingOperand,
   missingValue,
-  notANumber,
+  parseWholeNumber,
   retiredFlag,
   unknownArgument,
   type ParseError,
@@ -363,17 +363,16 @@ const unknownCommand = (command: string): ParseError => ({
   message: `unknown command '${command}'`,
 });
 
-function parsePortFlag(args: string[], defaultPort: number): number {
+function parsePortFlag(args: string[], defaultPort: number): number | ParseError {
   const idx = args.indexOf(PORT_FLAG);
   if (-1 === idx) {
     return defaultPort;
   }
   const n = args[idx + 1];
   if (n === undefined) {
-    return defaultPort;
+    return missingValue(PORT_FLAG);
   }
-  const parsed = parseInt(n, 10);
-  return isNaN(parsed) ? defaultPort : parsed;
+  return parseWholeNumber(PORT_FLAG, n);
 }
 
 type DriveSuffix =
@@ -463,9 +462,9 @@ function parseInitFlags(args: string[]): InitFlags {
       if (n === undefined) {
         return missingValue(PORT_FLAG);
       }
-      const parsed = parseInt(n, 10);
-      if (isNaN(parsed)) {
-        return notANumber(PORT_FLAG, n);
+      const parsed = parseWholeNumber(PORT_FLAG, n);
+      if (typeof parsed !== 'number') {
+        return parsed;
       }
       port = parsed;
     } else if (arg === APP_FLAG) {
@@ -524,9 +523,9 @@ function parseInitFlags(args: string[]): InitFlags {
       if (value === undefined) {
         return missingValue(TIMEOUT_FLAG_INIT);
       }
-      const seconds = parseInt(value, 10);
-      if (isNaN(seconds)) {
-        return notANumber(TIMEOUT_FLAG_INIT, value);
+      const seconds = parseWholeNumber(TIMEOUT_FLAG_INIT, value);
+      if (typeof seconds !== 'number') {
+        return seconds;
       }
       timeoutSeconds = seconds;
     } else if (arg === NO_MCP_FLAG) {
@@ -707,11 +706,11 @@ export function parseCliArgs(
     }
     case SERVE_COMMAND: {
       if (rest.includes(RESTART_FLAG)) {
-        return {
-          kind: 'restart',
-          port: parsePortFlag(rest, defaultPort),
-          force: rest.includes(FORCE_FLAG),
-        };
+        const port = parsePortFlag(rest, defaultPort);
+        if (typeof port !== 'number') {
+          return port;
+        }
+        return { kind: 'restart', port, force: rest.includes(FORCE_FLAG) };
       }
       if (rest.includes(FORCE_FLAG)) {
         return { kind: 'error', message: `${FORCE_FLAG} works only with ${RESTART_FLAG}` };
@@ -732,6 +731,9 @@ export function parseCliArgs(
     }
     case STOP_COMMAND: {
       const port = parsePortFlag(rest, defaultPort);
+      if (typeof port !== 'number') {
+        return port;
+      }
       // `stop --force` is what `kill` was: free the port by its listener, which must still be a
       // Reticle daemon. Overriding that refusal stays on `serve --restart --force`.
       if (rest.includes(FORCE_FLAG)) {
@@ -742,10 +744,16 @@ export function parseCliArgs(
     }
     case RESTART_COMMAND: {
       const port = parsePortFlag(rest, defaultPort);
+      if (typeof port !== 'number') {
+        return port;
+      }
       return { kind: 'restart', port, force: rest.includes(FORCE_FLAG) };
     }
     case STATUS_COMMAND: {
       const port = parsePortFlag(rest, defaultPort);
+      if (typeof port !== 'number') {
+        return port;
+      }
       // The block is the default and the JSON is the opt-in, which is the way round `tutorial`
       // already settled on: a person typing this should not have to ask for prose, and a caller
       // parsing it knows to ask for the object.
@@ -753,6 +761,9 @@ export function parseCliArgs(
     }
     case DOCTOR_COMMAND: {
       const port = parsePortFlag(rest, defaultPort);
+      if (typeof port !== 'number') {
+        return port;
+      }
       return { kind: 'doctor', port, fix: rest.includes(FIX_FLAG) };
     }
     /*
@@ -810,10 +821,18 @@ export function parseCliArgs(
     }
     case FEEDBACK_COMMAND:
       return parseFeedbackArgs(rest);
-    case COMPUTER_COMMAND:
-      return { kind: 'computer', port: parsePortFlag(rest, defaultPort), rest };
+    case COMPUTER_COMMAND: {
+      const port = parsePortFlag(rest, defaultPort);
+      if (typeof port !== 'number') {
+        return port;
+      }
+      return { kind: 'computer', port, rest };
+    }
     case OPEN_COMMAND: {
       const port = parsePortFlag(rest, defaultPort);
+      if (typeof port !== 'number') {
+        return port;
+      }
       // The first non-flag arg is the url (optional — omitting reuses a connected tab).
       const url = rest.find((a) => !a.startsWith('--') && a !== String(port));
       const navigate = rest.includes(NAVIGATE_FLAG);

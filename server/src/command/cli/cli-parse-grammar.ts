@@ -33,6 +33,12 @@ export const notANumber = (flag: string, value: string): ParseError => ({
   kind: 'error',
   message: `${flag} expects a number, got '${value}'`,
 });
+/**
+ * Read a flag value as a whole number. `parseInt` reads only the digits at the start, so it took
+ * `--port 14400abc` as 14400, `1e3` as 1 and `--timeout 5s` as 5 ms.
+ */
+export const parseWholeNumber = (flag: string, value: string): number | ParseError =>
+  /^\d+$/.test(value) ? Number(value) : notANumber(flag, value);
 export const missingOperand = (command: string, what: string): ParseError => ({
   kind: 'error',
   message: `${command} needs ${what}`,
