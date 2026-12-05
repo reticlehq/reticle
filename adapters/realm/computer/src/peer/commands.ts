@@ -376,19 +376,23 @@ export class PeerCommands {
     if (scope !== undefined && under === undefined) {
       return { tree: '', nodes: 0, truncated: false, scopeMissing: true };
     }
-    const written = writeWindows(read.root, this.#refs, under);
+    const max = 'number' === typeof args['maxNodes'] ? args['maxNodes'] : undefined;
+    const written = writeWindows(read.root, this.#refs, under, max);
     const windows = see(read.root).filter((s) => s.node.role === UiRole.WINDOW).length;
     return {
       tree: written.tree,
       status: { route: ROUTE, title: this.#deps.driver.subject().app },
-      nodes: written.tree.split('\n').length,
-      truncated: false,
+      nodes: written.nodes,
+      // A cut tree is a prefix. `unread` names the refs it did not enter: read one with `scope`.
+      truncated: written.truncated,
+      ...(written.truncated ? { unread: written.unread } : {}),
       // Elements with no place on the screen (closed menus) are left out, here and in a search.
       omitted: written.omitted,
       // Zero: the window is closed, or it is on another Space, which this realm cannot read.
       windows,
       ...elsewhere(windows, read.windowsNotOnScreen ?? 0),
-      unread: read.unread,
+      // Elements the operating system refused to describe: holes in the tree.
+      unreadElements: read.unread,
     };
   }
 

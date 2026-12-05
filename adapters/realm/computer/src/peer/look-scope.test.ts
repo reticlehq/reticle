@@ -79,3 +79,32 @@ describe('scope on a computer session', () => {
     expect(page.tree).toBe('');
   });
 });
+
+// A look with `limit: 60` gave the whole tree of 403 elements, and the note said the SDK does not
+// know `limit`. The realm owns this tree, so it cuts it, and says what it left out.
+describe('limit on a computer session', () => {
+  it('gives a document-order prefix, says it is cut, and lists the refs it did not enter', async () => {
+    const commands = looking();
+    const downloads = await windowRef(commands, 'Downloads');
+    const page = (await commands.answer(ReticleCommand.SNAPSHOT, { maxNodes: 3 })) as {
+      tree: string;
+      nodes: number;
+      truncated: boolean;
+      unread?: string[];
+    };
+    expect(page.nodes).toBe(3);
+    expect(page.tree.split('\n')).toHaveLength(3);
+    expect(page.truncated).toBe(true);
+    expect(page.tree).not.toContain('Downloads');
+    expect(page.unread).toContain(downloads);
+  });
+
+  it('is not cut when the tree is smaller than the limit', async () => {
+    const page = (await looking().answer(ReticleCommand.SNAPSHOT, { maxNodes: 60 })) as {
+      truncated: boolean;
+      unread?: string[];
+    };
+    expect(page.truncated).toBe(false);
+    expect(page.unread).toBeUndefined();
+  });
+});
