@@ -73,6 +73,7 @@ const NOTHING = 'none';
 export const RUN_FULL =
   `no screenshot: this run already holds ${String(STEP_SCREENSHOT.MAX_PER_RUN)}, the most one run keeps. ` +
   'Your actions and checks still work and still give verdicts. Only the picture is missing. ' +
+  `End the session (${ReticleTool.END_SESSION}) to start a new run with a fresh limit — an end is final. ` +
   `A flow replay (${ReticleTool.FLOW_REPLAY}) runs in its own run, with its own limit.`;
 /** CDP's quality scale is 0–100. */
 const CDP_QUALITY = Math.round(STEP_SCREENSHOT.JPEG_QUALITY * 100);
