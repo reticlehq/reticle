@@ -1127,6 +1127,37 @@ describe('PeerCommands', () => {
     expect(String(result.effect['note'])).toContain('nothing changed');
   });
 
+  // A click on a row of Privacy & Security in System Settings did nothing, and the answer blamed a
+  // cover. macOS drops a click that a program makes in that pane: only a person can click there.
+  it('says that System Settings can refuse a click from a program, when a click there does nothing', async () => {
+    const driver: UiDriver = {
+      subject: () => ({ app: 'System Settings', pid: 62 }),
+      read: () => Promise.resolve(read('Ready')),
+      reach: () => Promise.resolve({ reach: 'yes' }),
+      act: () =>
+        Promise.resolve({
+          delivered: true,
+          reachable: true,
+          settled: true,
+          before: read('Ready'),
+          after: read('Ready'),
+        }),
+    };
+    const commands = new PeerCommands({
+      driver,
+      emit: () => undefined,
+      sleep: () => Promise.resolve(),
+    });
+    const result = (await commands.answer(ReticleCommand.ACT, {
+      ref: await refOf(commands, 'Save'),
+      action: ActionType.CLICK,
+      args: { foreground: true },
+    })) as { effect: Record<string, unknown> };
+    expect(String(result.effect['note'])).toContain('System Settings');
+    expect(String(result.effect['note'])).toContain('person at the machine');
+    expect(result.effect['occluded']).toBe(false);
+  });
+
   // Meta+q on Reticle answered with an error, "it quit, or it crashed", and a nudge to report a
   // defect. The agent asked the application to quit, and it quit: that is the answer.
   it('answers a quit shortcut after which the application ended as done, with no error', async () => {

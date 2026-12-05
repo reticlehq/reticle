@@ -103,6 +103,33 @@ export async function withLateEffect(
   return later === undefined ? outcome : { ...outcome, after: later };
 }
 
+/** Applications that drop a click or a key that a program sends in the panes of permissions. */
+const REFUSES_PROGRAM_INPUT: ReadonlySet<string> = new Set([
+  'System Settings',
+  'System Preferences',
+]);
+
+/**
+ * The note for an action after which the realm saw nothing, or undefined. `given`: a known reason
+ * of the application for a press with no effect.
+ */
+export function noEffectNote(
+  app: string,
+  kind: ActKind,
+  outcome: ActOutcome,
+  seen: number,
+  given?: string,
+): string | undefined {
+  if (true === outcome.appGone || !sawNothing(outcome, seen)) {
+    return undefined;
+  }
+  // macOS drops a click from a program in Privacy & Security. It is no cover: say the real cause.
+  if (REFUSES_PROGRAM_INPUT.has(app) && LATE_KINDS.has(kind)) {
+    return `${app} can refuse a click or a key that a program sends: macOS does this in Privacy & Security and in other panes that change a permission. Nothing changed. Ask the person at the machine to do this step, then read the window again.`;
+  }
+  return kind === ActKind.PRESS ? (given ?? NOTHING_SEEN_NOTE) : undefined;
+}
+
 /** True when an action left nothing that this realm can see. */
 export function sawNothing(outcome: ActOutcome, changesOnScreen: number): boolean {
   return (

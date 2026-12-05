@@ -878,6 +878,20 @@ func reach(_ target: AXUIElement, _ rect: CGRect) -> Reach {
         if CFEqual(up, top) { return .yes }
       }
     }
+    // The panel of Reticle takes no click: a click goes through it. The hit test still names its
+    // text, and the realm named its own panel as the cover of a row in System Settings. Ask the
+    // window server, whose answer leaves the panel out.
+    var hitPid: pid_t = 0
+    AXUIElementGetPid(top, &hitPid)
+    if NSRunningApplication(processIdentifier: hitPid)?.executableURL?.lastPathComponent == hudProgram {
+      var targetPid: pid_t = 0
+      AXUIElementGetPid(target, &targetPid)
+      let under = windowOwner(at: CGPoint(x: rect.midX, y: rect.midY))
+      if let under {
+        if under.pid == targetPid { return .yes }
+        return .no(by: "a window of \(under.name)")
+      }
+    }
     if passesThrough(top, to: target) { return .yes }
     // A bare window as the answer says nothing about the point: a plain view with no element of
     // its own over the target (the fixture's Cover) answers so, and so does Dia's profile sidebar.

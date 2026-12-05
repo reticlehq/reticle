@@ -23,9 +23,9 @@ import {
 import { ActKind, Delivery, PIXELS_CHANGED_SIGNAL, Reach } from '../driver.js';
 import { missingPermission } from '../doctor.js';
 import type { ActOutcome, UiDriver, UiRead } from '../driver.js';
-import { NOTHING_SEEN_NOTE, askedToQuit, pause, pixelEffect, quitNote } from './act-effect.js';
+import { askedToQuit, noEffectNote, pause, pixelEffect, quitNote } from './act-effect.js';
 import { refusalWords } from './act-effect.js';
-import { sawNothing, withLateEffect } from './act-effect.js';
+import { withLateEffect } from './act-effect.js';
 import type { Sleep } from './act-effect.js';
 import { ChangeKind, effectOf } from '../effect.js';
 import type { Change } from '../effect.js';
@@ -960,6 +960,9 @@ export class PeerCommands {
         );
       }
     }
+    const app = this.#deps.driver.subject().app;
+    const seen = changes.length + byItself + offScreen;
+    const note = noEffectNote(app, kind, outcome, seen, this.#deps.noEffectNote);
     return {
       ok: true,
       ref,
@@ -984,11 +987,7 @@ export class PeerCommands {
         ...(true === outcome.appGone
           ? { appQuit: true, note: quitNote(this.#deps.driver.subject().app) }
           : {}),
-        ...(true !== outcome.appGone &&
-        kind === ActKind.PRESS &&
-        sawNothing(outcome, changes.length + byItself + offScreen)
-          ? { note: this.#deps.noEffectNote ?? NOTHING_SEEN_NOTE }
-          : {}),
+        ...(note === undefined ? {} : { note }),
         occluded: !outcome.reachable,
       },
       role: target.node.role,
