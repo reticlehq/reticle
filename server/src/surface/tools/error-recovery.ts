@@ -135,8 +135,8 @@ function isSelfRecovering(message: string): boolean {
 export const RECOVERY = {
   OWNER_LIMIT:
     'This is the person at the machine, not a defect: a limit they set (background-only in ' +
-    '~/.reticle/computer.json, or Pause or Stop in the Reticle window), or they are using the ' +
-    'keyboard or the pointer now. Do not work around it. Tell the person at the machine what you ' +
+    '~/.reticle/computer.json, or Pause or Stop in the Reticle window), the screen is locked, or ' +
+    'they are using the keyboard or the pointer now. Do not work around it. Tell the person at the machine what you ' +
     'were about to do, and wait for them.',
   NO_SESSION:
     "No app is connected to Reticle. If nothing is serving the app, start the project's own dev " +
@@ -506,7 +506,7 @@ const RULES: readonly RecoveryRule[] = [
   // The computer realm's own words for a limit the person set (peer/commands.ts).
   {
     match:
-      /joined with --background-only|the person at the machine (?:paused|stopped|is using)|did not keep the keyboard/,
+      /joined with --background-only|the person at the machine (?:paused|stopped|is using)|did not keep the keyboard|^The screen is locked\./,
     hint: RECOVERY.OWNER_LIMIT,
   },
   { match: /no browser session connected/i, hint: RECOVERY.NO_SESSION },

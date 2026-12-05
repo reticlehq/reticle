@@ -1052,6 +1052,20 @@ describe('a limit the person at the machine set is not a defect', () => {
   });
 });
 
+// Seen from Reticle Desktop overnight: the Mac locked its screen, and every computer-realm call came
+// back with "may be a defect in Reticle". A locked screen is the machine's state, not a defect, and
+// the agent must wait for the person, not file a report.
+describe('a locked screen is not a defect', () => {
+  it('gets the hint about the person at the machine, not the feedback ask', () => {
+    const payload = buildErrorPayload(
+      'The screen is locked. macOS gives no window of an application while the screen is locked. Unlock the screen, and try again.',
+    );
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toBe(RECOVERY.OWNER_LIMIT);
+    expect(payload.recovery).toContain('the screen is locked');
+  });
+});
+
 // Seen in a live run on TextEdit: the computer realm's own words for a covered target came back
 // with "may be a defect". It is the same deliberate refusal as a covered click in a page.
 describe('a covered target on the desktop is a known refusal', () => {
