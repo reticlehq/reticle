@@ -15,19 +15,62 @@
  * leased tab that reloads rejoins its own lease.
  */
 
+import { RETICLE_URL_PARAM } from '@reticlehq/core/page';
 import { ReticleStorageKey } from '@/storage-keys.js';
 
-/** Remove a Reticle query param from the current URL via native replaceState, best-effort. */
-export function stripUrlParam(param: string, win: Window = window): void {
+/** Remove listed Reticle query params from the URL via native replaceState. */
+export function stripUrlParams(params: readonly string[], win: Window = window): void {
   try {
     const current = new URL(win.location.href);
-    if (!current.searchParams.has(param)) {
+    let changed = false;
+    for (const param of params) {
+      if (current.searchParams.has(param)) {
+        current.searchParams.delete(param);
+        changed = true;
+      }
+    }
+    if (!changed) {
       return;
     }
-    current.searchParams.delete(param);
     win.history.replaceState(win.history.state, '', current.toString());
   } catch {
     /* best-effort URL hygiene - never block connect() on it */
+  }
+}
+
+/** Confirm `sessionStorage` actually holds `session` after writing it. */
+export function hasStoredSession(session: string, store: Storage | undefined): boolean {
+  try {
+    return store?.getItem(STORAGE_KEY) === session;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Remove lease URL markers after `connect()` reads them.
+ *
+ * Strip `__reticle_session` only when `sessionStorage` holds the active session id. Strip
+ * `__reticle_project` once `connect()` reads it. This runs after page scripts load, so an HTTP
+ * 302 redirect before `connect()` still keeps the pool URL.
+ */
+export function stripConnectLeaseMarkers(args: {
+  urlSession: string | undefined;
+  urlProjectId: string | undefined;
+  activeSession: string;
+  store: Storage | undefined;
+  win?: Window;
+}): void {
+  const toStrip: string[] = [];
+  const storedSession = hasStoredSession(args.activeSession, args.store);
+  if (args.urlSession !== undefined && args.activeSession === args.urlSession && storedSession) {
+    toStrip.push(RETICLE_URL_PARAM.SESSION);
+  }
+  if (args.urlProjectId !== undefined && (args.urlSession === undefined || storedSession)) {
+    toStrip.push(RETICLE_URL_PARAM.PROJECT);
+  }
+  if (0 < toStrip.length) {
+    stripUrlParams(toStrip, args.win);
   }
 }
 
