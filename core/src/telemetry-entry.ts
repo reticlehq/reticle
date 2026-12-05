@@ -10,6 +10,7 @@
 export * from './telemetry.js';
 export * from './words/no-session-reason.js';
 export * from './telemetry-refusal.js';
+export * from './telemetry-desktop.js';
 export * from './telemetry-session.js';
 export * from './telemetry-license.js';
 export * from './telemetry-feedback.js';

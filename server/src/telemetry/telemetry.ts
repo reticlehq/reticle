@@ -42,6 +42,7 @@ import {
   type McpConnection,
   type McpOutage,
   type DaemonDeath,
+  type DesktopEvent,
   type GateCompleted,
   type RecordingCompleted,
   type ProxyExit,
@@ -462,6 +463,8 @@ export interface TelemetryExtra {
   wakeRefusal?: WakeRefusal;
   /** `gate_completed`: how `reticle gate` ended. */
   gate?: GateCompleted;
+  /** `desktop_opened` / `desktop_task_ended`: Reticle Desktop's own moment. */
+  desktop?: DesktopEvent;
   /** `recording_completed`: what a recording kept and hid, as counts. */
   recording?: RecordingCompleted;
   /** `daemon_started`: how the parent started the daemon. */
@@ -669,6 +672,7 @@ export const createTelemetry = (opts: {
       ...(extra?.daemonDeath !== undefined ? { daemonDeath: extra.daemonDeath } : {}),
       ...(extra?.wakeRefusal !== undefined ? { wakeRefusal: extra.wakeRefusal } : {}),
       ...(extra?.gate !== undefined ? { gate: extra.gate } : {}),
+      ...(extra?.desktop !== undefined ? { desktop: extra.desktop } : {}),
       ...(extra?.recording !== undefined ? { recording: extra.recording } : {}),
       // A SCALAR: the event build and the wire schema, no `blocks` entry.
       ...(extra?.spawnMethod !== undefined ? { spawnMethod: extra.spawnMethod } : {}),
@@ -711,6 +715,7 @@ export const createTelemetry = (opts: {
       wakeRefusal,
       gate,
       recording,
+      desktop,
       ...rest
     } = event;
     // `$session_id` is PostHog's OWN session property, so sending ours under that name lights up
@@ -752,6 +757,7 @@ export const createTelemetry = (opts: {
       wakeRefusal,
       gate,
       recording,
+      desktop,
     };
     for (const [prefix, block] of Object.entries(blocks)) {
       for (const [key, value] of Object.entries(block ?? {})) {

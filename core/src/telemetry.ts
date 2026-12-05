@@ -50,6 +50,7 @@ import { CaptureLoss, VerifiedReason } from './verdict/verified-constants.js';
 import { IdentitySchema } from './telemetry-feedback.js';
 import { LicenseActivation } from './telemetry-license.js';
 import { OutageErrCode, SIGNAL_FIELDS, TRANSPORT_FIELDS } from './telemetry-signals.js';
+import { DesktopEventName, DesktopEventSchema } from './telemetry-desktop.js';
 import { BugFoundSchema } from './telemetry-bug.js';
 export * from './telemetry-bug.js';
 
@@ -229,6 +230,9 @@ export const TelemetryEventKind = {
   GATE_COMPLETED: 'gate_completed',
   /** A recorded lease was released: what the recording kept, left out and blurred, as counts. */
   RECORDING_COMPLETED: 'recording_completed',
+  /** Reticle Desktop opened, or a task in it ended. See telemetry-desktop.ts. */
+  DESKTOP_OPENED: DesktopEventName.OPENED,
+  DESKTOP_TASK_ENDED: DesktopEventName.TASK_ENDED,
 } as const;
 export type TelemetryEventKind = (typeof TelemetryEventKind)[keyof typeof TelemetryEventKind];
 
@@ -259,6 +263,8 @@ const SESSION_SCOPED: ReadonlySet<string> = new Set([
   TelemetryEventKind.HUD_SIGNIN_PROMPTED,
   TelemetryEventKind.HARNESS_RUN,
   TelemetryEventKind.RECORDING_COMPLETED,
+  TelemetryEventKind.DESKTOP_OPENED,
+  TelemetryEventKind.DESKTOP_TASK_ENDED,
 ]);
 
 /** True when this event happened inside a daemon run, so a `sessionId` on it means something. */
@@ -987,6 +993,7 @@ export const TelemetryEventSchema = z.object({
   licenseKeyPresent: z.boolean().optional(),
   // Account, workspace, client, launch, and the HUD / link / Harness-run blocks: see that file.
   ...SIGNAL_FIELDS,
+  desktop: DesktopEventSchema.optional(),
   // The proxy-exit, unclean-death and wake-refusal blocks: see telemetry-signals.ts.
   ...TRANSPORT_FIELDS,
 });

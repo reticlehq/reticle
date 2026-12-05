@@ -115,6 +115,8 @@ The single exception is `daemon_stopped`, which is **awaited**, because the proc
 | `harness_run` | a Harness run started, and again when it ended | the Harness funnel by source; see below |
 | `gate_completed` | `reticle gate` ended, on every path: once per run | does the gate pass. `outcome` is one value per exit code, plus `error` when the gate threw before it judged. `error` exits 1 like `fail`, but a fail is about the change and an error is about Reticle, so the two have different owners. A process that is killed sends nothing |
 | `recording_completed` | a recorded lease stopped recording: on its release or its session's end, once per recording | is proof kept, and does the blur hold. Counts only, read off the tool's answer at the chokepoint; the answer's folder never reaches the event |
+| `desktop_opened` | Reticle Desktop opened. The app POSTs it to the engine it bundles (`/desktop/event`), and the engine sends it | is the desktop app used at all: version, first open, signed in |
+| `desktop_task_ended` | a Reticle Desktop task ended, sent the same way | does the person get the work done: where the task started, and how the app's reply said it ended (`proved`, `broke`, `not_proved`, `answered`, `stopped`). Never the task's words |
 
 ## The install has two halves: `app_instrumented`
 

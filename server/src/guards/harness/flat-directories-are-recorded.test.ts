@@ -215,7 +215,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // beside `hud-entry.ts` and `tour-entry.ts`, so the page loader does not load the core barrel.
   // 16 with `page-entry.ts`, the `./page` subpath the SDK loads instead of the barrel, and
   // `browser-brand.ts`, a constant split from `telemetry-feedback.ts`: a module that builds zod schemas put most of zod on every page's first load (#2369).
-  'core/src': 16,
+  'core/src': 17,
   // 19 with `state-bookkeeping.ts`: telling a query cache's own bookkeeping from a state change.
   // 20 with `superseded-checks.ts`: the one rule every fold of a run's checks applies.
   'engine/src/evidence': 20,
@@ -489,7 +489,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // 42 with `telemetry-runtime.ts` (the runtime a verdict, a defect and feedback say, as a closed list)
   // and `report-bugs.ts` (`bug_found`, moved out of `invoke-tool.ts` at its line cap). Both reach
   // `getTelemetry` and the session metrics, as the files above do.
-  'server/src/telemetry': 43,
+  'server/src/telemetry': 44,
   'spec-runner/src': 11,
   // 11 with `start-wiring.ts`: what `start` and `startDaemon` both assemble, split from `index.ts` at
   // its line cap. Beside the entry points it serves; anywhere else it would be a new reach.
