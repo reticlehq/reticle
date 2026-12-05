@@ -121,6 +121,12 @@ export interface PooledPage {
    */
   onDialog?(handler: (dialog: PooledDialog) => void): void;
   /**
+   * Fires when the browser turns one of this page's requests into a download. OPTIONAL, like
+   * `onDialog`: a page without it reports no downloads, and a navigation that became a file then
+   * stays pending on session health, which is the old behaviour (#2649).
+   */
+  onDownload?(handler: (download: PooledDownload) => void): void;
+  /**
    * Make this the visible tab. OPTIONAL, like `onDialog`: a page opened beside others can start
    * hidden, and a hidden tab throttles timers and rAF so nothing on it verifies (#1351).
    */
@@ -154,6 +160,11 @@ export interface PooledDialog {
   dismiss(): Promise<void>;
   /** Answer yes. OPTIONAL: only a `confirm` that the press said yes to is accepted (#2167). */
   accept?(): Promise<void>;
+}
+
+/** A request the browser turned into a file download, by the URL it was requested at. */
+export interface PooledDownload {
+  readonly url: string;
 }
 
 /** A native dialog the pool answered: `accepted` when it said yes to a `confirm` (#2167). */

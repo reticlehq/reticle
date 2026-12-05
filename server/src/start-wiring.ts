@@ -33,6 +33,7 @@ import {
 import { createNodeFileSystem } from './memory/project/fs/fs-port.js';
 import { claimedArtifactRoots } from './memory/project/root-claims.js';
 import { originOf } from './portal/session/session-manager.js';
+import { noteDownload } from './portal/session/session-health.js';
 import { setBrowserMode, BrowserMode } from './telemetry/browser-mode.js';
 import { countRealmOf } from './telemetry/session-metrics.js';
 import type { NetworkDetail } from './portal/input/network-detail.js';
@@ -182,6 +183,7 @@ export function createBrowserPool(
   onLeaseClosed?: (leaseId: string) => void,
   nonces?: Pick<SessionNonces, 'mint' | 'revoke'>,
   onDialog?: BrowserPoolOptions['onDialog'],
+  onDownload?: BrowserPoolOptions['onDownload'],
 ): BrowserPool {
   const maxContexts = resolveMaxContexts(process.env[ReticleEnv.MAX_CONTEXTS], cpus().length);
   const genSessionId = (): string =>
@@ -203,6 +205,7 @@ export function createBrowserPool(
       onLeaseClosed?.(leaseId);
     },
     ...(onDialog === undefined ? {} : { onDialog }),
+    ...(onDownload === undefined ? {} : { onDownload }),
   });
 }
 
@@ -226,6 +229,7 @@ export function attachPageErrorJournal(bridge: Bridge): PageErrorJournal {
       const session = bridge.sessions.get(id);
       return session === undefined ? undefined : session;
     },
+    noteDownload,
   });
   bridge.attachSessionCreate((session) => journal.onSessionCreate(session));
   // Telemetry names the realm of each session: a page, the computer or a terminal.

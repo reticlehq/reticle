@@ -266,6 +266,10 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
                   accept: () => dialog.accept(),
                 }),
               ),
+            // A click that becomes a download never reaches the page as a response; Playwright's
+            // `download` event is the one witness that it ended as a file (#2649).
+            onDownload: (handler) =>
+              page.on('download', (download) => handler({ url: download.url() })),
             addInitScript: async (script, arg) => {
               const handle = (await page.addInitScript(script as never, arg)) as
                 { dispose?: () => Promise<void> } | undefined;

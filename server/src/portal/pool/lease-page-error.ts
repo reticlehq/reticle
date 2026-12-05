@@ -10,7 +10,12 @@
  * journal that buffers and journals what arrives lives in `page-error-journal.ts`.
  */
 import { RETICLE_EARLY_CAPTURE } from '@reticlehq/core';
-import type { AnsweredDialog, PooledPage, PooledPageError } from './pool-contract.js';
+import type {
+  AnsweredDialog,
+  PooledDownload,
+  PooledPage,
+  PooledPageError,
+} from './pool-contract.js';
 
 /** The page-error hooks `BrowserPoolOptions` carries, forwarded here verbatim. */
 export interface LeasePageErrorHooks {
@@ -18,6 +23,8 @@ export interface LeasePageErrorHooks {
   onLeaseClosed?: ((leaseId: string) => void) | undefined;
   /** Each native dialog the pool answered. See `BrowserPoolOptions.onDialog`. */
   onDialog?: ((leaseId: string, dialog: AnsweredDialog) => void) | undefined;
+  /** Each request the lease's page turned into a download (#2649). */
+  onDownload?: ((leaseId: string, download: PooledDownload) => void) | undefined;
 }
 
 /**
@@ -33,6 +40,11 @@ export async function listenForPageErrors(
 ): Promise<void> {
   page.onPageError?.((error) => {
     hooks?.onPageError?.(leaseId, error);
+  });
+  // A request the page turns into a download never reaches it as a response, so the lease's
+  // session hears it from here or not at all (#2649).
+  page.onDownload?.((download) => {
+    hooks?.onDownload?.(leaseId, download);
   });
   await page.addInitScript?.(queueEarlyConsole, EARLY_CAPTURE_ARG);
 }
