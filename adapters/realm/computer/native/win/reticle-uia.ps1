@@ -9,7 +9,7 @@
 #   apps
 #   tree    <pid>
 #   reach   <pid> <path> <role> <name>
-#   act     <pid> <path> <role> <name> <kind> <value> <budgetMs> <delivery[:quietMs]> [folder...]
+#   act     <pid> <path> <role> <name> <kind> <value> <budgetMs> <delivery[:quietMs[:occluded]]> [folder...]
 #   capture <pid> <file> [screen]
 #
 # Windows PowerShell 5.1 and PowerShell 7 both run it. It needs no install: UI Automation is part
@@ -364,7 +364,8 @@ function Send-KeyToWindow($el, [string]$value) {
 function Invoke-Act($words) {
   $procId = [int]$words[1]; $path = $words[2]; $role = $words[3]; $name = $words[4]; $kind = $words[5]
   $value = $words[6]; $budgetMs = [int]$words[7]; $how = $words[8].Split(':')
-  $quiet = $(if ($how.Count -gt 1) { [int]$how[1] } else { $QuietMs })
+  $quiet = $(if ($how.Count -gt 1 -and $how[1]) { [int]$how[1] } else { $QuietMs })
+  # A third part ('occluded') is not read here: no check yet keeps it off a normal window.
   $foreground = $how[0] -eq 'foreground'; $direct = $how[0] -eq 'direct'
   if ($null -eq (Get-Process -Id $procId -ErrorAction SilentlyContinue)) { return @{ error = 'app-gone' } }
   $found = Find-Element $procId $path

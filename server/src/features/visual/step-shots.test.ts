@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import {
   RETICLE_CAPTURE_FILE_PREFIX,
+  COMPUTER_RUNTIME,
   ReticleCommand,
   ReticleTool,
   STEP_SCREENSHOT,
@@ -77,6 +78,8 @@ interface Fakes {
   commands?: string[];
   /** The PNG file a desktop shell's `capture` answers with. */
   capturePath?: string;
+  /** The runtime the session reported: a computer realm, for one. */
+  runtime?: string;
 }
 
 async function setup(
@@ -94,6 +97,7 @@ async function setup(
     isEnded: () => false,
     ...(fakes.sdkVersion === undefined ? {} : { sdkVersion: fakes.sdkVersion }),
     ...(fakes.commands === undefined ? {} : { commands: fakes.commands }),
+    ...(fakes.runtime === undefined ? {} : { runtime: fakes.runtime }),
     command: (name: string) => {
       sent.push(name);
       if (name === ReticleCommand.CAPTURE && fakes.capturePath !== undefined) {
@@ -303,6 +307,27 @@ describe('takeStepShot', () => {
     expect(new Uint8Array(await readFile('path' in shot ? shot.path : ''))).toEqual(png);
     expect(await readStepShots(deps.fs, root, driveRunId(sessionId))).toMatchObject([
       { file: '0001-assert.png', width: 7, height: 5 },
+    ]);
+  });
+
+  // The pictures of a computer session said "source": "browser". No browser took them: the computer
+  // realm took a picture of the application's window.
+  it('names the desktop as the source of a picture of a computer session', async () => {
+    const dir = await mkdtemp(join(tmpdir(), RETICLE_CAPTURE_FILE_PREFIX));
+    dirs.push(dir);
+    const capturePath = join(dir, `${RETICLE_CAPTURE_FILE_PREFIX}finder.png`);
+    await writeFile(capturePath, solidPng(4, 3));
+    const { deps, root, sessionId } = await setup({
+      commands: [ReticleCommand.SNAPSHOT, ReticleCommand.CAPTURE],
+      capturePath,
+      runtime: COMPUTER_RUNTIME,
+    });
+
+    const shot = await takeStepShot(deps, sessionId, 'reticle_act');
+
+    expect(shot).toMatchObject({ source: 'desktop' });
+    expect(await readStepShots(deps.fs, root, driveRunId(sessionId))).toMatchObject([
+      { file: '0001-act.png', source: 'desktop' },
     ]);
   });
 

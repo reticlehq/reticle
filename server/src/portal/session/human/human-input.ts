@@ -1,5 +1,6 @@
 import { HumanControlKind, SecretAnswer, type HumanControlData } from '@reticlehq/core';
 import type { InboxAnswer } from './live-control.js';
+import { answerOwnAsk } from './ask-owners.js';
 
 /** What a person's control puts in the agent's inbox: guidance text, plus the structure behind it. */
 export interface InboxEntry {
@@ -42,6 +43,10 @@ export function inboxEntryFor(data: HumanControlData): InboxEntry | undefined {
       return data.text === undefined ? undefined : { text: data.text };
     case HumanControlKind.ANSWER: {
       if (data.askId === undefined) {
+        return undefined;
+      }
+      // An ask Reticle made itself (may an agent open this app?) is never the agent's to read.
+      if (answerOwnAsk(data)) {
         return undefined;
       }
       if (data.value === undefined && SecretAnswer.FILLED === data.text) {

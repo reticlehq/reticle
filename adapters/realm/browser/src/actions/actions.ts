@@ -195,8 +195,8 @@ function assertUploadArgs(args: Record<string, unknown>): void {
       : `upload does not read ${dropped.join(', ')}, so it would be dropped`;
   throw new Error(
     `upload needs the file described as args: { name, content?, type? } — ${detail}. ` +
-      'To upload a file from disk, use the reticle daemon which reads it via args.path and ' +
-      'delivers real bytes; calling with { path } directly reaches only fabricated content.',
+      'To upload a file from disk, pass args: { path: "<file>" }. The Reticle daemon reads the ' +
+      'file and sends its bytes. Without the daemon, a path reaches the page only as a name.',
   );
 }
 

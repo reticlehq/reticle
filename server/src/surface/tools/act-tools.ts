@@ -102,8 +102,7 @@ import {
   NAVIGATION_FOLLOW_GRACE_MS,
 } from './act/act-observation.js';
 import { type ToolDef, intentArg, sessionIdShape, whyShape } from './tool-kit.js';
-import { actCommand } from './act-command.js';
-import { tryRealInput } from './real-input-attempt.js';
+import { actCommand, tryRealInput } from './act-command.js';
 import { verdictIntentGap } from '@reticlehq/engine/evidence/verdict-intent-gap.js';
 import { asActionType, gradeOf } from './act/act-helpers.js';
 import { resolveActTarget } from './act/act-target.js';

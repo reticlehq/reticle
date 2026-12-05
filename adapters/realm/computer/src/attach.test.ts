@@ -25,6 +25,20 @@ const posix = (path: string): string => path.replaceAll('\\', '/');
 const read = (path: string): string | undefined => files[posix(path)];
 
 describe('attachPlan', () => {
+  // Reticle Desktop opened a task in the person's browser and joined the browser: the realm acted
+  // on the front window, a chat tab of the person. The open now names the task's window.
+  it('reads the window to pin: the page of the task and the title', () => {
+    expect(
+      attachPlan(
+        ['--app', 'Dia', '--window-url', 'http://localhost:3000/t', '--window-title', 'Task'],
+        {},
+        '/home',
+        read,
+      ),
+    ).toMatchObject({ window: { url: 'http://localhost:3000/t', title: 'Task' } });
+    expect(attachPlan(['--app', 'Dia'], {}, '/home', read)).not.toHaveProperty('window');
+  });
+
   it('reads the application, the port and the folders, and finds the token of the bridge', () => {
     const plan = attachPlan(
       ['--app', 'Notes', '--port', '14400', '--watch', '/out'],
@@ -284,8 +298,8 @@ describe('pickApp', () => {
 
 /**
  * An agent starts the command, so an agent picks its flags: it could leave out the window of the
- * realm, or allow itself the real pointer, and it could join again after the person pressed Stop.
- * The limits of the person are in a file of their own, and a flag does not lift them.
+ * realm, or allow itself the real pointer. The limits of the person are in a file of their own, and
+ * a flag does not lift them.
  */
 describe('withOwnerLimits', () => {
   const plan = (argv: string[]) => {
@@ -295,34 +309,27 @@ describe('withOwnerLimits', () => {
     }
     return made;
   };
-  const stopped = '/home/.reticle/computer.stopped';
 
   it('forbids the real pointer when the person said so, whatever the flags', () => {
-    expect(withOwnerLimits(plan([]), '{"backgroundOnly":true}', undefined, stopped)).toMatchObject({
+    expect(withOwnerLimits(plan([]), '{"backgroundOnly":true}')).toMatchObject({
       foreground: false,
     });
-    expect(withOwnerLimits(plan([]), undefined, undefined, stopped)).toMatchObject({
+    expect(withOwnerLimits(plan([]), undefined)).toMatchObject({
       foreground: true,
     });
   });
 
   it('keeps the window of the realm on the screen when the person said so', () => {
-    expect(withOwnerLimits(plan(['--no-hud']), '{"hud":true}', undefined, stopped)).toMatchObject({
+    expect(withOwnerLimits(plan(['--no-hud']), '{"hud":true}')).toMatchObject({
       hud: true,
     });
-    expect(withOwnerLimits(plan(['--no-hud']), '{}', undefined, stopped)).toMatchObject({
+    expect(withOwnerLimits(plan(['--no-hud']), '{}')).toMatchObject({
       hud: false,
     });
   });
 
-  it('joins nothing after Stop, until the person removes the file', () => {
-    const refused = withOwnerLimits(plan([]), undefined, '2026-11-21 12:00', stopped);
-    expect(refused).toEqual({ error: expect.stringContaining(stopped) as unknown });
-    expect(refused).toEqual({ error: expect.stringContaining('Do not remove it') as unknown });
-  });
-
   it('reads a broken file as no limits, and does not stop the command', () => {
-    expect(withOwnerLimits(plan([]), '{not json', undefined, stopped)).toMatchObject({
+    expect(withOwnerLimits(plan([]), '{not json')).toMatchObject({
       foreground: true,
     });
   });
@@ -354,5 +361,16 @@ describe('panelPlan: the control panel alone (`reticle-computer --panel`)', () =
   it('is asked for with --panel only', () => {
     expect(wantsPanel(['--panel'])).toBe(true);
     expect(wantsPanel(['--app', 'Notes'])).toBe(false);
+  });
+});
+
+describe('joinedAnswer with a pin', () => {
+  it('names the pinned window, and says that the session acts on it alone', () => {
+    const answer = joinedAnswer({ app: 'Dia', foreground: true }, 'cu-Dia-5-w42', 5, undefined, {
+      windowId: 42,
+      title: 'Task 7',
+    });
+    expect(answer['window']).toEqual({ windowId: 42, title: 'Task 7' });
+    expect(String(answer['next'])).toContain('only the window "Task 7"');
   });
 });

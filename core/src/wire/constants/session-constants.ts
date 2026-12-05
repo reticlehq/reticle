@@ -312,3 +312,10 @@ export interface SessionStarted {
   /** The page has no Reticle SDK, so the lease supplied one: no component state, no source line. */
   zeroInstall?: boolean;
 }
+
+/**
+ * The start of the reason the bridge gives when a newer connection takes a session's id. The bridge
+ * closes the old socket with it, so a peer can tell "replaced" from "the daemon went away". In
+ * `core` because both sides read it: the server writes it, and a peer stops dialling on it.
+ */
+export const SESSION_REPLACED_PREFIX = 'session replaced by a newer connection';

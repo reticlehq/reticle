@@ -27,7 +27,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { stepShotDir } from '@/memory/project/dir/reticle-dir.js';
-import { IntentDir, ReticleDir, STEP_SCREENSHOT } from '@reticlehq/core';
+import { IntentDir, ReticleDir, ScreenshotSource, STEP_SCREENSHOT } from '@reticlehq/core';
 import {
   DERIVED_RECORDS,
   type CloudSyncState,
@@ -288,6 +288,22 @@ function withoutAgentCapture(payload: unknown): unknown {
   return rest;
 }
 
+/**
+ * A run with no desktop picture in its list. A desktop picture is a PNG and stays on this machine,
+ * and the platform reads a run with a schema that refuses the whole run for a source it does not
+ * know.
+ */
+function withoutDesktopShots(payload: unknown): unknown {
+  const shots = (payload as { screenshots?: unknown } | null)?.screenshots;
+  if (!Array.isArray(shots)) {
+    return payload;
+  }
+  const kept = shots.filter(
+    (shot) => (shot as { source?: unknown } | null)?.source !== ScreenshotSource.DESKTOP,
+  );
+  return { ...(payload as Record<string, unknown>), screenshots: kept };
+}
+
 /** What the cycle reads, backed by a real `.reticle` directory. */
 export function diskSource(reticleRoot: string, env: NodeJS.ProcessEnv = process.env): SyncSource {
   return {
@@ -298,9 +314,11 @@ export function diskSource(reticleRoot: string, env: NodeJS.ProcessEnv = process
           .map((payload) => {
             const id = (payload as { runId?: unknown } | null)?.runId;
             // The prompt context leaves the machine only when the project opted in.
-            const sent = captureOff
-              ? withoutAgentCapture(payload)
-              : shareableRun(withAgentContext(payload, reticleRoot));
+            const sent = withoutDesktopShots(
+              captureOff
+                ? withoutAgentCapture(payload)
+                : shareableRun(withAgentContext(payload, reticleRoot)),
+            );
             return 'string' === typeof id ? { runId: id, payload: sent } : undefined;
           })
           // A run artifact with no id cannot be diffed against the server's list, so sending it

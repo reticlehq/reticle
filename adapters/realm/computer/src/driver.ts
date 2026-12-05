@@ -52,6 +52,11 @@ export const ActRefusal = {
   DISABLED: 'disabled',
   /** A person could not click it, and the caller did not ask for a direct action. */
   UNREACHABLE: 'unreachable',
+  /**
+   * A dialog that the operating system draws (a request for a permission or a password, an alert)
+   * is over the target. It waits for the person at the machine. The detail names its owner and title.
+   */
+  SYSTEM_DIALOG: 'system-dialog',
   /** The operating system did not say whether a person could click it. Nothing is known. */
   REACH_UNKNOWN: 'reach-unknown',
   /** The action needs the real pointer, and the caller did not ask for the foreground. */
@@ -75,6 +80,11 @@ export const ActRefusal = {
   BAD_VALUE: 'bad-value',
   /** A window action on an element that is in no window, or on a window the application does not have. */
   NO_WINDOW: 'no-window',
+  /**
+   * The session is pinned to one window, and the action would not reach that window, or the window
+   * shows a page that the task did not open (a tab of the person). The detail says which.
+   */
+  NOT_PINNED: 'not-pinned',
 } as const;
 export type ActRefusal = (typeof ActRefusal)[keyof typeof ActRefusal];
 
@@ -89,6 +99,10 @@ export interface UiRead {
    * The reader cannot read them. Absent when the reader does not know.
    */
   windowsNotOnScreen?: number;
+  /** The `windowId` of the window that has the keyboard of the application. Absent: not known. */
+  keyWindow?: number;
+  /** The application is the one in front. Absent: not known. */
+  front?: boolean;
 }
 
 export interface ActRequest {
@@ -103,8 +117,26 @@ export interface ActRequest {
    * action, so that a later change is still seen.
    */
   quietMs?: number;
+  /**
+   * The caller checked that a click reaches the target through what the hit test names over it
+   * (an overlay that lets clicks through). The action is sent, and the answer still names the cover.
+   */
+  occluded?: boolean;
   /** Folders where a written file is an effect too. The wait ends when they and the tree are quiet. */
   watch: readonly string[];
+  /**
+   * A pinned session: the helper checks, in the same call as the action and just before it, that the
+   * window still shows the pinned tab (and has the keyboard, for keys and the real pointer). With
+   * `rebind`, a pinned tab whose page went away is replaced by the one that shows now.
+   */
+  pin?: TabPin;
+}
+
+/** The window and the tab of a pinned session. `tab` is empty when the window has no page. */
+export interface TabPin {
+  windowId: number;
+  tab: string;
+  rebind: boolean;
 }
 
 export interface SettingChange {
@@ -131,6 +163,8 @@ export interface ActOutcome {
   refused?: ActRefusal;
   /** More about a refusal: for `unreachable`, the element that is on top. */
   detail?: string;
+  /** A refusal in the middle of typing: the characters that were sent before it. */
+  typedBefore?: number;
   /** The operating system accepted the action. It says nothing about an effect. */
   delivered: boolean;
   /**
@@ -208,6 +242,13 @@ export interface UiDriver {
    * picture. Undefined: this system has no reader.
    */
   texts?(path: string): Promise<readonly PictureText[] | undefined>;
+  /**
+   * Binds the tab that shows in the window now, and gives its token: empty when the window has no
+   * page. An error when the tab cannot be read. Absent: this driver cannot pin a tab.
+   */
+  pinTab?(windowId: number): Promise<{ tab: string } | { error: string }>;
+  /** Why the window does not show the pinned tab now, in words. Undefined: it does. */
+  checkTab?(windowId: number, tab: string, rebind: boolean): Promise<string | undefined>;
 }
 
 /** A word in a picture, its box in the pixels of the picture, and how sure the reader is. */
@@ -221,6 +262,11 @@ export interface PictureText {
 export interface CaptureHow {
   /** The whole display that holds the application, with every application on it. */
   screen?: boolean;
+  /**
+   * The frame of the window to take: the window of the element of the last action. Absent: the
+   * driver takes the window it chooses.
+   */
+  window?: readonly [number, number, number, number];
 }
 
 /** A picture that was taken, or the reason there is none. */

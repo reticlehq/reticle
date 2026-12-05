@@ -86,3 +86,34 @@ describe('a sequence step whose click was refused for a cover', () => {
     expect(result.steps?.[0]?.error ?? '').toMatch(/covers the target/);
   });
 });
+
+/**
+ * Driven: `upload` with `args: { files: [...] }` was refused by the page before it was sent, and the
+ * plan was graded `verified: no` with "a declared consequence did not hold". The call was wrong,
+ * not the app: nothing reached it.
+ */
+describe('a sequence step the page refused for its arguments', () => {
+  it('is undecided, not a failed consequence', async () => {
+    const seq = TOOLS.find((t) => t.name === ReticleTool.ACT_SEQUENCE);
+    if (seq === undefined) {
+      throw new Error('no sequence tool');
+    }
+    const refusal =
+      'upload needs the file described as args: { name, content?, type? } — upload does not read files, so it would be dropped.';
+    const session = refusingSession();
+    const refusing = {
+      ...session,
+      command: (name: string): Promise<CommandResult> =>
+        'act' === name
+          ? Promise.resolve({ kind: 'command_result', id: 'c', ok: false, error: refusal })
+          : session.command(name, {}),
+    } as Session;
+    const result = (await seq.handler(deps(refusing), {
+      steps: [
+        { ref: 'e2', action: 'upload', args: { files: ['a.txt'] } },
+        { ref: 'e3', action: 'click', expect: { kind: 'text', text: 'File Uploaded!' } },
+      ],
+    })) as { verified?: string };
+    expect(result.verified, 'a refused call graded the app as broken').not.toBe(Verified.NO);
+  });
+});

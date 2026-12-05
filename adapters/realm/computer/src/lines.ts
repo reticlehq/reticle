@@ -5,7 +5,7 @@
  * ponytail: the format has two writers now. Move one pure writer into `core` when the browser
  * adopts it.
  */
-import { isAddressable, label, place, placeShown, quoted } from './ui-node.js';
+import { isAddressable, label, place, placeShown, quoted, subtreeOf } from './ui-node.js';
 import type { Placed, UiNode } from './ui-node.js';
 
 const INDENT = '  ';
@@ -69,12 +69,38 @@ export interface Written {
   tree: string;
   /** Elements left out because they have no place on the screen: closed menus, for the most part. */
   omitted: number;
+  /** The elements in `tree`. */
+  nodes: number;
+  /** More elements were on the screen than the limit: `tree` is a document-order prefix. */
+  truncated: boolean;
+  /** For a cut tree: the refs of the elements after the cut whose parent is in the tree. */
+  unread: string[];
 }
 
-/** The tree of what is on the screen. See `placeShown`. */
-export function writeWindows(root: UiNode, refs: RefTable): Written {
+/**
+ * The tree of what is on the screen. See `placeShown`. `under`: only the element with that key and
+ * what is inside it, written from depth 0. `max`: at most this many elements, the first ones.
+ */
+export function writeWindows(root: UiNode, refs: RefTable, under?: string, max?: number): Written {
   const { shown, omitted, outOfView } = placeShown(root);
-  return { tree: writePlaced(shown, refs, outOfView), omitted };
+  const scoped = under === undefined ? shown : subtreeOf(shown, under);
+  const top = scoped[0]?.depth ?? 0;
+  const placed = scoped.map((p) => ({ ...p, depth: p.depth - top }));
+  const kept = max === undefined ? placed : placed.slice(0, max);
+  const inTree = new Set(kept.map((p) => p.key));
+  // Each part that was not entered gets a ref, also a group with no name: `scope` takes any ref.
+  // Only addressable ones left the list empty when every part after the cut was such a group.
+  const unread = placed
+    .slice(kept.length)
+    .filter((p) => p.parentKey !== undefined && inTree.has(p.parentKey))
+    .map((p) => refs.refFor(p.key, p.node));
+  return {
+    tree: writePlaced(kept, refs, outOfView),
+    omitted,
+    nodes: kept.length,
+    truncated: kept.length < placed.length,
+    unread,
+  };
 }
 
 export function writeLines(root: UiNode, refs: RefTable): string {

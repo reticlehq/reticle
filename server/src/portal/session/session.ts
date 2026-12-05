@@ -280,7 +280,7 @@ export class Session implements HandshakeFacts {
       ...(this.versionSkew === undefined ? {} : { versionSkew: this.versionSkew }),
       // The absence-gated facts: a stuck navigation and an ledger worth naming. Both are absent on
       // a healthy session, and `healthNotices` owns which is which.
-      ...healthNotices(this.eventsSince(0), this.elapsed(), this.#journalReader?.ledger?.()),
+      ...healthNotices(this.eventsSince(0), this.elapsed(), this.#journalReader?.ledger?.(), this),
     };
     // attach the escape-hatch hint only when un-scriptable (keeps field absent otherwise).
     const recommendation = buildSessionRecommendation({

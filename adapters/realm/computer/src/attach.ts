@@ -18,6 +18,8 @@ const Flag = {
   NO_HUD: '--no-hud',
   OPEN: '--open',
   PANEL: '--panel',
+  WINDOW_URL: '--window-url',
+  WINDOW_TITLE: '--window-title',
 } as const;
 const Env = {
   TOKEN: 'RETICLE_TOKEN',
@@ -85,6 +87,11 @@ export interface AttachPlan {
    * `--open`: a command that joins must not start a program that nobody asked for.
    */
   open: boolean;
+  /**
+   * The task's window: the session reads and acts on it alone (`pin/pin.ts`). Absent: the whole
+   * application, as before.
+   */
+  window?: { url?: string; title?: string };
 }
 
 /** True when the caller asked for the control panel alone: no application is joined. */
@@ -139,7 +146,14 @@ export function attachPlan(
     }
   }
   const { url, token } = panelPlan(argv, env, home, readFile);
+  const pinUrl = valuesOf(Flag.WINDOW_URL)[0];
+  const pinTitle = valuesOf(Flag.WINDOW_TITLE)[0];
+  const window = {
+    ...(pinUrl === undefined || '' === pinUrl ? {} : { url: pinUrl }),
+    ...(pinTitle === undefined || '' === pinTitle ? {} : { title: pinTitle }),
+  };
   return {
+    ...(0 === Object.keys(window).length ? {} : { window }),
     app,
     url,
     ...(token === undefined ? {} : { token }),
@@ -227,6 +241,7 @@ export function joinedAnswer(
   sessionId: string,
   pid: number,
   seen?: { windows: number; windowsNotOnScreen: number },
+  pinned?: { windowId: number; title: string },
 ): Record<string, unknown> {
   const inProject = plan.projectId !== undefined;
   const away = seen !== undefined && 0 === seen.windows && seen.windowsNotOnScreen > 0;
@@ -247,7 +262,13 @@ export function joinedAnswer(
           why: `The window of ${plan.app} is on another Space, in another set of Stage Manager, or made small, and the operating system gives no elements there. ${bring}`,
         }
       : {}),
+    ...(pinned === undefined ? {} : { window: pinned }),
     next: [
+      ...(pinned === undefined
+        ? []
+        : [
+            `This session reads and acts on only the window "${pinned.title}" of ${plan.app}. It refuses an action when that window is closed, shows a page that the task did not open, or is not in front for a key or a real click.`,
+          ]),
       `reticle_look { action: "page"${session} } gives the window as lines with refs.`,
       `reticle_act_and_wait { ref, action, until${session} } acts and proves the consequence in one call.`,
       'Actions: click, fill, type, press, clear, check, uncheck, select, submit, scroll. With args.foreground: true also dblclick, hover, drag, focus and a real click.',
@@ -312,7 +333,48 @@ export function pickApp(
 /** The file of the person at the machine: limits that no flag of the command can lift. */
 export const OWNER_SETTINGS_FILE = 'computer.json';
 /** The file that is there after Stop in the window: no application is joined while it is. */
+/**
+ * The file a Stop of an earlier release wrote, which blocked every later join. Removed at the next join: Stop
+ * now ends the task in progress only.
+ */
 export const STOPPED_FILE = 'computer.stopped';
+
+/** What the realm says when the person pressed Stop in its window. */
+export const STOPPED_THIS_TASK =
+  'Stopped in the window of Reticle: this task ends, and the pointer is free. Do not join an application again in this task unless the person asks for it.';
+
+/** The apps the person pressed Stop in: the next open of one asks the person once more. */
+export const ASK_AGAIN_FILE = 'computer-ask-again.json';
+
+/** The ask-again file's text with `app` added. A file that is not a list starts a new one. */
+export function withAskAgain(app: string, text: string | undefined): string {
+  let apps: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(text ?? '');
+    const listed = (parsed as { apps?: unknown } | null)?.apps;
+    if (Array.isArray(listed)) {
+      apps = listed.filter((one): one is string => 'string' === typeof one);
+    }
+  } catch {
+    // Not JSON: a new list.
+  }
+  if (!apps.some((one) => one.toLowerCase() === app.toLowerCase())) {
+    apps.push(app);
+  }
+  return `${JSON.stringify({ apps })}\n`;
+}
+
+/** Remove a stop file left by an earlier release, which locks the person out. True when one was removed. */
+export function clearLegacyStop(
+  path: string,
+  io: { exists: (path: string) => boolean; remove: (path: string) => void },
+): boolean {
+  if (!io.exists(path)) {
+    return false;
+  }
+  io.remove(path);
+  return true;
+}
 
 function ownerSettings(text: string | undefined): { backgroundOnly: boolean; hud: boolean } {
   let parsed: unknown;
@@ -330,8 +392,8 @@ function ownerSettings(text: string | undefined): { backgroundOnly: boolean; hud
  * The plan with the limits of the person at the machine. An agent starts the command, so an
  * agent picks its flags. These limits are in a file of the person's own and a flag cannot lift
  * them: `backgroundOnly` forbids the real pointer, and `hud` keeps the window and the pointer of
- * the realm on the screen. After Stop in the window, no application is joined until the person
- * removes the file that Stop wrote.
+ * the realm on the screen. Stop in the window ends the task in progress and blocks nothing after
+ * it: a Stop that blocked every later join locked a person out until they deleted a hidden file.
  *
  * ponytail: a file in the home folder. A program with a shell can change a file, so this states
  * what the person wants and makes a change to it a deliberate act. It is not a wall.
@@ -339,14 +401,7 @@ function ownerSettings(text: string | undefined): { backgroundOnly: boolean; hud
 export function withOwnerLimits(
   plan: AttachPlan,
   settingsText: string | undefined,
-  stoppedAt: string | undefined,
-  stoppedPath: string,
 ): AttachPlan | { error: string } {
-  if (stoppedAt !== undefined) {
-    return {
-      error: `The person at this machine stopped Reticle in its window (${stoppedAt.trim()}). Reticle joins no application until they remove the file ${stoppedPath}. Do not remove it for them: tell them what you wanted to do.`,
-    };
-  }
   const limits = ownerSettings(settingsText);
   return {
     ...plan,

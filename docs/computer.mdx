@@ -69,7 +69,7 @@ An agent can also open the realm itself, with `reticle_open_realm`. See [Open an
 
 - **The realm's own pointer.** It goes to the element that the realm acts on. A click goes through it.
 - **The HUD.** A circle at the bottom right. Press it to see the action that runs, the last actions and what each one did. **Pause** stops the realm until you press it again, and the agent is told why. **Stop** ends the realm and leaves the application.
-- After **Stop**, the command writes `~/.reticle/computer.stopped`. No application is joined until you remove that file.
+- **Stop** ends the task in progress and frees the pointer. It blocks no later join.
 
 The realm does not read its own window and does not act on it, so an agent cannot press your buttons.
 
@@ -90,7 +90,7 @@ The applications that an agent may open with `reticle_open_realm` are in a diffe
 { "open": ["TextEdit", "Mail"] }
 ```
 
-An agent adds an application to that list only when you say yes. An agent never changes `computer.json`. A program with a shell can change a file, so these files say what you want. They are not a wall.
+When the application is not listed and the control panel or a page with Reticle is on the screen, Reticle asks you there: **Allow once**, **Always** or **No**. The agent's call waits for your answer. **Always** adds the application to `computer-open.json` for you. **No** starts nothing. With nothing on the screen to ask on, the application is refused, and the refusal tells the agent to ask you. **Stop** in the HUD ends the task, and the next open of that application asks you again, also when it is listed. An agent adds an application to that list only when you say yes. An agent never changes `computer.json`. A program with a shell can change a file, so these files say what you want. They are not a wall.
 
 ## Actions and the foreground
 

@@ -18,6 +18,7 @@ import {
 } from './browser-pool.js';
 import { NotHtmlDocumentError, READER_NOT_HTML } from './zero-install.js';
 import { queueEarlyConsole } from './lease-page-error.js';
+import type { PooledDownload } from './pool-contract.js';
 
 class FakePage implements PooledPage {
   gotoUrls: string[] = [];
@@ -28,6 +29,7 @@ class FakePage implements PooledPage {
   initScripts: Array<{ script: unknown; arg: unknown }> = [];
   callOrder: string[] = [];
   #onDialog: ((dialog: PooledDialog) => void) | undefined;
+  #onDownload: ((download: PooledDownload) => void) | undefined;
   goto(url: string): Promise<unknown> {
     this.callOrder.push(`goto:${url}`);
     this.gotoUrls.push(url);
@@ -42,6 +44,13 @@ class FakePage implements PooledPage {
   }
   onDialog(handler: (dialog: PooledDialog) => void): void {
     this.#onDialog = handler;
+  }
+  onDownload(handler: (download: PooledDownload) => void): void {
+    this.#onDownload = handler;
+  }
+  /** Test helper: simulate the browser turning a request of this page into a download. */
+  download(url: string): void {
+    this.#onDownload?.({ url, suggestedFilename: () => 'file', saveAs: () => Promise.resolve() });
   }
   failFront = false;
   bringToFront(): Promise<void> {
@@ -834,6 +843,26 @@ describe('BrowserPool', () => {
     expect(page.dismissedMessages).toEqual(['Delete this item?']);
     expect(heard).toEqual([
       { leaseId: lease.sessionId, kind: 'confirm', message: 'Delete this item?' },
+    ]);
+  });
+
+  it('reports each download with its lease id, so the session knows the click ended as a file (#2649)', async () => {
+    const { launch, browsers } = fakeLauncher();
+    const heard: Array<{ leaseId: string; url: string }> = [];
+    const pool = new BrowserPool(launch, {
+      maxContexts: 4,
+      genSessionId: counterIds(),
+      onDownload: (leaseId, download) => {
+        heard.push({ leaseId, url: download.url });
+      },
+    });
+
+    const lease = await pool.acquire('http://localhost:3000/exports');
+    const page = browsers[0]?.contexts[0]?.pages[0] as FakePage;
+    page.download('http://localhost:3000/exports/report.csv');
+
+    expect(heard).toEqual([
+      { leaseId: lease.sessionId, url: 'http://localhost:3000/exports/report.csv' },
     ]);
   });
 

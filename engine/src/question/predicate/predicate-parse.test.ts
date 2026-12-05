@@ -139,6 +139,13 @@ describe('parsePredicate turns a zod rejection into a sentence', () => {
     expect(message).toMatch(/argument of the CALL/i);
   });
 
+  // `{ kind: "route", matches: "terms" }` was corrected to `pathname: "terms"`, which needs the
+  // whole path and never matches /legal/terms. A value with no leading slash is part of a path.
+  it('corrects a route value with no leading slash to contains', () => {
+    expect(messageOf({ kind: 'route', matches: 'terms' })).toContain('"contains":"terms"');
+    expect(messageOf({ kind: 'route', matches: '/terms' })).toContain('"pathname":"/terms"');
+  });
+
   it('still parses a good predicate untouched, aliases included', () => {
     expect(parsePredicate({ kind: 'route', path: '/checkout' })).toMatchObject({
       kind: 'route',

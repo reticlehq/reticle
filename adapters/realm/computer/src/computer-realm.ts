@@ -140,6 +140,7 @@ const REFUSAL_OF: Readonly<Record<ActRefusal, RefusalReason>> = {
   [ActRefusal.STALE]: RefusalReason.UNRESOLVED,
   [ActRefusal.DISABLED]: RefusalReason.GUARDED,
   [ActRefusal.UNREACHABLE]: RefusalReason.GUARDED,
+  [ActRefusal.SYSTEM_DIALOG]: RefusalReason.GUARDED,
   [ActRefusal.REACH_UNKNOWN]: RefusalReason.UNAVAILABLE,
   [ActRefusal.NEEDS_FOREGROUND]: RefusalReason.UNAVAILABLE,
   [ActRefusal.NO_REAL_INPUT]: RefusalReason.UNAVAILABLE,
@@ -147,6 +148,7 @@ const REFUSAL_OF: Readonly<Record<ActRefusal, RefusalReason>> = {
   [ActRefusal.NO_KEYBOARD]: RefusalReason.GUARDED,
   [ActRefusal.BAD_VALUE]: RefusalReason.MALFORMED,
   [ActRefusal.NO_WINDOW]: RefusalReason.UNAVAILABLE,
+  [ActRefusal.NOT_PINNED]: RefusalReason.GUARDED,
 };
 
 const TARGET_PARAMETERS = {

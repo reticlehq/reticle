@@ -43,7 +43,7 @@ import { claudeCliHere, projectDirOf, promptCaptureRows } from './hook/hook-comm
 import { coverageLines } from './doctor/doctor-coverage-line.js';
 import { homedir } from 'node:os';
 import { createNodeFileSystem } from '@/memory/project/fs/fs-port.js';
-import { describeUnsynced } from '@/memory/cloud/unsynced-roots.js';
+import { describeUnsyncedForDoctor } from '@/memory/cloud/unsynced-roots.js';
 import { machineUnsyncedRoots } from '@/memory/project/sync-status.js';
 import { attachState, describeAttachState } from '@/surface/mcp/attach-memory.js';
 import { agentLinkText } from './doctor/doctor-agent-link.js';
@@ -240,8 +240,9 @@ async function doctorLines(port: number, show: boolean): Promise<string[]> {
     line(row);
   }
   // Runs nothing will send, named by folder with the one command that sends them.
-  for (const entry of await machineUnsyncedRoots(createNodeFileSystem(), homedir(), process.env)) {
-    line(doctorRow(DoctorRow.UNSYNCED, `✗ ${describeUnsynced(entry, process.cwd())}`));
+  const unsent = await machineUnsyncedRoots(createNodeFileSystem(), homedir(), process.env);
+  for (const said of describeUnsyncedForDoctor(unsent, process.cwd())) {
+    line(doctorRow(DoctorRow.UNSYNCED, `✗ ${said}`));
   }
   line(
     doctorRow(

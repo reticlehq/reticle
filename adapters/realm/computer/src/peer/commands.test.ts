@@ -247,6 +247,19 @@ describe('PeerCommands', () => {
     ]);
   });
 
+  // The page realm takes `{ text: " " }` for the space bar, as a browser names the key. The
+  // computer realm sent " " to the helper, which knows the key only as "space": "unknown-key".
+  it('presses the space bar for a key of one space, as the page realm does', async () => {
+    const { commands, asked } = peer();
+    const ref = await refOf(commands, 'Save');
+    await commands.answer(ReticleCommand.ACT, {
+      ref,
+      action: ActionType.PRESS,
+      args: { text: ' ', modifiers: ['Meta'] },
+    });
+    expect(asked.map((a) => [a.kind, a.value])).toEqual([['key', 'Meta+Space']]);
+  });
+
   // `{ key: 'Escape' }` came to the helper as no key at all, and the answer was "unknown-key":
   // nothing said that the key goes in `args.text`.
   it('says where the key goes when a press has none', async () => {
@@ -1060,6 +1073,105 @@ describe('PeerCommands', () => {
     ).rejects.toThrow(/Notes ended while the action on button "Save" ran/);
   });
 
+  // A button that moved a web view to another page was "no effect": the helper ended its wait on a
+  // change that is not an effect, and the page came half a second later. The peer looks again
+  // before it calls an action one with no effect.
+  it('looks again before it says that an action had no effect', async () => {
+    let acted = false;
+    let readsAfter = 0;
+    const waits: number[] = [];
+    const driver: UiDriver = {
+      subject: () => ({ app: 'Notes', pid: 7 }),
+      read: () => {
+        if (acted) {
+          readsAfter += 1;
+        }
+        return Promise.resolve(read(readsAfter >= 2 ? 'Saved' : 'Ready'));
+      },
+      reach: () => Promise.resolve({ reach: 'yes' }),
+      act: () => {
+        acted = true;
+        return Promise.resolve({
+          delivered: true,
+          reachable: true,
+          settled: true,
+          before: read('Ready'),
+          after: read('Ready'),
+        });
+      },
+    };
+    const commands = new PeerCommands({
+      driver,
+      emit: () => undefined,
+      sleep: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    });
+    const result = (await commands.answer(ReticleCommand.ACT, {
+      ref: await refOf(commands, 'Save'),
+      action: ActionType.CLICK,
+    })) as { effect: Record<string, unknown> };
+    expect(result.effect['domMutatedWithin']).toBeGreaterThan(0);
+    expect(result.effect['note']).toBeUndefined();
+    expect(waits.length).toBeGreaterThan(0);
+  });
+
+  it('says no effect when the later looks see no change either', async () => {
+    const { commands } = peer({ after: read('Ready') });
+    const result = (await commands.answer(ReticleCommand.ACT, {
+      ref: await refOf(commands, 'Save'),
+      action: ActionType.CLICK,
+    })) as { effect: Record<string, unknown> };
+    expect(result.effect['domMutatedWithin']).toBe(0);
+    expect(String(result.effect['note'])).toContain('nothing changed');
+  });
+
+  // A click on a row of Privacy & Security in System Settings did nothing, and the answer blamed a
+  // cover. macOS drops a click that a program makes in that pane: only a person can click there.
+  it('says that System Settings can refuse a click from a program, when a click there does nothing', async () => {
+    const driver: UiDriver = {
+      subject: () => ({ app: 'System Settings', pid: 62 }),
+      read: () => Promise.resolve(read('Ready')),
+      reach: () => Promise.resolve({ reach: 'yes' }),
+      act: () =>
+        Promise.resolve({
+          delivered: true,
+          reachable: true,
+          settled: true,
+          before: read('Ready'),
+          after: read('Ready'),
+        }),
+    };
+    const commands = new PeerCommands({
+      driver,
+      emit: () => undefined,
+      sleep: () => Promise.resolve(),
+    });
+    const result = (await commands.answer(ReticleCommand.ACT, {
+      ref: await refOf(commands, 'Save'),
+      action: ActionType.CLICK,
+      args: { foreground: true },
+    })) as { effect: Record<string, unknown> };
+    expect(String(result.effect['note'])).toContain('System Settings');
+    expect(String(result.effect['note'])).toContain('person at the machine');
+    expect(result.effect['occluded']).toBe(false);
+  });
+
+  // Meta+q on Reticle answered with an error, "it quit, or it crashed", and a nudge to report a
+  // defect. The agent asked the application to quit, and it quit: that is the answer.
+  it('answers a quit shortcut after which the application ended as done, with no error', async () => {
+    const { commands } = peer({ delivered: true, appGone: true });
+    const result = (await commands.answer(ReticleCommand.ACT, {
+      ref: '',
+      action: ActionType.PRESS,
+      args: { text: 'q', modifiers: ['Meta'] },
+    })) as { ok: boolean; effect: Record<string, unknown> };
+    expect(result.ok).toBe(true);
+    expect(result.effect['appQuit']).toBe(true);
+    expect(String(result.effect['note'])).toContain('Notes quit');
+  });
+
   /**
    * `clear`, `check`, `uncheck` and `submit` are actions every agent sends to a form. The realm
    * refused each one by name, and a form with a checkbox could not be completed.
@@ -1459,6 +1571,15 @@ describe('PeerCommands', () => {
         [ActKind.HOVER, 'foreground'],
         [ActKind.CLICK, 'foreground'],
       ]);
+    });
+
+    // A pass-through overlay (a click-through assistant window) answers the hit test, and the
+    // click was refused as covered with no way to send it. allowOccluded now sends it.
+    it('sends a click over a cover only when the caller allows it', async () => {
+      const { act, asked } = acting();
+      await act(ActionType.CLICK, { foreground: true, allowOccluded: true });
+      await act(ActionType.CLICK, { foreground: true });
+      expect(asked.map((request) => request.occluded)).toEqual([true, undefined]);
     });
 
     it('gives the menu of a right-click by name, and uses the real button in the foreground', async () => {
@@ -2229,6 +2350,28 @@ describe('PeerCommands', () => {
       noEffectNote: 'the switch',
     });
     expect((await press(acted))['note']).toBe(undefined);
+  });
+
+  // Seen on Reticle Desktop: Option+Space opens its type bar. The realm sent the key to the
+  // application alone, the system did not match its shortcut, and the result said nothing at all.
+  it('says that a shortcut sent in the background can miss a global shortcut, and names the fix', async () => {
+    const still = { before: read('Ready'), after: read('Ready') };
+    const driver: UiDriver = {
+      ...fakeDriver(),
+      act: () => Promise.resolve({ delivered: true, reachable: true, settled: true, ...still }),
+    };
+    const commands = new PeerCommands({ driver, emit: () => undefined });
+    const key = async (more: Record<string, unknown>) =>
+      (
+        (await commands.answer(ReticleCommand.ACT, {
+          ref: '',
+          action: ActionType.PRESS,
+          args: more,
+        })) as { effect: Record<string, unknown> }
+      ).effect['note'];
+    expect(String(await key({ text: ' ', modifiers: ['Alt'] }))).toContain('foreground: true');
+    // A plain key with no effect still says that nothing was seen.
+    expect(String(await key({ text: 'Escape' }))).toContain('nothing changed');
   });
 
   // The menu bar of an application that is not in front is not on the screen. The operating

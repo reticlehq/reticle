@@ -2,7 +2,7 @@ import { takeCallSecrets, withCallSecrets } from './tool-kit.js';
 import { healthEnvelope } from '@/portal/session/session-health.js';
 import { sdkBehindNote } from '@/portal/session/session-info.js';
 import { logToolCall, toolLogPath } from '@/hooks/tool-log.js';
-import { nextStep } from './next-step.js';
+import { isDeployedOrigin, nextStep } from './next-step.js';
 import { currentDrivenBy } from '@/hooks/driven-by.js';
 import { agentNameOf, agentSessionOf, runAsAgent } from '@/hooks/coding-agents.js';
 import { recordEpisodeCall } from '@/memory/journal/episode-log.js';
@@ -912,6 +912,10 @@ function unmatchedRootOf(
     // A lease that claimed a root writes there. The page's unmatched bucket is not where this
     // run goes, so naming it would send the agent to fix a folder the run never touches.
     if (target.claimedRoot !== undefined) {
+      return undefined;
+    }
+    // A deployed site has no folder here to wire: the line sent an agent to run `init` for it.
+    if (target.origin !== undefined && isDeployedOrigin(target.origin)) {
       return undefined;
     }
     const resolved = deps.artifactRootFor?.(target.projectId, target.origin);

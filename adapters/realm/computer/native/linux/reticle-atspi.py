@@ -10,7 +10,7 @@
 #   apps
 #   tree    <pid>
 #   reach   <pid> <path> <role> <name>
-#   act     <pid> <path> <role> <name> <kind> <value> <budgetMs> <delivery[:quietMs]>
+#   act     <pid> <path> <role> <name> <kind> <value> <budgetMs> <delivery[:quietMs[:occluded]]>
 #   capture <pid> <file> [screen]
 #
 # It needs PyGObject with the AT-SPI and GDK typelibs (python3-gi, gir1.2-atspi-2.0,
@@ -719,7 +719,8 @@ def act(words):
     pid, path, role, name, kind, value = int(words[1]), words[2], words[3], words[4], words[5], words[6]
     budget_ms = int(words[7])
     how = words[8].split(':')
-    quiet = int(how[1]) if len(how) > 1 else QUIET_MS
+    quiet = int(how[1]) if len(how) > 1 and how[1] else QUIET_MS
+    # A third part ('occluded') is not read here: no check yet keeps it off a normal window.
     foreground, direct = how[0] == 'foreground', how[0] == 'direct'
     if app_of(pid) is None:
         return {'error': 'app-gone'}

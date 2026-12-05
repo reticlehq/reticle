@@ -32,11 +32,6 @@
       "count": 1
     }
   },
-  "src/command/cli/auth/cloud-keystore.ts": {
-    "curly": {
-      "count": 14
-    }
-  },
   "src/command/cli/auth/cloud-session.ts": {
     "curly": {
       "count": 1
@@ -2416,11 +2411,6 @@
       "count": 3
     }
   },
-  "src/portal/session/session-health.ts": {
-    "curly": {
-      "count": 11
-    }
-  },
   "src/portal/session/session-manager.scope.test.ts": {
     "curly": {
       "count": 1
@@ -3193,14 +3183,6 @@
   "src/surface/tools/next-step.test.ts": {
     "curly": {
       "count": 3
-    }
-  },
-  "src/surface/tools/next-step.ts": {
-    "curly": {
-      "count": 11
-    },
-    "no-nested-ternary": {
-      "count": 1
     }
   },
   "src/surface/tools/platform-moment-nudge.test.ts": {

@@ -218,6 +218,33 @@ describe('a dead sessionId names the live ones instead of sending the agent away
       'with zero sessions, "retry with a valid one" is advice the agent cannot act on',
     ).toMatch(/no sessions are connected/i);
   });
+
+  // Seen from Reticle Desktop: a Harness task submitted a form whose answer is JSON. The leased tab
+  // was still open on that answer, with no reader in it. The refusal said "no sessions are
+  // connected ... the app is not dialling this daemon", or that the lease had ended, and the run
+  // gave up on a tab it still held.
+  it('says a lease is still open, and on which page, when its page has no reader', async () => {
+    bridge.sessions.setLeasePage((id) =>
+      'lease-json' === id ? 'https://httpbin.org/post' : undefined,
+    );
+    const refusal = (): string => {
+      try {
+        bridge.sessions.resolve('lease-json');
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+      return '';
+    };
+    const alone = refusal();
+    expect(alone).toContain("Lease 'lease-json' is still open on https://httpbin.org/post");
+    expect(alone).not.toMatch(/has ended|not dialling/);
+    await connect({ sessionId: 'mine', url: 'http://localhost:3000/', projectId: 'p' });
+    await waitForSessions(1);
+    const withOthers = refusal();
+    expect(withOthers).toContain("Lease 'lease-json' is still open on https://httpbin.org/post");
+    expect(withOthers).not.toContain('has ended');
+    bridge.sessions.setLeasePage(undefined);
+  });
 });
 
 /**

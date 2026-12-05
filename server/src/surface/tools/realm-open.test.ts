@@ -9,9 +9,13 @@ import {
   closeRealm,
   openRealm,
   type RealmIo,
+  CONSENT_OPTIONS,
 } from './realm-open.js';
+import { onHook } from '@/hooks/hook-bus.js';
+import { HookEvent } from '@reticlehq/core/hooks';
+import { routePanelControl } from '@/portal/session/human/panel-control.js';
 import { runTool } from './invoke-tool.js';
-import { ReticleTool } from '@reticlehq/core';
+import { HumanControlKind, ReticleCommand, ReticleTool } from '@reticlehq/core';
 import type { ToolDef } from './tool-kit.js';
 
 // An agent could not open the realm where the next proof lives: the computer realm started only
@@ -34,12 +38,20 @@ function fakeDeps(attachId: string, sessions: FakeSession[], parked: string[] = 
         parked.push(s.id);
         sessions.splice(sessions.indexOf(s), 1);
       },
+      isParked: (id: string) => parked.includes(id),
+      unpark: (id: string) => {
+        parked.splice(parked.indexOf(id), 1);
+      },
     },
   } as unknown as ToolDeps;
 }
 
 /** A child process that prints the computer realm's joined line, then waits to be killed. */
-function fakeComputer(line: string | undefined, killed: string[]) {
+function fakeComputer(
+  line: string | undefined,
+  killed: string[],
+  failure = 'No application named Nope is open. These are open: Mail.',
+) {
   return (cmd: string, args: readonly string[]) => {
     const child = new EventEmitter() as EventEmitter & {
       stdout: PassThrough;
@@ -58,7 +70,7 @@ function fakeComputer(line: string | undefined, killed: string[]) {
     };
     setTimeout(() => {
       if (line === undefined) {
-        child.stderr.write('no application is named Nope\n');
+        child.stderr.write(`${failure}\n`);
         child.exitCode = 1;
         child.emit('exit', 1, null);
         return;
@@ -80,6 +92,8 @@ describe('open and close a realm', () => {
     spawn,
     computerCommand: () => ({ cmd: 'reticle-computer', args: [] }),
     openList: () => settings ?? undefined,
+    // The fake ids end in pid 1. Windows has no pid 1, so the real check said every realm ended.
+    alive: () => true,
   });
 
   it('opens a desktop application as a session, and answers with its sessionId', async () => {
@@ -146,10 +160,22 @@ describe('open and close a realm', () => {
       io(fakeComputer(undefined, [])),
     );
     expect(answer).toMatchObject({ ok: false });
-    expect(String(answer['error'])).toContain('no application is named Nope');
+    expect(String(answer['error'])).toContain('No application named Nope is open');
     // The realm's own error names its command-line flag (--open). An agent that sent `open: true`
     // got a refusal: the tool's argument is `launch`, and the answer says so.
     expect(String(answer['next'])).toContain('launch: true');
+  });
+
+  // Every join error said "call again with launch: true", also when the app was open and the
+  // realm failed for another reason. An agent then started the app a second time.
+  it('says launch only when the application is not open', async () => {
+    const answer = await openRealm(
+      fakeDeps('agent-a', []),
+      { realm: 'computer', app: 'Nope' },
+      io(fakeComputer(undefined, [], 'reticle-computer: command not found')),
+    );
+    expect(answer).toMatchObject({ ok: false });
+    expect(answer['next']).toBeUndefined();
   });
 
   it('closes a desktop session it opened by ending the process: the process joins again after a socket close', async () => {
@@ -300,6 +326,111 @@ describe('open and close a realm', () => {
     await closeOpenedBy('agent-a');
   });
 
+  // Seen on the founder's Mac: the app was quit and installed again, and a new open answered
+  // `reused: true` with the session of the old process ("cu-Reticle-11853"). The next look failed:
+  // "Reticle (11853) is not running". The realm process kept the session after its app ended.
+  it('opens a fresh realm when the app of the live one has quit, and closes the dead one', async () => {
+    const spawned: string[] = [];
+    const killed: string[] = [];
+    let next = 1;
+    const spawn: NonNullable<RealmIo['spawn']> = (cmd, args) => {
+      spawned.push(args.join(' '));
+      const id = `cu-maps-${String(next)}`;
+      next += 1;
+      return fakeComputer(joined(id), killed)(cmd, args);
+    };
+    const sessions: FakeSession[] = [
+      { id: 'cu-maps-1', url: 'app://Maps/' },
+      { id: 'cu-maps-2', url: 'app://Maps/' },
+    ];
+    const deps = fakeDeps('agent-a', sessions);
+    await openRealm(deps, { realm: 'computer', app: 'Maps' }, io(spawn));
+    const dead = { ...io(spawn), alive: (pid: number) => pid !== 1 };
+    const again = await openRealm(deps, { realm: 'computer', app: 'Maps' }, dead);
+    expect(again).toMatchObject({ ok: true, sessionId: 'cu-maps-2' });
+    expect(again).not.toHaveProperty('reused');
+    expect(spawned).toHaveLength(2);
+    expect(killed).toHaveLength(1);
+    await closeOpenedBy('agent-a');
+  });
+
+  // Reticle Desktop joined the person's browser for a task, and the realm acted on the front
+  // window: a chat tab of the person. The open names the task's window, and the realm pins it.
+  it('passes the window to pin, and reuses no realm of the app that has another pin', async () => {
+    const spawned: string[] = [];
+    const killed: string[] = [];
+    let next = 1;
+    const spawn: NonNullable<RealmIo['spawn']> = (cmd, args) => {
+      spawned.push(args.join(' '));
+      const id = `cu-maps-1-w${String(next)}`;
+      next += 1;
+      return fakeComputer(joined(id), killed)(cmd, args);
+    };
+    const sessions: FakeSession[] = [
+      { id: 'cu-maps-1-w1', url: 'app://Maps/' },
+      { id: 'cu-maps-1-w2', url: 'app://Maps/' },
+    ];
+    const deps = fakeDeps('agent-a', sessions);
+    const window = { url: 'http://localhost:3000/t', title: 'Task' };
+    await openRealm(deps, { realm: 'computer', app: 'Maps', window }, io(spawn));
+    expect(spawned[0]).toContain('--window-url http://localhost:3000/t --window-title Task');
+    const same = await openRealm(deps, { realm: 'computer', app: 'Maps', window }, io(spawn));
+    expect(same).toMatchObject({ reused: true, sessionId: 'cu-maps-1-w1' });
+    const other = await openRealm(
+      deps,
+      { realm: 'computer', app: 'Maps', window: { title: 'Other' } },
+      io(spawn),
+    );
+    expect(other).toMatchObject({ ok: true, sessionId: 'cu-maps-1-w2' });
+    expect(other).not.toHaveProperty('reused');
+    expect(spawned).toHaveLength(2);
+    await closeOpenedBy('agent-a');
+  });
+
+  const FINDER = '{"open":["Finder"]}';
+  // Seen on a Mac: an end with `disconnect: true` parked "cu-Finder-715". A new open of Finder
+  // answered ok with that id, and every call on it then said "no connected session". The bridge
+  // refuses a parked id, and the new realm of the same process joined with the same id.
+  it('opens a session that an end with disconnect parked again, and never answers ok for a parked one', async () => {
+    const killed: string[] = [];
+    const spawned: string[] = [];
+    const spawn: NonNullable<RealmIo['spawn']> = (cmd, args) => {
+      spawned.push(args.join(' '));
+      return fakeComputer(joined('cu-finder-715'), killed)(cmd, args);
+    };
+    const sessions: FakeSession[] = [{ id: 'cu-finder-715', url: 'app://Finder/' }];
+    const parked: string[] = [];
+    const deps = fakeDeps('agent-a', sessions, parked);
+    await openRealm(deps, { realm: 'computer', app: 'Finder' }, io(spawn, FINDER));
+    const first = sessions[0];
+    if (first === undefined) {
+      throw new Error('no session');
+    }
+    deps.sessions.park(first as never);
+    const again = await openRealm(deps, { realm: 'computer', app: 'Finder' }, io(spawn, FINDER));
+    expect(parked).toEqual([]);
+    expect(again).toMatchObject({ ok: true, sessionId: 'cu-finder-715' });
+    expect(spawned).toHaveLength(2);
+    // The process of the parked session is stopped: one realm for one app.
+    expect(killed).toHaveLength(1);
+    await closeOpenedBy('agent-a');
+  });
+
+  it('says why, and answers no session, when the new realm joins with an id that is parked', async () => {
+    const killed: string[] = [];
+    const parked = ['cu-finder-9'];
+    const deps = fakeDeps('agent-a', [], parked);
+    const answer = await openRealm(
+      deps,
+      { realm: 'computer', app: 'Finder' },
+      io(fakeComputer(joined('cu-finder-9'), killed), FINDER),
+    );
+    expect(answer).toMatchObject({ ok: false });
+    expect(answer).not.toHaveProperty('sessionId');
+    expect(String(answer['error'])).toContain('disconnect');
+    expect(parked).toEqual([]);
+  });
+
   it('closes a realm whose session no agent has used for the idle window', async () => {
     const killed: string[] = [];
     const idle = {
@@ -429,5 +560,187 @@ describe('open a terminal realm: a command-line program as a session', () => {
     );
     expect(answer).toMatchObject({ ok: false });
     expect(String(answer['error'])).toMatch(/list of words/);
+  });
+});
+
+/**
+ * Driven: to open an app that was not listed, the agent was told to have the person edit
+ * ~/.reticle/computer-open.json by hand. When a panel or a page can show it, the person is asked
+ * on the screen instead: Allow once, Always, or No. The agent's call waits for the answer.
+ */
+describe('the person is asked to allow an app', () => {
+  const joined = (id: string, app: string) => JSON.stringify({ joined: true, sessionId: id, app });
+
+  /** Every ask said on the hook bus while `run` runs, answered with `choice` when it comes. */
+  async function asking<T>(
+    choice: string | undefined,
+    run: () => Promise<T>,
+  ): Promise<{ result: T; asks: { askId: string; question: string; options: string[] }[] }> {
+    const asks: { askId: string; question: string; options: string[] }[] = [];
+    const off = onHook(HookEvent.ASK, (payload) => {
+      const ask = payload as unknown as { askId: string; question: string; options: string[] };
+      asks.push(ask);
+      if (choice !== undefined) {
+        setTimeout(() => {
+          routePanelControl(
+            [],
+            { kind: HumanControlKind.ANSWER, askId: ask.askId, value: [choice] },
+            undefined,
+          );
+        }, 5);
+      }
+    });
+    try {
+      return { result: await run(), asks };
+    } finally {
+      off();
+    }
+  }
+
+  function consentIo(settings: string | null, written: string[], spawned: string[]): RealmIo {
+    return {
+      spawn: (cmd, args) => {
+        spawned.push(args.join(' '));
+        return fakeComputer(joined(`cu-${String(spawned.length)}`, 'Notes'), [])(cmd, args);
+      },
+      computerCommand: () => ({ cmd: 'reticle-computer', args: [] }),
+      openList: () => settings ?? undefined,
+      writeOpenList: (text) => written.push(text),
+      askAgain: { read: () => undefined, write: () => undefined },
+      panelOpen: () => true,
+      consentWaitMs: 2000,
+    };
+  }
+
+  it('opens the app on "Always", and adds it to the person\'s list, keeping the rest', async () => {
+    const written: string[] = [];
+    const spawned: string[] = [];
+    const deps = fakeDeps('agent-consent-1', []);
+    const settings = '{"open":["Mail"],"commands":["npm"]}';
+    const { result, asks } = await asking(CONSENT_OPTIONS.ALWAYS, () =>
+      openRealm(deps, { realm: 'computer', app: 'Notes' }, consentIo(settings, written, spawned)),
+    );
+    expect(result).toMatchObject({ ok: true, realm: 'computer' });
+    expect(asks).toHaveLength(1);
+    expect(asks[0]?.question).toContain('Notes');
+    expect(asks[0]?.options).toEqual([
+      CONSENT_OPTIONS.ONCE,
+      CONSENT_OPTIONS.ALWAYS,
+      CONSENT_OPTIONS.NO,
+    ]);
+    expect(JSON.parse(written[0] ?? '{}')).toEqual({ open: ['Mail', 'Notes'], commands: ['npm'] });
+    expect(spawned).toHaveLength(1);
+    await closeOpenedBy('agent-consent-1');
+  });
+
+  it('opens the app once on "Allow once", and writes nothing', async () => {
+    const written: string[] = [];
+    const spawned: string[] = [];
+    const deps = fakeDeps('agent-consent-2', []);
+    const { result } = await asking(CONSENT_OPTIONS.ONCE, () =>
+      openRealm(deps, { realm: 'computer', app: 'Notes' }, consentIo(null, written, spawned)),
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(written).toHaveLength(0);
+    await closeOpenedBy('agent-consent-2');
+  });
+
+  it('starts nothing on "No", and tells the agent not to ask again in this task', async () => {
+    const written: string[] = [];
+    const spawned: string[] = [];
+    const deps = fakeDeps('agent-consent-3', []);
+    const { result } = await asking(CONSENT_OPTIONS.NO, () =>
+      openRealm(deps, { realm: 'computer', app: 'Notes' }, consentIo(null, written, spawned)),
+    );
+    expect(result).toMatchObject({ ok: false });
+    expect(String(result['error'])).toContain('said no');
+    expect(spawned).toHaveLength(0);
+    expect(written).toHaveLength(0);
+  });
+
+  it('says the person was asked when they do not answer in time, and does not ask twice', async () => {
+    const written: string[] = [];
+    const spawned: string[] = [];
+    const deps = fakeDeps('agent-consent-4', []);
+    const io = { ...consentIo(null, written, spawned), consentWaitMs: 20 };
+    const first = await asking(undefined, () =>
+      openRealm(deps, { realm: 'computer', app: 'Notes' }, io),
+    );
+    expect(first.result).toMatchObject({ ok: false, asked: true });
+    expect(String(first.result['error'])).not.toContain('computer-open.json');
+    const second = await asking(undefined, () =>
+      openRealm(deps, { realm: 'computer', app: 'Notes' }, io),
+    );
+    expect(second.asks, 'the person was asked a second time').toHaveLength(0);
+    // The late answer still counts: the next call opens the app.
+    routePanelControl(
+      [],
+      {
+        kind: HumanControlKind.ANSWER,
+        askId: first.asks[0]?.askId ?? '',
+        value: [CONSENT_OPTIONS.ONCE],
+      },
+      undefined,
+    );
+    const third = await openRealm(deps, { realm: 'computer', app: 'Notes' }, io);
+    expect(third).toMatchObject({ ok: true });
+    await closeOpenedBy('agent-consent-4');
+  });
+
+  it('shows the question on a page when no panel is open', async () => {
+    const shown: { command: string; view: unknown }[] = [];
+    const page = {
+      id: 'page-1',
+      url: 'http://localhost:5173/',
+      pushView: (command: string, view: unknown) => shown.push({ command, view }),
+    };
+    const deps = fakeDeps('agent-consent-5', [page]);
+    const io = { ...consentIo(null, [], []), panelOpen: () => false };
+    const { result } = await asking(CONSENT_OPTIONS.ONCE, () =>
+      openRealm(deps, { realm: 'computer', app: 'Notes' }, io),
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(shown.map((s) => s.command)).toContain(ReticleCommand.ASK);
+    await closeOpenedBy('agent-consent-5');
+  });
+
+  // A leased tab is Reticle's own browser, often headless: a question there is one nobody sees.
+  it('does not ask on a leased tab, and tells the agent to ask instead', async () => {
+    const shown: string[] = [];
+    const lease = {
+      id: 'lease-1',
+      url: 'https://example.com/',
+      pushView: (command: string) => shown.push(command),
+    };
+    const deps = {
+      ...fakeDeps('agent-consent-7', [lease]),
+      pool: { leaseUrl: (id: string) => ('lease-1' === id ? lease.url : undefined) },
+    } as unknown as ToolDeps;
+    const io = { ...consentIo(null, [], []), panelOpen: () => false };
+    const { result, asks } = await asking(undefined, () =>
+      openRealm(deps, { realm: 'computer', app: 'Notes' }, io),
+    );
+    expect(result).toMatchObject({ ok: false });
+    expect(String(result['error'])).toContain('computer-open.json');
+    expect(asks).toHaveLength(0);
+    expect(shown).toHaveLength(0);
+  });
+
+  // The person pressed Stop in a listed app. Stop ends the task, and the next open asks once more.
+  it('asks again for a listed app after the person pressed Stop in it, and clears the mark', async () => {
+    const marks: string[] = ['{"apps":["Notes"]}'];
+    const spawned: string[] = [];
+    const deps = fakeDeps('agent-consent-6', []);
+    const io: RealmIo = {
+      ...consentIo('{"open":["Notes"]}', [], spawned),
+      askAgain: { read: () => marks.at(-1), write: (text) => marks.push(text) },
+    };
+    const { result, asks } = await asking(CONSENT_OPTIONS.ONCE, () =>
+      openRealm(deps, { realm: 'computer', app: 'Notes' }, io),
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(asks).toHaveLength(1);
+    expect(JSON.parse(marks.at(-1) ?? '{}')).toEqual({ apps: [] });
+    await closeOpenedBy('agent-consent-6');
   });
 });

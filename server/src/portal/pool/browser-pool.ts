@@ -56,6 +56,8 @@ import {
   NO_HEADED_BROWSER,
   ORPHANED_LEASE_GRACE_MS,
   navStatusOf,
+  SameSiteRedirect,
+  throwOnSameSiteLanding,
   pageLoading,
   PoolAtCapacityError,
   type AcquireOptions,
@@ -65,8 +67,8 @@ import {
   type Lease,
 } from './pool-lease.js';
 import {
-  listenForPageErrors,
-  reportLeaseClosed,
+  closeLeaseListeners,
+  listenOnLeasePage,
   type LeasePageErrorHooks,
 } from './lease-page-error.js';
 export {
@@ -236,14 +238,8 @@ export class BrowserPool {
    * registers under its OWN session id, so the id `reticle_sessions` shows an agent is routinely the
    * alias rather than the lease key. Four capabilities used the raw map instead — screenshots,
    * hover, network mocks and the dial-failure diagnostic — and every one of them refused for a
-   * lease that was alive and working, addressed by the only id the agent had been given.
-   *
-   * `reticle_network_mock` is where that surfaced: it reported `no-cdp-provider` in every
-   * configuration a reporter could reach, including after `reticle drive`, and the recommendation it
-   * printed ("start with `reticle drive <url>`") could not fix it because the provider was never the
-   * problem. Their conclusion was that error-path verification was impossible without shipping
-   * failure-injection code inside the application — which is exactly what an external mock exists to
-   * avoid.
+   * lease that was alive and working, addressed by the only id the agent had been given
+   * (`reticle_network_mock` reported `no-cdp-provider` in every configuration a reporter tried).
    *
    * `acquire` and `#release` are the two exceptions and must stay raw: the first is registering the
    * lease key itself before any alias can exist, and the second must delete that key rather than
@@ -697,7 +693,7 @@ export class BrowserPool {
         this.#pageErrorHooks?.onDialog?.(sessionId, { message, accepted, ...kindField });
       });
       // Listener on BEFORE goto — an import-time throw lands during it (#1966).
-      await listenForPageErrors(page, sessionId, this.#pageErrorHooks);
+      await listenOnLeasePage(page, sessionId, this.#pageErrorHooks, this.#now);
       const marker = leaseMarkerOf(url);
       if (marker?.session === sessionId) {
         await installLeaseMarker(page, sessionId, targetOriginOf(url), marker.project);
@@ -725,6 +721,7 @@ export class BrowserPool {
       if (slot.browser !== browser) {
         throw new Error('browser crashed during navigation');
       }
+      throwOnSameSiteLanding(url, navRes, opts); // reticle.sh 308 to www: start again there
       // Foreground it: a page opened beside other tabs can start hidden (#1351). Best-effort — a tab
       // that stays hidden is reported by name at the lease, which failing here would lose.
       await page.bringToFront?.().catch(() => undefined);
@@ -760,6 +757,9 @@ export class BrowserPool {
         await settledWithin(context.close(), LEASE_CLOSE_TIMEOUT_MS);
       }
       this.#releaseSlot();
+      if (err instanceof SameSiteRedirect) {
+        return this.acquire(err.url, { ...opts, redirected: true, sessionId });
+      }
       throw err;
     }
   }
@@ -815,7 +815,7 @@ export class BrowserPool {
       return;
     } // already released or lost to a crash
     this.#active.delete(sessionId);
-    reportLeaseClosed(this.#pageErrorHooks, sessionId);
+    closeLeaseListeners(this.#pageErrorHooks, sessionId);
     // Drop any alias pointing here, or the map grows for the life of the daemon and a later lease
     // reusing that registered name would resolve to a context that is already closed.
     for (const [registered, leaseId] of this.#aliases) {

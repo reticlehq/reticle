@@ -12,17 +12,20 @@
  */
 import { spawn as nodeSpawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { ReticleEnv, ReticleTool } from '@reticlehq/core';
+import { AskKind, ReticleCommand, ReticleEnv, ReticleTool } from '@reticlehq/core';
+import type { HumanControlData } from '@reticlehq/core';
 import { z } from 'zod';
 
 import { detachTabs } from '@/portal/pool/attach-tab.js';
 import { runAttachTab, type AttachIo } from './attach-tab-tool.js';
 import { sessionIdShape, type ToolDef, type ToolDeps } from './tool-kit.js';
 import { panelConnected } from '@/hooks/hook-stream.js';
+import { emitAskHook } from '@/hooks/hook-emit.js';
+import { takeOwnAnswer } from '@/portal/session/control-envelope.js';
 
 export const Realm = {
   COMPUTER: 'computer',
@@ -60,6 +63,14 @@ export interface RealmIo {
   openList?: () => string | undefined;
   /** A control panel is on the screen (hook-stream.ts). Tests give their own. */
   panelOpen?: () => boolean;
+  /** Write ~/.reticle/computer-open.json, when the person answered "Always". */
+  writeOpenList?: (text: string) => void;
+  /** ~/.reticle/computer-ask-again.json: the apps the person pressed Stop in. */
+  askAgain?: { read: () => string | undefined; write: (text: string) => void };
+  /** How long an open waits for the person's answer. Below the MCP client's limit. */
+  consentWaitMs?: number;
+  /** Whether the process `pid` still runs. Tests give their own. */
+  alive?: (pid: number) => boolean;
 }
 
 /**
@@ -68,14 +79,30 @@ export interface RealmIo {
  * file of limits.
  */
 const OPEN_LIST_FILE = 'computer-open.json';
+/** The apps the person pressed Stop in: the next open asks once more, though the app is listed. */
+const ASK_AGAIN_FILE = 'computer-ask-again.json';
 
-function readOpenList(): string | undefined {
+function readHomeFile(name: string): string | undefined {
   try {
-    return readFileSync(join(homedir(), '.reticle', OPEN_LIST_FILE), 'utf8');
+    return readFileSync(join(homedir(), '.reticle', name), 'utf8');
   } catch {
     return undefined;
   }
 }
+
+function writeHomeFile(name: string, text: string): void {
+  mkdirSync(join(homedir(), '.reticle'), { recursive: true });
+  writeFileSync(join(homedir(), '.reticle', name), text);
+}
+
+function readOpenList(): string | undefined {
+  return readHomeFile(OPEN_LIST_FILE);
+}
+
+const homeAskAgain = {
+  read: () => readHomeFile(ASK_AGAIN_FILE),
+  write: (text: string) => writeHomeFile(ASK_AGAIN_FILE, text),
+};
 
 /**
  * Whether the person listed this app as one an agent may open: `"open": ["Mail", "Notes"]` in
@@ -105,6 +132,8 @@ interface Opened {
   readonly realm: Realm;
   /** The application, for a computer realm: a second open of it reuses this one. */
   readonly app?: string;
+  /** The window the realm is pinned to, as JSON. Absent: the whole app. */
+  readonly pin?: string;
   readonly owner: string | undefined;
   readonly close: () => Promise<void>;
 }
@@ -112,6 +141,9 @@ interface Opened {
 /** What to do when the app is not running and the agent did not ask to start it. */
 const LAUNCH_NEXT =
   'If the application is not running, call this tool again with launch: true. It starts the application, then joins it.';
+
+/** The computer realm's error when the application is not running (`attach.ts`). */
+const NOT_OPEN = /^No application named .+ is open\./m;
 
 /** Every realm opened through `open` on this daemon, by session id. */
 const opened = new Map<string, Opened>();
@@ -132,10 +164,29 @@ function releaseVersion(): string {
     .version;
 }
 
+/**
+ * The computer realm next to this server, of the same version: in the repository it is a
+ * workspace package. `npx` cannot find an unpublished version there, and the join failed with
+ * "reticle-computer: command not found". Absent in a published install, which uses `npx`.
+ */
+function localComputerBin(): string | undefined {
+  try {
+    const manifest = createRequire(import.meta.url).resolve('@reticlehq/computer/package.json');
+    const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as { version?: unknown };
+    return version === releaseVersion() ? join(dirname(manifest), 'bin', 'attach.mjs') : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function defaultComputerCommand(): { cmd: string; args: string[] } {
   const own = process.env[ReticleEnv.COMPUTER_BIN];
   if (own !== undefined && '' !== own) {
     return { cmd: own, args: [] };
+  }
+  const local = localComputerBin();
+  if (local !== undefined) {
+    return { cmd: process.execPath, args: [local] };
   }
   const npx = ['-y', '-p', `@reticlehq/computer@${releaseVersion()}`, 'reticle-computer'];
   if ('win32' === process.platform) {
@@ -232,6 +283,182 @@ function safeJson(line: string): unknown {
   }
 }
 
+/** The three answers to "may an agent open this app?", as the person reads them. */
+export const CONSENT_OPTIONS = {
+  ONCE: 'Allow once',
+  ALWAYS: 'Always',
+  NO: 'No',
+} as const;
+type ConsentAnswer = (typeof CONSENT_OPTIONS)[keyof typeof CONSENT_OPTIONS];
+
+const ConsentText = {
+  QUESTION: (app: string): string => `An agent wants to open ${app} to finish its task. Allow it?`,
+  WHY: (app: string): string =>
+    `"Always" adds ${app} to ~/.reticle/computer-open.json. Stop in the panel ends the task, and the next open asks again.`,
+  NOT_LISTED: (app: string): string =>
+    `the person has not allowed an agent to open ${app}. Ask the person if an agent may open ${app}. If they agree, add "${app}" to the "open" list in ~/.reticle/computer-open.json (create the file as { "open": ["${app}"] } when it is not there), then call this tool again. Never change ~/.reticle/computer.json: it holds the person's limits.`,
+  STOPPED: (app: string): string =>
+    `the person pressed Stop in ${app} in an earlier task. Ask the person if an agent may open ${app} again. If they agree, remove "${app}" from the "apps" list in ~/.reticle/computer-ask-again.json, then call this tool again.`,
+  WAITING: (app: string): string =>
+    `the person was asked on the screen whether an agent may open ${app}, and has not answered yet. Call this tool again to wait for the answer: the person is not asked twice.`,
+  SAID_NO: (app: string): string =>
+    `the person said no to opening ${app}. Do not open ${app} again in this task unless the person asks for it.`,
+} as const;
+
+/** One question about one app, and the person's answer when it came. */
+interface Consent {
+  answer?: ConsentAnswer;
+  wake: Set<() => void>;
+}
+
+/** Keyed by the app's name in lower case: an agent that calls again waits for the same answer. */
+const consents = new Map<string, Consent>();
+const CONSENT_WAIT_MS = 45_000;
+const AskAgainSchema = z.object({ apps: z.array(z.string()) });
+
+function askedAgain(app: string, text: string | undefined): boolean {
+  const list = AskAgainSchema.safeParse(safeJson(text ?? ''));
+  return list.success && list.data.apps.some((one) => one.toLowerCase() === app.toLowerCase());
+}
+
+/**
+ * The pages that can show a question card to the person. A desktop app's session has no page, and
+ * a leased tab is Reticle's own browser, often headless: nobody would see the question there.
+ */
+function pagesOf(deps: ToolDeps): { pushView: (command: string, view: object) => void }[] {
+  const all = (deps.sessions as { all?: () => Iterable<unknown> }).all?.() ?? [];
+  return [...all].flatMap((one) => {
+    const page = one as { id?: unknown; url?: unknown; pushView?: unknown };
+    const leased = 'string' === typeof page.id && deps.pool?.leaseUrl(page.id) !== undefined;
+    const web = !leased && 'string' === typeof page.url && /^https?:/.test(page.url);
+    return web && 'function' === typeof page.pushView
+      ? [page as { pushView: (command: string, view: object) => void }]
+      : [];
+  });
+}
+
+/** The person's list with `app` added, keeping every other key; undefined when it is not JSON. */
+function withOpen(app: string, text: string | undefined): string | undefined {
+  const parsed = text === undefined ? {} : safeJson(text);
+  if ('object' !== typeof parsed || null === parsed || Array.isArray(parsed)) {
+    return undefined;
+  }
+  const record = parsed as Record<string, unknown>;
+  const open = Array.isArray(record['open'])
+    ? record['open'].filter((a) => 'string' === typeof a)
+    : [];
+  return `${JSON.stringify({ ...record, open: [...open, app] }, null, 2)}\n`;
+}
+
+/** What the person's answer does at once, even when it comes after the agent stopped waiting. */
+function applyAnswer(app: string, answer: ConsentAnswer, io: RealmIo): void {
+  const askAgain = io.askAgain ?? homeAskAgain;
+  const marks = AskAgainSchema.safeParse(safeJson(askAgain.read() ?? ''));
+  if (marks.success && askedAgain(app, askAgain.read())) {
+    const apps = marks.data.apps.filter((one) => one.toLowerCase() !== app.toLowerCase());
+    askAgain.write(`${JSON.stringify({ apps })}\n`);
+  }
+  if (CONSENT_OPTIONS.ALWAYS === answer) {
+    const next = withOpen(app, (io.openList ?? readOpenList)());
+    if (next !== undefined) {
+      (io.writeOpenList ?? ((text: string) => writeHomeFile(OPEN_LIST_FILE, text)))(next);
+    }
+  }
+}
+
+function answerOf(control: HumanControlData): ConsentAnswer {
+  const value = Array.isArray(control.value) ? control.value[0] : control.value;
+  const known: readonly string[] = Object.values(CONSENT_OPTIONS);
+  // A skipped or unknown answer is not a yes.
+  return true !== control.skipped && value !== undefined && known.includes(value)
+    ? (value as ConsentAnswer)
+    : CONSENT_OPTIONS.NO;
+}
+
+/**
+ * Ask the person on the screen whether an agent may open `app`, and wait for the answer. Undefined
+ * when the open may go on. The panel and every page show the question; the answer goes to this
+ * code, never to an agent's inbox. With nothing on the screen to ask on, the agent is told to ask.
+ * ponytail: a card answered on one surface stays on the others until they close it; add a
+ * withdraw message when that shows.
+ */
+async function askToOpen(
+  deps: ToolDeps,
+  app: string,
+  io: RealmIo,
+  listed: boolean,
+): Promise<Record<string, unknown> | undefined> {
+  const key = app.toLowerCase();
+  let consent = consents.get(key);
+  if (consent === undefined) {
+    const pages = pagesOf(deps);
+    if (!(io.panelOpen ?? panelConnected)() && 0 === pages.length) {
+      const error = listed ? ConsentText.STOPPED(app) : ConsentText.NOT_LISTED(app);
+      return { ok: false, realm: Realm.COMPUTER, error };
+    }
+    const asked: Consent = { wake: new Set() };
+    consent = asked;
+    consents.set(key, asked);
+    const askId = `open-${key.replace(/[^a-z0-9]+/g, '-')}-${String(Date.now())}`;
+    const view = {
+      askId,
+      kind: AskKind.CHOICE,
+      question: ConsentText.QUESTION(app),
+      why: ConsentText.WHY(app),
+      options: [CONSENT_OPTIONS.ONCE, CONSENT_OPTIONS.ALWAYS, CONSENT_OPTIONS.NO],
+    };
+    takeOwnAnswer(askId, (control) => {
+      asked.answer = answerOf(control);
+      applyAnswer(app, asked.answer, io);
+      asked.wake.forEach((wake) => wake());
+    });
+    emitAskHook(view);
+    pages.forEach((page) => page.pushView(ReticleCommand.ASK, view));
+  }
+  const waiting = consent;
+  if (waiting.answer === undefined) {
+    await new Promise<void>((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        waiting.wake.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, io.consentWaitMs ?? CONSENT_WAIT_MS);
+      waiting.wake.add(done);
+    });
+  }
+  if (waiting.answer === undefined) {
+    return { ok: false, realm: Realm.COMPUTER, asked: true, error: ConsentText.WAITING(app) };
+  }
+  // An answer is used once: the next open of an app the person did not list asks again.
+  consents.delete(key);
+  if (CONSENT_OPTIONS.NO === waiting.answer) {
+    return { ok: false, realm: Realm.COMPUTER, error: ConsentText.SAID_NO(app) };
+  }
+  return undefined;
+}
+
+/** Why an open did not join: the session of the app was ended with `disconnect: true`. */
+function parkedText(sessionId: string, app: string): string {
+  return `the session "${sessionId}" of ${app} was ended with disconnect: true, so the bridge refused it. It is allowed again now. Call reticle_open_realm again to open ${app}.`;
+}
+
+/** The process id in a computer session's id (`cu-<app>-<pid>`, `-w<window>` when pinned). */
+function pidOf(sessionId: string): number | undefined {
+  const found = /-(\d+)(?:-w\d+)?$/.exec(sessionId);
+  return null === found ? undefined : Number(found[1]);
+}
+
+/** A process that runs answers signal 0; one that ended throws ESRCH. EPERM: it runs as another user. */
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err: unknown) {
+    return 'EPERM' === (err as NodeJS.ErrnoException).code;
+  }
+}
+
 async function openComputer(
   deps: ToolDeps,
   args: Record<string, unknown>,
@@ -246,21 +473,60 @@ async function openComputer(
         'give `app`: the name of the desktop application, as the Dock or the task bar shows it.',
     };
   }
-  if (!listedToOpen(app, (io.openList ?? readOpenList)())) {
+  const window = WindowPinSchema.safeParse(args['window']);
+  if (!window.success) {
     return {
       ok: false,
       realm: Realm.COMPUTER,
-      error: `the person has not allowed an agent to open ${app}. Ask the person if an agent may open ${app}. If they agree, add "${app}" to the "open" list in ~/.reticle/computer-open.json (create the file as { "open": ["${app}"] } when it is not there), then call this tool again. Never change ~/.reticle/computer.json: it holds the person's limits.`,
+      error:
+        "give `window` as { url, title }: url is the address of the task's page, title the start of its window title. One of them at least.",
     };
+  }
+  const pinFlags = [
+    ...(window.data?.url === undefined ? [] : ['--window-url', window.data.url]),
+    ...(window.data?.title === undefined ? [] : ['--window-title', window.data.title]),
+  ];
+  const pin = window.data === undefined ? undefined : JSON.stringify(window.data);
+  const listed = listedToOpen(app, (io.openList ?? readOpenList)());
+  const askAgain = io.askAgain ?? homeAskAgain;
+  if (!listed || askedAgain(app, askAgain.read())) {
+    const refused = await askToOpen(deps, app, io, listed);
+    if (refused !== undefined) {
+      return refused;
+    }
   }
   // A second open of the same app started a second process, with a second HUD and a second pointer
   // on the screen. The live one is reused: it is the same app, and its session already answers.
-  const live = [...opened.values()].find(
+  // A realm with another pin is another window: it is not reused.
+  const same = [...opened.values()].find(
     (o) =>
       o.realm === Realm.COMPUTER &&
       o.app?.toLowerCase() === app.toLowerCase() &&
+      o.pin === pin &&
       deps.sessions.get(o.sessionId) !== undefined,
   );
+  // The realm process keeps its session after its app ended (quit, or installed again). That one
+  // is not live: close it and open the app that runs now.
+  const pid = same === undefined ? undefined : pidOf(same.sessionId);
+  const ended = pid !== undefined && !(io.alive ?? processAlive)(pid);
+  if (same !== undefined && ended) {
+    opened.delete(same.sessionId);
+    await same.close();
+  }
+  const live = ended ? undefined : same;
+  // A realm of this app whose session is gone (an end with `disconnect: true` parked it) is
+  // stopped, and its id is allowed again: the new realm of the same process joins with that id.
+  const gone = [...opened.values()].filter(
+    (o) =>
+      o.realm === Realm.COMPUTER &&
+      o.app?.toLowerCase() === app.toLowerCase() &&
+      deps.sessions.get(o.sessionId) === undefined,
+  );
+  for (const stale of gone) {
+    opened.delete(stale.sessionId);
+    deps.sessions.unpark(stale.sessionId);
+    await stale.close();
+  }
   if (live !== undefined) {
     return {
       ok: true,
@@ -277,6 +543,7 @@ async function openComputer(
     '--app',
     app,
     ...(true === args['launch'] ? ['--open'] : []),
+    ...pinFlags,
     // One panel on a screen: with one there already, this app's steps show in it.
     ...((io.panelOpen ?? panelConnected)() ? ['--no-hud'] : []),
     ...portOf(deps),
@@ -290,13 +557,20 @@ async function openComputer(
       ok: false,
       realm: Realm.COMPUTER,
       error: joined.error,
-      ...(true === args['launch'] ? {} : { next: LAUNCH_NEXT }),
+      ...(true !== args['launch'] && NOT_OPEN.test(joined.error) ? { next: LAUNCH_NEXT } : {}),
     };
+  }
+  if (deps.sessions.isParked(joined.sessionId)) {
+    // The bridge refuses a parked id: an answer with it named a session that no call can reach.
+    await stopProcess(child);
+    deps.sessions.unpark(joined.sessionId);
+    return { ok: false, realm: Realm.COMPUTER, error: parkedText(joined.sessionId, app) };
   }
   opened.set(joined.sessionId, {
     sessionId: joined.sessionId,
     realm: Realm.COMPUTER,
     app,
+    ...(pin === undefined ? {} : { pin }),
     owner: deps.attachId,
     close: () => stopProcess(child),
   });
@@ -523,6 +797,12 @@ export function keepOpenedOf(owner: string): void {
   }
 }
 
+/** The task's window, for realm "computer": the realm reads and acts on it alone. */
+const WindowPinSchema = z
+  .object({ url: z.string().url().optional(), title: z.string().min(1).optional() })
+  .refine((pin) => pin.url !== undefined || pin.title !== undefined)
+  .optional();
+
 const RealmSchema = z.enum([Realm.COMPUTER, Realm.BROWSER, Realm.TERMINAL]);
 
 export const OPEN_REALM_TOOL: ToolDef = {
@@ -535,6 +815,9 @@ export const OPEN_REALM_TOOL: ToolDef = {
     ),
     app: z.string().min(1).optional().describe('computer: the app name.'),
     launch: z.boolean().optional().describe('computer: start it first.'),
+    window: WindowPinSchema.describe(
+      "computer: pin the task's window. url: same origin and path prefix; title: exact or start. Open fails when none matches.",
+    ),
     match: z.string().min(1).optional().describe('browser: part of the tab address.'),
     command: z.array(z.string()).optional().describe('terminal: the command, as a list of words.'),
     cwd: z.string().optional().describe('terminal: the folder it runs in.'),

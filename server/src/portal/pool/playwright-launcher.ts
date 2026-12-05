@@ -63,6 +63,10 @@ export const SCREENSHOT_DETERMINISM = {
  * hides Reticle's own UI with `SCREENSHOT_DETERMINISM`, the same as the driven path, so a lease
  * baseline shows the app and not the HUD.
  */
+
+/** How long a popup's address is awaited: `window.open` starts at about:blank. */
+const POPUP_URL_WAIT_MS = 2000;
+
 export function screenshotOptions(opts: ScreenshotOptions): {
   fullPage: boolean;
   style?: string;
@@ -257,6 +261,40 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
                   ...(error.stack === undefined ? {} : { stack: error.stack }),
                 }),
               ),
+            onFileChooser: (handler) =>
+              page.on('filechooser', (chooser) =>
+                handler({
+                  multiple: chooser.isMultiple(),
+                  setFiles: (files) => chooser.setFiles([...files]),
+                }),
+              ),
+            onPopup: (handler) =>
+              page.on('popup', (popup) =>
+                handler({
+                  url: async () => {
+                    await popup
+                      .waitForLoadState('domcontentloaded', { timeout: POPUP_URL_WAIT_MS })
+                      .catch(() => undefined);
+                    return popup.url();
+                  },
+                }),
+              ),
+            onDownload: (handler) =>
+              page.on('download', (download) =>
+                handler({
+                  suggestedFilename: () => download.suggestedFilename(),
+                  saveAs: (path) => download.saveAs(path),
+                  // A click that becomes a download never reaches the page as a response; this
+                  // event is the one witness that it ended as a file (#2649).
+                  url: download.url(),
+                }),
+              ),
+            onNavigated: (handler) =>
+              page.on('framenavigated', (frame) => {
+                if (frame === page.mainFrame()) {
+                  handler();
+                }
+              }),
             onDialog: (handler) =>
               page.on('dialog', (dialog) =>
                 handler({

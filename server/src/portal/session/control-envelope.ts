@@ -2,6 +2,9 @@ import { SessionState } from '@reticlehq/core';
 import { z } from 'zod';
 import type { InboxMessage, Session } from './session.js';
 import type { InboxAnswer } from './human/live-control.js';
+// An ask Reticle makes itself (may an agent open this app?): its answer never reaches the inbox.
+// The realm tools take it here; ask-owners imports only the contract, so this adds no cycle.
+export { takeOwnAnswer } from './human/ask-owners.js';
 
 /** Live-control: the control block spliced onto tool results so the agent sees human steering. */
 interface ControlEnvelope {

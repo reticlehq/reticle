@@ -20,10 +20,13 @@ import {
   ReticleCommand,
 } from '@reticlehq/core';
 
-import { ActKind, ActRefusal, Delivery, PIXELS_CHANGED_SIGNAL, Reach } from '../driver.js';
+import { ActKind, Delivery, PIXELS_CHANGED_SIGNAL, Reach } from '../driver.js';
 import { missingPermission } from '../doctor.js';
-import type { ActOutcome, UiDriver } from '../driver.js';
-import { pixelEffect, sawNothing } from './act-effect.js';
+import type { ActOutcome, UiDriver, UiRead } from '../driver.js';
+import { askedToQuit, noEffectNote, pause, pixelEffect, quitNote } from './act-effect.js';
+import { refusalWords } from './act-effect.js';
+import { withLateEffect } from './act-effect.js';
+import type { Sleep } from './act-effect.js';
 import { ChangeKind, effectOf } from '../effect.js';
 import type { Change } from '../effect.js';
 import { REWRITTEN, rewrittenSince, writeTimeOnDisk, writeTimesOf } from '../files.js';
@@ -39,6 +42,7 @@ import {
   SELECT_ALL,
   SettleReason,
   TEXT_ROLES,
+  SPACE_BAR,
   VALUE_OF,
   WANTS_CHECKED,
   heldBy,
@@ -62,6 +66,7 @@ import {
   placesOf,
   windowFramesOf,
   windowMoved,
+  pictureWindowOf,
   dragValue,
   pointFor,
   usesPicture,
@@ -71,7 +76,7 @@ import { WHEEL_AT, scrollBy } from './scroll.js';
 import { selectChoice } from './select.js';
 import type { Seen } from './seen.js';
 import { stepLabel } from '../hud/step-label.js';
-import { UiRole, isAddressable, place, quoted } from '../ui-node.js';
+import { UiRole, isAddressable, place, quoted, subtreeOf } from '../ui-node.js';
 import type { UiNode } from '../ui-node.js';
 
 export type Emit = (type: EventType, data: Record<string, unknown>) => void;
@@ -104,6 +109,8 @@ export interface PeerCommandsDeps {
   foreground?: boolean;
   /** What the person at the machine sees of the realm. Absent: nothing is shown. */
   hud?: HudPort;
+  /** The wait between two looks for a late effect. A test gives one that returns at once. */
+  sleep?: Sleep;
 }
 
 /** An application has one screen for the server: it has no address a caller can go to. */
@@ -121,12 +128,6 @@ const LOOKS_AFTER_ACT = 2;
 const RESTLESS_LOOKS = 2;
 /** The places in one parent that must change by themselves before the whole parent does. */
 const RESTLESS_PLACES = 3;
-/**
- * Said with a press after which the realm saw no effect of any kind. "Dispatched" means that the
- * application took the call, and an application can take it and do nothing with it.
- */
-const NOTHING_SEEN_NOTE =
-  'The press was sent, and nothing changed: not on the screen, not on disk, not in a setting, not on the clipboard. The control may do nothing here, or the application did not act on the press. Do not take the press for done. Read the window again, and give `until` with the consequence you expect.';
 
 /** Each check is one question to the operating system. A search this wide is not a check. */
 const MAX_REACH_CHECKS = 8;
@@ -198,6 +199,8 @@ export class PeerCommands {
   #picture: Picture | undefined;
   /** Looks since the last action. The first ones can hold a late effect of that action. */
   #looksSinceAct = 0;
+  /** The element of the last action. A picture is of its window. */
+  #actedKey: string | undefined;
   /**
    * How many looks, with no action near, saw each place change. A place that changed in two of
    * them changes by itself: a clock, a tip that rotates. A change there during an action is not
@@ -315,7 +318,7 @@ export class PeerCommands {
   async answer(name: string, args: Args, outward?: readonly string[]): Promise<unknown> {
     switch (name) {
       case ReticleCommand.SNAPSHOT:
-        return this.#snapshot();
+        return this.#snapshot(args);
       case ReticleCommand.QUERY:
         return this.#query(args, undefined);
       case ReticleCommand.MATCH:
@@ -366,21 +369,30 @@ export class PeerCommands {
     }
   }
 
-  async #snapshot(): Promise<unknown> {
+  async #snapshot(args: Args): Promise<unknown> {
     const read = await this.#deps.driver.read();
-    const written = writeWindows(read.root, this.#refs);
+    const scope = text(args['scope']);
+    const under = scope === undefined ? undefined : this.#refs.keyOf(scope);
+    if (scope !== undefined && under === undefined) {
+      return { tree: '', nodes: 0, truncated: false, scopeMissing: true };
+    }
+    const max = 'number' === typeof args['maxNodes'] ? args['maxNodes'] : undefined;
+    const written = writeWindows(read.root, this.#refs, under, max);
     const windows = see(read.root).filter((s) => s.node.role === UiRole.WINDOW).length;
     return {
       tree: written.tree,
       status: { route: ROUTE, title: this.#deps.driver.subject().app },
-      nodes: written.tree.split('\n').length,
-      truncated: false,
+      nodes: written.nodes,
+      // A cut tree is a prefix. `unread` names the refs it did not enter: read one with `scope`.
+      truncated: written.truncated,
+      ...(written.truncated ? { unread: written.unread } : {}),
       // Elements with no place on the screen (closed menus) are left out, here and in a search.
       omitted: written.omitted,
       // Zero: the window is closed, or it is on another Space, which this realm cannot read.
       windows,
       ...elsewhere(windows, read.windowsNotOnScreen ?? 0),
-      unread: read.unread,
+      // Elements the operating system refused to describe: holes in the tree.
+      unreadElements: read.unread,
     };
   }
 
@@ -401,7 +413,7 @@ export class PeerCommands {
     };
   }
 
-  async #find(query: Args): Promise<Seen[]> {
+  async #find(query: Args): Promise<{ all: Seen[]; away: ReturnType<typeof elsewhere> }> {
     const by = text(query['by']);
     const value = text(query['value']);
     const role = by === QueryBy.ROLE ? value : text(query['role']);
@@ -416,7 +428,17 @@ export class PeerCommands {
     const exact = true === query['matchCase'];
     const fold = (s: string): string => (exact ? s : s.toLowerCase());
     const read = await this.#deps.driver.read();
-    return see(read.root).filter(
+    // `scope`: a ref from a look. Only that element and what is inside it are searched.
+    const scope = text(query['scope']);
+    const under = scope === undefined ? undefined : this.#refs.keyOf(scope);
+    if (scope !== undefined && under === undefined) {
+      throw new Error(`the scope '${scope}' is not a ref of this session. Give a ref from a look.`);
+    }
+    const seen = see(read.root);
+    // No window read, and windows on another Space: the answer says so, not only "0 found".
+    const windows = seen.filter((s) => s.node.role === UiRole.WINDOW).length;
+    const away = elsewhere(windows, read.windowsNotOnScreen ?? 0);
+    const all = (under === undefined ? seen : subtreeOf(seen, under)).filter(
       (s) =>
         isAddressable(s.node) &&
         (role === undefined || role === s.node.role) &&
@@ -425,13 +447,15 @@ export class PeerCommands {
         (wanted === undefined ||
           fold(`${s.node.name} ${s.node.value ?? ''}`).includes(fold(wanted))),
     );
+    return { all, away };
   }
 
   async #query(
     args: Args,
     state: string | undefined,
   ): Promise<{ elements: unknown[]; count: number }> {
-    let found = await this.#find(args);
+    const { all, away } = await this.#find(args);
+    let found = all;
     if (state !== undefined) {
       const holds = READ_STATE[state];
       if (holds === undefined) {
@@ -451,7 +475,8 @@ export class PeerCommands {
       }
     }
     const limit = 'number' === typeof args['limit'] ? args['limit'] : found.length;
-    return { elements: found.slice(0, limit).map((s) => this.#describe(s)), count: found.length };
+    const elements = found.slice(0, limit).map((s) => this.#describe(s));
+    return { elements, count: found.length, ...away };
   }
 
   /**
@@ -545,7 +570,12 @@ export class PeerCommands {
 
   async #capture(args: Args): Promise<unknown> {
     const screen = true === args['screen'];
-    const taken = await this.#deps.driver.capture?.(screen ? { screen } : undefined);
+    const shown = await this.#deps.driver.read();
+    const window = pictureWindowOf(shown.root, this.#actedKey);
+    const how = { ...(screen ? { screen } : {}), ...(window === undefined ? {} : { window }) };
+    const taken = await this.#deps.driver.capture?.(
+      screen || window !== undefined ? how : undefined,
+    );
     if (taken === undefined) {
       return { ok: false, reason: 'this realm takes no picture on this system' };
     }
@@ -558,7 +588,6 @@ export class PeerCommands {
             : taken.reason,
       };
     }
-    const shown = await this.#deps.driver.read();
     this.#picture = {
       window: taken.window,
       scale: taken.scale,
@@ -598,7 +627,7 @@ export class PeerCommands {
     ref: string,
     kind: ActKind,
     value: string | undefined,
-    how: { delivery: Delivery; budgetMs: number },
+    how: { delivery: Delivery; budgetMs: number; occluded?: boolean },
   ): Promise<{ outcome: ActOutcome; changes: Change[]; byItself: number; offScreen: number }> {
     const workspace = this.#deps.workspace;
     const hud = this.#deps.hud;
@@ -636,6 +665,7 @@ export class PeerCommands {
       });
       if (outcome.refused === undefined) {
         this.#tree = outcome.after.root;
+        this.#actedKey = target.key;
       }
       this.#looksSinceAct = 0;
       if (outcome.refused !== undefined || !outcome.delivered) {
@@ -646,51 +676,11 @@ export class PeerCommands {
     } finally {
       this.#acting -= 1;
     }
-    if (outcome.refused === ActRefusal.STALE) {
-      throw new Error(`ref '${ref}' no longer resolves to an element`);
-    }
-    if (outcome.refused === ActRefusal.UNREACHABLE) {
-      throw new Error(
-        `a person cannot reach ${target.node.role} "${target.node.name}": ${outcome.detail ?? 'another view or window'} is over it.`,
-      );
-    }
-    if (true === outcome.appGone) {
-      throw new Error(
-        `${this.#deps.driver.subject().app} ended while the action on ${target.node.role} "${target.node.name}" ran: it quit, or it crashed. The action can be the cause. Do not send it again before you know.`,
-      );
-    }
-    if (outcome.refused === ActRefusal.NO_KEYBOARD) {
-      throw new Error(
-        `${this.#deps.driver.subject().app} did not keep the keyboard (${outcome.detail ?? 'no real key was sent'}): a real key goes to whatever application has the keyboard. Send the keys without the foreground, or bring the application to the front first with the action ${ActionType.FOCUS}.`,
-      );
-    }
-    if (outcome.refused === ActRefusal.PERSON_ACTIVE) {
-      throw new Error(
-        `the person at the machine is using the keyboard or the pointer, so the realm did not take the pointer for ${target.node.role} "${target.node.name}". It waited five seconds. Try again when they are not typing, or do the step without the foreground.`,
-      );
-    }
-    if (outcome.refused === ActRefusal.NO_REAL_INPUT) {
-      throw new Error(
-        `no real pointer or key was sent: ${outcome.detail ?? 'the desktop takes none from a program'}. Do the step without args.foreground, through the accessibility interface, or log in to an X session.`,
-      );
-    }
-    if (outcome.refused === ActRefusal.NEEDS_FOREGROUND) {
-      throw new Error(needsForeground(kind, this.#deps.driver.subject().app));
-    }
-    if (outcome.refused === ActRefusal.REACH_UNKNOWN) {
-      throw new Error(
-        `could not tell if a person can reach ${target.node.role} "${target.node.name}": ${outcome.detail ?? 'the operating system did not answer'}. The menu bar of an application is on the screen only when the application is in front. Bring ${this.#deps.driver.subject().app} to the front, or use a control in its window.`,
-      );
-    }
-    // The application has no menu to give by name for this element. The real button can try.
-    if (kind === ActKind.MENU && outcome.refused === undefined && !outcome.delivered) {
-      throw new Error(needsForeground('a right-click here', this.#deps.driver.subject().app));
-    }
-    if (outcome.refused !== undefined || !outcome.delivered) {
-      throw new Error(
-        // The driver's own words first: a driver that is not a desktop (a terminal) says why.
-        `${target.node.role} "${target.node.name}" did not take the action: ${outcome.detail ?? outcome.refused ?? 'the operating system refused it'}.`,
-      );
+    const app = this.#deps.driver.subject().app;
+    const quit = askedToQuit(kind, value, target);
+    const refused = refusalWords(outcome, kind, target, ref, app, quit);
+    if (refused !== undefined) {
+      throw new Error(refused);
     }
     const restless = new Set([
       ...[...this.#restless].filter(([, looks]) => looks >= RESTLESS_LOOKS).map(([at]) => at),
@@ -698,6 +688,15 @@ export class PeerCommands {
         .filter(([, places]) => places.size >= RESTLESS_PLACES)
         .map(([parent]) => parent),
     ]);
+    // Nothing yet: look again for a short time before the answer says "no effect".
+    this.#acting += 1;
+    try {
+      const read = (): Promise<UiRead> => this.#deps.driver.read();
+      outcome = await withLateEffect(outcome, kind, restless, read, this.#deps.sleep ?? pause);
+    } finally {
+      this.#acting -= 1;
+    }
+    this.#tree = outcome.after.root;
     const effect = effectOf(outcome.before.root, outcome.after.root, restless);
     const all = effect.changes;
     // Every change is sent: it did happen. Only the count of what the action did leaves out the
@@ -775,10 +774,6 @@ export class PeerCommands {
     };
   }
 
-  /**
-   * The point a drag ends at, as "x,y" on the screen: the middle of the element with the ref
-   * `to.ref`, or the point `to.x`, `to.y`.
-   */
   /** The frame of the element a drag goes onto (`args.toRef`), or absent when none is named. */
   async #ontoFrame(more: Args): Promise<readonly [number, number, number, number] | undefined> {
     const onto = text(more[DRAG_TO_REF_ARG]);
@@ -854,7 +849,9 @@ export class PeerCommands {
       throw new Error(refused);
     }
     const modifiers = Array.isArray(more['modifiers']) ? more['modifiers'].map(String) : [];
-    const key = text(more['text']);
+    // A browser names the space bar " ". Every helper of the realm names it "Space".
+    const named = text(more['text']);
+    const key = named === SPACE_BAR.BROWSER ? SPACE_BAR.HELPER : named;
     if (kind === ActKind.KEY && key === undefined && VALUE_OF[action] === undefined) {
       throw new Error(
         `${action} needs the key in args.text, as the page realm takes it: { text: "Escape" }, or { text: "r", modifiers: ["Alt", "Shift"] }.`,
@@ -919,6 +916,7 @@ export class PeerCommands {
     }
     const how = {
       delivery: foreground ? Delivery.FOREGROUND : Delivery.USER_PATH,
+      ...(true === more['allowOccluded'] ? { occluded: true } : {}),
       budgetMs: 'number' === typeof more['settleMs'] ? more['settleMs'] : DEFAULT_SETTLE_MS,
     };
     // True when the field took a new value and the application moved it in the tree.
@@ -962,6 +960,10 @@ export class PeerCommands {
         );
       }
     }
+    const app = this.#deps.driver.subject().app;
+    const seen = changes.length + byItself + offScreen;
+    const shortcut = kind === ActKind.KEY && modifiers.length > 0 && !foreground;
+    const note = noEffectNote(app, kind, outcome, seen, this.#deps.noEffectNote, shortcut);
     return {
       ok: true,
       ref,
@@ -982,9 +984,11 @@ export class PeerCommands {
         // Changes to elements that are not on the screen. They are not in the count above.
         ...(offScreen > 0 ? { changedOffScreen: offScreen } : {}),
         ...pixelEffect(outcome),
-        ...(kind === ActKind.PRESS && sawNothing(outcome, changes.length + byItself + offScreen)
-          ? { note: this.#deps.noEffectNote ?? NOTHING_SEEN_NOTE }
+        // The action asked the application to quit, and it did: the drive let it through.
+        ...(true === outcome.appGone
+          ? { appQuit: true, note: quitNote(this.#deps.driver.subject().app) }
           : {}),
+        ...(note === undefined ? {} : { note }),
         occluded: !outcome.reachable,
       },
       role: target.node.role,

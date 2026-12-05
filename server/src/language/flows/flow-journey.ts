@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { PredicateKind, type FlowFile, type FlowStep, type Predicate } from '@reticlehq/core';
 import { routePathOf } from '@reticlehq/engine/question/predicate/predicate-route.js';
+import { FLOW_NAME_SEGMENT_MAX } from '@/memory/project/dir/reticle-dir.js';
 
 /**
  * One journey, however many times it was driven.
@@ -96,7 +97,16 @@ export function journeyName(
   taken: ReadonlyMap<string, string>,
 ): string {
   const owner = taken.get(base);
-  return owner === undefined || owner === fingerprint ? base : `${base}-${fingerprint.slice(0, 6)}`;
+  if (owner === undefined || owner === fingerprint) {
+    return base;
+  }
+  // The mark goes on the last segment, which holds at most FLOW_NAME_SEGMENT_MAX characters: a
+  // full name with the mark added was saved, then refused on every load.
+  const mark = `-${fingerprint.slice(0, 6)}`;
+  const cut = base.lastIndexOf('/') + 1;
+  const room = FLOW_NAME_SEGMENT_MAX - mark.length;
+  const last = base.slice(cut, cut + room).replace(/[-_]+$/, '');
+  return `${base.slice(0, cut)}${last}${mark}`;
 }
 
 /**

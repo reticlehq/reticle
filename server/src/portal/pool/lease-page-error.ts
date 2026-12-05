@@ -1,6 +1,6 @@
 /**
- * The page-error side of a lease: listen for the throws the SDK will never see, and tell the
- * wiring when the lease is gone.
+ * What a leased page reports from outside its SDK: the throws the SDK will never see, and what the
+ * page opened outside itself (a file picker). Also tells the wiring when the lease is gone.
  *
  * An app whose module graph throws during the first navigation fires its `error` event while the
  * page still has no Reticle SDK in it — the zero-install reader is only evaluated after `goto`
@@ -10,7 +10,15 @@
  * journal that buffers and journals what arrives lives in `page-error-journal.ts`.
  */
 import { RETICLE_EARLY_CAPTURE } from '@reticlehq/core';
-import type { AnsweredDialog, PooledPage, PooledPageError } from './pool-contract.js';
+import type {
+  AnsweredDialog,
+  DownloadedUrl,
+  PooledDownload,
+  PooledFileChooser,
+  PooledPage,
+  PooledPageError,
+  PooledPopup,
+} from './pool-contract.js';
 
 /** The page-error hooks `BrowserPoolOptions` carries, forwarded here verbatim. */
 export interface LeasePageErrorHooks {
@@ -18,6 +26,8 @@ export interface LeasePageErrorHooks {
   onLeaseClosed?: ((leaseId: string) => void) | undefined;
   /** Each native dialog the pool answered. See `BrowserPoolOptions.onDialog`. */
   onDialog?: ((leaseId: string, dialog: AnsweredDialog) => void) | undefined;
+  /** Each request the lease's page turned into a download (#2649). */
+  onDownload?: ((leaseId: string, download: DownloadedUrl) => void) | undefined;
 }
 
 /**
@@ -33,6 +43,13 @@ export async function listenForPageErrors(
 ): Promise<void> {
   page.onPageError?.((error) => {
     hooks?.onPageError?.(leaseId, error);
+  });
+  // A request the page turns into a download never reaches it as a response, so the lease's
+  // session hears it from here or not at all (#2649).
+  page.onDownload?.((download) => {
+    if (download.url !== undefined) {
+      hooks?.onDownload?.(leaseId, { url: download.url });
+    }
   });
   await page.addInitScript?.(queueEarlyConsole, EARLY_CAPTURE_ARG);
 }
@@ -198,4 +215,242 @@ export function queueEarlyConsole(arg: EarlyCaptureArg): void {
       win.console.warn(`reticle: ${String(capture.dropped)} early console entries were not kept`);
     }
   }, arg.pollMs);
+}
+
+// ── What a leased page opened outside itself ───────────────────────────────────────────────────
+
+/**
+ * What a leased page opened outside itself, kept per lease until the agent acts on it.
+ *
+ * A click that opened a native file picker, a new window or a download said nothing the agent
+ * could see: headless Chromium drops a picker nobody listens to, a new window is a page the agent
+ * never looked at, and a download lands in a temp folder that closes with the lease. The lease keeps
+ * each one, numbered in the order it happened, and the act's answer says what opened (`left`).
+ */
+
+/** A picker the page opened, and when. */
+export interface PendingFileChooser {
+  readonly chooser: PooledFileChooser;
+  readonly multiple: boolean;
+  readonly openedAt: number;
+  readonly seq: number;
+}
+
+/** A new window, numbered in the lease's order. */
+export interface SeenPopup {
+  readonly popup: PooledPopup;
+  readonly seq: number;
+}
+
+/** A download, numbered in the lease's order. */
+export interface SeenDownload {
+  readonly download: PooledDownload;
+  readonly seq: number;
+}
+
+/** The newest of each kind a lease opened, and the number of the last thing it opened. */
+interface Opened {
+  seq: number;
+  /** The number of the last thing an answer reported. */
+  reported: number;
+  /** How many times the page went to another address. */
+  navigations: number;
+  chooser?: PendingFileChooser;
+  popup?: SeenPopup;
+  download?: SeenDownload;
+}
+
+const opened = new Map<string, Opened>();
+/** Leases whose page reports what it opens. Only these wait after a click. */
+const watched = new Set<string>();
+/** Who waits for the next thing a lease opens. */
+const waiting = new Map<string, Set<() => void>>();
+
+/**
+ * How long a click on a lease waits for something it opened and that has not arrived. The browser
+ * reports a picker a moment after the click's own answer; seen on a lease, the first click said
+ * nothing.
+ * ponytail: a fixed wait on every click on a lease; if it shows in the benchmark's time per task,
+ * have the page SDK report a file input click instead.
+ */
+export const FILE_CHOOSER_WAIT_MS = 150;
+
+/**
+ * How long a click on a link waits. On a real site the browser reports a download or a new window
+ * only after a round trip to the server, which took longer than the wait above. The wait ends when
+ * the page goes to another address, so an ordinary link answers as soon as it navigated.
+ * ponytail: a link that neither navigates nor opens anything waits all of it; if the benchmark
+ * shows it, have the page SDK say whether the link has a target or a download attribute.
+ */
+export const LINK_HANDOFF_WAIT_MS = 1500;
+
+function openedOf(leaseId: string): Opened {
+  const found = opened.get(leaseId) ?? { seq: 0, reported: 0, navigations: 0 };
+  opened.set(leaseId, found);
+  return found;
+}
+
+/** Record one thing the page opened, and wake whoever waits for it. */
+function record(leaseId: string, add: (into: Opened, seq: number) => void): void {
+  const into = openedOf(leaseId);
+  into.seq += 1;
+  add(into, into.seq);
+  for (const wake of waiting.get(leaseId) ?? []) {
+    wake();
+  }
+}
+
+/** Listen on a leased page for what it opens outside itself. */
+export function watchHandoffs(
+  page: Pick<PooledPage, 'onFileChooser' | 'onPopup' | 'onDownload' | 'onNavigated'>,
+  leaseId: string,
+  now: () => number,
+): void {
+  if (
+    undefined === page.onFileChooser &&
+    undefined === page.onPopup &&
+    undefined === page.onDownload
+  ) {
+    return;
+  }
+  watched.add(leaseId);
+  page.onFileChooser?.((chooser) => {
+    record(leaseId, (into, seq) => {
+      into.chooser = { chooser, multiple: chooser.multiple, openedAt: now(), seq };
+    });
+  });
+  page.onPopup?.((popup) => {
+    record(leaseId, (into, seq) => {
+      into.popup = { popup, seq };
+    });
+  });
+  page.onDownload?.((download) => {
+    record(leaseId, (into, seq) => {
+      into.download = { download, seq };
+    });
+  });
+  // The page went to another address: the click did what it was for, so nobody waits longer.
+  page.onNavigated?.(() => {
+    openedOf(leaseId).navigations += 1;
+    for (const wake of waiting.get(leaseId) ?? []) {
+      wake();
+    }
+  });
+}
+
+/** How many times the lease's page went to another address: the mark a link click takes. */
+export function navigationSeq(leaseId: string): number {
+  return opened.get(leaseId)?.navigations ?? 0;
+}
+
+/** The number of the last thing this lease opened: the mark an action takes before it runs. */
+export function handoffSeq(leaseId: string): number {
+  return opened.get(leaseId)?.seq ?? 0;
+}
+
+/** What opened after a mark: the newest of each kind. */
+export interface OpenedAfter {
+  fileChooser?: PendingFileChooser;
+  popup?: SeenPopup;
+  download?: SeenDownload;
+}
+
+function openedAfter(leaseId: string, mark: number, upTo = Number.POSITIVE_INFINITY): OpenedAfter {
+  const now = opened.get(leaseId);
+  const after = <T extends { seq: number }>(item: T | undefined): T | undefined =>
+    item !== undefined && item.seq > mark && item.seq <= upTo ? item : undefined;
+  const fileChooser = after(now?.chooser);
+  const popup = after(now?.popup);
+  const download = after(now?.download);
+  return {
+    ...(fileChooser === undefined ? {} : { fileChooser }),
+    ...(popup === undefined ? {} : { popup }),
+    ...(download === undefined ? {} : { download }),
+  };
+}
+
+/**
+ * What the lease opened after `mark`, waiting up to `ms` for the first thing when nothing came yet.
+ * Empty for a lease whose page reports nothing. Returns at once when something is already there.
+ */
+export async function handoffsAfter(
+  leaseId: string,
+  mark: number,
+  ms: number,
+  navigationMark = Number.POSITIVE_INFINITY,
+): Promise<OpenedAfter> {
+  if (
+    !watched.has(leaseId) ||
+    handoffSeq(leaseId) > mark ||
+    navigationSeq(leaseId) > navigationMark
+  ) {
+    return openedAfter(leaseId, mark);
+  }
+  const wakers = waiting.get(leaseId) ?? new Set<() => void>();
+  waiting.set(leaseId, wakers);
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done(): void {
+      clearTimeout(timer);
+      wakers.delete(done);
+      resolve();
+    }
+    wakers.add(done);
+  });
+  return openedAfter(leaseId, mark);
+}
+
+/**
+ * What opened after the last answer reported and up to `mark`: a popup of another site comes after
+ * the click's answer (the browser reports it once its first page loaded), so the next answer says it.
+ */
+export function openedSinceReported(leaseId: string, mark: number): OpenedAfter {
+  return openedAfter(leaseId, opened.get(leaseId)?.reported ?? 0, mark);
+}
+
+/** Everything up to the lease's last number has been said in an answer. */
+export function markReported(leaseId: string): void {
+  const now = opened.get(leaseId);
+  if (now !== undefined) {
+    now.reported = now.seq;
+  }
+}
+
+/** The picker this lease has open, or undefined. */
+export function pendingFileChooser(leaseId: string): PendingFileChooser | undefined {
+  return opened.get(leaseId)?.chooser;
+}
+
+/** The picker was filled, or the lease closed: nothing is pending any more. */
+export function forgetHandoffs(leaseId: string): void {
+  const now = opened.get(leaseId);
+  if (now !== undefined) {
+    delete now.chooser;
+    delete now.popup;
+    delete now.download;
+  }
+}
+
+/** The lease closed: it reports nothing more. */
+function unwatch(leaseId: string): void {
+  opened.delete(leaseId);
+  watched.delete(leaseId);
+  waiting.delete(leaseId);
+}
+
+/** Every listener a leased page gets before its first load: its errors, and what it opens. */
+export async function listenOnLeasePage(
+  page: PooledPage,
+  leaseId: string,
+  hooks: LeasePageErrorHooks | undefined,
+  now: () => number,
+): Promise<void> {
+  watchHandoffs(page, leaseId, now);
+  await listenForPageErrors(page, leaseId, hooks);
+}
+
+/** A lease closed: say so, and keep nothing it opened. */
+export function closeLeaseListeners(hooks: LeasePageErrorHooks | undefined, leaseId: string): void {
+  unwatch(leaseId);
+  reportLeaseClosed(hooks, leaseId);
 }

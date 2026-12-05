@@ -134,6 +134,7 @@ export * from './wire/platform.js';
 export * from './wire/channel.js';
 export * from './verdict/revision.js';
 export * from './realm/registry.js';
+export * from './realm/handoff.js'; // HandoffKind — what opened outside the page
 export * from './realm/picture-text.js'; // the words a desktop realm read in its picture
 // The protocol is NOT re-exported here, deliberately.
 //

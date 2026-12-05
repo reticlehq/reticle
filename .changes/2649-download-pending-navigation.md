@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — a click on a download link showed a navigation that never ended.** On a leased tab, the browser saved the file and the page stayed, but every later answer carried `pendingNavigationMs` that grew forever. An agent could wait for it, or report a hung app. Now the lease tells the session when a request becomes a download, and session health does not count that navigation. A click on an `<a download>` link and a download that the driven browser captured do not count either. A navigation to a server that never answers still counts. Closes [#2649](https://github.com/reticlehq/reticle/issues/2649).

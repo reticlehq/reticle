@@ -1,4 +1,10 @@
-import { EventType, MessageKind, PEER_ADAPTER, TERMINAL_RUNTIME } from '@reticlehq/core';
+import {
+  EventType,
+  MessageKind,
+  PEER_ADAPTER,
+  SESSION_REPLACED_PREFIX,
+  TERMINAL_RUNTIME,
+} from '@reticlehq/core';
 import { describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 
@@ -54,5 +60,47 @@ describe('what a peer says when it joins', () => {
     expect(hello?.['adapters']).toEqual([PEER_ADAPTER]);
     expect(health?.type).toBe(EventType.PAGE_HEALTH);
     expect(health?.data['runtime']).toBe(TERMINAL_RUNTIME);
+  });
+});
+
+// Seen on a Mac: a daemon restarted, and the helper of the old one joined the new one under the
+// same id as the new helper. Each dial replaced the other, every half second, and every drag lost
+// its session. A peer that a newer one replaced stops, and says so; any other close dials again.
+describe('a peer that a newer connection replaced', () => {
+  it('does not dial again, and tells its process that it ended', async () => {
+    const server = new WebSocketServer({ port: 0 });
+    const port = (server.address() as { port: number }).port;
+    let dials = 0;
+    server.on('connection', (socket) => {
+      dials += 1;
+      if (1 === dials) {
+        socket.close(
+          1008,
+          `${SESSION_REPLACED_PREFIX} claiming the same id (cu-x-1) from app://x/`,
+        );
+      }
+    });
+    const driver: UiDriver = {
+      subject: () => ({ app: 'x', pid: 1 }),
+      read: () => new Promise(() => undefined),
+      reach: () => Promise.reject(new Error('not asked')),
+      act: () => Promise.reject(new Error('not asked')),
+    };
+    const ended = new Promise<string>((resolve) => {
+      connectPeer({
+        url: `ws://127.0.0.1:${String(port)}`,
+        sessionId: 'cu-x-1',
+        projectId: 'cu-x',
+        driver,
+        retryMs: 10,
+        now: () => 0,
+        onEnded: resolve,
+      });
+    });
+    const why = await ended;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    server.close();
+    expect(why).toContain(SESSION_REPLACED_PREFIX);
+    expect(dials).toBe(1);
   });
 });

@@ -26,6 +26,75 @@ function driverAnswering(act: unknown): { driver: MacDriver; calls: string[][] }
 }
 
 describe('MacDriver', () => {
+  // A pinned session checks its tab in the same helper call as the action, so a tab that changes
+  // between the check and the action is caught.
+  it('binds a tab, checks it, and sends the pin with the action', async () => {
+    const { driver, calls } = driverAnswering({ refused: 'not-pinned', detail: 'another tab' });
+    const answers: Record<string, unknown> = {
+      'pin-tab': { tab: 'tok-1' },
+      tab: { same: false, detail: 'another tab' },
+    };
+    const asked = new MacDriver({
+      helper: 'reticle-ax',
+      app: 'fixture',
+      pid: 7,
+      run: (_file, args) => {
+        calls.push([...args]);
+        const answer = answers[args[0] ?? ''] ?? { tree, unread: 0 };
+        return Promise.resolve(JSON.stringify(answer));
+      },
+    });
+    expect(await asked.pinTab(42)).toEqual({ tab: 'tok-1' });
+    expect(calls.at(-1)).toEqual(['pin-tab', '7', '42']);
+    expect(await asked.checkTab(42, 'tok-1', true)).toBe('another tab');
+    expect(calls.at(-1)).toEqual(['tab', '7', '42', 'tok-1', 'rebind']);
+    await driver.read();
+    const target = place((await driver.read()).root)[1];
+    if (target === undefined) {
+      throw new Error('no window in the recorded tree');
+    }
+    const outcome = await driver.act({
+      target,
+      kind: ActKind.PRESS,
+      delivery: Delivery.USER_PATH,
+      budgetMs: 100,
+      quietMs: 50,
+      watch: [],
+      pin: { windowId: 42, tab: 'tok-1', rebind: false },
+    });
+    expect(outcome.refused).toBe(ActRefusal.NOT_PINNED);
+    expect(calls.at(-1)?.[8]).toBe('user-path:50::pin=42.tok-1.');
+  });
+
+  // A pinned session finds the task's window by its number and its page, and checks before a key
+  // that the window has the keyboard. The helper gives these; the driver must not drop them.
+  it('keeps the window number, the page address, the key window and the front', async () => {
+    const page = {
+      role: 'AXApplication',
+      children: [
+        {
+          role: 'AXWindow',
+          title: 'Task 7',
+          wid: 42,
+          children: [{ role: 'AXWebArea', url: 'http://localhost:3000/tasks/7', children: [] }],
+        },
+      ],
+    };
+    const driver = new MacDriver({
+      helper: 'reticle-ax',
+      app: 'Dia',
+      pid: 7,
+      run: () =>
+        Promise.resolve(JSON.stringify({ tree: page, unread: 0, keyWindow: 42, front: false })),
+    });
+    const read = await driver.read();
+    const window = read.root.children[0];
+    expect(window?.windowId).toBe(42);
+    expect(window?.children[0]?.url).toBe('http://localhost:3000/tasks/7');
+    expect(read.keyWindow).toBe(42);
+    expect(read.front).toBe(false);
+  });
+
   // The daemon deletes a picture after it reads it. A picture it never read (a command that timed
   // out, a read that failed) stayed in the temporary folder: 25 pictures of a person's screen were
   // found there after two days of work. The driver removes every picture it wrote when it stops.
@@ -47,6 +116,13 @@ describe('MacDriver', () => {
     expect(existsSync(path)).toBe(true);
     removeCaptures();
     expect(existsSync(path)).toBe(false);
+  });
+
+  // A Finder session's step pictures showed a stale window: the helper took the largest window.
+  it('names the window to take, when the caller gives one', async () => {
+    const { driver, calls } = driverAnswering({ ok: true, window: [1, 2, 3, 4], scale: 1 });
+    await driver.capture({ window: [10, 20, 300, 200] });
+    expect(calls.at(-1)?.slice(3)).toEqual(['window=10,20,300,200']);
   });
 
   // Numbers gives its sheet only to a screen reader. Under Stage Manager an application opened in
@@ -117,6 +193,52 @@ describe('MacDriver', () => {
     expect(outcome.after.unread).toBe(1);
   });
 
+  // Focus raised a Finder window, and the next Meta+w closed another one: the window was not the
+  // key window. The helper now says so, and the words reach the caller.
+  it('passes on why an action that ran was not done', async () => {
+    const { driver } = driverAnswering({
+      delivered: false,
+      reachable: true,
+      settled: true,
+      before: tree,
+      after: tree,
+      unreadBefore: 0,
+      unreadAfter: 0,
+      detail: 'the window did not become the key window',
+    });
+    const target = place((await driver.read()).root)[2];
+    if (target === undefined) {
+      throw new Error('no target');
+    }
+    const outcome = await driver.act({
+      target,
+      kind: ActKind.RAISE,
+      delivery: Delivery.FOREGROUND,
+      budgetMs: 500,
+      watch: [],
+    });
+    expect(outcome.delivered).toBe(false);
+    expect(outcome.detail).toBe('the window did not become the key window');
+  });
+
+  it('tells the helper when a cover is allowed', async () => {
+    const { driver, calls } = driverAnswering({ refused: 'unreachable' });
+    const read = await driver.read();
+    const target = place(read.root)[2];
+    if (target === undefined) {
+      throw new Error('no target');
+    }
+    const base = { target, kind: ActKind.CLICK, budgetMs: 500, watch: [] };
+    await driver.act({ ...base, delivery: Delivery.FOREGROUND, occluded: true });
+    await driver.act({ ...base, delivery: Delivery.FOREGROUND, quietMs: 250, occluded: true });
+    await driver.act({ ...base, delivery: Delivery.FOREGROUND });
+    expect(calls.slice(-3).map((call) => call[8])).toEqual([
+      'foreground::occluded',
+      'foreground:250:occluded',
+      'foreground',
+    ]);
+  });
+
   it('passes a refusal on, and refuses by itself before any read', async () => {
     const { driver, calls } = driverAnswering({ refused: 'unreachable' });
     const read = await driver.read();
@@ -145,6 +267,8 @@ describe('MacDriver', () => {
   it.each([
     ['bad-value', ActRefusal.BAD_VALUE],
     ['no-window', ActRefusal.NO_WINDOW],
+    // A dialog of macOS over the target: the realm refuses, and names the dialog.
+    ['system-dialog', 'system-dialog'],
   ])('passes the helper refusal %s on', async (sent, expected) => {
     const { driver } = driverAnswering({ refused: sent, detail: 'the helper says why' });
     const target = place((await driver.read()).root)[2];

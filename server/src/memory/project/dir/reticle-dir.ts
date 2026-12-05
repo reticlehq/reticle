@@ -226,6 +226,9 @@ export function flowParentDir(root: string, name: FlowName, projectId?: ProjectI
  * trailing or doubled separator cannot either. The explicit `..` check is kept as a belt on top of
  * braces, costing nothing and surviving a future loosening of the pattern.
  */
+/** The most characters one segment of core's FLOW_NAME_PATTERN holds. */
+export const FLOW_NAME_SEGMENT_MAX = 64;
+
 export function isValidFlowName(name: string): name is FlowName {
   return FLOW_NAME_PATTERN.test(name) && !name.includes('..');
 }

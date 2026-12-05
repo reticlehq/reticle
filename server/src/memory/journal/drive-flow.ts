@@ -8,6 +8,7 @@ import {
   isCredentialFieldName,
 } from '@reticlehq/core';
 import { journeySentence } from '@reticlehq/core';
+import { FLOW_NAME_SEGMENT_MAX } from '@/memory/project/dir/reticle-dir.js';
 import { routePathOf } from '@reticlehq/engine/question/predicate/predicate-route.js';
 import type { FlowFile, FlowName, Predicate } from '@reticlehq/core';
 
@@ -119,9 +120,6 @@ function provedSentence(steps: readonly TapeStep[]): string | undefined {
 /** Every auto-saved flow's name starts here, which is what lets a merge tell them from hand-named ones. */
 export const DRIVE_FLOW_PREFIX = 'drive-';
 
-/** The most characters one segment of core's FLOW_NAME_PATTERN holds. */
-const FLOW_NAME_MAX_LENGTH = 64;
-
 /**
  * A readable name for a journey, led by WHY it was driven.
  *
@@ -144,7 +142,7 @@ export function driveFlowName(route?: string, steps: readonly TapeStep[] = []): 
   const parts = [lead, ...('' !== why || 0 === leg.length ? [] : [leg])].filter((p) => '' !== p);
   // Cut to the flow-name limit: a sentence and a route together went over it, the save refused
   // the name, and session end dropped the flow with nothing said.
-  const body = segment(parts.join('-'), FLOW_NAME_MAX_LENGTH - DRIVE_FLOW_PREFIX.length);
+  const body = segment(parts.join('-'), FLOW_NAME_SEGMENT_MAX - DRIVE_FLOW_PREFIX.length);
   return asFlowName(`${DRIVE_FLOW_PREFIX}${'' === body ? 'journey' : body}`);
 }
 

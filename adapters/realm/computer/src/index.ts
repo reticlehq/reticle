@@ -43,10 +43,16 @@ export {
 } from './peer/commands.js';
 export type { Emit, PeerCommandsDeps } from './peer/commands.js';
 export { connectPeer } from './peer/peer.js';
+export { PIN_WAIT_MS, PinnedDriver, findWindow } from './pin/pin.js';
+export type { PinnedWindow, WindowPin } from './pin/pin.js';
 export type { Peer, PeerInput } from './peer/peer.js';
 export {
   OWNER_SETTINGS_FILE,
   STOPPED_FILE,
+  ASK_AGAIN_FILE,
+  withAskAgain,
+  STOPPED_THIS_TASK,
+  clearLegacyStop,
   attachPlan,
   panelPlan,
   wantsPanel,

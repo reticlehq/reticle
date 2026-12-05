@@ -14,9 +14,8 @@ import {
 import { withDesktops } from './presence/session-mirror.js';
 import { Session, type SessionInfo } from './session.js';
 import { AttachmentHistory } from './presence/attachment-history.js';
-import { leaseEndedReason, type NoSessionNextAction } from './no-session-next-action.js';
+import { type NoSessionNextAction, unknownSessionMessage } from './no-session-next-action.js';
 import {
-  claimedSessionOf,
   openedBeforeDeparture,
   pickDocumentSuccessor,
   type SessionIdentity,
@@ -299,11 +298,9 @@ export class SessionManager {
   }
 
   /**
-   * Close a window's connection and refuse its id until the daemon restarts.
-   *
-   * Reported from a Tauri app whose hidden windows kept reconnecting: ending the session only ended
-   * the presenter, so the window came straight back. A reload keeps its id (sessionStorage), so the
-   * id is what stays parked; the 1008 close tells the SDK not to retry. Its tombstone goes too, so a
+   * Close a window's connection and refuse its id until the daemon restarts or `unpark` allows it.
+   * A Tauri app's hidden windows kept reconnecting after their session ended. A reload keeps its id,
+   * so the id stays parked; the 1008 close tells the SDK not to retry. Its tombstone goes too, so a
    * call naming it is refused rather than handed a sibling window.
    */
   park(session: Session): void {
@@ -317,6 +314,11 @@ export class SessionManager {
 
   isParked(sessionId: string): boolean {
     return this.#parked.has(sessionId);
+  }
+
+  /** Allow a parked id again: an agent opened the app of that computer session again. */
+  unpark(sessionId: string): void {
+    this.#parked.delete(sessionId);
   }
 
   readonly #parked = new Set<string>();
@@ -517,6 +519,14 @@ export class SessionManager {
    */
   #noSessionLead: (() => string | undefined) | undefined;
 
+  /** The page an open lease shows, or undefined when no lease has that id. Wired from the pool. */
+  #leasePage: ((sessionId: string) => string | undefined) | undefined;
+
+  /** Wire the pool's answer to "is this lease open, and on which page". */
+  setLeasePage(page: ((sessionId: string) => string | undefined) | undefined): void {
+    this.#leasePage = page;
+  }
+
   /** Wire the diagnosis provider (daemon boot). Absent ⇒ the plain, static message. */
   setNoSessionHint(hint: (() => string | undefined) | undefined): void {
     this.#noSessionHint = hint;
@@ -677,48 +687,14 @@ export class SessionManager {
     return [...this.#tombstones.values()].map((record) => record.url);
   }
 
-  /**
-   * A dead `sessionId`, answered with what the caller needs to recover — not with an errand.
-   *
-   * Reported from telemetry: one agent called `reticle_navigate` repeatedly against an id that was
-   * no longer connected. That single loop accounted for a large share of every tool error seen that
-   * day. The
-   * refusal said only `no connected session with id 'x'`, and the recovery hint told it to call
-   * `reticle_sessions` and retry — two extra round trips to learn something this method already
-   * knows at the moment it refuses. An agent charged two calls to recover will often just repeat the
-   * one it made.
-   *
-   * So: name the live ids inline, and when there are none say that instead, because "retry with a
-   * valid one" is advice nobody can act on when no valid one exists.
-   */
+  /** The refusal for an id with no connected session: see `unknownSessionMessage`. */
   #unknownSessionError(sessionId: string): string {
-    const live = [...this.#sessions.values()];
-    if (0 === live.length) {
-      const known = this.lastKnown();
-      const where = undefined === known ? '' : ` Last seen on ${known.url}.`;
-      return (
-        `no connected session with id '${sessionId}', and no sessions are connected at all — so ` +
-        'there is no other id to retry with.' +
-        where +
-        ' The app is not dialling this daemon; call ' +
-        'reticle_sessions for the diagnosis rather than retrying this call.'
-      );
-    }
-    // A leased tab belongs to whoever holds the lease: naming it, and the page it is on, told one
-    // agent what every other agent on this daemon was doing. Only the app's own tabs are offered.
-    const own = live.filter((s) => claimedSessionOf(s.url) === undefined);
-    const ended = sessionId.startsWith(LEASE_ID_PREFIX) ? ` ${leaseEndedReason(sessionId)}` : '';
-    if (0 === own.length) {
-      return (
-        `no connected session with id '${sessionId}'.${ended} ` +
-        'Omit sessionId to let Reticle scope to your project, or lease a tab of your own.'
-      );
-    }
-    const named = own.map((s) => `'${s.id}' (${s.url})`).join(', ');
-    return (
-      `no connected session with id '${sessionId}'.${ended} Your app's tabs: ${named}. ` +
-      'Retry with one of those, or omit sessionId entirely and let Reticle scope to your project.'
-    );
+    return unknownSessionMessage({
+      sessionId,
+      live: [...this.#sessions.values()].map((s) => ({ id: s.id, url: s.url })),
+      lastKnownUrl: this.lastKnown()?.url,
+      leasePage: sessionId.startsWith(LEASE_ID_PREFIX) ? this.#leasePage?.(sessionId) : undefined,
+    });
   }
 
   /**

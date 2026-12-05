@@ -59,9 +59,9 @@ const PACKAGES: Readonly<Record<string, Recorded>> = {
     note: 'was FLAT, and the recorded zero did its job a second time: the first grouping here went red and this baseline was measured. token/ holds the pairing token and where machine state lives.',
   },
   'adapters/realm/computer': {
-    directories: 5,
+    directories: 6,
     mutual: 0,
-    note: 'measured when the package was first published: mac/ and win/ are the drivers of each operating system, peer/ answers the bridge, hud/ draws the overlay. terminal/ (2026-12-02) is the driver of a command-line program, so the same peer answers for a terminal session. Nothing mutual: the drivers do not know the peer.',
+    note: 'measured when the package was first published: mac/ and win/ are the drivers of each operating system, peer/ answers the bridge, hud/ draws the overlay. terminal/ (2026-12-02) is the driver of a command-line program, so the same peer answers for a terminal session. pin/ (2026-12-05) wraps any driver so that a session sees and acts on one window of the application; peer/ had crossed ten files. Nothing mutual: the drivers do not know the peer.',
   },
   'adapters/realm/terminal': {
     directories: 4,
