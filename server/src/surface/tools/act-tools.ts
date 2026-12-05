@@ -137,7 +137,7 @@ export const ACT_TOOLS: ToolDef[] = [
         .record(z.string(), z.unknown())
         .optional()
         .describe(
-          'Find the element and act on it in ONE call, instead of a reticle_query round trip first: { testid } | { text } | { role, name } | { label }. Refuses if it matches more than one, rather than guessing.',
+          'Find the element and act on it in ONE call, with no reticle_query first: { testid } | { text } | { role, name } | { label }. Refuses if it matches more than one, rather than guessing.',
         ),
       action: actionTypeEnum.describe('Action to perform.'),
       args: z
@@ -150,7 +150,7 @@ export const ACT_TOOLS: ToolDef[] = [
         .boolean()
         .optional()
         .describe(
-          'Throw instead of silently sending synthetic events when the tab is throttled/backgrounded. Default: false (synthetic events are still sent).',
+          'Throw if the tab is throttled. Default: false (synthetic events are still sent).',
         ),
       ...sessionIdShape,
     },
@@ -308,7 +308,7 @@ export const ACT_TOOLS: ToolDef[] = [
         .record(z.string(), z.unknown())
         .optional()
         .describe(
-          'Find the element and act on it in ONE call, instead of a reticle_query round trip first: { testid } | { text } | { role, name } | { label }. Refuses if it matches more than one, rather than guessing.',
+          'Find the element and act on it in ONE call, with no reticle_query first: { testid } | { text } | { role, name } | { label }. Refuses if it matches more than one, rather than guessing.',
         ),
       action: actionTypeEnum.describe('Action to perform.'),
       args: z

@@ -1036,6 +1036,29 @@ describe('a page whose SDK predates insertText (issue 2399)', () => {
   });
 });
 
+/**
+ * Issue 2285: a page whose SDK predates `paste` answers `unknown action 'paste'`, as for
+ * `insertText` above. Without the specific rule, the first case below returns
+ * RECOVERY.BAD_ARGUMENTS, and the agent retries a valid paste with other arguments.
+ */
+describe('a page whose SDK predates paste (issue 2285)', () => {
+  it('names the package to update, not the arguments', () => {
+    const hint = recoveryFor("unknown action 'paste'");
+
+    expect(hint).toBe(RECOVERY.SDK_PREDATES_PASTE);
+    expect(String(hint)).toContain('@reticlehq/browser');
+    expect(hint).not.toBe(RECOVERY.BAD_ARGUMENTS);
+  });
+
+  it('is a refusal of an unsupported action, not a bad argument', () => {
+    expect(refusalReasonFor("unknown action 'paste'")).toBe(RefusalReason.UNSUPPORTED);
+  });
+
+  it('still reads an action that only starts with paste as a bad argument', () => {
+    expect(recoveryFor("unknown action 'pasteHtml'")).toBe(RECOVERY.BAD_ARGUMENTS);
+  });
+});
+
 // Seen in a live run on Dia: the person's own limit (`backgroundOnly` in ~/.reticle/computer.json)
 // came back to the agent as "may be a defect in Reticle". It is a limit the person set.
 describe('a limit the person at the machine set is not a defect', () => {
