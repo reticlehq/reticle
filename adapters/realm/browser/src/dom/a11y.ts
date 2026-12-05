@@ -71,7 +71,8 @@ const INPUT_TEXT_TYPES = new Set(['text', 'email', 'tel', 'url', 'password', '']
 // A file or image input is pressed, not typed into: Chromium and Playwright call it a button.
 const INPUT_BUTTON_TYPES = new Set(['submit', 'button', 'reset', FILE_INPUT_TYPE, 'image']);
 
-function isFileInput(el: Element): boolean {
+/** True when `el` is a native file input (`<input type="file">`). */
+export function isFileInput(el: Element): boolean {
   return isInput(el) && el.type.toLowerCase() === FILE_INPUT_TYPE;
 }
 
