@@ -1,3 +1,0 @@
-### Changed
-
-- **A page shows the same control panel as the computer.** In the browser, the new run bar sat over the old panel, and while a run was on, Settings, Flows and Notes were out of reach. Now a page shows the 4.0 control panel: the capsule, and the Now, Activity, Impact, Memory and Settings tabs, at any time. The page keeps the pointer, its tip, Spotlight and the notes you pin. The panel keeps what people used on the old one: pin notes, copy the run log, Copy prompt for a coding agent, copy the sign-out command, open the dashboard, Share on Impact, and hide until reload. Your panel settings start fresh once.

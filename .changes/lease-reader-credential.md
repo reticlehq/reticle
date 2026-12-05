@@ -1,3 +1,0 @@
-### Security
-
-- **`@reticlehq/server` — a leased tab gave the machine's pairing token to a page on another origin.** The reader of a lease that started on loopback carried the pairing token. The tab runs that reader in every later page, so a third-party site that the tab went to could read the token. The token admits a connection to the whole daemon. Now the reader of a leased tab never carries the pairing token. It carries a credential for that one lease. The bridge admits it only under the lease id, and on a new origin only when the lease's own page is on that origin. The credential stops when the lease is released. A loopback page of your own app still connects with the pairing token.
