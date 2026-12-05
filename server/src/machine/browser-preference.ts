@@ -1,12 +1,15 @@
 /**
- * The browser a person already uses, so the engine can launch the same one.
+ * The browser the engine may launch for its own tabs, in place of Playwright's own build.
  *
- * The order: a Chromium-family browser that runs now, then the system default browser when it is
- * Chromium-family. `launch-chromium.ts` falls back to Playwright's own Chromium after both. Only
- * Chromium-family browsers are here: Playwright drives Safari and Firefox through other engines.
+ * Only the system default browser, when it is Chromium-family, does NOT run now, and is not one
+ * that refuses automation (Dia, Arc). `launch-chromium.ts` falls back to an installed Chrome or
+ * Edge, then Playwright's own Chromium. Only Chromium-family browsers are here: Playwright drives
+ * Safari and Firefox through other engines.
  *
- * The engine never attaches to the running browser. It starts the same program again, as its own
- * process, with a new temporary profile, so the person's tabs, sign-ins and history stay apart.
+ * A browser that runs now is never launched again. The founder, 2026-12-05: "Why does a new Dia
+ * browser always spin up when a Dia browser is already there? This is a bug." A copy with its own
+ * profile appeared next to the person's, and a Dia copy closed during setup or refused every
+ * click. The person's open browser is used by the computer realm, in the task's own pinned tab.
  *
  * The OS probes need no permission: `ps` and the LaunchServices preferences on macOS, `ps` and
  * `xdg-settings` on Linux, `tasklist` and the registry on Windows. A probe that fails reads as
@@ -18,11 +21,12 @@ import { join } from 'node:path';
 
 /** Why the engine chose a browser in place of Playwright's own build. */
 export const BrowserSource = {
-  /** It runs on this machine now. */
-  RUNNING: 'running',
-  /** It is the system default browser. */
+  /** It is the system default browser, and it does not run now. */
   DEFAULT: 'default',
 } as const;
+
+/** Browsers the engine never launches: they do not run under automation (seen with Dia). */
+const NEVER_LAUNCHED: ReadonlySet<string> = new Set(['Dia', 'Arc']);
 export type BrowserSource = (typeof BrowserSource)[keyof typeof BrowserSource];
 
 /** What the OS says: the executables that run now, and the id of the default browser. */
@@ -48,7 +52,7 @@ interface ChromiumFamilyBrowser {
   win32?: { progIds: string[]; image: string; rel: string };
 }
 
-/** The founder's order. A running browser earlier in the list wins over one later. */
+/** The Chromium-family browsers the engine knows. */
 const CHROMIUM_FAMILY: readonly ChromiumFamilyBrowser[] = [
   {
     label: 'Dia',
@@ -191,25 +195,31 @@ function isDefault(browser: ChromiumFamilyBrowser, id: string, platform: NodeJS.
   return true === browser.win32?.progIds.some((progId) => progId.toLowerCase() === lower);
 }
 
+/** True when the browser named `label` (as in `CHROMIUM_FAMILY`) runs on this machine now. */
+export function runsNow(label: string, facts: BrowserFacts, machine: Machine): boolean {
+  const browser = CHROMIUM_FAMILY.find((b) => b.label === label);
+  return browser !== undefined && runningPath(browser, facts.running, machine) !== undefined;
+}
+
 /** The browser to launch in place of Playwright's own build, or undefined to use that build. */
 export function preferredBrowser(
   facts: BrowserFacts,
   machine: Machine,
 ): PreferredBrowser | undefined {
-  for (const browser of CHROMIUM_FAMILY) {
-    const path = runningPath(browser, facts.running, machine);
-    if (path !== undefined && machine.exists(path)) {
-      return { label: browser.label, executablePath: path, source: BrowserSource.RUNNING };
-    }
-  }
   const id = facts.defaultId;
   if (id === undefined) {
     return undefined;
   }
   const browser = CHROMIUM_FAMILY.find((b) => isDefault(b, id, machine.platform));
-  const path =
-    browser === undefined ? undefined : installPaths(browser, machine).find(machine.exists);
-  return browser === undefined || path === undefined
+  if (
+    browser === undefined ||
+    NEVER_LAUNCHED.has(browser.label) ||
+    runningPath(browser, facts.running, machine) !== undefined
+  ) {
+    return undefined;
+  }
+  const path = installPaths(browser, machine).find(machine.exists);
+  return path === undefined
     ? undefined
     : { label: browser.label, executablePath: path, source: BrowserSource.DEFAULT };
 }

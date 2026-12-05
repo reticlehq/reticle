@@ -1,10 +1,16 @@
 /**
- * Which browser the engine launches, in the order the founder chose:
+ * Which browser the engine launches.
  *
- *  1. A Chromium-family browser that is already running (Dia, Google Chrome, Microsoft Edge, Brave,
- *     Arc, Opera, Vivaldi). It is launched as its own instance, with its own new profile.
- *  2. Else the system default browser, when it is Chromium-family.
- *  3. Else Playwright's own pinned Chromium, as before.
+ * Changed by the founder on 2026-12-05: "Why does a new Dia browser always spin up when a Dia
+ * browser is already there? This is a bug." The engine launched a running browser again, as a
+ * copy with its own profile, next to the person's. A Dia started that way closed during setup or
+ * refused every click as outside the viewport. The person's open browser is used by the computer
+ * realm, in the task's own pinned tab, never by a copy. So:
+ *
+ *  1. A browser that runs now is never launched again.
+ *  2. The system default browser, when it is Chromium-family, does not run now, and is not Dia
+ *     or Arc (they do not run under automation).
+ *  3. Else an installed Chrome or Edge, else Playwright's own pinned Chromium, as before.
  *
  * Safari and Firefox are skipped: Playwright cannot drive them through this path.
  */
@@ -53,7 +59,7 @@ function machine(
 }
 
 describe('the browser the engine launches', () => {
-  it('takes a running Dia over a default Chrome, and over the bundled build', async () => {
+  it('never launches a copy of a running Dia: it takes the default Chrome that does not run', async () => {
     const m = machine([BUNDLED, MAC_DIA, MAC_CHROME], {
       running: [CHROME_HELPER, MAC_DIA],
       defaultId: 'com.google.Chrome',
@@ -61,23 +67,30 @@ describe('the browser the engine launches', () => {
 
     expect(await resolveChromiumTarget(m.deps)).toEqual({
       found: true,
-      executablePath: MAC_DIA,
-      source: BrowserSource.RUNNING,
-      label: 'Dia',
+      executablePath: MAC_CHROME,
+      source: BrowserSource.DEFAULT,
+      label: 'Google Chrome',
     });
-    expect(m.announced.join('\n')).toMatch(/running Dia/);
+    expect(m.announced.join('\n')).not.toMatch(/Dia/);
   });
 
-  it('takes the running browser that comes first in the order when two run', async () => {
-    const m = machine([MAC_CHROME, MAC_BRAVE], {
+  it('launches no copy of any browser that runs, and no running default', async () => {
+    const twoRun = machine([BUNDLED, MAC_CHROME, MAC_BRAVE], {
       running: [MAC_BRAVE, MAC_CHROME],
-      defaultId: undefined,
+      defaultId: 'com.google.Chrome',
     });
+    expect(await resolveChromiumTarget(twoRun.deps)).toEqual({ found: true });
+  });
 
-    expect(await resolveChromiumTarget(m.deps)).toMatchObject({
-      executablePath: MAC_CHROME,
-      source: BrowserSource.RUNNING,
-    });
+  it('launches no copy of an installed Chrome that runs: it installs its own Chromium', async () => {
+    const m = machine([MAC_CHROME], { running: [MAC_CHROME], defaultId: undefined });
+    expect(await resolveChromiumTarget(m.deps)).toEqual({ found: true });
+    expect(m.installs()).toBe(1);
+  });
+
+  it('never launches Dia, also when it is the default and does not run', async () => {
+    const m = machine([BUNDLED, MAC_DIA], { running: [], defaultId: 'company.thebrowser.dia' });
+    expect(await resolveChromiumTarget(m.deps)).toEqual({ found: true });
   });
 
   it('takes the default browser when no Chromium-family browser runs', async () => {
@@ -126,7 +139,7 @@ describe('the browser the engine launches', () => {
     expect(m.installs()).toBe(1);
   });
 
-  it('reads a running browser and the default on Linux', async () => {
+  it('reads the default on Linux, and skips the browser that runs', async () => {
     const running = machine(
       ['/opt/brave.com/brave/brave', '/opt/google/chrome/chrome'],
       {
@@ -136,8 +149,8 @@ describe('the browser the engine launches', () => {
       { platform: 'linux', env: {} },
     );
     expect(await resolveChromiumTarget(running.deps)).toMatchObject({
-      executablePath: '/opt/brave.com/brave/brave',
-      source: BrowserSource.RUNNING,
+      executablePath: '/opt/google/chrome/chrome',
+      source: BrowserSource.DEFAULT,
     });
 
     const byDefault = machine(
@@ -151,18 +164,15 @@ describe('the browser the engine launches', () => {
     });
   });
 
-  it('reads a running browser and the default on Windows', async () => {
+  it('reads the default on Windows, and skips it while it runs', async () => {
     const edge = 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe';
     const env = { PROGRAMFILES: 'C:\\Program Files' };
     const running = machine(
       [edge],
-      { running: ['MSEDGE.EXE'], defaultId: undefined },
+      { running: ['MSEDGE.EXE'], defaultId: 'MSEdgeHTM' },
       { platform: 'win32', env },
     );
-    expect(await resolveChromiumTarget(running.deps)).toMatchObject({
-      executablePath: edge,
-      source: BrowserSource.RUNNING,
-    });
+    expect(await resolveChromiumTarget(running.deps)).toEqual({ found: true });
 
     const byDefault = machine(
       [edge],
@@ -176,7 +186,7 @@ describe('the browser the engine launches', () => {
   });
 
   it('falls back to the Playwright Chromium when the chosen browser does not launch', async () => {
-    const m = machine([BUNDLED, MAC_DIA], { running: [MAC_DIA], defaultId: undefined });
+    const m = machine([BUNDLED, MAC_BRAVE], { running: [], defaultId: 'com.brave.Browser' });
     const calls: ChromiumLaunchOptions[] = [];
 
     const browser = await launchChromium(
@@ -184,8 +194,8 @@ describe('the browser the engine launches', () => {
         executablePath: () => BUNDLED,
         launch: (opts: ChromiumLaunchOptions) => {
           calls.push(opts);
-          return opts.executablePath === MAC_DIA
-            ? Promise.reject(new Error('Dia refused the automation pipe'))
+          return opts.executablePath === MAC_BRAVE
+            ? Promise.reject(new Error('Brave refused the automation pipe'))
             : Promise.resolve('bundled-browser');
         },
       },
@@ -194,6 +204,6 @@ describe('the browser the engine launches', () => {
     );
 
     expect(browser).toBe('bundled-browser');
-    expect(calls.map((c) => c.executablePath)).toEqual([MAC_DIA, undefined]);
+    expect(calls.map((c) => c.executablePath)).toEqual([MAC_BRAVE, undefined]);
   });
 });
