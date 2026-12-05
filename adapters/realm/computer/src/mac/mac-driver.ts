@@ -39,6 +39,8 @@ const Command = {
 const TRY_SWITCH = 'try';
 /** The word that asks the helper for the whole display, and not the window only. */
 const SCREEN = 'screen';
+/** The word that names the window to take, by its frame: "window=x,y,width,height". */
+const WINDOW_ARG = 'window=';
 const HelperError = {
   NOT_TRUSTED: 'not-trusted',
   APP_GONE: 'app-gone',
@@ -338,6 +340,7 @@ export class MacDriver implements UiDriver {
         String(this.#input.pid),
         path,
         ...(true === how?.screen ? [SCREEN] : []),
+        ...(how?.window === undefined ? [] : [`${WINDOW_ARG}${how.window.join(',')}`]),
       ]),
     );
     if (!answer.success) {

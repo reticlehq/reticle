@@ -226,6 +226,11 @@ export interface PictureText {
 export interface CaptureHow {
   /** The whole display that holds the application, with every application on it. */
   screen?: boolean;
+  /**
+   * The frame of the window to take: the window of the element of the last action. Absent: the
+   * driver takes the window it chooses.
+   */
+  window?: readonly [number, number, number, number];
 }
 
 /** A picture that was taken, or the reason there is none. */

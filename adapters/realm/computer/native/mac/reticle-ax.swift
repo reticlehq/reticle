@@ -229,6 +229,25 @@ func mainWindow(_ pid: pid_t) -> (id: Int, rect: CGRect)? {
   return best
 }
 
+/// The window of the application whose frame is `wanted` (x, y, width, height), within two points.
+/// The caller names the window of the element it acted on: the largest window can be another one.
+func appWindow(_ pid: pid_t, at wanted: [Double]) -> (id: Int, rect: CGRect)? {
+  guard wanted.count == 4 else { return nil }
+  let goal = CGRect(x: wanted[0], y: wanted[1], width: wanted[2], height: wanted[3])
+  let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+  let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
+  for window in list where (window[kCGWindowOwnerPID as String] as? pid_t) == pid {
+    guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+      let rect = CGRect(dictionaryRepresentation: bounds),
+      let id = window[kCGWindowNumber as String] as? Int,
+      abs(rect.minX - goal.minX) <= 2, abs(rect.minY - goal.minY) <= 2,
+      abs(rect.width - goal.width) <= 2, abs(rect.height - goal.height) <= 2
+    else { continue }
+    return (id, rect)
+  }
+  return nil
+}
+
 /// A picture of one window, made small: `pictureWidth` pixels wide, 4 bytes for each pixel.
 /// A canvas (a photo, a video frame, a drawing) has no elements, so its pixels are its effect.
 let pictureWidth = 240
@@ -1182,10 +1201,14 @@ func run(_ args: [String]) throws {
     guard CGPreflightScreenCaptureAccess() else {
       try emit(["ok": false, "reason": "no-screen-recording-permission", "responsible": responsibleProgram()])
     }
-    let best = mainWindow(pid)
+    // "window=x,y,w,h": the window of the element the caller acted on. Without it, or when that
+    // window is gone, the largest window of the application.
+    let named = args.dropFirst(4).first { $0.hasPrefix("window=") }
+      .map { $0.dropFirst(7).split(separator: ",").compactMap { Double($0) } }
+    let best = named.flatMap { appWindow(pid, at: $0) } ?? mainWindow(pid)
     // "screen": the whole display that holds the application's window, with every application
     // on it. An overlay of another application, or a dialog of the system, is there too.
-    if args.count >= 5, args[4] == "screen" {
+    if args.dropFirst(4).contains("screen") {
       var displays = [CGDirectDisplayID](repeating: 0, count: 16)
       var count: UInt32 = 0
       CGGetActiveDisplayList(16, &displays, &count)

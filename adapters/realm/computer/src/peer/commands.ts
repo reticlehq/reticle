@@ -199,6 +199,8 @@ export class PeerCommands {
   #picture: Picture | undefined;
   /** Looks since the last action. The first ones can hold a late effect of that action. */
   #looksSinceAct = 0;
+  /** The element of the last action. A picture is of its window. */
+  #actedKey: string | undefined;
   /**
    * How many looks, with no action near, saw each place change. A place that changed in two of
    * them changes by itself: a clock, a tip that rotates. A change there during an action is not
@@ -546,7 +548,12 @@ export class PeerCommands {
 
   async #capture(args: Args): Promise<unknown> {
     const screen = true === args['screen'];
-    const taken = await this.#deps.driver.capture?.(screen ? { screen } : undefined);
+    const shown = await this.#deps.driver.read();
+    const window = this.#pictureWindow(shown.root);
+    const how = { ...(screen ? { screen } : {}), ...(window === undefined ? {} : { window }) };
+    const taken = await this.#deps.driver.capture?.(
+      screen || window !== undefined ? how : undefined,
+    );
     if (taken === undefined) {
       return { ok: false, reason: 'this realm takes no picture on this system' };
     }
@@ -559,7 +566,6 @@ export class PeerCommands {
             : taken.reason,
       };
     }
-    const shown = await this.#deps.driver.read();
     this.#picture = {
       window: taken.window,
       scale: taken.scale,
@@ -570,6 +576,21 @@ export class PeerCommands {
     };
     const words = wordsOfPicture(await this.#deps.driver.texts?.(taken.path));
     return { ok: true, path: taken.path, ...(screen ? { screen } : {}), ...words };
+  }
+
+  /**
+   * The window a picture is of, when the application has more than one: the window of the element
+   * of the last action, else the first window, which is the one in front. A picture of the largest
+   * window showed a window that the agent did not act on.
+   */
+  #pictureWindow(root: UiNode): readonly [number, number, number, number] | undefined {
+    const all = see(root);
+    const windows = all.filter((s) => s.node.role === UiRole.WINDOW);
+    if (windows.length < 2) {
+      return undefined;
+    }
+    const acted = all.find((s) => s.key === this.#actedKey)?.windowFrame;
+    return acted ?? windows[0]?.node.frame;
   }
 
   #send(change: Change): void {
@@ -637,6 +658,7 @@ export class PeerCommands {
       });
       if (outcome.refused === undefined) {
         this.#tree = outcome.after.root;
+        this.#actedKey = target.key;
       }
       this.#looksSinceAct = 0;
       if (outcome.refused !== undefined || !outcome.delivered) {

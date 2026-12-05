@@ -49,6 +49,13 @@ describe('MacDriver', () => {
     expect(existsSync(path)).toBe(false);
   });
 
+  // A Finder session's step pictures showed a stale window: the helper took the largest window.
+  it('names the window to take, when the caller gives one', async () => {
+    const { driver, calls } = driverAnswering({ ok: true, window: [1, 2, 3, 4], scale: 1 });
+    await driver.capture({ window: [10, 20, 300, 200] });
+    expect(calls.at(-1)?.slice(3)).toEqual(['window=10,20,300,200']);
+  });
+
   // Numbers gives its sheet only to a screen reader. Under Stage Manager an application opened in
   // the background has no window on the screen, so a test of the switch at join time saw nothing
   // to compare. The driver tries the switch at the first read that has a window, and once.
