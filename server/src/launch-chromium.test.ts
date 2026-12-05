@@ -10,6 +10,7 @@ import {
   announceOnce,
   ChromiumChannel,
   channelExecutableCandidates,
+  HeadedChannelRefusedError,
   launchChromium,
   probeChromiumWithFallback,
   probeLaunchableChromium,
@@ -218,6 +219,68 @@ describe('launchChromium', () => {
       m.deps,
     );
     expect(calls[0]).not.toHaveProperty('channel');
+  });
+});
+
+/*
+ * With Playwright's build missing, a headed launch drove the installed Chrome. On macOS that aborts
+ * and shows crash dialogs to the person at the machine (#2333).
+ */
+describe('a headed launch when Playwright\u2019s Chromium is missing', () => {
+  const HOME = '/Users/a';
+
+  async function launch(present: string[], headless: boolean, platform: NodeJS.Platform) {
+    const m = machine(present, { env: { HOME } });
+    const launched: ChromiumLaunchOptions[] = [];
+    const outcome = await launchChromium(
+      {
+        executablePath: () => BUNDLED,
+        launch: (opts: ChromiumLaunchOptions) => {
+          launched.push(opts);
+          return Promise.resolve('browser');
+        },
+      },
+      headless,
+      { ...m.deps, platform },
+    ).catch((err: unknown) => err);
+    return { outcome, launched, announced: m.announced, installs: m.installs() };
+  }
+
+  it.each([
+    ['Google Chrome', MAC_CHROME],
+    ['Microsoft Edge', MAC_EDGE],
+    ['Google Chrome', `${HOME}${MAC_CHROME}`],
+  ])('is refused on macOS rather than drive %s at %s', async (label, path) => {
+    const { outcome, launched, announced, installs } = await launch([path], false, 'darwin');
+    expect(launched).toEqual([]);
+    expect(installs).toBe(0);
+    expect(announced).toEqual([]);
+    expect(outcome).toBeInstanceOf(HeadedChannelRefusedError);
+    const { message } = outcome as Error;
+    expect(message).toContain(label);
+    expect(message).toMatch(/Chromium is not installed/);
+    expect(message).toMatch(/npx playwright@\S+ install chromium/);
+    // The launch sites rewrite a message the hint recognises, which would drop the reason.
+    expect(chromiumLaunchHint(message)).toBeUndefined();
+  });
+
+  it('still uses the installed Chrome off macOS', async () => {
+    const { launched } = await launch(['/opt/google/chrome/chrome'], false, 'linux');
+    expect(launched[0]).toMatchObject({ headless: false, channel: ChromiumChannel.CHROME });
+  });
+
+  it('opens the bundled Chromium on macOS when it is on disk', async () => {
+    const { launched } = await launch([BUNDLED, MAC_CHROME], false, 'darwin');
+    expect(launched[0]).toMatchObject({ headless: false });
+    expect(launched[0]).not.toHaveProperty('channel');
+  });
+
+  it('still opens a browser RETICLE_CHROMIUM_PATH names, which is the user\u2019s own choice', async () => {
+    const m = machine([MAC_CHROME], { env: { [ReticleEnv.CHROMIUM_PATH]: MAC_CHROME } });
+    expect(await resolveChromiumTarget(m.deps, false)).toEqual({
+      found: true,
+      executablePath: MAC_CHROME,
+    });
   });
 });
 
