@@ -2352,6 +2352,28 @@ describe('PeerCommands', () => {
     expect((await press(acted))['note']).toBe(undefined);
   });
 
+  // Seen on Reticle Desktop: Option+Space opens its type bar. The realm sent the key to the
+  // application alone, the system did not match its shortcut, and the result said nothing at all.
+  it('says that a shortcut sent in the background can miss a global shortcut, and names the fix', async () => {
+    const still = { before: read('Ready'), after: read('Ready') };
+    const driver: UiDriver = {
+      ...fakeDriver(),
+      act: () => Promise.resolve({ delivered: true, reachable: true, settled: true, ...still }),
+    };
+    const commands = new PeerCommands({ driver, emit: () => undefined });
+    const key = async (more: Record<string, unknown>) =>
+      (
+        (await commands.answer(ReticleCommand.ACT, {
+          ref: '',
+          action: ActionType.PRESS,
+          args: more,
+        })) as { effect: Record<string, unknown> }
+      ).effect['note'];
+    expect(String(await key({ text: ' ', modifiers: ['Alt'] }))).toContain('foreground: true');
+    // A plain key with no effect still says that nothing was seen.
+    expect(String(await key({ text: 'Escape' }))).toContain('nothing changed');
+  });
+
   // The menu bar of an application that is not in front is not on the screen. The operating
   // system then cannot say what is at that place, and the refusal was only "reach-unknown".
   it('says what to do when it cannot tell if a person can reach the element', async () => {

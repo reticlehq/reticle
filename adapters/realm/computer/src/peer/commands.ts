@@ -962,7 +962,8 @@ export class PeerCommands {
     }
     const app = this.#deps.driver.subject().app;
     const seen = changes.length + byItself + offScreen;
-    const note = noEffectNote(app, kind, outcome, seen, this.#deps.noEffectNote);
+    const shortcut = kind === ActKind.KEY && modifiers.length > 0 && !foreground;
+    const note = noEffectNote(app, kind, outcome, seen, this.#deps.noEffectNote, shortcut);
     return {
       ok: true,
       ref,

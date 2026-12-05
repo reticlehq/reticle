@@ -26,6 +26,14 @@ export function pixelEffect({ pixels }: ActOutcome): Record<string, number> {
 export const NOTHING_SEEN_NOTE =
   'The press was sent, and nothing changed: not on the screen, not on disk, not in a setting, not on the clipboard. The control may do nothing here, or the application did not act on the press. Do not take the press for done. Read the window again, and give `until` with the consequence you expect.';
 
+/**
+ * A shortcut with a modifier, sent to the application alone, that changed nothing. A global
+ * shortcut (one the system or an application listens for everywhere) sees only keys that go the
+ * way a real key goes.
+ */
+export const BACKGROUND_SHORTCUT_NOTE =
+  'The shortcut went to the application alone, and nothing changed. A global shortcut, which the system or an application listens for everywhere, sees only a real key. Press it again with args { foreground: true }. That takes the keyboard of the person for a moment.';
+
 /** The looks after an action that showed no effect, and the time between two of them. */
 const LATE_LOOKS = 6;
 const LATE_LOOK_MS = 250;
@@ -119,6 +127,7 @@ export function noEffectNote(
   outcome: ActOutcome,
   seen: number,
   given?: string,
+  shortcutInBackground = false,
 ): string | undefined {
   if (true === outcome.appGone || !sawNothing(outcome, seen)) {
     return undefined;
@@ -126,6 +135,9 @@ export function noEffectNote(
   // macOS drops a click from a program in Privacy & Security. It is no cover: say the real cause.
   if (REFUSES_PROGRAM_INPUT.has(app) && LATE_KINDS.has(kind)) {
     return `${app} can refuse a click or a key that a program sends: macOS does this in Privacy & Security and in other panes that change a permission. Nothing changed. Ask the person at the machine to do this step, then read the window again.`;
+  }
+  if (kind === ActKind.KEY) {
+    return shortcutInBackground ? BACKGROUND_SHORTCUT_NOTE : NOTHING_SEEN_NOTE;
   }
   return kind === ActKind.PRESS ? (given ?? NOTHING_SEEN_NOTE) : undefined;
 }
