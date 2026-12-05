@@ -10,3 +10,4 @@
 - **`@reticlehq/computer` — a find gave 0 elements with no reason when the windows were on another Space.** A find now says how many windows are on another Space, and how to bring them here, as a look does.
 - **`@reticlehq/server` — the pictures of a computer session said `"source": "browser"`.** They now say `"desktop"`.
 - **`@reticlehq/computer` — the panel of Reticle was named as a cover.** A click in System Settings was refused as covered by a text of `reticle-hud`. The panel takes no click and is no longer a cover. When a click in System Settings changes nothing, the answer says that macOS can refuse a click from a program there, and that the person must do the step.
+- **`@reticlehq/computer` — a cut look named no ref to read next.** When every part after the cut was a group with no name, `unread` was empty. Each part that the look did not enter now has a ref in `unread`.

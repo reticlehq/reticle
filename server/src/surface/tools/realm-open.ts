@@ -132,6 +132,8 @@ interface Opened {
   readonly realm: Realm;
   /** The application, for a computer realm: a second open of it reuses this one. */
   readonly app?: string;
+  /** The window the realm is pinned to, as JSON. Absent: the whole app. */
+  readonly pin?: string;
   readonly owner: string | undefined;
   readonly close: () => Promise<void>;
 }
@@ -441,9 +443,9 @@ function parkedText(sessionId: string, app: string): string {
   return `the session "${sessionId}" of ${app} was ended with disconnect: true, so the bridge refused it. It is allowed again now. Call reticle_open_realm again to open ${app}.`;
 }
 
-/** The process id in a computer session's id (`cu-<app>-<pid>`), or undefined. */
+/** The process id in a computer session's id (`cu-<app>-<pid>`, `-w<window>` when pinned). */
 function pidOf(sessionId: string): number | undefined {
-  const found = /-(\d+)$/.exec(sessionId);
+  const found = /-(\d+)(?:-w\d+)?$/.exec(sessionId);
   return null === found ? undefined : Number(found[1]);
 }
 
@@ -471,6 +473,20 @@ async function openComputer(
         'give `app`: the name of the desktop application, as the Dock or the task bar shows it.',
     };
   }
+  const window = WindowPinSchema.safeParse(args['window']);
+  if (!window.success) {
+    return {
+      ok: false,
+      realm: Realm.COMPUTER,
+      error:
+        "give `window` as { url, title }: url is the address of the task's page, title the start of its window title. One of them at least.",
+    };
+  }
+  const pinFlags = [
+    ...(window.data?.url === undefined ? [] : ['--window-url', window.data.url]),
+    ...(window.data?.title === undefined ? [] : ['--window-title', window.data.title]),
+  ];
+  const pin = window.data === undefined ? undefined : JSON.stringify(window.data);
   const listed = listedToOpen(app, (io.openList ?? readOpenList)());
   const askAgain = io.askAgain ?? homeAskAgain;
   if (!listed || askedAgain(app, askAgain.read())) {
@@ -481,10 +497,12 @@ async function openComputer(
   }
   // A second open of the same app started a second process, with a second HUD and a second pointer
   // on the screen. The live one is reused: it is the same app, and its session already answers.
+  // A realm with another pin is another window: it is not reused.
   const same = [...opened.values()].find(
     (o) =>
       o.realm === Realm.COMPUTER &&
       o.app?.toLowerCase() === app.toLowerCase() &&
+      o.pin === pin &&
       deps.sessions.get(o.sessionId) !== undefined,
   );
   // The realm process keeps its session after its app ended (quit, or installed again). That one
@@ -525,6 +543,7 @@ async function openComputer(
     '--app',
     app,
     ...(true === args['launch'] ? ['--open'] : []),
+    ...pinFlags,
     // One panel on a screen: with one there already, this app's steps show in it.
     ...((io.panelOpen ?? panelConnected)() ? ['--no-hud'] : []),
     ...portOf(deps),
@@ -551,6 +570,7 @@ async function openComputer(
     sessionId: joined.sessionId,
     realm: Realm.COMPUTER,
     app,
+    ...(pin === undefined ? {} : { pin }),
     owner: deps.attachId,
     close: () => stopProcess(child),
   });
@@ -777,6 +797,12 @@ export function keepOpenedOf(owner: string): void {
   }
 }
 
+/** The task's window, for realm "computer": the realm reads and acts on it alone. */
+const WindowPinSchema = z
+  .object({ url: z.string().url().optional(), title: z.string().min(1).optional() })
+  .refine((pin) => pin.url !== undefined || pin.title !== undefined)
+  .optional();
+
 const RealmSchema = z.enum([Realm.COMPUTER, Realm.BROWSER, Realm.TERMINAL]);
 
 export const OPEN_REALM_TOOL: ToolDef = {
@@ -789,6 +815,9 @@ export const OPEN_REALM_TOOL: ToolDef = {
     ),
     app: z.string().min(1).optional().describe('computer: the app name.'),
     launch: z.boolean().optional().describe('computer: start it first.'),
+    window: WindowPinSchema.describe(
+      "computer: pin the task's window. url: same origin and path prefix; title: exact or start. Open fails when none matches.",
+    ),
     match: z.string().min(1).optional().describe('browser: part of the tab address.'),
     command: z.array(z.string()).optional().describe('terminal: the command, as a list of words.'),
     cwd: z.string().optional().describe('terminal: the folder it runs in.'),

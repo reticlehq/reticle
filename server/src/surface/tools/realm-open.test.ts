@@ -352,6 +352,39 @@ describe('open and close a realm', () => {
     await closeOpenedBy('agent-a');
   });
 
+  // Reticle Desktop joined the person's browser for a task, and the realm acted on the front
+  // window: a chat tab of the person. The open names the task's window, and the realm pins it.
+  it('passes the window to pin, and reuses no realm of the app that has another pin', async () => {
+    const spawned: string[] = [];
+    const killed: string[] = [];
+    let next = 1;
+    const spawn: NonNullable<RealmIo['spawn']> = (cmd, args) => {
+      spawned.push(args.join(' '));
+      const id = `cu-maps-1-w${String(next)}`;
+      next += 1;
+      return fakeComputer(joined(id), killed)(cmd, args);
+    };
+    const sessions: FakeSession[] = [
+      { id: 'cu-maps-1-w1', url: 'app://Maps/' },
+      { id: 'cu-maps-1-w2', url: 'app://Maps/' },
+    ];
+    const deps = fakeDeps('agent-a', sessions);
+    const window = { url: 'http://localhost:3000/t', title: 'Task' };
+    await openRealm(deps, { realm: 'computer', app: 'Maps', window }, io(spawn));
+    expect(spawned[0]).toContain('--window-url http://localhost:3000/t --window-title Task');
+    const same = await openRealm(deps, { realm: 'computer', app: 'Maps', window }, io(spawn));
+    expect(same).toMatchObject({ reused: true, sessionId: 'cu-maps-1-w1' });
+    const other = await openRealm(
+      deps,
+      { realm: 'computer', app: 'Maps', window: { title: 'Other' } },
+      io(spawn),
+    );
+    expect(other).toMatchObject({ ok: true, sessionId: 'cu-maps-1-w2' });
+    expect(other).not.toHaveProperty('reused');
+    expect(spawned).toHaveLength(2);
+    await closeOpenedBy('agent-a');
+  });
+
   const FINDER = '{"open":["Finder"]}';
   // Seen on a Mac: an end with `disconnect: true` parked "cu-Finder-715". A new open of Finder
   // answered ok with that id, and every call on it then said "no connected session". The bridge
