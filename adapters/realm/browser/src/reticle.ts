@@ -18,7 +18,6 @@ import {
   bridgeWsUrl,
   ReticleCommand,
   MessageKind,
-  SESSION_AUTO,
   SessionState,
   buildRedactionPolicy,
   setActiveRedactionPolicy,
@@ -35,7 +34,12 @@ import {
   HudCorner,
   HudVisibility,
 } from '@reticlehq/core/page';
-import { rememberSessionLabel, stripUrlParam, tabSessionStore } from './session-continuity.js';
+import {
+  rememberSessionLabel,
+  stripConnectLeaseMarkers,
+  stripUrlParams,
+  tabSessionStore,
+} from './session-continuity.js';
 import { editEpoch } from './edit-epoch.js';
 import {
   createCommandRegistry,
@@ -78,6 +82,8 @@ import {
   hudWithoutPanel,
   leaseToken,
   oneOf,
+  resolveConnectIdentity,
+  resolveSessionLabel,
   reticleParamsFromSearch,
   shouldBlockProduction,
   type ReticleConnectOptions,
@@ -85,6 +91,8 @@ import {
 export {
   helloMode,
   hudWithoutPanel,
+  resolveConnectIdentity,
+  resolveSessionLabel,
   reticleParamsFromSearch,
   shouldBlockProduction,
 } from './connect-options.js';
@@ -110,37 +118,8 @@ const KILLED_MESSAGE =
 const BRIDGE_LOST_SUMMARY =
   'Session ended - lost connection to Reticle (the agent is no longer running).';
 
-/**
- * Resolve the session label. An absent label or the `auto` sentinel yields a fresh per-tab id (via
- * the injected generator) so multi-tab / new-tab routes never collide; any other label is used
- * verbatim so tabs can intentionally share a session. `gen` is injected to keep this clock-free.
- */
-export function resolveSessionLabel(option: string | undefined, gen: () => string): string {
-  return option === undefined || option === SESSION_AUTO ? gen() : option;
-}
-
 // Re-exported from the protocol (the wire contract) so callers/tests can import it from the SDK too.
 export { RETICLE_URL_PARAM };
-
-/**
- * Resolve the session + project identity for a connection: an explicit, non-`auto` option wins;
- * otherwise a launcher-stamped URL param is used; otherwise undefined (caller generates a per-tab id).
- * Crucially `auto` is treated like "unset" so an app that passes the auto sentinel still lets a pooled
- * launcher correlate the lease via __reticle_session. Pure for testability.
- */
-export function resolveConnectIdentity(
-  options: { session?: string; projectId?: string },
-  search: string,
-): { session: string | undefined; projectId: string | undefined } {
-  const url = reticleParamsFromSearch(search);
-  const explicitSession =
-    options.session !== undefined && options.session !== SESSION_AUTO ? options.session : undefined;
-  const projectId = options.projectId ?? url.projectId;
-  return {
-    session: explicitSession ?? url.session,
-    projectId: projectId !== undefined && projectId.length > 0 ? projectId : undefined,
-  };
-}
 
 /**
  * Assemble an event envelope. Pure: `seq` (monotonic per session) and `t` (elapsed clock) are
@@ -278,7 +257,7 @@ export class Reticle {
     // A `hard` REFRESH left a cache-busting `_reticle_reload=<nonce>` in the address bar. Strip it now
     // (before the route observer installs, so it emits no spurious ROUTE_CHANGE) - otherwise every hard
     // reload permanently pollutes the URL the app and the agent see.
-    stripUrlParam(RELOAD_CACHE_BUST_PARAM, window);
+    stripUrlParams([RELOAD_CACHE_BUST_PARAM], window);
 
     const bridge = withBridgePath(options.url ?? bridgeWsUrl(RETICLE_DEFAULT_PORT));
     const url = bridge.url;
@@ -316,25 +295,24 @@ export class Reticle {
     // options win, but the `auto` sentinel defers to the URL param so leases correlate.
     const connectSearch = window.location.search;
     const identity = resolveConnectIdentity(options, connectSearch);
-    // Remembered per TAB, so a reload rejoins the same session instead of appearing as a new one and
-    // stranding the agent's handle - see session-continuity. An explicit id (connect option, or the
-    // lease's URL param) still wins.
+    const sessionStore = tabSessionStore(window);
     const explicitSession = resolveSessionLabel(identity.session, () => '');
     this.#session = rememberSessionLabel(
       explicitSession.length > 0 ? explicitSession : undefined,
-      tabSessionStore(window),
+      sessionStore,
       () =>
         'function' === typeof globalThis.crypto?.randomUUID
           ? `s${globalThis.crypto.randomUUID()}`
           : `s${Date.now().toString(36)}`,
     );
-    // Once persisted in sessionStorage, strip __reticle_session from location (before route
-    // observation installs) so app redirects do not capture it in return URLs (#2629). Leave it
-    // intact when the app pinned its own session id, because the server resolves that lease by URL.
-    const urlSession = reticleParamsFromSearch(connectSearch).session;
-    if (urlSession !== undefined && this.#session === urlSession) {
-      stripUrlParam(RETICLE_URL_PARAM.SESSION, window);
-    }
+    const urlParams = reticleParamsFromSearch(connectSearch);
+    stripConnectLeaseMarkers({
+      urlSession: urlParams.session,
+      urlProjectId: urlParams.projectId,
+      activeSession: this.#session,
+      store: sessionStore,
+      win: window,
+    });
     this.#token =
       options.token !== undefined && options.token.length > 0 ? options.token : undefined;
     this.#projectId = identity.projectId;

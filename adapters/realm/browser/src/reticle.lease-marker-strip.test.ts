@@ -48,12 +48,12 @@ describe('the browser SDK strips __reticle_session from location after reading i
     window.sessionStorage.clear();
   });
 
-  it('removes __reticle_session while preserving other params, hash, and sessionStorage id', () => {
+  it('removes __reticle_session and __reticle_project while keeping other params and hash', () => {
     vi.stubGlobal('WebSocket', RecordingSocket);
     window.history.replaceState(
       null,
       '',
-      `/dashboard?tab=billing&${RETICLE_URL_PARAM.SESSION}=lease-1&view=grid#top`,
+      `/dashboard?tab=billing&${RETICLE_URL_PARAM.SESSION}=lease-1&${RETICLE_URL_PARAM.PROJECT}=acme&view=grid#top`,
     );
 
     sdk.connect({ present: false });
@@ -63,10 +63,11 @@ describe('the browser SDK strips __reticle_session from location after reading i
     );
     expect(window.sessionStorage.getItem(RETICLE_SESSION_STORAGE_KEY)).toBe('lease-1');
 
-    // App redirect building a return URL must not capture __reticle_session.
+    // App redirect building a return URL must not capture __reticle_session or __reticle_project.
     const next = encodeURIComponent(window.location.pathname + window.location.search);
     expect(decodeURIComponent(next)).toBe('/dashboard?tab=billing&view=grid');
     expect(next).not.toContain(RETICLE_URL_PARAM.SESSION);
+    expect(next).not.toContain(RETICLE_URL_PARAM.PROJECT);
 
     const socket = RecordingSocket.last;
     if (socket === undefined) {
@@ -75,7 +76,27 @@ describe('the browser SDK strips __reticle_session from location after reading i
     socket.open();
     const hello = socket.hellos().at(-1);
     expect(hello?.['sessionId']).toBe('lease-1');
+    expect(hello?.['projectId']).toBe('acme');
     expect(String(hello?.['url'])).not.toContain(RETICLE_URL_PARAM.SESSION);
+    expect(String(hello?.['url'])).not.toContain(RETICLE_URL_PARAM.PROJECT);
+  });
+
+  it('keeps __reticle_session when sessionStorage fails to persist the id', () => {
+    vi.stubGlobal('WebSocket', RecordingSocket);
+    window.history.replaceState(
+      null,
+      '',
+      `/private?${RETICLE_URL_PARAM.SESSION}=lease-store-fail&${RETICLE_URL_PARAM.PROJECT}=acme`,
+    );
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+
+    sdk.connect({ present: false });
+
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get(RETICLE_URL_PARAM.SESSION)).toBe('lease-store-fail');
+    expect(params.get(RETICLE_URL_PARAM.PROJECT)).toBe('acme');
   });
 
   it('leaves a clean path when __reticle_session was the only query param', () => {
