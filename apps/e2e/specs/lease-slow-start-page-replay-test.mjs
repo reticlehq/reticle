@@ -98,7 +98,15 @@ process.stdout.write('\n=== PARALLEL FLOWS: a start page that the dev server com
 
 const server = await start({ port: TEST_BRIDGE_PORT, mcp: false });
 globalThis.__TOKEN = server.token === undefined ? 'undefined' : JSON.stringify(server.token);
-const pool = createBrowserPool(true, readerConnect(TEST_BRIDGE_PORT, server.token));
+// The bridge's nonce minter, as the daemon passes it: a lease's reader then carries its own
+// credential, never the pairing token.
+const pool = createBrowserPool(
+  true,
+  readerConnect(TEST_BRIDGE_PORT, server.token),
+  undefined,
+  undefined,
+  server.bridge.nonces,
+);
 const reticleRoot = path.join(os.tmpdir(), `reticle-slow-start-${process.pid}`, '.reticle');
 const fsp = createNodeFileSystem();
 const now = () => Date.now();

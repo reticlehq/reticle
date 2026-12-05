@@ -31,6 +31,7 @@ import { widenDocumentCsp } from './csp-widen.js';
 import { contextEmulationOf } from './lease-emulation.js';
 import { determinismConfigOf, installDeterminism } from './determinism.js';
 import { watchPageRequests } from './page-requests.js';
+import { grantLocalNetworkOnNavigation } from './context-permissions.js';
 
 /** A key addresses focus, not a point; the gesture driver takes a box for every action. */
 const NO_BOX: ElementBox = { x: 0, y: 0, width: 0, height: 0 };
@@ -176,6 +177,8 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
       return {
         newPage: async (opts): Promise<PooledPage> => {
           const page = await context.newPage();
+          // A leased tab that follows a link to another public origin must still dial the bridge.
+          grantLocalNetworkOnNavigation(page, context);
           // Before the first navigation, so the requests of the first load are counted. The pool
           // passes its own clock. A caller that wraps this context and drops it gets the wall clock,
           // as `BrowserPool` does when nobody injects one.

@@ -37,7 +37,11 @@ export interface StartOptions {
   /** launch headless (default true; CLI `--headed` sets false). */
   headless?: boolean;
   /** injected so tests swap in a fake launched provider instead of real Playwright. */
-  realInputFactory?: (opts: { driveUrl: string; headless: boolean }) => OwnedRealInputProvider;
+  realInputFactory?: (
+    opts: { driveUrl: string; headless: boolean },
+    /** The zero-install reader for a driven page with no SDK. */
+    zeroInstallScript?: () => string | undefined,
+  ) => OwnedRealInputProvider;
   /** When driving, force the page's SDK to (re)connect to our bridge with this token — verify a hosted preview. */
   injectConnect?: InjectConnectOptions;
   /** Path to a Playwright storageState JSON so the driven browser starts authenticated (past a login wall). */

@@ -60,7 +60,7 @@ export type TicketFetch = (
 
 /** The part of the nonce registry activation needs: the daemon's own, never one a page reaches. */
 export interface NonceMinter {
-  mint(options: { origin?: string; production?: ProductionGrant }): {
+  mint(options: { origin?: string; production?: ProductionGrant; session?: string }): {
     nonce: string;
     expiresAt: number;
     production?: ProductionDrive;

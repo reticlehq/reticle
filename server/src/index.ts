@@ -93,6 +93,7 @@ import {
   attachPageErrorJournal,
   attachHudOwner,
   createBrowserPool,
+  leaseFollowPolicy,
   knownProjectRoots,
   loadHarnessConfig,
   makeNetworkDetailRouter,
@@ -240,7 +241,15 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
     clientVersion: SERVER_VERSION,
   });
   const security = await resolveBridgeSecurityWithAutoToken(options);
-  const bridge = new Bridge({ port, sdkFix: sdkFixForProject, ...security });
+  // drive precedence: driveUrl (launch+own a browser) → CDP (attach) → none.
+  let pool: BrowserPool | undefined;
+  const bridge = new Bridge({
+    port,
+    sdkFix: sdkFixForProject,
+    // A leased tab keeps its session when it follows a link to another origin.
+    followNavigation: leaseFollowPolicy((id) => pool?.leasePageUrl(id)),
+    ...security,
+  });
   // Server-authoritative liveness: a Node-side reaper (immune to browser throttling) ends sessions
   // whose agent has gone idle, so a forgotten/crashed agent never leaves the HUD "running" forever.
   const reaper = new SessionReaper(bridge.sessions);
@@ -258,8 +267,6 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
     () => currentDrivenBy() !== undefined,
     (session) => bridge.sessions.successorId(session),
   );
-  // drive precedence: driveUrl (launch+own a browser) → CDP (attach) → none.
-  let pool: BrowserPool | undefined;
   let leaseReaper: LeaseReaper | undefined;
   // Route CDP-authoritative network detail (drive path only) onto the driven session's journal: the
   // page and the SDK session share an origin, so a NET_DETAIL is pushed to the matching connected session.
@@ -275,6 +282,7 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
     () => bridge.close(),
     routeNetworkDetail,
     readerConnect(port, security.token),
+    bridge.nonces,
   );
 
   let chatDrives: { stop: () => void } | undefined;
@@ -440,10 +448,14 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
 
   const security = await resolveBridgeSecurityWithAutoToken(options);
   const shared = createSharedServer(security.token === undefined ? {} : { token: security.token });
+  // Set once the pool exists, below. The bridge asks it only when a leased tab changes origin.
+  const leases: { pool?: BrowserPool } = {};
   const bridge = new Bridge({
     port,
     server: shared.httpServer,
     sdkFix: sdkFixForProject,
+    // A leased tab keeps its session when it follows a link to another origin.
+    followNavigation: leaseFollowPolicy((id) => leases.pool?.leasePageUrl(id)),
     ...security,
   });
   // The daemon serves every agent on the machine: scope id-less calls to the calling agent's worktree.
@@ -518,6 +530,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     () => shared.close(),
     makeNetworkDetailRouter(bridge, options.driveUrl),
     readerConnect(port, security.token),
+    bridge.nonces,
   );
 
   const fs = createNodeFileSystem();
@@ -565,6 +578,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     bridge.nonces,
     (leaseId, dialog) => pageErrorJournal.onPoolDialog(leaseId, dialog),
   );
+  leases.pool = pool;
   const leaseReaper = new LeaseReaper(pool);
   leaseReaper.start();
   /*

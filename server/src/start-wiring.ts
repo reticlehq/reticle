@@ -7,6 +7,7 @@
  * entry points still call them.
  */
 import { askOwner } from '@/portal/session/human/ask-owners.js';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { worktreeTwins } from './command/cli/config/checkout.js';
@@ -53,7 +54,9 @@ import {
   type InjectedConnect,
 } from './portal/pool/zero-install.js';
 import { offLoopbackOrigin } from './portal/pool/context-permissions.js';
+import { leaseMarkerOf } from './portal/pool/lease-marker-stamp.js';
 import type { NonceMinter } from './portal/production/production-activation.js';
+import type { SessionNonces } from './portal/bridge/session-nonces.js';
 
 /**
  * Build the shared browser pool (one headless Chromium, N capped isolated leased contexts). Lazy —
@@ -68,13 +71,17 @@ export function readerConnect(port: number, token: string | undefined): Injected
  * The zero-install script for pages that connect to `reader`, built on first use and kept: the
  * page that needs it is one whose app never connected. Undefined when this install has no reader.
  *
- * A page that is not on loopback gets a nonce minted for its origin in place of the pairing token.
- * The bridge admits a WebSocket from an origin only while a nonce names it, so the reader on a
- * deployed page was refused with a 403 (#2016). The nonce also keeps the machine's pairing token
- * out of a page that somebody else serves.
+ * Only a loopback page that is not a lease gets the machine's pairing token.
  *
- * ponytail: the nonce lives for one drive (SESSION_NONCE_TTL_MS). A lease reloaded after that
- * dials with a dead nonce; mint per navigation if that is ever seen.
+ * A page that is not on loopback gets a nonce minted for its origin. The bridge admits a WebSocket
+ * from an origin only while a nonce names it, so the reader on a deployed page was refused with a
+ * 403 (#2016). The nonce also keeps the pairing token out of a page that somebody else serves.
+ *
+ * A leased tab runs its script as an init script in every later document, on any origin it goes
+ * to. A lease that started on loopback put the pairing token in that script, so a third-party page
+ * that the tab followed a link to held the token. A lease now gets a credential for that one lease
+ * id. The bridge admits it only under the lease id, and the pool revokes it at release
+ * (`revokeLeaseCredential`). With no minter, a page off loopback gets no credential.
  */
 export function zeroInstallLoader(
   reader: InjectedConnect,
@@ -83,14 +90,26 @@ export function zeroInstallLoader(
   let script: string | null | undefined;
   return (url) => {
     const origin = offLoopbackOrigin(url);
-    if (origin !== undefined && nonces !== undefined) {
+    // A leased tab's url carries the lease marker. The reader then names the lease itself, so the
+    // tab keeps its session when it goes to another origin.
+    const lease = url === undefined ? undefined : leaseMarkerOf(url);
+    if (origin !== undefined || lease !== undefined) {
       const bundle = readReaderBundle();
       if (bundle === undefined) {
         return undefined;
       }
+      const minted = nonces?.mint({
+        ...(origin === undefined ? {} : { origin }),
+        ...(lease === undefined ? {} : { session: lease.session }),
+      }).nonce;
+      // ponytail: a pool with no minter (an embedder, the e2e specs) keeps the old rule for a
+      // loopback lease. Both daemon entry points pass the bridge's minter.
+      const token = minted ?? (origin === undefined ? reader.token : undefined);
       return zeroInstallScriptFor(bundle, {
         url: reader.url,
-        token: nonces.mint({ origin }).nonce,
+        ...(token === undefined ? {} : { token }),
+        ...(lease === undefined ? {} : { session: lease.session }),
+        ...(lease?.project === undefined ? {} : { projectId: lease.project }),
       });
     }
     if (script === undefined) {
@@ -101,12 +120,67 @@ export function zeroInstallLoader(
   };
 }
 
+/**
+ * The reader for a `--drive` tab: it connects under `session`, with a credential minted for that
+ * session. Minted on first use, because a page with its own SDK never asks for the reader. With no
+ * minter it carries no credential: it never falls back to the pairing token.
+ */
+export function driveReaderLoader(
+  reader: InjectedConnect,
+  session: string,
+  nonces?: Pick<NonceMinter, 'mint'>,
+): () => string | undefined {
+  let script: string | null | undefined;
+  return () => {
+    if (script === undefined) {
+      const bundle = readReaderBundle();
+      const token = nonces?.mint({ session }).nonce;
+      script =
+        bundle === undefined
+          ? null
+          : zeroInstallScriptFor(bundle, {
+              url: reader.url,
+              session,
+              ...(token === undefined ? {} : { token }),
+            });
+    }
+    return script ?? undefined;
+  };
+}
+
+/** The pool's release hook that ends the credential `zeroInstallLoader` minted for the lease. */
+export function revokeLeaseCredential(
+  nonces: Pick<SessionNonces, 'revoke'> | undefined,
+): (leaseId: string) => void {
+  return (leaseId) => nonces?.revoke(leaseId);
+}
+
+/**
+ * The daemon's rule for a leased tab that moves to another origin (`followNavigation` on the bridge).
+ *
+ * A leased page can follow a link off its first origin (`example.com` to `www.iana.org`). The reader
+ * in the new document dials the bridge under the lease id, from an origin the bridge does not admit.
+ * The bridge then asks this rule, after its token or nonce check.
+ *
+ * The rule allows the move only when the pool's own page for that lease is on the new origin now.
+ * The pool reads that from the browser, so a page cannot claim it. A session that is not a lease, or
+ * a page on an origin the lease is not on, is refused.
+ */
+export function leaseFollowPolicy(
+  leasePageUrl: (sessionId: string) => string | undefined,
+): (request: { sessionId: string; to: string }) => boolean {
+  return ({ sessionId, to }) => {
+    const at = leasePageUrl(sessionId);
+    return at !== undefined && URL.canParse(at) && new URL(at).origin === to;
+  };
+}
+
 export function createBrowserPool(
   headless: boolean,
   reader: InjectedConnect,
   onPageError?: (leaseId: string, error: PooledPageError) => void,
   onLeaseClosed?: (leaseId: string) => void,
-  nonces?: Pick<NonceMinter, 'mint'>,
+  nonces?: Pick<SessionNonces, 'mint' | 'revoke'>,
   onDialog?: BrowserPoolOptions['onDialog'],
 ): BrowserPool {
   const maxContexts = resolveMaxContexts(process.env[ReticleEnv.MAX_CONTEXTS], cpus().length);
@@ -124,7 +198,10 @@ export function createBrowserPool(
     daemonOrigin: new URL(reader.url).origin,
     launchHeaded: playwrightLauncher({ headless: false }),
     ...(onPageError === undefined ? {} : { onPageError }),
-    ...(onLeaseClosed === undefined ? {} : { onLeaseClosed }),
+    onLeaseClosed: (leaseId) => {
+      revokeLeaseCredential(nonces)(leaseId);
+      onLeaseClosed?.(leaseId);
+    },
     ...(onDialog === undefined ? {} : { onDialog }),
   });
 }
@@ -215,6 +292,8 @@ export async function resolveRealInput(
   onNetworkDetail?: (detail: NetworkDetail) => void,
   /** Where a driven page with no SDK connects the zero-install reader. Absent: it gets none. */
   reader?: InjectedConnect,
+  /** Mints the drive reader's credential. Absent: the reader carries none. */
+  nonces?: Pick<SessionNonces, 'mint' | 'revoke'>,
 ): Promise<{ realInput?: RealInputProvider; owned?: { dispose: () => Promise<void> } }> {
   const driveUrl = options.driveUrl;
   if (driveUrl !== undefined && driveUrl.length > 0) {
@@ -224,25 +303,37 @@ export async function resolveRealInput(
     setBrowserMode(headless ? BrowserMode.HEADLESS : BrowserMode.HEADED);
     const injectConnect = options.injectConnect;
     const storageState = options.storageState;
+    // The driven tab runs its reader in every later document, also on a third-party site it goes
+    // to. So the reader names a session of its own and carries a credential for that one session,
+    // never the pairing token. The bridge admits it only under that id. It ends with the drive.
+    const driveSession = `drive-${randomUUID()}`;
+    const zeroInstallScript =
+      reader === undefined ? undefined : driveReaderLoader(reader, driveSession, nonces);
     const factory =
       options.realInputFactory ??
-      ((opts) =>
+      ((opts, script) =>
         new LaunchedRealInputProvider({
           driveUrl: opts.driveUrl,
           headless: opts.headless,
           ...(injectConnect !== undefined ? { injectConnect } : {}),
           ...(storageState !== undefined ? { storageState } : {}),
           ...(onNetworkDetail !== undefined ? { onNetworkDetail } : {}),
-          ...(reader !== undefined ? { zeroInstallScript: zeroInstallLoader(reader) } : {}),
+          ...(script === undefined ? {} : { zeroInstallScript: script }),
         }));
-    const launched = factory({ driveUrl, headless });
+    const launched = factory({ driveUrl, headless }, zeroInstallScript);
     try {
       await launched.navigate();
     } catch (error) {
       await onNavigateError(); // no leaked WS port on a failed start
       throw error;
     }
-    return { realInput: launched, owned: launched };
+    const owned = {
+      dispose: (): Promise<void> => {
+        nonces?.revoke(driveSession);
+        return launched.dispose();
+      },
+    };
+    return { realInput: launched, owned };
   }
   const cdpUrl = options.cdpUrl ?? process.env[ReticleEnv.CDP_URL];
   if (cdpUrl !== undefined && cdpUrl.length > 0) {

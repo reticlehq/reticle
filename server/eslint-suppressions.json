@@ -1604,11 +1604,6 @@
       "count": 1
     }
   },
-  "src/launch-chromium.ts": {
-    "curly": {
-      "count": 10
-    }
-  },
   "src/loose-scripts.test.ts": {
     "curly": {
       "count": 6

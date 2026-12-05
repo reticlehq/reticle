@@ -1,0 +1,3 @@
+### Changed
+
+- **`@reticlehq/server` — leases and drives launch the browser you already use.** The engine now picks a browser in this order. First, a Chromium-family browser that runs on your machine now: Dia, Google Chrome, Microsoft Edge, Brave, Arc, Opera or Vivaldi. Second, your default browser, if it is Chromium-family. Last, Playwright's own Chromium, which it downloads if it must. The engine starts the browser as a separate instance with a new profile. It never attaches to your windows, tabs or sign-ins. Safari and Firefox are skipped. If the chosen browser does not start for automation, the engine uses Playwright's Chromium and says so. `RETICLE_CHROMIUM_PATH` still comes first.
