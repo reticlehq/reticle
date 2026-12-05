@@ -207,6 +207,22 @@ describe('what `as` means', () => {
     expect((await evaluatePredicate(sessionSpace, compare({ as: 'number' }))).pass).toBe(true);
   });
 
+  it('reads a Unicode minus sign as negative, as Intl.NumberFormat writes it', async () => {
+    // sv, nb, fi, hr, sl and eu write U+2212, not "-": a whole number there reads "−5".
+    const balance = new Intl.NumberFormat('sv-SE').format(-5);
+    expect(balance).toBe('\u22125');
+    const matching = new PageSession([refundCall('{"refunded":-5}')], { '#refunded': balance });
+    expect((await evaluatePredicate(matching, compare({ as: 'number' }))).pass).toBe(true);
+
+    // Typeset prices use it too; the positive server value must not match.
+    const flipped = new PageSession([refundCall('{"refunded":11.87}')], {
+      '#refunded': 'Refunded \u2212$11.87',
+    });
+    const r = await evaluatePredicate(flipped, compare({ as: 'number' }));
+    expect(r.pass).toBe(false);
+    expect(r.failureReason).toContain('-11.87');
+  });
+
   it('does not mistake a hyphen separator in text for a negative sign', async () => {
     const session = new PageSession([refundCall('{"refunded":50}')], {
       '#refunded': 'Subtotal - $50.00',

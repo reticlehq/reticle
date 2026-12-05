@@ -268,7 +268,9 @@ function numberOf(reading: { value: Scalar; shown?: Scalar }): { n: number } | {
   if ('string' !== typeof value) {
     return { why: `is ${JSON.stringify(value)}, not a number` };
   }
-  const tokens = value.match(NUMBER_TOKEN) ?? [];
+  // U+2212 MINUS SIGN: Intl.NumberFormat writes it in sv, nb, fi, hr, sl and eu ("−5"), as does
+  // typeset text ("−$11.87").
+  const tokens = value.replace(/\u2212/g, '-').match(NUMBER_TOKEN) ?? [];
   const [only] = tokens;
   if (1 !== tokens.length || only === undefined) {
     return {
