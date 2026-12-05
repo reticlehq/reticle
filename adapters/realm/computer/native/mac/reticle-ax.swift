@@ -111,9 +111,14 @@ func pinProblem(_ app: AXUIElement, wid: Int, token: String, rebind: Bool, needs
     return "the tab of the task's window cannot be read, so the realm does not act"
   }
   if CFEqual(shown, bound) { return nil }
+  // Gone: the element is invalid, or it has no parent. Seen on Dia: after the task's own
+  // navigation the old web area still answers, but it has no parent, and the pin never moved to
+  // the new page. A tab that the person switched away from keeps its parent.
   var role: AnyObject?
+  var parent: AnyObject?
   let dead =
     AXUIElementCopyAttributeValue(bound, kAXRoleAttribute as CFString, &role) == .invalidUIElement
+    || AXUIElementCopyAttributeValue(bound, kAXParentAttribute as CFString, &parent) == .noValue
   if rebind && dead {
     pinnedTabs[token] = shown
     return nil
@@ -777,7 +782,8 @@ func windowOwner(at point: CGPoint) -> (pid: pid_t, name: String, layer: Int)? {
       let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point),
       (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
       !isOwnSurface(window),
-      let pid = window[kCGWindowOwnerPID as String] as? pid_t
+      let pid = window[kCGWindowOwnerPID as String] as? pid_t,
+      !isEmptyNotificationLayer(pid: pid, window: rect, at: point)
     else { continue }
     return (
       pid, window[kCGWindowOwnerName as String] as? String ?? "",
@@ -785,6 +791,42 @@ func windowOwner(at point: CGPoint) -> (pid: pid_t, name: String, layer: Int)? {
     )
   }
   return nil
+}
+
+/// True when the point is on the empty part of Notification Centre's layer. That layer is one
+/// window as large as the screen, and a click goes through it except on a notification. Seen on
+/// Dia: a notice in the corner made the realm name Notification Centre as the cover of a link at
+/// the bottom of the screen, and every action was refused while the notice stayed.
+/// A notification is small, and it is at the point. The answer of the layer's hit test is not a
+/// notification when it is not at the point, or when it is at least half as large as the window.
+/// When the layer cannot be read, it stays a cover.
+func isEmptyNotificationLayer(pid: pid_t, window: CGRect, at point: CGPoint) -> Bool {
+  guard NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+    == "com.apple.notificationcenterui"
+  else { return false }
+  var hit: AXUIElement?
+  guard
+    AXUIElementCopyElementAtPosition(
+      AXUIElementCreateApplication(pid), Float(point.x), Float(point.y), &hit) == .success,
+    let element = hit
+  else { return false }
+  var sizeValue: AnyObject?
+  var size = CGSize.zero
+  var placeValue: AnyObject?
+  var place = CGPoint.zero
+  guard
+    AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeValue) == .success,
+    let found = sizeValue, CFGetTypeID(found) == AXValueGetTypeID(),
+    AXValueGetValue(found as! AXValue, .cgSize, &size),
+    AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &placeValue)
+      == .success,
+    let at = placeValue, CFGetTypeID(at) == AXValueGetTypeID(),
+    AXValueGetValue(at as! AXValue, .cgPoint, &place)
+  else { return false }
+  // Over an empty part, the layer answers with an element that is not at the point at all (its
+  // menu bar, at the top of the screen, for a point at the bottom).
+  if !CGRect(origin: place, size: size).contains(point) { return true }
+  return size.width * size.height * 2 >= window.width * window.height
 }
 
 /// The topmost normal window (layer 0) at a point, and its title. The Dock, the menu bar and the
