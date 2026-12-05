@@ -7,6 +7,7 @@
  * entry points still call them.
  */
 import { askOwner } from '@/portal/session/human/ask-owners.js';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { worktreeTwins } from './command/cli/config/checkout.js';
@@ -114,6 +115,34 @@ export function zeroInstallLoader(
     if (script === undefined) {
       const bundle = readReaderBundle();
       script = bundle === undefined ? null : zeroInstallScriptFor(bundle, reader);
+    }
+    return script ?? undefined;
+  };
+}
+
+/**
+ * The reader for a `--drive` tab: it connects under `session`, with a credential minted for that
+ * session. Minted on first use, because a page with its own SDK never asks for the reader. With no
+ * minter it carries no credential: it never falls back to the pairing token.
+ */
+export function driveReaderLoader(
+  reader: InjectedConnect,
+  session: string,
+  nonces?: Pick<NonceMinter, 'mint'>,
+): () => string | undefined {
+  let script: string | null | undefined;
+  return () => {
+    if (script === undefined) {
+      const bundle = readReaderBundle();
+      const token = nonces?.mint({ session }).nonce;
+      script =
+        bundle === undefined
+          ? null
+          : zeroInstallScriptFor(bundle, {
+              url: reader.url,
+              session,
+              ...(token === undefined ? {} : { token }),
+            });
     }
     return script ?? undefined;
   };
@@ -263,6 +292,8 @@ export async function resolveRealInput(
   onNetworkDetail?: (detail: NetworkDetail) => void,
   /** Where a driven page with no SDK connects the zero-install reader. Absent: it gets none. */
   reader?: InjectedConnect,
+  /** Mints the drive reader's credential. Absent: the reader carries none. */
+  nonces?: Pick<SessionNonces, 'mint' | 'revoke'>,
 ): Promise<{ realInput?: RealInputProvider; owned?: { dispose: () => Promise<void> } }> {
   const driveUrl = options.driveUrl;
   if (driveUrl !== undefined && driveUrl.length > 0) {
@@ -272,25 +303,37 @@ export async function resolveRealInput(
     setBrowserMode(headless ? BrowserMode.HEADLESS : BrowserMode.HEADED);
     const injectConnect = options.injectConnect;
     const storageState = options.storageState;
+    // The driven tab runs its reader in every later document, also on a third-party site it goes
+    // to. So the reader names a session of its own and carries a credential for that one session,
+    // never the pairing token. The bridge admits it only under that id. It ends with the drive.
+    const driveSession = `drive-${randomUUID()}`;
+    const zeroInstallScript =
+      reader === undefined ? undefined : driveReaderLoader(reader, driveSession, nonces);
     const factory =
       options.realInputFactory ??
-      ((opts) =>
+      ((opts, script) =>
         new LaunchedRealInputProvider({
           driveUrl: opts.driveUrl,
           headless: opts.headless,
           ...(injectConnect !== undefined ? { injectConnect } : {}),
           ...(storageState !== undefined ? { storageState } : {}),
           ...(onNetworkDetail !== undefined ? { onNetworkDetail } : {}),
-          ...(reader !== undefined ? { zeroInstallScript: zeroInstallLoader(reader) } : {}),
+          ...(script === undefined ? {} : { zeroInstallScript: script }),
         }));
-    const launched = factory({ driveUrl, headless });
+    const launched = factory({ driveUrl, headless }, zeroInstallScript);
     try {
       await launched.navigate();
     } catch (error) {
       await onNavigateError(); // no leaked WS port on a failed start
       throw error;
     }
-    return { realInput: launched, owned: launched };
+    const owned = {
+      dispose: (): Promise<void> => {
+        nonces?.revoke(driveSession);
+        return launched.dispose();
+      },
+    };
+    return { realInput: launched, owned };
   }
   const cdpUrl = options.cdpUrl ?? process.env[ReticleEnv.CDP_URL];
   if (cdpUrl !== undefined && cdpUrl.length > 0) {

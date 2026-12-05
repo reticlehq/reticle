@@ -282,6 +282,7 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
     () => bridge.close(),
     routeNetworkDetail,
     readerConnect(port, security.token),
+    bridge.nonces,
   );
 
   let chatDrives: { stop: () => void } | undefined;
@@ -529,6 +530,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     () => shared.close(),
     makeNetworkDetailRouter(bridge, options.driveUrl),
     readerConnect(port, security.token),
+    bridge.nonces,
   );
 
   const fs = createNodeFileSystem();
