@@ -299,11 +299,9 @@ export class SessionManager {
   }
 
   /**
-   * Close a window's connection and refuse its id until the daemon restarts.
-   *
-   * Reported from a Tauri app whose hidden windows kept reconnecting: ending the session only ended
-   * the presenter, so the window came straight back. A reload keeps its id (sessionStorage), so the
-   * id is what stays parked; the 1008 close tells the SDK not to retry. Its tombstone goes too, so a
+   * Close a window's connection and refuse its id until the daemon restarts or `unpark` allows it.
+   * A Tauri app's hidden windows kept reconnecting after their session ended. A reload keeps its id,
+   * so the id stays parked; the 1008 close tells the SDK not to retry. Its tombstone goes too, so a
    * call naming it is refused rather than handed a sibling window.
    */
   park(session: Session): void {
@@ -317,6 +315,11 @@ export class SessionManager {
 
   isParked(sessionId: string): boolean {
     return this.#parked.has(sessionId);
+  }
+
+  /** Allow a parked id again: an agent opened the app of that computer session again. */
+  unpark(sessionId: string): void {
+    this.#parked.delete(sessionId);
   }
 
   readonly #parked = new Set<string>();

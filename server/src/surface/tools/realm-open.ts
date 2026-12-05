@@ -436,6 +436,11 @@ async function askToOpen(
   return undefined;
 }
 
+/** Why an open did not join: the session of the app was ended with `disconnect: true`. */
+function parkedText(sessionId: string, app: string): string {
+  return `the session "${sessionId}" of ${app} was ended with disconnect: true, so the bridge refused it. It is allowed again now. Call reticle_open_realm again to open ${app}.`;
+}
+
 /** The process id in a computer session's id (`cu-<app>-<pid>`), or undefined. */
 function pidOf(sessionId: string): number | undefined {
   const found = /-(\d+)$/.exec(sessionId);
@@ -491,6 +496,19 @@ async function openComputer(
     await same.close();
   }
   const live = ended ? undefined : same;
+  // A realm of this app whose session is gone (an end with `disconnect: true` parked it) is
+  // stopped, and its id is allowed again: the new realm of the same process joins with that id.
+  const gone = [...opened.values()].filter(
+    (o) =>
+      o.realm === Realm.COMPUTER &&
+      o.app?.toLowerCase() === app.toLowerCase() &&
+      deps.sessions.get(o.sessionId) === undefined,
+  );
+  for (const stale of gone) {
+    opened.delete(stale.sessionId);
+    deps.sessions.unpark(stale.sessionId);
+    await stale.close();
+  }
   if (live !== undefined) {
     return {
       ok: true,
@@ -522,6 +540,12 @@ async function openComputer(
       error: joined.error,
       ...(true !== args['launch'] && NOT_OPEN.test(joined.error) ? { next: LAUNCH_NEXT } : {}),
     };
+  }
+  if (deps.sessions.isParked(joined.sessionId)) {
+    // The bridge refuses a parked id: an answer with it named a session that no call can reach.
+    await stopProcess(child);
+    deps.sessions.unpark(joined.sessionId);
+    return { ok: false, realm: Realm.COMPUTER, error: parkedText(joined.sessionId, app) };
   }
   opened.set(joined.sessionId, {
     sessionId: joined.sessionId,

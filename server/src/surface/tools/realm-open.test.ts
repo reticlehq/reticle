@@ -38,6 +38,10 @@ function fakeDeps(attachId: string, sessions: FakeSession[], parked: string[] = 
         parked.push(s.id);
         sessions.splice(sessions.indexOf(s), 1);
       },
+      isParked: (id: string) => parked.includes(id),
+      unpark: (id: string) => {
+        parked.splice(parked.indexOf(id), 1);
+      },
     },
   } as unknown as ToolDeps;
 }
@@ -346,6 +350,50 @@ describe('open and close a realm', () => {
     expect(spawned).toHaveLength(2);
     expect(killed).toHaveLength(1);
     await closeOpenedBy('agent-a');
+  });
+
+  const FINDER = '{"open":["Finder"]}';
+  // Seen on a Mac: an end with `disconnect: true` parked "cu-Finder-715". A new open of Finder
+  // answered ok with that id, and every call on it then said "no connected session". The bridge
+  // refuses a parked id, and the new realm of the same process joined with the same id.
+  it('opens a session that an end with disconnect parked again, and never answers ok for a parked one', async () => {
+    const killed: string[] = [];
+    const spawned: string[] = [];
+    const spawn: NonNullable<RealmIo['spawn']> = (cmd, args) => {
+      spawned.push(args.join(' '));
+      return fakeComputer(joined('cu-finder-715'), killed)(cmd, args);
+    };
+    const sessions: FakeSession[] = [{ id: 'cu-finder-715', url: 'app://Finder/' }];
+    const parked: string[] = [];
+    const deps = fakeDeps('agent-a', sessions, parked);
+    await openRealm(deps, { realm: 'computer', app: 'Finder' }, io(spawn, FINDER));
+    const first = sessions[0];
+    if (first === undefined) {
+      throw new Error('no session');
+    }
+    deps.sessions.park(first as never);
+    const again = await openRealm(deps, { realm: 'computer', app: 'Finder' }, io(spawn, FINDER));
+    expect(parked).toEqual([]);
+    expect(again).toMatchObject({ ok: true, sessionId: 'cu-finder-715' });
+    expect(spawned).toHaveLength(2);
+    // The process of the parked session is stopped: one realm for one app.
+    expect(killed).toHaveLength(1);
+    await closeOpenedBy('agent-a');
+  });
+
+  it('says why, and answers no session, when the new realm joins with an id that is parked', async () => {
+    const killed: string[] = [];
+    const parked = ['cu-finder-9'];
+    const deps = fakeDeps('agent-a', [], parked);
+    const answer = await openRealm(
+      deps,
+      { realm: 'computer', app: 'Finder' },
+      io(fakeComputer(joined('cu-finder-9'), killed), FINDER),
+    );
+    expect(answer).toMatchObject({ ok: false });
+    expect(answer).not.toHaveProperty('sessionId');
+    expect(String(answer['error'])).toContain('disconnect');
+    expect(parked).toEqual([]);
   });
 
   it('closes a realm whose session no agent has used for the idle window', async () => {
