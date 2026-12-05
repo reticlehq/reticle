@@ -1197,3 +1197,23 @@ describe('a control named by the label that wraps it', () => {
     expect(getAccessibleName(document.getElementById('t') as HTMLTextAreaElement)).toBe('Notes');
   });
 });
+
+describe('file input accessible name', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('defaults an unlabelled file input to Choose File', () => {
+    document.body.innerHTML = '<input id="f" type="file" />';
+    expect(getAccessibleName(document.getElementById('f') as HTMLInputElement)).toBe('Choose File');
+  });
+
+  it.each([
+    ['label', '<label for="f">Upload avatar</label><input id="f" type="file" />', 'Upload avatar'],
+    ['aria-label', '<input id="f" type="file" aria-label="Upload CV" />', 'Upload CV'],
+    ['title', '<input id="f" type="file" title="Pick a PDF" />', 'Pick a PDF'],
+  ])('keeps an author %s on a file input instead of the default name', (_kind, html, expected) => {
+    document.body.innerHTML = html;
+    expect(getAccessibleName(document.getElementById('f') as HTMLInputElement)).toBe(expected);
+  });
+});

@@ -106,4 +106,11 @@ describe('a reported name is a usable name', () => {
     expect(refound).toBe(1);
     expect(runQuery({ by: QueryBy.ROLE, value: 'button', name: 'Save changes' }).count).toBe(1);
   });
+
+  it('round-trips the default Choose File name on an unlabelled file input', () => {
+    document.body.innerHTML = '<input type="file" />';
+    const { reported, refound } = roundTrip('button');
+    expect(reported).toBe('Choose File');
+    expect(refound).toBe(1);
+  });
 });
