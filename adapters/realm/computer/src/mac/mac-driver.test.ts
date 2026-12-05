@@ -26,6 +26,46 @@ function driverAnswering(act: unknown): { driver: MacDriver; calls: string[][] }
 }
 
 describe('MacDriver', () => {
+  // A pinned session checks its tab in the same helper call as the action, so a tab that changes
+  // between the check and the action is caught.
+  it('binds a tab, checks it, and sends the pin with the action', async () => {
+    const { driver, calls } = driverAnswering({ refused: 'not-pinned', detail: 'another tab' });
+    const answers: Record<string, unknown> = {
+      'pin-tab': { tab: 'tok-1' },
+      tab: { same: false, detail: 'another tab' },
+    };
+    const asked = new MacDriver({
+      helper: 'reticle-ax',
+      app: 'fixture',
+      pid: 7,
+      run: (_file, args) => {
+        calls.push([...args]);
+        const answer = answers[args[0] ?? ''] ?? { tree, unread: 0 };
+        return Promise.resolve(JSON.stringify(answer));
+      },
+    });
+    expect(await asked.pinTab(42)).toEqual({ tab: 'tok-1' });
+    expect(calls.at(-1)).toEqual(['pin-tab', '7', '42']);
+    expect(await asked.checkTab(42, 'tok-1', true)).toBe('another tab');
+    expect(calls.at(-1)).toEqual(['tab', '7', '42', 'tok-1', 'rebind']);
+    await driver.read();
+    const target = place((await driver.read()).root)[1];
+    if (target === undefined) {
+      throw new Error('no window in the recorded tree');
+    }
+    const outcome = await driver.act({
+      target,
+      kind: ActKind.PRESS,
+      delivery: Delivery.USER_PATH,
+      budgetMs: 100,
+      quietMs: 50,
+      watch: [],
+      pin: { windowId: 42, tab: 'tok-1', rebind: false },
+    });
+    expect(outcome.refused).toBe(ActRefusal.NOT_PINNED);
+    expect(calls.at(-1)?.[8]).toBe('user-path:50::pin=42.tok-1.');
+  });
+
   // A pinned session finds the task's window by its number and its page, and checks before a key
   // that the window has the keyboard. The helper gives these; the driver must not drop them.
   it('keeps the window number, the page address, the key window and the front', async () => {

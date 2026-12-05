@@ -8,18 +8,23 @@
  *
  * The rule, before each action:
  * - The pinned window (by its window number) is still open.
- * - Its page has an allowed origin: the origin of the pin, the origin of the page at the pin, or an
- *   origin that the window showed in the few seconds after a click or a press of the task in its
- *   page (the task's own navigation: a link, a sign-in). A key never adds an origin: Control+Tab
- *   goes to another tab of the person. Another tab of the same origin is allowed.
+ * - It shows the pinned TAB: the web area that showed in it at the open, which the helper keeps.
+ *   Another tab is refused, also on the same origin: a person keeps their own signed-in tab of the
+ *   same site beside the task's tab. A tab that the helper cannot read is refused too: there is no
+ *   fall back to the origin.
+ * - The tab is bound again only when its page went away (its web area is dead) in the few seconds
+ *   after a click or a press of the task in its page: the task's own navigation. A tab that the
+ *   person switched away from is still alive, and is refused.
+ * - Its page has an allowed origin as well: the origin of the pin, the origin of the page at the
+ *   pin, or an origin that the window showed in those few seconds. A key never adds an origin.
  * - Keys and the real pointer go to the window in front, so for them the pinned window must be the
  *   key window of the application, and for the real pointer the application must be in front. When
  *   the caller asked for the foreground, the window is raised first.
- * A refusal says why in words, and nothing is sent.
+ * The helper checks the tab and the key window again in the same call as the action, just before
+ * it, and before each key that it types. A refusal says why in words, and nothing is sent.
  *
- * ponytail: the check and the action are two calls to the helper. A tab that the person changes in
- * the milliseconds between them is not seen. Give the window number to the helper, and check it
- * there before each key, if that is ever seen.
+ * ponytail: a person who closes the task's tab in those few seconds after a click of the task also
+ * leaves a dead web area, and the tab that shows next is bound. The origin rule still holds there.
  */
 import { ActKind, ActRefusal, Delivery } from '../driver.js';
 import type {
@@ -29,6 +34,7 @@ import type {
   Captured,
   PictureText,
   ReachAnswer,
+  TabPin,
   UiDriver,
   UiRead,
 } from '../driver.js';
@@ -48,6 +54,8 @@ export interface PinnedWindow {
   title: string;
   /** The address of the page in the window when it was pinned. */
   url?: string;
+  /** The token of the pinned tab in the helper. Empty: the window has no page, and no tab. */
+  tab: string;
   pin: WindowPin;
 }
 
@@ -151,13 +159,7 @@ export async function findWindow(
     }
     const found = windows.find((w) => w.windowId !== undefined && matches(w, pin));
     if (found?.windowId !== undefined) {
-      const url = pageOf(found)?.url;
-      return {
-        windowId: found.windowId,
-        title: found.name,
-        ...(url === undefined ? {} : { url }),
-        pin,
-      };
+      return bindTab(driver, found, found.windowId, pin);
     }
     if (options.now() >= until) {
       return {
@@ -166,6 +168,33 @@ export async function findWindow(
     }
     await options.sleep(LOOK_EVERY_MS);
   }
+}
+
+/** The window with its tab bound in the helper. A window with a page and no tab is an error. */
+async function bindTab(
+  driver: UiDriver,
+  window: UiNode,
+  windowId: number,
+  pin: WindowPin,
+): Promise<PinnedWindow | { error: string }> {
+  if (driver.pinTab === undefined) {
+    return { error: 'the helper of this system cannot pin a tab, so no window can be pinned.' };
+  }
+  const bound = await driver.pinTab(windowId);
+  if ('error' in bound) {
+    return { error: `${bound.error}. The session was not opened.` };
+  }
+  const url = pageOf(window)?.url;
+  if (url !== undefined && '' === bound.tab) {
+    return { error: "the tab of the task's window cannot be read. The session was not opened." };
+  }
+  return {
+    windowId,
+    title: window.name,
+    ...(url === undefined ? {} : { url }),
+    tab: bound.tab,
+    pin,
+  };
 }
 
 function originOf(url: string | undefined): string | undefined {
@@ -211,11 +240,36 @@ export class PinnedDriver implements UiDriver {
   }
 
   async read(): Promise<UiRead> {
-    return this.#narrow(await this.#inner.read(), true);
+    const full = await this.#inner.read();
+    return this.#narrow(full, true, await this.#tabProblem());
   }
 
-  /** The read with the pinned window alone. A page that the task did not open is not read. */
-  #narrow(read: UiRead, remember: boolean): UiRead {
+  /** The pin that the helper checks in the same call as an action. */
+  #pin(): TabPin {
+    return {
+      windowId: this.#pinned.windowId,
+      tab: this.#pinned.tab,
+      rebind: this.#now() <= this.#graceUntil,
+    };
+  }
+
+  /** Why the window does not show the pinned tab now. Undefined: it does, or it has no page. */
+  async #tabProblem(): Promise<string | undefined> {
+    if ('' === this.#pinned.tab) {
+      return undefined;
+    }
+    if (this.#inner.checkTab === undefined) {
+      return "the tab of the task's window cannot be read, so the realm does not act";
+    }
+    const { windowId, tab, rebind } = this.#pin();
+    return this.#inner.checkTab(windowId, tab, rebind);
+  }
+
+  /**
+   * The read with the pinned window alone. A page that the task did not open, or another tab, is
+   * not read.
+   */
+  #narrow(read: UiRead, remember: boolean, tabWrong?: string): UiRead {
     const at = read.root.children.findIndex(
       (child) => child.role === UiRole.WINDOW && child.windowId === this.#pinned.windowId,
     );
@@ -230,7 +284,7 @@ export class PinnedDriver implements UiDriver {
       }
     }
     const shown =
-      window === undefined || this.#pageProblem(window) === undefined
+      window === undefined || (tabWrong === undefined && this.#pageProblem(window) === undefined)
         ? window
         : withPage(window, {
             role: UiRole.DOCUMENT,
@@ -261,7 +315,8 @@ export class PinnedDriver implements UiDriver {
   async act(request: ActRequest): Promise<ActOutcome> {
     const app = this.subject().app;
     let full = await this.#inner.read();
-    const narrowed = this.#narrow(full, true);
+    const tabWrong = await this.#tabProblem();
+    const narrowed = this.#narrow(full, true, tabWrong);
     const refuse = (detail: string): ActOutcome => ({
       refused: ActRefusal.NOT_PINNED,
       detail,
@@ -277,7 +332,7 @@ export class PinnedDriver implements UiDriver {
         `the task's window is closed: ${app} has no window "${this.#pinned.title}" now`,
       );
     }
-    const wrong = this.#pageProblem(window);
+    const wrong = tabWrong ?? this.#pageProblem(window);
     if (wrong !== undefined) {
       return refuse(wrong);
     }
@@ -296,6 +351,7 @@ export class PinnedDriver implements UiDriver {
           delivery: Delivery.FOREGROUND,
           budgetMs: request.budgetMs,
           watch: [],
+          pin: this.#pin(),
         });
         full = await this.#inner.read();
         this.#narrow(full, true);
@@ -314,6 +370,7 @@ export class PinnedDriver implements UiDriver {
     const outcome = await this.#inner.act({
       ...request,
       target: { ...request.target, path: this.#real(request.target.path) },
+      pin: this.#pin(),
     });
     if (outcome.refused === undefined && outcome.delivered && inPage && NAVIGATES.has(kind)) {
       this.#graceUntil = this.#now() + NAVIGATION_GRACE_MS;

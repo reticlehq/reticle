@@ -124,6 +124,19 @@ export interface ActRequest {
   occluded?: boolean;
   /** Folders where a written file is an effect too. The wait ends when they and the tree are quiet. */
   watch: readonly string[];
+  /**
+   * A pinned session: the helper checks, in the same call as the action and just before it, that the
+   * window still shows the pinned tab (and has the keyboard, for keys and the real pointer). With
+   * `rebind`, a pinned tab whose page went away is replaced by the one that shows now.
+   */
+  pin?: TabPin;
+}
+
+/** The window and the tab of a pinned session. `tab` is empty when the window has no page. */
+export interface TabPin {
+  windowId: number;
+  tab: string;
+  rebind: boolean;
 }
 
 export interface SettingChange {
@@ -150,6 +163,8 @@ export interface ActOutcome {
   refused?: ActRefusal;
   /** More about a refusal: for `unreachable`, the element that is on top. */
   detail?: string;
+  /** A refusal in the middle of typing: the characters that were sent before it. */
+  typedBefore?: number;
   /** The operating system accepted the action. It says nothing about an effect. */
   delivered: boolean;
   /**
@@ -227,6 +242,13 @@ export interface UiDriver {
    * picture. Undefined: this system has no reader.
    */
   texts?(path: string): Promise<readonly PictureText[] | undefined>;
+  /**
+   * Binds the tab that shows in the window now, and gives its token: empty when the window has no
+   * page. An error when the tab cannot be read. Absent: this driver cannot pin a tab.
+   */
+  pinTab?(windowId: number): Promise<{ tab: string } | { error: string }>;
+  /** Why the window does not show the pinned tab now, in words. Undefined: it does. */
+  checkTab?(windowId: number, tab: string, rebind: boolean): Promise<string | undefined>;
 }
 
 /** A word in a picture, its box in the pixels of the picture, and how sure the reader is. */

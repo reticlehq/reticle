@@ -5,3 +5,4 @@
 ### Fixed
 
 - **`@reticlehq/computer` — the overlay of Reticle Desktop was named as a cover.** A click on a link of a pinned tab was refused as covered by "a AXWebArea of Reticle". The overlay (`sh.reticle.desktop`, "Reticle overlay") is a surface of Reticle, as the HUD is, and it is no longer a cover. The main window of Reticle Desktop is still a cover.
+- **`@reticlehq/computer` — a pinned session acted on any tab of the same site.** The pin is now the exact tab: the web area that showed in the window at the open. Another tab is refused, also on the same origin. The helper checks the tab and the key window in the same call as the action, just before it, and before each key it types. A tab that cannot be read is refused. The tab is bound again only when its page went away just after a click of the task in that page.

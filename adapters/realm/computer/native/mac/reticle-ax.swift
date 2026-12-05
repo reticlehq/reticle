@@ -22,6 +22,8 @@
 //   reticle-ax capture <pid> <file.png> [screen]   (a picture of the application's window, or of
 //                                                  the whole display that holds it)
 //   reticle-ax apps                    (the applications that are open: name, process, pid)
+//   reticle-ax pin-tab <pid> <wid>     (binds the tab that shows in the window: a token)
+//   reticle-ax tab <pid> <wid> <token> [rebind]   (does the window still show that tab)
 //   reticle-ax own-surface <owner> <bundle> <title> <layer>   (is it a window of Reticle's own)
 //   reticle-ax serve      (one command for each line on standard input, as a JSON list of words)
 import AppKit
@@ -51,6 +53,72 @@ func axWindowNumber(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowI
 func windowNumber(_ element: AXUIElement) -> Int? {
   var id: CGWindowID = 0
   return axWindowNumber(element, &id) == .success && id != 0 ? Int(id) : nil
+}
+
+/// The tab that each pinned session is bound to, by a token: the web area that showed in its window
+/// when it was pinned. They live as long as this helper process. A helper that started again knows
+/// none of them, and every action of a pinned session is then refused.
+var pinnedTabs: [String: AXUIElement] = [:]
+
+/// The window of the application with the number `wid`. Nil: it has none.
+func appWindow(_ app: AXUIElement, number wid: Int) -> AXUIElement? {
+  var value: AnyObject?
+  AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value)
+  return ((value as? [AXUIElement]) ?? []).first { windowNumber($0) == wid }
+}
+
+/// The web area of the tab that shows in a window: the first one from the top, as the realm reads
+/// the page of a window. Nil: the window shows no page.
+func shownWebArea(_ element: AXUIElement, _ depth: Int = 0) -> AXUIElement? {
+  var role: AnyObject?
+  AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+  if role as? String == "AXWebArea" { return element }
+  guard depth < 16 else { return nil }
+  var kids: AnyObject?
+  AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &kids)
+  for kid in (kids as? [AXUIElement]) ?? [] {
+    if let found = shownWebArea(kid, depth + 1) { return found }
+  }
+  return nil
+}
+
+/// Why the window `wid` does not show the pinned tab `token` now, in words. Nil: it does.
+///
+/// The tab is the same element (CFEqual). With `rebind`, given only in the few seconds after the
+/// task clicked in its own page, a pinned tab that is dead (its page went away: the task's own
+/// navigation) is replaced by the one that shows now. A tab that the person switched away from is
+/// still alive, and is refused. With `needsKey` the window must also have the keyboard of the
+/// application: keys and the real pointer go there. An empty token: the window had no page.
+func pinProblem(_ app: AXUIElement, wid: Int, token: String, rebind: Bool, needsKey: Bool)
+  -> String?
+{
+  guard let window = appWindow(app, number: wid) else { return "the task's window is closed" }
+  if needsKey {
+    var key: AnyObject?
+    let keyed =
+      AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &key) == .success
+      && key.map { CFGetTypeID($0) == AXUIElementGetTypeID() && windowNumber($0 as! AXUIElement) == wid }
+        == true
+    if !keyed {
+      return "the task's window is not in front: another tab or window has the keyboard"
+    }
+  }
+  if token.isEmpty { return nil }
+  guard let bound = pinnedTabs[token] else {
+    return "the tab of the task is not known to the helper: it started again. Open the realm again"
+  }
+  guard let shown = shownWebArea(window) else {
+    return "the tab of the task's window cannot be read, so the realm does not act"
+  }
+  if CFEqual(shown, bound) { return nil }
+  var role: AnyObject?
+  let dead =
+    AXUIElementCopyAttributeValue(bound, kAXRoleAttribute as CFString, &role) == .invalidUIElement
+  if rebind && dead {
+    pinnedTabs[token] = shown
+    return nil
+  }
+  return "the task's window shows another tab: the realm never acts on a tab of the person"
 }
 
 func values(_ element: AXUIElement) -> [AnyObject]? {
@@ -1412,6 +1480,20 @@ func run(_ args: [String]) throws {
     ])
   }
 
+  if args[1] == "pin-tab", args.count >= 4, let wid = Int(args[3]) {
+    // Binds the tab that shows in the window now. An empty token: the window shows no page.
+    guard let window = appWindow(app, number: wid) else { try emit(["error": "no-window"]) }
+    guard let shown = shownWebArea(window) else { try emit(["tab": ""]) }
+    let token = UUID().uuidString
+    pinnedTabs[token] = shown
+    try emit(["tab": token])
+  }
+  if args[1] == "tab", args.count >= 5, let wid = Int(args[3]) {
+    let problem = pinProblem(
+      app, wid: wid, token: args[4], rebind: args.count > 5 && args[5] == "rebind", needsKey: false)
+    try emit(problem.map { ["same": false, "detail": $0] } ?? ["same": true])
+  }
+
   if args[1] == "tree" {
     let started = Date()
     var shot = snapshot(app)
@@ -1460,7 +1542,12 @@ func run(_ args: [String]) throws {
   let value = args.count > 7 ? args[7] : ""
   let budgetMs = args.count > 8 ? Int(args[8]) ?? 1000 : 1000
   // The way to deliver, and after ":" the quiet time for this action when the caller gives one.
-  let how = args.count > 9 ? args[9].split(separator: ":").map(String.init) : []
+  // Empty parts are kept: "user-path::occluded" has no quiet time, and its third part is "occluded".
+  let how =
+    args.count > 9 ? args[9].split(separator: ":", omittingEmptySubsequences: false).map(String.init) : []
+  // A pinned session: "pin=<window>.<tab>.<r>". Checked just before the action, in this call.
+  let pinParts = how.first { $0.hasPrefix("pin=") }
+    .map { $0.dropFirst(4).split(separator: ".", omittingEmptySubsequences: false).map(String.init) }
   let direct = how.first == "direct"
   // The caller checked that a click goes through what is over the target: an overlay that only
   // draws (an assistant next to the pointer) answers the hit test, and takes no click.
@@ -1726,6 +1813,24 @@ func run(_ args: [String]) throws {
     }
   }
 
+  /// Refuses, and sends nothing, when a pinned session's window does not show its tab now.
+  func checkPin(typed: Int = 0, of total: Int = 0) throws {
+    guard let parts = pinParts else { return }
+    guard parts.count == 3, let wid = Int(parts[0]) else {
+      putBack()
+      try emit(["refused": "not-pinned", "detail": "the pin of the session cannot be read"])
+    }
+    let keyed: Set<String> = pointerActions.union(["type", "key"])
+    if let problem = pinProblem(
+      app, wid: wid, token: parts[1], rebind: parts[2] == "r", needsKey: keyed.contains(action))
+    {
+      putBack()
+      let after = typed == 0 ? "" : ". It stopped after \(typed) of \(total) characters"
+      try emit(["refused": "not-pinned", "detail": problem + after, "typed": typed])
+    }
+  }
+  try checkPin()
+
   let started = Date()
   let result: AXError
   /// Why an action that ran was not done, for the caller. Empty: nothing to say.
@@ -1807,6 +1912,8 @@ func run(_ args: [String]) throws {
           "detail": "the application lost the keyboard after \(typed) of \(units.count) characters",
         ])
       }
+      // A pinned tab that the person switched away from in the middle of a text: stop at once.
+      try checkPin(typed: typed, of: units.count)
       var character = [unit]
       for down in [true, false] {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else {

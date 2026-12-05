@@ -74,3 +74,34 @@ describe('an action that asks the application to quit', () => {
     );
   });
 });
+
+// A pinned tab that the person switched to in the middle of a text: the helper stops typing at
+// once. The keys before the switch were sent, and the answer must not say that none were.
+describe('refusalWords for a pinned session', () => {
+  it('says that no action was sent when the helper refused before the action', () => {
+    const words = refusalWords(
+      outcome({ refused: ActRefusal.NOT_PINNED, detail: "the task's window shows another tab" }),
+      ActKind.PRESS,
+      target,
+      'e1',
+      'Dia',
+    );
+    expect(words).toBe("the task's window shows another tab. No action was sent.");
+  });
+
+  it('does not say that nothing was sent when the typing stopped part of the way', () => {
+    const words = refusalWords(
+      outcome({
+        refused: ActRefusal.NOT_PINNED,
+        detail: "the task's window shows another tab. It stopped after 3 of 9 characters",
+        typedBefore: 3,
+      }),
+      ActKind.TYPE,
+      target,
+      'e1',
+      'Dia',
+    );
+    expect(words).toContain('It stopped after 3 of 9 characters');
+    expect(words).not.toContain('No action was sent');
+  });
+});

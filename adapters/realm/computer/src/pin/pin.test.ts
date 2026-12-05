@@ -1,7 +1,7 @@
 import { ActionType, ReticleCommand } from '@reticlehq/core';
 import { describe, expect, it } from 'vitest';
 
-import { ActKind } from '../driver.js';
+import { ActKind, ActRefusal } from '../driver.js';
 import type { ActRequest, UiDriver, UiRead } from '../driver.js';
 import { UiRole } from '../ui-node.js';
 import type { UiNode } from '../ui-node.js';
@@ -18,7 +18,12 @@ const CHAT = 'https://web.whatsapp.com/';
 interface Tab {
   url: string;
   title: string;
+  /** Who the tab is: the web area of the tab, as the helper knows it. */
+  id?: string;
 }
+
+const ANOTHER_TAB =
+  "the task's window shows another tab: the realm never acts on a tab of the person";
 
 function node(role: UiRole, name: string, more: Partial<UiNode> = {}): UiNode {
   return { role, name, states: [], children: [], ...more };
@@ -32,6 +37,34 @@ function browser(tabs: Tab[]) {
     front: true,
     /** A raise makes the window the key window. False: the system refuses it. */
     raises: true,
+    /** False: the helper cannot read the tab of a window. */
+    readable: true,
+    /** Tabs whose page went away: the task's own navigation replaced them. */
+    dead: new Set<string>(),
+    /** The tab each pin of the helper is bound to. */
+    bound: new Map<string, string>(),
+    /** Runs in the helper between its own check and the action: a person who switches the tab. */
+    beforeAct: undefined as (() => void) | undefined,
+  };
+  const tabOf = (tab: Tab): string => tab.id ?? tab.url;
+  /** The check that the helper makes, as reticle-ax makes it. Absent: the window shows the tab. */
+  const tabProblem = (wid: number, token: string, rebind: boolean): string | undefined => {
+    const at = state.windows.find((w) => w.wid === wid);
+    if (at === undefined) {
+      return "the task's window is closed";
+    }
+    if (!state.readable) {
+      return "the tab of the task's window cannot be read, so the realm does not act";
+    }
+    const bound = state.bound.get(token);
+    if (bound === tabOf(at.tab)) {
+      return undefined;
+    }
+    if (rebind && bound !== undefined && state.dead.has(bound)) {
+      state.bound.set(token, tabOf(at.tab));
+      return undefined;
+    }
+    return ANOTHER_TAB;
   };
   const window = (wid: number, tab: Tab, x: number): UiNode =>
     node(UiRole.WINDOW, tab.title, {
@@ -63,14 +96,40 @@ function browser(tabs: Tab[]) {
     subject: () => ({ app: 'Dia', pid: 5 }),
     read: () => Promise.resolve(read()),
     reach: () => Promise.resolve({ reach: 'yes' }),
+    pinTab: (wid) => {
+      const at = state.windows.find((w) => w.wid === wid);
+      if (at === undefined || !state.readable) {
+        return Promise.resolve({ error: "the tab of the task's window cannot be read" });
+      }
+      const token = `pin-${String(wid)}`;
+      state.bound.set(token, tabOf(at.tab));
+      return Promise.resolve({ tab: token });
+    },
+    checkTab: (wid, token, rebind) => Promise.resolve(tabProblem(wid, token, rebind)),
     act: (request) => {
-      asked.push(request);
       const before = read();
+      if (request.pin !== undefined) {
+        state.beforeAct?.();
+        const problem = tabProblem(request.pin.windowId, request.pin.tab, request.pin.rebind);
+        if (problem !== undefined) {
+          return Promise.resolve({
+            refused: ActRefusal.NOT_PINNED,
+            detail: problem,
+            delivered: false,
+            reachable: false,
+            settled: true,
+            before,
+            after: before,
+          });
+        }
+      }
+      asked.push(request);
       const at = state.windows[request.target.path[0] ?? -1];
       if (request.kind === ActKind.RAISE && at !== undefined && state.raises) {
         state.key = at.wid;
       }
       if ('Docs' === request.target.node.name && at !== undefined) {
+        state.dead.add(tabOf(at.tab));
         at.tab = { url: 'https://docs.example.com/start', title: 'Docs page' };
       }
       return Promise.resolve({
@@ -255,7 +314,7 @@ describe('a pinned session', () => {
     const why = await failure(
       commands.answer(ReticleCommand.ACT, { ref, action: ActionType.CLICK }),
     );
-    expect(why).toContain("the task's window shows another page");
+    expect(why).toContain('the realm never acts on a tab of the person. No action was sent.');
     expect(why).not.toContain('bank.example');
     expect(asked).toHaveLength(0);
     const page = (await commands.answer(ReticleCommand.SNAPSHOT, {})) as { tree: string };
@@ -282,6 +341,76 @@ describe('a pinned session', () => {
       commands.answer(ReticleCommand.ACT, { ref, action: ActionType.CLICK }),
     );
     expect(why).toMatch(/closed|no longer resolves/);
+    expect(asked).toHaveLength(0);
+  });
+  it('refuses another tab of the same origin, which a person opened beside the task', async () => {
+    const { commands, asked, state } = await pinned(tabs);
+    const ref = await refOf(commands, 'Address');
+    const task = state.windows[1];
+    if (task !== undefined) {
+      task.tab = { url: `${TASK}/settings`, title: 'Settings', id: 'person' };
+    }
+    const why = await failure(
+      commands.answer(ReticleCommand.ACT, { ref, action: ActionType.CLICK }),
+    );
+    expect(why).toContain('the realm never acts on a tab of the person. No action was sent.');
+    expect(asked).toHaveLength(0);
+    const page = (await commands.answer(ReticleCommand.SNAPSHOT, {})) as { tree: string };
+    expect(page.tree).not.toContain('Settings button');
+  });
+
+  it('refuses when the tab changes between the check and the action', async () => {
+    const { commands, asked, state } = await pinned(tabs);
+    const ref = await refOf(commands, 'Task 7 button');
+    state.beforeAct = () => {
+      const task = state.windows[1];
+      if (task !== undefined) {
+        task.tab = { url: TASK, title: 'Task 7', id: 'person' };
+      }
+    };
+    const why = await failure(
+      commands.answer(ReticleCommand.ACT, { ref, action: ActionType.CLICK }),
+    );
+    expect(why).toContain('never acts on a tab of the person. No action was sent.');
+    expect(asked).toHaveLength(0);
+  });
+
+  it('refuses when the tab cannot be read, and never falls back to the origin', async () => {
+    const { commands, asked, state } = await pinned(tabs);
+    const ref = await refOf(commands, 'Address');
+    state.readable = false;
+    const why = await failure(
+      commands.answer(ReticleCommand.ACT, { ref, action: ActionType.CLICK }),
+    );
+    expect(why).toContain('cannot be read');
+    expect(asked).toHaveLength(0);
+  });
+
+  it('does not open when the helper cannot name the tab', async () => {
+    const fake = browser(tabs);
+    fake.state.readable = false;
+    const found = await findWindow(fake.driver, { url: TASK }, instant);
+    expect('error' in found ? found.error : '').toContain('cannot be read');
+  });
+
+  it('does not open when the helper has no way to pin a tab', async () => {
+    const fake = browser(tabs);
+    const rest: UiDriver = { ...fake.driver };
+    delete rest.pinTab;
+    const found = await findWindow(rest, { url: TASK }, instant);
+    expect('error' in found ? found.error : '').toContain('cannot pin a tab');
+  });
+  it('still refuses another origin in the pinned tab, which the task did not open', async () => {
+    const { commands, asked, state } = await pinned(tabs);
+    const ref = await refOf(commands, 'Address');
+    const task = state.windows[1];
+    if (task !== undefined) {
+      task.tab = { url: 'https://bank.example/', title: 'Bank', id: TASK };
+    }
+    const why = await failure(
+      commands.answer(ReticleCommand.ACT, { ref, action: ActionType.CLICK }),
+    );
+    expect(why).toContain("the task's window shows another page");
     expect(asked).toHaveLength(0);
   });
 });
