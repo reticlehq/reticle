@@ -92,6 +92,8 @@ describe('open and close a realm', () => {
     spawn,
     computerCommand: () => ({ cmd: 'reticle-computer', args: [] }),
     openList: () => settings ?? undefined,
+    // The fake ids end in pid 1. Windows has no pid 1, so the real check said every realm ended.
+    alive: () => true,
   });
 
   it('opens a desktop application as a session, and answers with its sessionId', async () => {
