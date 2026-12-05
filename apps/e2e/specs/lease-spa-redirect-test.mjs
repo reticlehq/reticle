@@ -45,7 +45,15 @@ const APP = `http://127.0.0.1:${app.address().port}/`;
 say('\n=== LEASE: the session keeps the lease id when the app drops the query on load ===');
 
 const server = await start({ port: TEST_BRIDGE_PORT, mcp: false });
-const pool = createBrowserPool(true, readerConnect(TEST_BRIDGE_PORT, server.token));
+// The bridge's nonce minter, as the daemon passes it: a lease's reader then carries its own
+// credential, never the pairing token.
+const pool = createBrowserPool(
+  true,
+  readerConnect(TEST_BRIDGE_PORT, server.token),
+  undefined,
+  undefined,
+  server.bridge.nonces,
+);
 const sid = `spa-${process.pid}`;
 let lease;
 try {
