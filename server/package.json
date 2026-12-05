@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/server",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "mcpName": "io.github.reticlehq/reticle",
   "description": "Reticle CLI, bridge and MCP server: a coding agent drives your running web app from the inside and gets a verdict with evidence, for change verification, access control, accessibility, performance and SEO checks.",
   "type": "module",
@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "4.0 puts one control panel on your screen for every realm: a desktop app, a browser page or a terminal. It shows what the agent does, its plan, its questions and each verdict, with Pause and Stop. On a page, the panel is the same as on the computer. Agents now open a desktop app or a command themselves. The pointer has a tip beside it, the agent can ask you a question and get the answer, and a recorded run keeps its verdicts per chapter. Desktop control is steadier in Chromium apps, on a canvas, in a Save panel and when an app is on another Space. See MIGRATION.md for what behaves differently.",
+    "changelog": "4.1 keeps a computer task in its own window and its own browser tab. Pass window: { url } to reticle_open_realm and the realm reads and acts only there; another tab, also on the same site, is refused, and so is a closed tab. The task's own navigation is followed. A leased tab now keeps its session after a login or any move to another site, and never carries the pairing token. The engine opens the browser you already use first. A notification on screen no longer blocks clicks, and many refusals now say the real cause.",
     "breakingChanges": []
   },
   "publishConfig": {
