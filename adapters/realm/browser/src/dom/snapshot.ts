@@ -9,6 +9,7 @@ import { identifyComponent } from '@/registry/stores/adapters.js';
 import { auditLayout, type LayoutFinding } from './layout-audit.js';
 import { readCharts, type ChartReading } from './chart-geometry.js';
 import { pageRoute } from '@/security/page-location.js';
+import { pageLang } from '@/registry/declared-platform.js';
 import { isIgnored, isReticleOverlay } from './dom-ignore.js';
 
 export const INTERACTIVE = new Set([
@@ -123,6 +124,8 @@ function foldsIntoParent(el: Element): boolean {
 interface SnapshotStatus {
   route: string;
   title: string;
+  /** The page language (`<html lang>`), OMITTED when the page sets none. Replay compares it (#2278). */
+  lang?: string;
   /** Open dialogs, OMITTED when there are none — absence means "no dialog is up". */
   visibleDialogs?: string[];
   /**
@@ -647,9 +650,11 @@ function overlayHidingPage(root: ParentNode): string | undefined {
 function buildStatus(root: ParentNode): SnapshotStatus {
   const visibleDialogs = collectDialogs(root);
   const overlay = overlayHidingPage(root);
+  const lang = pageLang();
   return {
     route: pageRoute(),
     title: document.title,
+    ...(lang !== undefined ? { lang } : {}),
     ...(visibleDialogs.length > 0 ? { visibleDialogs } : {}),
     ...(overlay !== undefined ? { overlayHidingPage: overlay } : {}),
   };

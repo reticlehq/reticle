@@ -38,6 +38,7 @@ import { asNumber, asString, parseInteractive } from '@reticlehq/core';
 
 import { type ToolDef, sessionIdShape, commandOrThrow, snapshotTree } from './tool-kit.js';
 import { bufferEnvelope } from '@/portal/session/session-health.js';
+import { readPageLanguage } from '@/language/flows/flow-start-path.js';
 
 /** What record-stop says when the span crossed a full-page load (#1411). */
 const RECORDING_CROSSED_RELOAD =
@@ -186,7 +187,7 @@ export const READ_TOOLS: ToolDef[] = [
       since: z.number(),
       normalized: z.array(z.string()).optional(),
     },
-    handler: (deps, args) => {
+    handler: async (deps, args) => {
       const session = deps.sessions.resolve(asString(args['sessionId']));
       const normalized = aliasUsed(args, 'recordingName', ['name']);
       const name =
@@ -195,18 +196,16 @@ export const READ_TOOLS: ToolDef[] = [
       // Where the journey begins, so a saved flow can navigate here before step 1 instead of
       // replaying from wherever the page happens to be. No host or port: they belong to the machine
       // that recorded it, not to the journey. The app's query and hash stay (see pageOf).
-      deps.recordings.start(
-        name,
-        cursor,
-        pageOf(session.url),
-        session.id,
-        session.currentDocumentId,
-      );
-      return Promise.resolve({
+      const startPath = pageOf(session.url);
+      const document = session.currentDocumentId;
+      // Read from the page, as the in-page recorder does: an app can set `lang` after connect().
+      const startLang = await readPageLanguage(session);
+      deps.recordings.start(name, cursor, startPath, session.id, document, startLang);
+      return {
         recordingName: name,
         since: cursor,
         ...(0 === normalized.length ? {} : { normalized }),
-      });
+      };
     },
   },
   {
@@ -270,6 +269,7 @@ export const READ_TOOLS: ToolDef[] = [
         steps: rec.steps,
         session: rec.session ?? session.id,
         ...(rec.startPath === undefined ? {} : { startPath: rec.startPath }),
+        ...(rec.startLang === undefined ? {} : { startLang: rec.startLang }),
         ...(0 === routes.length ? {} : { routes }),
       };
       deps.recordings.saveCompiled(program);

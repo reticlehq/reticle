@@ -97,3 +97,18 @@ export const SERVED_COMMANDS: readonly string[] = [
 export function declaredCommands(): string[] {
   return [...SERVED_COMMANDS];
 }
+
+/**
+ * The page language, as the `lang` attribute of `<html>` says it now. Undefined when the page sets
+ * none. The recorder and the status snapshot both read it here, so record and replay agree.
+ */
+export function pageLang(): string | undefined {
+  if ('undefined' === typeof document) {
+    return undefined;
+  }
+  const lang = document.documentElement.lang.trim();
+  if (0 === lang.length) {
+    return undefined;
+  }
+  return lang;
+}
