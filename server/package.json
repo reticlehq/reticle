@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/server",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "mcpName": "io.github.reticlehq/reticle",
   "description": "Reticle CLI, bridge and MCP server: a coding agent drives your running web app from the inside and gets a verdict with evidence, for change verification, access control, accessibility, performance and SEO checks.",
   "type": "module",
@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "4.1 keeps a computer task in its own window and its own browser tab. Pass window: { url } to reticle_open_realm and the realm reads and acts only there; another tab, also on the same site, is refused, and so is a closed tab. The task's own navigation is followed. A leased tab now keeps its session after a login or any move to another site, and never carries the pairing token. The engine opens the browser you already use first. A notification on screen no longer blocks clicks, and many refusals now say the real cause.",
+    "changelog": "4.1.1 never opens a second copy of a browser you have open: 4.1 launched your running Dia, Chrome or Edge again, and tasks failed in the copy. The engine now uses a browser that is not running, or its own Chromium, and never Dia or Arc. The Harness also reads a check that quotes nothing, such as check that the page says Saved. A locked screen is now named as the reason, not as a defect, and Reticle Desktop can send its own usage events through its engine.",
     "breakingChanges": []
   },
   "publishConfig": {
