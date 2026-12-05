@@ -39,6 +39,9 @@ export function refusalWords(
   if (outcome.refused === ActRefusal.STALE) {
     return `ref '${ref}' no longer resolves to an element`;
   }
+  if (outcome.refused === ActRefusal.SYSTEM_DIALOG) {
+    return `a dialog of the system is over ${what}: ${outcome.detail ?? 'a prompt'}. It waits for an answer from the person at the machine, and no action reaches ${app} under it. Ask the person to answer the dialog, then act again.`;
+  }
   if (outcome.refused === ActRefusal.UNREACHABLE) {
     return `a person cannot reach ${what}: ${outcome.detail ?? 'another view or window'} is over it. If that window lets clicks through (an overlay that draws only), act again with args { allowOccluded: true }.`;
   }

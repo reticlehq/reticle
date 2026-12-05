@@ -52,6 +52,11 @@ export const ActRefusal = {
   DISABLED: 'disabled',
   /** A person could not click it, and the caller did not ask for a direct action. */
   UNREACHABLE: 'unreachable',
+  /**
+   * A dialog that the operating system draws (a request for a permission or a password, an alert)
+   * is over the target. It waits for the person at the machine. The detail names its owner and title.
+   */
+  SYSTEM_DIALOG: 'system-dialog',
   /** The operating system did not say whether a person could click it. Nothing is known. */
   REACH_UNKNOWN: 'reach-unknown',
   /** The action needs the real pointer, and the caller did not ask for the foreground. */

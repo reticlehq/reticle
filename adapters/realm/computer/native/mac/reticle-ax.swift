@@ -654,6 +654,62 @@ func windowOwner(at point: CGPoint) -> (pid: pid_t, name: String, layer: Int)? {
   return nil
 }
 
+/// The topmost normal window (layer 0) at a point, and its title. The Dock, the menu bar and the
+/// status items are on other layers: the Dock was named as the window over a button that another
+/// Finder window covered.
+func frontWindow(at point: CGPoint) -> (pid: pid_t, name: String, title: String)? {
+  let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+  let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
+  for window in list {
+    guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+      let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point),
+      (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+      (window[kCGWindowLayer as String] as? Int ?? 0) == 0,
+      window[kCGWindowOwnerName as String] as? String != hudProgram,
+      let pid = window[kCGWindowOwnerPID as String] as? pid_t
+    else { continue }
+    return (
+      pid, window[kCGWindowOwnerName as String] as? String ?? "",
+      window[kCGWindowName as String] as? String ?? ""
+    )
+  }
+  return nil
+}
+
+/// The programs of macOS that draw a dialog over other applications: a request for a permission
+/// or a password, an alert of the system.
+let systemDialogOwners: Set<String> = [
+  "UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn", "SecurityAgent",
+  "tccd", "coreautha",
+]
+
+/// A dialog of the system at `point` over the windows of `pid`: its owner and its title. Nil when
+/// the topmost window there is the application's own, a normal window, or not a dialog. A dialog
+/// is a window of a program above, or a window of another program on the layer of modal panels.
+/// A privacy prompt over a drop target was not reported, and five drags did nothing.
+func systemDialog(at point: CGPoint, over pid: pid_t) -> String? {
+  let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+  let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
+  let modal = Int(CGWindowLevelForKey(.modalPanelWindow))
+  for window in list {
+    guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+      let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point),
+      (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+      window[kCGWindowOwnerName as String] as? String != hudProgram,
+      let owner = window[kCGWindowOwnerPID as String] as? pid_t
+    else { continue }
+    if owner == pid { return nil }
+    let name = window[kCGWindowOwnerName as String] as? String ?? "pid \(owner)"
+    let layer = window[kCGWindowLayer as String] as? Int ?? 0
+    if systemDialogOwners.contains(name) || layer == modal {
+      let title = window[kCGWindowName as String] as? String ?? ""
+      return title.isEmpty ? name : "\(name) \"\(title)\""
+    }
+    if layer == 0 { return nil }
+  }
+  return nil
+}
+
 /// The windows of an application that the window server has and that are not on the screen now:
 /// on another Space, or made small in the Dock. The Accessibility API does not list them, so an
 /// application with all its windows there reads as an application with none.
@@ -829,14 +885,26 @@ func reach(_ target: AXUIElement, _ rect: CGRect) -> Reach {
     var owner: pid_t = 0
     AXUIElementGetPid(top, &owner)
     let app = NSRunningApplication(processIdentifier: owner)?.localizedName ?? "pid \(owner)"
-    let front = windowOwner(at: CGPoint(x: rect.midX, y: rect.midY))
-    let server = front.map { "; front window: \($0.name) layer \($0.layer)" } ?? "; front window: none"
     // The words of an element of ANOTHER application are not said: they are what the person has
     // open there (the subject of a mail was reported once), and the caller needs only the
     // application to know what covers the target.
     var own: pid_t = 0
     AXUIElementGetPid(target, &own)
-    let what = owner == own ? "\(role) \"\(name)\"" : "a \(role)"
+    // The window that holds the cover: another window of the same application is a cover too, and
+    // its title tells the caller which one to close or move.
+    var holder: AnyObject?
+    var windowTitle = ""
+    if AXUIElementCopyAttributeValue(top, kAXWindowAttribute as CFString, &holder) == .success,
+      let found = holder, CFGetTypeID(found) == AXUIElementGetTypeID()
+    {
+      windowTitle = values(found as! AXUIElement).flatMap { text($0[2]) } ?? ""
+    }
+    let inWindow = owner == own && !windowTitle.isEmpty ? " in window \"\(windowTitle)\"" : ""
+    let what = owner == own ? "\(role) \"\(name)\"\(inWindow)" : "a \(role)"
+    // The topmost normal window there, from the window server. Not the Dock or the menu bar.
+    let front = frontWindow(at: CGPoint(x: rect.midX, y: rect.midY))
+    let frontTitle = front.map { $0.pid == own && !$0.title.isEmpty ? " \"\($0.title)\"" : "" } ?? ""
+    let server = front.map { "; front window: \($0.name)\(frontTitle)" } ?? ""
     return .no(by: "\(what) of \(app)\(server)")
   }
   return .unknown(code: Int(code.rawValue))
@@ -1355,6 +1423,11 @@ func run(_ args: [String]) throws {
   }
   if onlyReach {
     // Asks one thing and acts on nothing: can a person see and click this element now?
+    if let rect = frame(now[7], now[8]),
+      let dialog = systemDialog(at: CGPoint(x: rect.midX, y: rect.midY), over: pid)
+    {
+      try emit(["reach": "no", "detail": "a dialog of the system: \(dialog)"])
+    }
     switch frame(now[7], now[8]).map({ reach(target, $0) }) ?? .unknown(code: -1) {
     case .yes: try emit(["reach": "yes"])
     case .no(let by): try emit(["reach": "no", "detail": by])
@@ -1510,6 +1583,25 @@ func run(_ args: [String]) throws {
       }
     }
   }
+  // A dialog of the system over the target takes the click, also with allowOccluded: it waits for
+  // the person. For a pointer action at points (a drag from a point), each of its points.
+  if !direct, let rect = frame(now[7], now[8]) {
+    var points = [CGPoint(x: rect.midX, y: rect.midY)]
+    if atPoint || action == "drag" {
+      points = stride(from: 0, to: pointNumbers.count - 1, by: 2).map {
+        CGPoint(x: pointNumbers[$0], y: pointNumbers[$0 + 1])
+      }
+      if action == "wheel", pointNumbers.count == 3 {
+        points = [CGPoint(x: pointNumbers[1], y: pointNumbers[2])]
+      }
+      if action == "drag", !atPoint { points.insert(CGPoint(x: rect.midX, y: rect.midY), at: 0) }
+    }
+    let checked = keyToApp || action == "raise" ? [] : points
+    if let dialog = checked.lazy.compactMap({ systemDialog(at: $0, over: pid) }).first {
+      putBack()
+      try emit(["refused": "system-dialog", "detail": dialog])
+    }
+  }
   switch reached {
   case .yes: canReach = true
   case .no(let by):
@@ -1519,9 +1611,9 @@ func run(_ args: [String]) throws {
     // pointer would click that window, not the target.
     var normalWindowOver = false
     if occluded, let rect = frame(now[7], now[8]),
-      let front = windowOwner(at: CGPoint(x: rect.midX, y: rect.midY))
+      let front = frontWindow(at: CGPoint(x: rect.midX, y: rect.midY))
     {
-      normalWindowOver = front.pid != pid && front.layer == 0
+      normalWindowOver = front.pid != pid
     }
     if needsReach || normalWindowOver {
       putBack()

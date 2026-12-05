@@ -170,6 +170,8 @@ describe('MacDriver', () => {
   it.each([
     ['bad-value', ActRefusal.BAD_VALUE],
     ['no-window', ActRefusal.NO_WINDOW],
+    // A dialog of macOS over the target: the realm refuses, and names the dialog.
+    ['system-dialog', 'system-dialog'],
   ])('passes the helper refusal %s on', async (sent, expected) => {
     const { driver } = driverAnswering({ refused: sent, detail: 'the helper says why' });
     const target = place((await driver.read()).root)[2];
