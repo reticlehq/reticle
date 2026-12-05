@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/conformance",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "private": true,
   "description": "Does an implementation of the OpenVerification specification actually behave like one? Scenarios drawn from failures this project has shipped and fixed.",
   "type": "module",

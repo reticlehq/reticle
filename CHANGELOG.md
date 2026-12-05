@@ -4,6 +4,18 @@ All notable changes to the **`@reticlehq/*`** packages are documented here (each
 
 ## [Unreleased]
 
+## [4.1.1] — 2026-12-06
+
+### Added
+
+- **`@reticlehq/server` — Reticle Desktop sends its own usage events through its engine.** Two new events, `desktop_opened` and `desktop_task_ended`, say whether the desktop app is used and how its tasks end for the person. The app POSTs them to the engine it bundles (`/desktop/event`, loopback and JSON only). The engine checks each body against a strict schema of enums and sends it like every other event, so `RETICLE_TELEMETRY=0` and `DO_NOT_TRACK` apply. Neither event carries the task's words or a page address. See `docs/telemetry.md`.
+
+### Fixed
+
+- **`@reticlehq/server` — the engine opened a second copy of the browser you had open.** In 4.1.0 the engine launched a running browser again, as a separate instance with its own profile. A second Dia appeared next to yours, and it closed during setup or refused every click as outside the viewport, so tasks failed. The engine now never launches a browser that runs on the machine, and never launches Dia or Arc, which do not run under automation. It uses the default browser only when it is Chromium-family and does not run, then an installed Chrome or Edge that does not run, then its own Chromium. Your open browser is used through the computer realm, in the task's own tab.
+- **`@reticlehq/server` — a task that quoted nothing could never be proved.** The Harness took its goals only from quoted text. "Check that the page says You clicked: Ok" gave no goal, so every run of it ended "not proved". When a task quotes nothing, the Harness now reads the text after "says", "shows", "displays", "reads" or "contains" in a check sentence ("check", "verify", "confirm", "make sure", "ensure"). A negated check ("does not show Error 500") is text that must be absent. A quoted task works as before.
+- **`@reticlehq/server` — a locked screen was reported as a possible defect in Reticle.** While the Mac's screen is locked, macOS gives no window, and every computer-realm call fails. The agent was told "This error is not one Reticle recognizes" and asked to file a report. It now gets the hint about the person at the machine: the screen is locked, do not work around it, and wait for the person.
+
 ## [4.1.0] — 2026-12-05
 
 ### Added

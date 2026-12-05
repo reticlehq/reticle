@@ -10,7 +10,7 @@
       "name": "reticle",
       "source": "./plugins/reticle",
       "description": "Verify any app on this computer from the inside: desktop apps, command lines and your web app. Installs the Reticle skill and registers the Reticle MCP server.",
-      "version": "4.1.0",
+      "version": "4.1.1",
       "category": "testing",
       "tags": ["mcp", "verification", "testing", "web"]
     }

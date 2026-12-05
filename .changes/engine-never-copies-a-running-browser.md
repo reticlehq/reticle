@@ -1,3 +1,0 @@
-### Fixed
-
-- **`@reticlehq/server` — the engine opened a second copy of the browser you had open.** In 4.1.0 the engine launched a running browser again, as a separate instance with its own profile. A second Dia appeared next to yours, and it closed during setup or refused every click as outside the viewport, so tasks failed. The engine now never launches a browser that runs on the machine, and never launches Dia or Arc, which do not run under automation. It uses the default browser only when it is Chromium-family and does not run, then an installed Chrome or Edge that does not run, then its own Chromium. Your open browser is used through the computer realm, in the task's own tab.

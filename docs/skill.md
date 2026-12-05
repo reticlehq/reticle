@@ -3,7 +3,7 @@ name: reticle-docs
 description: Verify and drive any app on this computer from the inside, instead of screenshots or guessing. Desktop apps and OS dialogs, command-line programs, and the web app you build (DOM, network, routing, console and framework state). Drives one real flow end to end and returns a verdict with the file:line to fix. Use when the user asks to set up or install Reticle, when a user-facing change needs proving before you call it done, when a test passes but the UI is broken, when a task needs a desktop app or an OS dialog, or when the user types /reticle.
 license: Apache-2.0
 metadata:
-  version: 4.1.0
+  version: 4.1.1
   homepage: https://docs.reticle.sh
   repository: https://github.com/reticlehq/reticle
   internal: true
