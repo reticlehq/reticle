@@ -6,15 +6,94 @@
 import { ActionType } from '@reticlehq/core';
 
 import { ActKind, ActRefusal } from '../driver.js';
-import type { ActOutcome } from '../driver.js';
+import type { ActOutcome, UiRead } from '../driver.js';
+import { effectOf } from '../effect.js';
 import { needsForeground } from './pointer.js';
 import type { Seen } from './seen.js';
 import { UiRole } from '../ui-node.js';
+import type { UiNode } from '../ui-node.js';
 
 /** The pixels in the answer: what changed, and what moved by itself and cannot be read. */
 export function pixelEffect({ pixels }: ActOutcome): Record<string, number> {
   const moving = 0 < (pixels?.moving ?? 0) ? { pixelsMovingByItself: pixels?.moving ?? 0 } : {};
   return pixels === undefined ? {} : { pixelsChanged: pixels.changed, ...moving };
+}
+
+/** The looks after an action that showed no effect, and the time between two of them. */
+const LATE_LOOKS = 6;
+const LATE_LOOK_MS = 250;
+
+/** The actions whose effect can come after the helper stopped its wait: a press, a click, a key. */
+export const LATE_KINDS: ReadonlySet<ActKind> = new Set([
+  ActKind.PRESS,
+  ActKind.CLICK,
+  ActKind.DBLCLICK,
+  ActKind.KEY,
+]);
+
+/** Waits for `ms` milliseconds. A test gives a wait that returns at once. */
+export type Sleep = (ms: number) => Promise<void>;
+export const pause: Sleep = (ms) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/**
+ * The tree after an action that showed no effect, read again for a short time. The helper ends its
+ * wait at the first quiet time after any change, and a change that is not an effect (a scroll bar,
+ * a frame) ended it before a web view showed its new page. Returns the first read with a change,
+ * once a later read agrees with it or the looks run out. Undefined: no read showed a change.
+ */
+export async function lateRead(
+  read: () => Promise<UiRead>,
+  changed: (root: UiNode) => boolean,
+  sleep: Sleep,
+): Promise<UiRead | undefined> {
+  for (let look = 0; look < LATE_LOOKS; look += 1) {
+    await sleep(LATE_LOOK_MS);
+    const now = await read();
+    if (changed(now.root)) {
+      let last = now;
+      for (let more = look + 1; more < LATE_LOOKS; more += 1) {
+        await sleep(LATE_LOOK_MS);
+        const next = await read();
+        if (0 === effectOf(last.root, next.root).changes.length) {
+          return next;
+        }
+        last = next;
+      }
+      return last;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The outcome of an action, with a later tree when the first one showed no effect and a later
+ * read did. Only for the actions whose effect can come late.
+ */
+export async function withLateEffect(
+  outcome: ActOutcome,
+  kind: ActKind,
+  restless: ReadonlySet<string>,
+  read: () => Promise<UiRead>,
+  sleep: Sleep,
+): Promise<ActOutcome> {
+  const before = outcome.before.root;
+  const first = effectOf(before, outcome.after.root, restless);
+  if (
+    !LATE_KINDS.has(kind) ||
+    true === outcome.appGone ||
+    !sawNothing(outcome, first.changes.length + first.offScreen)
+  ) {
+    return outcome;
+  }
+  const later = await lateRead(
+    read,
+    (root) => effectOf(before, root, restless).changes.some((c) => c.ambient === undefined),
+    sleep,
+  );
+  return later === undefined ? outcome : { ...outcome, after: later };
 }
 
 /** True when an action left nothing that this realm can see. */

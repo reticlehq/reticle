@@ -22,8 +22,10 @@ import {
 
 import { ActKind, Delivery, PIXELS_CHANGED_SIGNAL, Reach } from '../driver.js';
 import { missingPermission } from '../doctor.js';
-import type { ActOutcome, UiDriver } from '../driver.js';
-import { askedToQuit, pixelEffect, quitNote, refusalWords, sawNothing } from './act-effect.js';
+import type { ActOutcome, UiDriver, UiRead } from '../driver.js';
+import { askedToQuit, pause, pixelEffect, quitNote, refusalWords } from './act-effect.js';
+import { sawNothing, withLateEffect } from './act-effect.js';
+import type { Sleep } from './act-effect.js';
 import { ChangeKind, effectOf } from '../effect.js';
 import type { Change } from '../effect.js';
 import { REWRITTEN, rewrittenSince, writeTimeOnDisk, writeTimesOf } from '../files.js';
@@ -105,6 +107,8 @@ export interface PeerCommandsDeps {
   foreground?: boolean;
   /** What the person at the machine sees of the realm. Absent: nothing is shown. */
   hud?: HudPort;
+  /** The wait between two looks for a late effect. A test gives one that returns at once. */
+  sleep?: Sleep;
 }
 
 /** An application has one screen for the server: it has no address a caller can go to. */
@@ -681,6 +685,15 @@ export class PeerCommands {
         .filter(([, places]) => places.size >= RESTLESS_PLACES)
         .map(([parent]) => parent),
     ]);
+    // Nothing yet: look again for a short time before the answer says "no effect".
+    this.#acting += 1;
+    try {
+      const read = (): Promise<UiRead> => this.#deps.driver.read();
+      outcome = await withLateEffect(outcome, kind, restless, read, this.#deps.sleep ?? pause);
+    } finally {
+      this.#acting -= 1;
+    }
+    this.#tree = outcome.after.root;
     const effect = effectOf(outcome.before.root, outcome.after.root, restless);
     const all = effect.changes;
     // Every change is sent: it did happen. Only the count of what the action did leaves out the
@@ -758,10 +771,6 @@ export class PeerCommands {
     };
   }
 
-  /**
-   * The point a drag ends at, as "x,y" on the screen: the middle of the element with the ref
-   * `to.ref`, or the point `to.x`, `to.y`.
-   */
   /** The frame of the element a drag goes onto (`args.toRef`), or absent when none is named. */
   async #ontoFrame(more: Args): Promise<readonly [number, number, number, number] | undefined> {
     const onto = text(more[DRAG_TO_REF_ARG]);

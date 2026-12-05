@@ -1073,6 +1073,60 @@ describe('PeerCommands', () => {
     ).rejects.toThrow(/Notes ended while the action on button "Save" ran/);
   });
 
+  // A button that moved a web view to another page was "no effect": the helper ended its wait on a
+  // change that is not an effect, and the page came half a second later. The peer looks again
+  // before it calls an action one with no effect.
+  it('looks again before it says that an action had no effect', async () => {
+    let acted = false;
+    let readsAfter = 0;
+    const waits: number[] = [];
+    const driver: UiDriver = {
+      subject: () => ({ app: 'Notes', pid: 7 }),
+      read: () => {
+        if (acted) {
+          readsAfter += 1;
+        }
+        return Promise.resolve(read(readsAfter >= 2 ? 'Saved' : 'Ready'));
+      },
+      reach: () => Promise.resolve({ reach: 'yes' }),
+      act: () => {
+        acted = true;
+        return Promise.resolve({
+          delivered: true,
+          reachable: true,
+          settled: true,
+          before: read('Ready'),
+          after: read('Ready'),
+        });
+      },
+    };
+    const commands = new PeerCommands({
+      driver,
+      emit: () => undefined,
+      sleep: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    });
+    const result = (await commands.answer(ReticleCommand.ACT, {
+      ref: await refOf(commands, 'Save'),
+      action: ActionType.CLICK,
+    })) as { effect: Record<string, unknown> };
+    expect(result.effect['domMutatedWithin']).toBeGreaterThan(0);
+    expect(result.effect['note']).toBeUndefined();
+    expect(waits.length).toBeGreaterThan(0);
+  });
+
+  it('says no effect when the later looks see no change either', async () => {
+    const { commands } = peer({ after: read('Ready') });
+    const result = (await commands.answer(ReticleCommand.ACT, {
+      ref: await refOf(commands, 'Save'),
+      action: ActionType.CLICK,
+    })) as { effect: Record<string, unknown> };
+    expect(result.effect['domMutatedWithin']).toBe(0);
+    expect(String(result.effect['note'])).toContain('nothing changed');
+  });
+
   // Meta+q on Reticle answered with an error, "it quit, or it crashed", and a nudge to report a
   // defect. The agent asked the application to quit, and it quit: that is the answer.
   it('answers a quit shortcut after which the application ended as done, with no error', async () => {
