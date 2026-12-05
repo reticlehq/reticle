@@ -39,8 +39,9 @@ function collect(): { emit: Emit; events: Emitted[] } {
  */
 function eventOf(events: Emitted[], type: EventType): Record<string, unknown> {
   const hit = events.filter((e) => e.type === type).at(-1);
-  if (hit === undefined)
+  if (hit === undefined) {
     throw new Error(`no ${type} event emitted (got: ${events.map((e) => e.type).join(', ')})`);
+  }
   return hit.data;
 }
 
@@ -216,8 +217,11 @@ describe('installNetwork (sendBeacon)', () => {
   afterEach(() => {
     teardown?.();
     teardown = undefined;
-    if (hadBeacon !== undefined) Object.defineProperty(navProto, 'sendBeacon', hadBeacon);
-    else Reflect.deleteProperty(navProto, 'sendBeacon');
+    if (hadBeacon !== undefined) {
+      Object.defineProperty(navProto, 'sendBeacon', hadBeacon);
+    } else {
+      Reflect.deleteProperty(navProto, 'sendBeacon');
+    }
   });
 
   it('emits a completed NET_REQUEST for a beacon and preserves its boolean result', () => {
@@ -738,7 +742,9 @@ class FakeXHR {
   complete(opts: { status?: number; contentType?: string; responseText?: string } = {}): void {
     this.status = opts.status ?? 200;
     this.statusText = 'OK';
-    if (opts.contentType !== undefined) this.#headers['content-type'] = opts.contentType;
+    if (opts.contentType !== undefined) {
+      this.#headers['content-type'] = opts.contentType;
+    }
     this.responseText = opts.responseText ?? '';
     (this.#listeners['loadend'] ?? []).forEach((cb) => cb({}));
   }
@@ -836,9 +842,11 @@ describe('document-initiated subresources (PerformanceObserver)', () => {
   afterEach(() => {
     teardown?.();
     teardown = undefined;
-    if (hadPO)
+    if (hadPO) {
       (globalThis as unknown as { PerformanceObserver: unknown }).PerformanceObserver = originalPO;
-    else Reflect.deleteProperty(globalThis, 'PerformanceObserver');
+    } else {
+      Reflect.deleteProperty(globalThis, 'PerformanceObserver');
+    }
   });
 
   function fakeEntry(
@@ -864,7 +872,9 @@ describe('document-initiated subresources (PerformanceObserver)', () => {
     expect(observedTypes).toContain('resource');
 
     const cb = FakePO.instances.at(0)?.callback;
-    if (cb === undefined) throw new Error('observer callback missing');
+    if (cb === undefined) {
+      throw new Error('observer callback missing');
+    }
     cb({
       getEntries: () => [
         fakeEntry('link', 'https://app.test/favicon.ico'),
@@ -937,7 +947,9 @@ describe('document-initiated subresources (PerformanceObserver)', () => {
 
     const net = events.find((e) => e.type === EventType.NET_REQUEST);
     expect(net).toBeDefined();
-    if (net === undefined) return;
+    if (net === undefined) {
+      return;
+    }
     expect(net.data).not.toHaveProperty('status');
     expect(net.data).not.toHaveProperty('ok');
     expect(net.data['initiator']).toBe('img');
