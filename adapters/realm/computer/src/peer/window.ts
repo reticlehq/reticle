@@ -81,7 +81,7 @@ const FRAME_SLACK = 2;
  * minimize, and its window stays where it was. A window with a smallest size does not take half
  * of a small screen.
  */
-function notAsAsked(value: string, state: WindowState | undefined): string | undefined {
+export function notAsAsked(value: string, state: WindowState | undefined): string | undefined {
   if (state === undefined) {
     return 'was not read after the change, so nothing proves that it changed.';
   }
@@ -91,8 +91,10 @@ function notAsAsked(value: string, state: WindowState | undefined): string | und
   if (value === WindowArrangement.FULLSCREEN && !state.fullscreen) {
     return 'did not go to full screen.';
   }
-  if (value === WindowArrangement.RESTORE && (state.minimized || state.fullscreen)) {
-    return `is still ${state.minimized ? 'minimized' : 'in full screen'}.`;
+  // A window in full screen stays in full screen: restore brings its Space here. A person who
+  // asked to see the window did not ask to leave full screen.
+  if (value === WindowArrangement.RESTORE && state.minimized) {
+    return 'is still minimized.';
   }
   const { frame, wanted } = state;
   if (wanted !== undefined) {
@@ -107,7 +109,8 @@ function notAsAsked(value: string, state: WindowState | undefined): string | und
 
 /**
  * On the application element it arranges the main window, and `restore` brings back the window
- * that is minimized or in full screen: a minimized window is not on the screen and has no ref.
+ * that is minimized or in full screen: a minimized window is not on the screen and has no ref. A
+ * window in full screen stays in full screen: its Space comes to the front.
  *
  * Arranges the window of the element, as a person does with the buttons of a window and the
  * Window menu. No pointer is used: the helper sets the window through the Accessibility API, so it
@@ -157,7 +160,7 @@ export function elsewhere(windows: number, away: number): { readable?: false; wh
   if (0 === windows) {
     return {
       readable: false,
-      why: `${String(away)} window(s) of this application are on another Space or made small. They cannot be read from here. To bring them here, act on the application with action "window" and args { arrange: "restore" }. It brings the application to the front of the person's screen, and it stays there. If the tree stays empty, ask the person to bring the application to this Space.`,
+      why: `${String(away)} window(s) of this application are on another Space or made small. They cannot be read from here. To bring them here, act on the application with action "window" and args { arrange: "restore" }. It brings the application to the front of the person's screen, and it stays there. A window in full screen stays in full screen. If the tree stays empty, ask the person to bring the application to this Space.`,
     };
   }
   return {

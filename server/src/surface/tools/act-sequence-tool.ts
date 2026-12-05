@@ -71,6 +71,7 @@ import { gradeOfPredicate } from './assert/assert-grade.js';
 import { describeWaitTarget } from '@reticlehq/engine/evidence/unsettled.js';
 import { sourceOf } from './tools-helpers.js';
 import { confirmedByDeclaration } from './act/act-danger.js';
+import { readAlreadyTrue } from './act/already-true.js';
 import {
   diagnoseTimeout,
   followLostObservation,
@@ -87,6 +88,11 @@ import {
  * INSIDE the step loop, be caught as a step failure, and abort the rest of a journey that was
  * running perfectly. The drive is the product; the description of it is not.
  */
+/** Why a step whose `expect` held before its action is undecided. */
+const ALREADY_TRUE_STEP =
+  'its expect was already true before the step, so it proves nothing about the step. Expect ' +
+  'something the step CHANGES (a request, a route, a signal, or store state)';
+
 function effectOf(session: Session, since: number, expect: unknown): StepEffect {
   try {
     // A failure the step declared is its expected result, as it is for `act_and_wait`'s `until`.
@@ -113,6 +119,8 @@ function effectOf(session: Session, since: number, expect: unknown): StepEffect 
 interface StepCheck {
   readonly expect: Predicate;
   readonly held: boolean;
+  /** The expect held before the step ran, so the step proved nothing. */
+  readonly alreadyTrue?: boolean;
   /** The page went away (or the predicate could not be read) before the consequence was decided. */
   readonly undecided: boolean;
   /** Undecided because no person could have made the click, not because the page went away. */
@@ -157,6 +165,10 @@ function actionOf(step: Record<string, unknown>): { action?: string } {
 
 /** One step's verdict and its reason. */
 function stepVerdict(check: StepCheck): { verified: Verified; reason: VerifiedReason | undefined } {
+  // As act_and_wait journals it: a consequence true before the step proves nothing about it.
+  if (true === check.alreadyTrue) {
+    return { verified: Verified.NO_FAULT, reason: VerifiedReason.ALREADY_TRUE };
+  }
   if (check.held) {
     return 0 < check.contradicted.length
       ? { verified: Verified.NO, reason: VerifiedReason.CONTRADICTED }
@@ -344,6 +356,12 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
           // Set when the page unloaded before it answered this step's action: the action caused a
           // full page load. The write is not sent again (see dispatchAct); the journey follows.
           let documentLeft = false;
+          // As act_and_wait does: a consequence true before the step proves nothing about it. A
+          // search step "expected" a row the filter step had already shown, and graded yes.
+          const declaredBefore = PredicateSchema.safeParse(step['expect']);
+          const before = declaredBefore.success
+            ? await readAlreadyTrue(session, declaredBefore.data, stepSince).catch(() => undefined)
+            : undefined;
           const outcome = await runStepWithStaleRetry(
             async () => {
               const resolved = await resolveActTarget(session, step, perStepTimeout);
@@ -503,10 +521,12 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
             const contradicted = deciding(described);
             const disagreement = 0 === contradicted.length ? {} : { contradicted };
             const held = true === verdict.pass && unreachable === undefined;
+            const alreadyTrue = held && true === before?.alreadyTrue;
             // A tab that went away (an external checkout page) or a predicate that could not be
             // read decided nothing: unknown, never a miss blamed on the app.
             const undecided =
               unreachable !== undefined ||
+              alreadyTrue ||
               (!held && (true === verdict.observationLost || verdict.inconclusive !== undefined));
             // One check per declared step, journaled as act_and_wait journals its own, so the
             // session's result, its run file and the dashboard all count it. See sequence-journal.ts.
@@ -516,6 +536,7 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
               stepVerdictEffect({
                 expect: parsed.data,
                 held,
+                alreadyTrue,
                 undecided,
                 ...(unreachable === undefined ? {} : { unreachable: true }),
                 contradicted,
@@ -532,7 +553,9 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
               held,
               ...(undecided
                 ? {
-                    undecided: unreachable ?? whyUndecided(verdict, session),
+                    undecided:
+                      unreachable ??
+                      (alreadyTrue ? ALREADY_TRUE_STEP : whyUndecided(verdict, session)),
                   }
                 : {}),
               ...disagreement,
@@ -543,6 +566,7 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
               ...described,
               expected: verdict.expected ?? true,
               held,
+              ...(alreadyTrue ? { alreadyTrue: true } : {}),
               ...(held ? {} : { observed: verdict.observed ?? verdict.failureReason }),
               // What would have held, on a case-only miss — the verdict stays a miss.
               ...(true === verdict.caseOnlyMiss

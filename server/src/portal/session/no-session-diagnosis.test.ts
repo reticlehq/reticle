@@ -594,6 +594,15 @@ describe('a configured port that disagrees with the bound port is named, not hin
     expect(why).not.toContain('disagree');
   });
 
+  // The MCP server moved the daemon off 4400 because another program held it. The app, built with
+  // no port of its own, still dials 4400, and nothing said so.
+  it('names the default port when the daemon moved off it and the config names no port', () => {
+    const why = diagnoseNoSession({ ...wiredAndListening, port: 4401 });
+    expect(why).toContain('4400');
+    expect(why).toContain('4401');
+    expect(why).toMatch(/another program/);
+  });
+
   it('says nothing when there is no configured port to compare against', () => {
     // No `.reticle.json`, or one without a port. Absence is not a mismatch, and inventing one here
     // would fire on every plugin-wired app in existence.

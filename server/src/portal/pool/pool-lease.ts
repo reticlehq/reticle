@@ -25,6 +25,8 @@ export interface AcquireOptions {
    */
   whenFull?: 'wait' | 'refuse';
   sessionId?: string;
+  /** Set by the pool when it starts a lease again on the origin a redirect landed on. */
+  redirected?: boolean;
   seedStorage?: SeedStorage;
   owner?: string;
   /** In a browser with a window the person can watch. */
@@ -236,4 +238,63 @@ export function navStatusOf(navRes: unknown): number | undefined {
     }
   }
   return 'number' === typeof s ? s : undefined;
+}
+
+/** A host without a leading `www.`: `www.example.com` and `example.com` are one site. */
+function bareHost(host: string): string {
+  return host.startsWith('www.') ? host.slice(4) : host;
+}
+
+/**
+ * The URL the first load landed on, when it is the same site on another origin: the `www.` name
+ * or the apex, or `https` for `http`. Undefined for a load that stayed, or that went to another site
+ * (an identity provider keeps its own origin, and the lease never follows it). The landed URL keeps
+ * the lease marker of the requested one.
+ */
+export function sameSiteLanding(requested: string, navRes: unknown): string | undefined {
+  const read: unknown =
+    null !== navRes && 'object' === typeof navRes && 'url' in navRes
+      ? (navRes as { url?: unknown }).url
+      : undefined;
+  if ('function' !== typeof read) {
+    return undefined;
+  }
+  try {
+    const from = new URL(requested);
+    const to = new URL(String(read.call(navRes)));
+    if (from.origin === to.origin || bareHost(from.hostname) !== bareHost(to.hostname)) {
+      return undefined;
+    }
+    for (const [key, value] of from.searchParams) {
+      if (key.startsWith('__reticle') && !to.searchParams.has(key)) {
+        to.searchParams.set(key, value);
+      }
+    }
+    return to.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Thrown inside `acquire` to start the lease again on the URL `sameSiteLanding` gave. The marker,
+ * the reader's nonce and the CSP widening are all for one origin, so the page on the landed origin
+ * never connected.
+ */
+export class SameSiteRedirect extends Error {
+  constructor(readonly url: string) {
+    super(`the page landed on ${url}`);
+  }
+}
+
+/** Throws `SameSiteRedirect` when the first load landed on the same site under another origin. */
+export function throwOnSameSiteLanding(
+  url: string,
+  navRes: unknown,
+  opts: Pick<AcquireOptions, 'redirected'>,
+): void {
+  const landed = true === opts.redirected ? undefined : sameSiteLanding(url, navRes);
+  if (landed !== undefined) {
+    throw new SameSiteRedirect(landed);
+  }
 }

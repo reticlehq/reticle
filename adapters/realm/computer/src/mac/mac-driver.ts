@@ -406,9 +406,7 @@ export class MacDriver implements UiDriver {
       request.kind,
       request.value ?? '',
       String(request.budgetMs),
-      request.quietMs === undefined
-        ? request.delivery
-        : `${request.delivery}:${String(request.quietMs)}`,
+      howOf(request),
       ...request.watch,
     ]);
     const no = RefusedSchema.safeParse(answer);
@@ -445,4 +443,13 @@ export class MacDriver implements UiDriver {
           }),
     };
   }
+}
+
+/** The way to deliver, for the helper: "delivery", then ":quiet" and ":occluded" when given. */
+function howOf(request: ActRequest): string {
+  const quiet = request.quietMs === undefined ? '' : String(request.quietMs);
+  if (true === request.occluded) {
+    return `${request.delivery}:${quiet}:occluded`;
+  }
+  return '' === quiet ? request.delivery : `${request.delivery}:${quiet}`;
 }

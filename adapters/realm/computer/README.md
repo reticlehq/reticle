@@ -36,7 +36,7 @@ An agent starts the command, so an agent picks its flags. The limits of the pers
 { "backgroundOnly": true, "hud": true }
 ```
 
-`backgroundOnly` forbids the real pointer and real keys. `hud` keeps the window and the pointer of the realm on the screen, also with `--no-hud`. After **Stop** in the window, the command writes `~/.reticle/computer.stopped`, and no application is joined until the person removes that file. A program with a shell can change a file, so these files say what the person wants; they are not a wall.
+`backgroundOnly` forbids the real pointer and real keys. `hud` keeps the window and the pointer of the realm on the screen, also with `--no-hud`. **Stop** in the window ends the task in progress and frees the pointer. It blocks no later join. (A file `~/.reticle/computer.stopped` from version 4.0.0 is removed at the next join.) A program with a shell can change a file, so these files say what the person wants; they are not a wall.
 
 The window never takes the keyboard, and the person can move it. Give `--no-hud` on a machine with nobody at it.
 
