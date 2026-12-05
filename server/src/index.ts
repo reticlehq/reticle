@@ -322,6 +322,8 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
       (leaseId, dialog) => pageErrorJournal.onPoolDialog(leaseId, dialog),
       (leaseId, download) => pageErrorJournal.onPoolDownload(leaseId, download),
     );
+    const opened = pool;
+    bridge.sessions.setLeasePage((id) => opened.leasePageUrl(id));
     leaseReaper = new LeaseReaper(pool);
     leaseReaper.start();
     /*
@@ -581,6 +583,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     (leaseId, download) => pageErrorJournal.onPoolDownload(leaseId, download),
   );
   leases.pool = pool;
+  bridge.sessions.setLeasePage((id) => pool.leasePageUrl(id));
   const leaseReaper = new LeaseReaper(pool);
   leaseReaper.start();
   /*

@@ -22,6 +22,7 @@ import {
 } from '@reticlehq/core';
 import { detectNonJsEcosystem, noPackageJsonMessage } from '@reticlehq/init';
 import type { DevCommand } from './dev-server/dev-command.js';
+import { claimedSessionOf, LEASE_ID_PREFIX } from './session-successor.js';
 
 /** The executable half of the no-session payload. */
 export interface NoSessionNextAction {
@@ -629,10 +630,73 @@ export function leaseEndedReason(sessionId: string): string {
   return `Lease '${sessionId}' has ended (it expired or was released); lease a new tab to go on.`;
 }
 
+/**
+ * One sentence for a lease that is still open while its page has no reader: a form answered with
+ * JSON, a file, or a page that blocks scripts. It is not ended, so the caller keeps the tab.
+ */
+export function leaseOpenNoReaderReason(sessionId: string, pageUrl: string): string {
+  return (
+    `Lease '${sessionId}' is still open on ${pageUrl}, but that page has no Reticle reader: it can ` +
+    'be data or a file, not a web page. Navigate the lease back to a web page to go on.'
+  );
+}
+
 /** The ended-lease sentence, and the call that leases a new tab. */
 export function leaseEndedRefusal(sessionId: string): string {
   return (
     `${leaseEndedReason(sessionId)} ` +
     `Call ${ReticleTool.LEASE} { action: "${LeaseAction.ACQUIRE}" } for a new one.`
+  );
+}
+
+/** What `unknownSessionMessage` needs to know at the moment it refuses. */
+export interface UnknownSessionFacts {
+  readonly sessionId: string;
+  /** Every connected session. */
+  readonly live: readonly { readonly id: string; readonly url: string }[];
+  /** Where the last session was, when none is connected. */
+  readonly lastKnownUrl?: string | undefined;
+  /** The page of the lease with this id, when it is still open. */
+  readonly leasePage?: string | undefined;
+}
+
+/**
+ * A dead `sessionId`, answered with what the caller needs to recover, not with an errand.
+ *
+ * Reported from telemetry: one agent called `reticle_navigate` again and again against an id that
+ * was no longer connected. The refusal said only `no connected session with id 'x'`, and the hint
+ * told it to list the sessions and retry: two round trips to learn what the refusal knows.
+ * So: name the live ids inline, and when there are none say that instead. A lease that is still
+ * open says so, with its page, so the caller keeps the tab.
+ */
+export function unknownSessionMessage(facts: UnknownSessionFacts): string {
+  const { sessionId, live } = facts;
+  if (facts.leasePage !== undefined) {
+    return `no connected session with id '${sessionId}'. ${leaseOpenNoReaderReason(sessionId, facts.leasePage)}`;
+  }
+  if (0 === live.length) {
+    const where = undefined === facts.lastKnownUrl ? '' : ` Last seen on ${facts.lastKnownUrl}.`;
+    return (
+      `no connected session with id '${sessionId}', and no sessions are connected at all — so ` +
+      'there is no other id to retry with.' +
+      where +
+      ` The app is not dialling this daemon; call ${ReticleTool.SESSION} { action: "list" } ` +
+      'for the diagnosis rather than retrying this call.'
+    );
+  }
+  // A leased tab belongs to whoever holds the lease: naming it, and the page it is on, told one
+  // agent what every other agent on this daemon was doing. Only the app's own tabs are offered.
+  const own = live.filter((s) => claimedSessionOf(s.url) === undefined);
+  const ended = sessionId.startsWith(LEASE_ID_PREFIX) ? ` ${leaseEndedReason(sessionId)}` : '';
+  if (0 === own.length) {
+    return (
+      `no connected session with id '${sessionId}'.${ended} ` +
+      'Omit sessionId to let Reticle scope to your project, or lease a tab of your own.'
+    );
+  }
+  const named = own.map((s) => `'${s.id}' (${s.url})`).join(', ');
+  return (
+    `no connected session with id '${sessionId}'.${ended} Your app's tabs: ${named}. ` +
+    'Retry with one of those, or omit sessionId entirely and let Reticle scope to your project.'
   );
 }
