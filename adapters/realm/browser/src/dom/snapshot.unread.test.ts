@@ -1,5 +1,7 @@
 import { describe, expect, it, afterEach } from 'vitest';
+import { SnapshotMode } from '@reticlehq/core';
 import { buildSnapshot, MAX_UNREAD_BRANCHES, SNAPSHOT_MAX_NODES } from './snapshot.js';
+import { installShadowRegistry } from './shadow-registry.js';
 
 /**
  * A truncated snapshot used to say only THAT it was cut, never WHERE. A reader could not re-read the
@@ -85,5 +87,122 @@ describe('a snapshot cut by depth says so, and names where', () => {
       .map((ref) => buildSnapshot({ scope: ref, includeRoot: true }).tree)
       .join('\n');
     expect(rest).toContain('Deep');
+    expect(snap.unreadElements).toBe(1);
+  });
+});
+
+/*
+ * Issue #2648: `look { limit }` capped the snapshot tree, but `unread` still collected up to 50
+ * sibling refs and gave no count of the DOM elements left unread.
+ */
+describe('a capped snapshot keeps unread refs small and counts unread DOM elements (#2648)', () => {
+  let stopShadow: (() => void) | undefined;
+
+  afterEach(() => {
+    stopShadow?.();
+    stopShadow = undefined;
+    document.body.innerHTML = '';
+  });
+
+  it('caps unread refs to a small sample on a wide sibling list with a small maxNodes', () => {
+    const links = Array.from(
+      { length: 60 },
+      (_, i) => `<a href="/download/file-${String(i)}">File ${String(i)}</a>`,
+    );
+    document.body.innerHTML = `<div class="example"><h3>File Downloader</h3>${links.join('')}</div>`;
+    const snap = buildSnapshot({ mode: SnapshotMode.INTERACTIVE, maxNodes: 8 });
+    expect(snap.nodes).toBe(8);
+    expect(snap.truncated).toBe(true);
+    expect(snap.unreadOverflow).toBe(true);
+    expect(snap.unread?.length).toBe(MAX_UNREAD_BRANCHES);
+    expect(snap.unread?.length ?? 0).toBeLessThanOrEqual(8);
+    expect(snap.unreadElements).toBe(52);
+  });
+
+  it('counts all DOM elements inside unread subtrees across multiple cut levels without double-counting', () => {
+    document.body.innerHTML = [
+      '<section>',
+      '  <button>First</button>',
+      '  <div id="inner">',
+      '    <button>Second</button>',
+      '    <a href="/a"><span>A</span></a>',
+      '  </div>',
+      '  <div id="trailing"><ul><li>One</li><li>Two</li></ul></div>',
+      '</section>',
+      '<footer><a href="/help">Help</a></footer>',
+    ].join('');
+    // maxNodes: 2 reads "First" and "Second", then cuts:
+    // - inside #inner: <a><span>A</span></a> (2 elements)
+    // - inside <section>: #trailing<ul><li>One</li><li>Two</li></ul> (4 elements)
+    // - inside <body>: <footer><a>Help</a></footer> (2 elements)
+    // Total unread DOM elements = 2 + 4 + 2 = 8.
+    const snap = buildSnapshot({ mode: SnapshotMode.INTERACTIVE, maxNodes: 2 });
+    expect(snap.nodes).toBe(2);
+    expect(snap.truncated).toBe(true);
+    expect(snap.unread?.length).toBe(3);
+    expect(snap.unreadOverflow).toBeUndefined();
+    expect(snap.unreadElements).toBe(8);
+  });
+
+  it('counts unread elements inside open shadow roots, closed shadow roots, and same-origin iframes', () => {
+    stopShadow = installShadowRegistry();
+    const first = document.createElement('button');
+    first.textContent = 'First';
+    document.body.appendChild(first);
+
+    const openHost = document.createElement('div');
+    openHost.attachShadow({ mode: 'open' }).innerHTML = '<button>OpenBtn</button>';
+    document.body.appendChild(openHost);
+
+    const closedHost = document.createElement('div');
+    closedHost.attachShadow({ mode: 'closed' }).innerHTML =
+      '<span><button>ClosedBtn</button></span>';
+    document.body.appendChild(closedHost);
+
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const frameDoc = frame.contentDocument;
+    if (null === frameDoc) {
+      throw new Error('jsdom gave no frame document');
+    }
+    frameDoc.body.innerHTML = '<section><button>FrameBtn</button></section>';
+
+    // maxNodes: 1 emits "First", leaving:
+    // - openHost (1) + button (1) = 2
+    // - closedHost (1) + span (1) + button (1) = 3
+    // - frame (1) + section (1) + button (1) = 3
+    // Total unread DOM elements = 2 + 3 + 3 = 8.
+    const snap = buildSnapshot({ mode: SnapshotMode.INTERACTIVE, maxNodes: 1 });
+    expect(snap.nodes).toBe(1);
+    expect(snap.truncated).toBe(true);
+    expect(snap.unread?.length).toBe(3);
+    expect(snap.unreadElements).toBe(8);
+  });
+
+  it('excludes ignored overlays at branch roots, inside unread subtrees, and on iframe bodies', () => {
+    const first = document.createElement('button');
+    first.textContent = 'First';
+    const box = document.createElement('div');
+    box.innerHTML = '<button>Visible</button><div data-agentation><span>Overlay</span></div>';
+    const hud = document.createElement('div');
+    hud.setAttribute('data-reticle-hud', '');
+    hud.innerHTML = '<button>HudBtn</button>';
+    const frame = document.createElement('iframe');
+    document.body.append(first, box, hud, frame);
+
+    const frameDoc = frame.contentDocument;
+    if (null === frameDoc) {
+      throw new Error('jsdom gave no frame document');
+    }
+    frameDoc.body.setAttribute('data-reticle-hud', '');
+    frameDoc.body.innerHTML = '<button>IgnoredFrameBtn</button>';
+
+    // maxNodes: 1 emits "First", leaving:
+    // - box (1) + button Visible (1) = 2 (data-agentation subtree ignored)
+    // - hud: ignored branch root -> not in unread, 0 counted
+    // - frame (1): iframe element itself is counted, its ignored body contents are skipped
+    const snap = buildSnapshot({ mode: SnapshotMode.INTERACTIVE, maxNodes: 1 });
+    expect(snap.unread?.length).toBe(2);
+    expect(snap.unreadElements).toBe(3);
   });
 });
