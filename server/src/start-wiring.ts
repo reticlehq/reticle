@@ -55,6 +55,7 @@ import {
 import { offLoopbackOrigin } from './portal/pool/context-permissions.js';
 import { leaseMarkerOf } from './portal/pool/lease-marker-stamp.js';
 import type { NonceMinter } from './portal/production/production-activation.js';
+import type { SessionNonces } from './portal/bridge/session-nonces.js';
 
 /**
  * Build the shared browser pool (one headless Chromium, N capped isolated leased contexts). Lazy —
@@ -69,13 +70,17 @@ export function readerConnect(port: number, token: string | undefined): Injected
  * The zero-install script for pages that connect to `reader`, built on first use and kept: the
  * page that needs it is one whose app never connected. Undefined when this install has no reader.
  *
- * A page that is not on loopback gets a nonce minted for its origin in place of the pairing token.
- * The bridge admits a WebSocket from an origin only while a nonce names it, so the reader on a
- * deployed page was refused with a 403 (#2016). The nonce also keeps the machine's pairing token
- * out of a page that somebody else serves.
+ * Only a loopback page that is not a lease gets the machine's pairing token.
  *
- * ponytail: the nonce lives for one drive (SESSION_NONCE_TTL_MS). A lease reloaded after that
- * dials with a dead nonce; mint per navigation if that is ever seen.
+ * A page that is not on loopback gets a nonce minted for its origin. The bridge admits a WebSocket
+ * from an origin only while a nonce names it, so the reader on a deployed page was refused with a
+ * 403 (#2016). The nonce also keeps the pairing token out of a page that somebody else serves.
+ *
+ * A leased tab runs its script as an init script in every later document, on any origin it goes
+ * to. A lease that started on loopback put the pairing token in that script, so a third-party page
+ * that the tab followed a link to held the token. A lease now gets a credential for that one lease
+ * id. The bridge admits it only under the lease id, and the pool revokes it at release
+ * (`revokeLeaseCredential`). With no minter, a page off loopback gets no credential.
  */
 export function zeroInstallLoader(
   reader: InjectedConnect,
@@ -84,16 +89,21 @@ export function zeroInstallLoader(
   let script: string | null | undefined;
   return (url) => {
     const origin = offLoopbackOrigin(url);
-    const minting = origin !== undefined && nonces !== undefined;
     // A leased tab's url carries the lease marker. The reader then names the lease itself, so the
     // tab keeps its session when it goes to another origin.
     const lease = url === undefined ? undefined : leaseMarkerOf(url);
-    if (minting || lease !== undefined) {
+    if (origin !== undefined || lease !== undefined) {
       const bundle = readReaderBundle();
       if (bundle === undefined) {
         return undefined;
       }
-      const token = minting ? nonces.mint({ origin }).nonce : reader.token;
+      const minted = nonces?.mint({
+        ...(origin === undefined ? {} : { origin }),
+        ...(lease === undefined ? {} : { session: lease.session }),
+      }).nonce;
+      // ponytail: a pool with no minter (an embedder, the e2e specs) keeps the old rule for a
+      // loopback lease. Both daemon entry points pass the bridge's minter.
+      const token = minted ?? (origin === undefined ? reader.token : undefined);
       return zeroInstallScriptFor(bundle, {
         url: reader.url,
         ...(token === undefined ? {} : { token }),
@@ -107,6 +117,13 @@ export function zeroInstallLoader(
     }
     return script ?? undefined;
   };
+}
+
+/** The pool's release hook that ends the credential `zeroInstallLoader` minted for the lease. */
+export function revokeLeaseCredential(
+  nonces: Pick<SessionNonces, 'revoke'> | undefined,
+): (leaseId: string) => void {
+  return (leaseId) => nonces?.revoke(leaseId);
 }
 
 /**
@@ -134,7 +151,7 @@ export function createBrowserPool(
   reader: InjectedConnect,
   onPageError?: (leaseId: string, error: PooledPageError) => void,
   onLeaseClosed?: (leaseId: string) => void,
-  nonces?: Pick<NonceMinter, 'mint'>,
+  nonces?: Pick<SessionNonces, 'mint' | 'revoke'>,
   onDialog?: BrowserPoolOptions['onDialog'],
 ): BrowserPool {
   const maxContexts = resolveMaxContexts(process.env[ReticleEnv.MAX_CONTEXTS], cpus().length);
@@ -152,7 +169,10 @@ export function createBrowserPool(
     daemonOrigin: new URL(reader.url).origin,
     launchHeaded: playwrightLauncher({ headless: false }),
     ...(onPageError === undefined ? {} : { onPageError }),
-    ...(onLeaseClosed === undefined ? {} : { onLeaseClosed }),
+    onLeaseClosed: (leaseId) => {
+      revokeLeaseCredential(nonces)(leaseId);
+      onLeaseClosed?.(leaseId);
+    },
     ...(onDialog === undefined ? {} : { onDialog }),
   });
 }
