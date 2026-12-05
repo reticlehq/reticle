@@ -51,7 +51,7 @@ import { asSettleBudget, nativeSetTimeout, settle } from '@/timers/native/native
 import { publishSettledField, watchActedField } from '@/observers/field.js';
 import { AppearedText } from './appeared-text.js';
 import { alreadyAtCheckedState, assertAriaToggleLanded, isAriaToggle } from './check-state.js';
-import { resolveUploadInput } from './upload-input.js';
+import { deliverUpload, resolveUploadInput } from './upload-input.js';
 import {
   focusedOrDocument,
   isReflessDocumentPress,
@@ -100,6 +100,7 @@ const FILL_LIKE = new Set<string>([
   ActionType.CLEAR,
   ActionType.SELECT,
   ActionType.INSERT_TEXT,
+  ActionType.PASTE,
 ]);
 const isFillLike = (action: string): boolean => FILL_LIKE.has(action);
 
@@ -510,6 +511,9 @@ async function dispatchOther(
       const { insertText } = await import('./insert-text.js');
       return insertText(el, args['text']);
     }
+    case ActionType.PASTE:
+      // Imported here, as insertText is: a page that never pastes pays nothing for it on load.
+      return (await import('./paste.js')).paste(el, args);
     case ActionType.SELECT:
       if (isSelect(el)) {
         // A MISSING value assigned '' to the <select>. No option carries that, so the browser sets
@@ -689,32 +693,7 @@ async function dispatchOther(
     case ActionType.UPLOAD: {
       const input = isInput(el) && 'file' === el.type ? el : resolveUploadInput(el);
       assertUploadArgs(args);
-      // When the daemon read a file from disk it base64-encoded the bytes so they survive JSON
-      // serialisation across the bridge. Decode back to binary before handing to the File API.
-      // Without this the browser would treat the base64 string as UTF-16 text, and the app
-      // would receive garbled bytes — correct name and type, wrong payload, still a false green.
-      const rawContent = asString(args['content'], 'reticle test file');
-      let fileBody: BlobPart = rawContent;
-      if (true === args['__base64']) {
-        const bin = atob(rawContent);
-        const arr = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) {
-          arr[i] = bin.charCodeAt(i);
-        }
-        // Use slice(0) to get a plain ArrayBuffer from the Uint8Array's backing store.
-        // arr.buffer is SharedArrayBuffer-typed in strict tsconfigs; slice(0) narrows it to
-        // ArrayBuffer and avoids the type assertion the linter would flag.
-        fileBody = arr.buffer.slice(0);
-      }
-      const file = new File([fileBody], asString(args['name'], 'file.txt'), {
-        type: asString(args['type'], 'text/plain'),
-      });
-      const dt = new DataTransfer();
-      dt.items.add(file);
-      input.files = dt.files;
-      const inputOk = input.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-      return !inputOk;
+      return deliverUpload(input, args);
     }
     case ActionType.DRAG: {
       const toRef = dragTargetRef(args);

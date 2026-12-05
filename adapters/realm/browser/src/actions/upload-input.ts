@@ -126,3 +126,42 @@ function shadowRootAbove(scope: Element): ShadowRoot | null {
   const root = scope.getRootNode() as Partial<ShadowRoot>;
   return undefined === root.host ? null : (root as ShadowRoot);
 }
+
+/** The `args` value as a string, or `fallback` when it is not one. */
+function argString(value: unknown, fallback: string): string {
+  return 'string' === typeof value ? value : fallback;
+}
+
+/**
+ * Put the file that `args` describes into `input` and fire `input` and `change`, as a file picker
+ * does. Returns `defaultPrevented` of the `input` event. Split out of `actions.ts` at its
+ * 1000-line cap, when the `paste` action was added (#2285).
+ */
+export function deliverUpload(input: HTMLInputElement, args: Record<string, unknown>): boolean {
+  // When the daemon read a file from disk it base64-encoded the bytes so they survive JSON
+  // serialisation across the bridge. Decode back to binary before handing to the File API.
+  // Without this the browser would treat the base64 string as UTF-16 text, and the app
+  // would receive garbled bytes — correct name and type, wrong payload, still a false green.
+  const rawContent = argString(args['content'], 'reticle test file');
+  let fileBody: BlobPart = rawContent;
+  if (true === args['__base64']) {
+    const bin = atob(rawContent);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      arr[i] = bin.charCodeAt(i);
+    }
+    // Use slice(0) to get a plain ArrayBuffer from the Uint8Array's backing store.
+    // arr.buffer is SharedArrayBuffer-typed in strict tsconfigs; slice(0) narrows it to
+    // ArrayBuffer and avoids the type assertion the linter would flag.
+    fileBody = arr.buffer.slice(0);
+  }
+  const file = new File([fileBody], argString(args['name'], 'file.txt'), {
+    type: argString(args['type'], 'text/plain'),
+  });
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  input.files = dt.files;
+  const inputOk = input.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  return !inputOk;
+}

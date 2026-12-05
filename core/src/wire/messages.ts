@@ -15,6 +15,7 @@ import {
   HumanControlKind,
   MarkAnchorStrategy,
 } from './constants/session-constants.js';
+import { DEFAULT_PASTE_TYPE, PasteArg, PasteRefusal } from './constants/paste.js';
 import { MAX_WIRE_REDACT_KEYS, MAX_WIRE_REDACT_KEY_LENGTH } from './redaction.js';
 import { DOCUMENT_ID_LENGTH } from '@/identity/document-identity.js';
 import { NO_EDITS_OBSERVED } from '@/identity/edit-epoch.js';
@@ -425,6 +426,23 @@ export const HistoryReplySchema = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(false), reason: z.string().optional() }),
 ]);
 export type HistoryReply = z.infer<typeof HistoryReplySchema>;
+
+/**
+ * The `args` of a `paste` act (#2285). The server parses them before it sends the act, so a
+ * malformed paste is refused with a `PasteRefusal` and never reaches the page. Each issue carries
+ * that refusal as its message. Other keys pass through: a paste also takes the generic action args,
+ * such as `confirmDangerous` and `settleMs`.
+ */
+export const PasteArgsSchema = z
+  .object({
+    [PasteArg.TEXT]: z.string({ error: PasteRefusal.TEXT_REQUIRED }),
+    [PasteArg.TYPE]: z
+      .string({ error: PasteRefusal.TYPE_INVALID })
+      .min(1, { error: PasteRefusal.TYPE_INVALID })
+      .default(DEFAULT_PASTE_TYPE),
+  })
+  .passthrough();
+export type PasteArgs = z.infer<typeof PasteArgsSchema>;
 
 /** Browser -> bridge streamed observation. */
 export const EventMessageSchema = z.object({

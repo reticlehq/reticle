@@ -293,6 +293,10 @@ export const RECOVERY = {
     "`insertText` arrived. The action is valid, so the page's version is at fault, not the call: " +
     'update the `@reticlehq/browser` package it loads, then type again. Until then, use `press` for ' +
     'a key.',
+  SDK_PREDATES_PASTE:
+    "The page answered `unknown action 'paste'`, so its SDK is older than the `paste` action. The " +
+    "action is valid, so the page's version is at fault, not the call: update the " +
+    '`@reticlehq/browser` package it loads, then paste again. Do not change the arguments.',
   HOVER_NEEDS_POINTER:
     'Hover needs a real pointer: a synthetic mouseover does not apply CSS :hover, and Reticle ' +
     'refuses rather than reporting the styles as applied. Acquire a tab with ' +
@@ -416,6 +420,7 @@ const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
   FLOW_STEP_MISSING: RefusalReason.NO_MATCH,
   UNSUPPORTED_SURFACE: RefusalReason.UNSUPPORTED,
   SDK_PREDATES_INSERT_TEXT: RefusalReason.UNSUPPORTED,
+  SDK_PREDATES_PASTE: RefusalReason.UNSUPPORTED,
   HOVER_NEEDS_POINTER: RefusalReason.UNSUPPORTED,
   NOT_EDITABLE: RefusalReason.UNSUPPORTED,
   CONFIRM_DANGEROUS: RefusalReason.UNSUPPORTED,
@@ -461,6 +466,7 @@ const DETAIL_OF: Record<keyof typeof RECOVERY, RefusalDetail> = {
   FLOW_STEP_MISSING: RefusalDetail.FLOW_STEP_MISSING,
   UNSUPPORTED_SURFACE: RefusalDetail.UNSUPPORTED_SURFACE,
   SDK_PREDATES_INSERT_TEXT: RefusalDetail.UNSUPPORTED_SURFACE,
+  SDK_PREDATES_PASTE: RefusalDetail.UNSUPPORTED_SURFACE,
   HOVER_NEEDS_POINTER: RefusalDetail.HOVER_NEEDS_POINTER,
   NOT_EDITABLE: RefusalDetail.NOT_EDITABLE,
   CONFIRM_DANGEROUS: RefusalDetail.CONFIRM_DANGEROUS,
@@ -582,6 +588,8 @@ const RULES: readonly RecoveryRule[] = [
   // `unknown action '<verb>'` rule read it as a bad argument, so the agent retried the same call
   // and never typed into the editor. Specific first: this one names the page's version as the fault.
   { match: /^unknown action 'insertText'/i, hint: RECOVERY.SDK_PREDATES_INSERT_TEXT },
+  // The same for `paste` (#2285). The closing quote keeps an unknown `pasteHtml` a bad argument.
+  { match: /^unknown action 'paste'/i, hint: RECOVERY.SDK_PREDATES_PASTE },
   // The EditContext refusal from insertText. Its message names no `contenteditable`, so it used to
   // fall through to the feedback ask — a deliberate refusal of a surface we cannot type into yet
   // read as "Reticle may be broken".
