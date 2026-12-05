@@ -25,6 +25,7 @@ import {
 } from '@reticlehq/core';
 import { ReticleTool } from '@reticlehq/core';
 import { asNumber, asString } from '@reticlehq/core';
+import { callStep } from '@/portal/session/timing/call-deadline.js';
 import { sessionIdShape, commandOrThrow } from './tool-kit.js';
 import { timeoutMsSchema } from './args/numeric-bounds.js';
 import { assertNotPaymentNavigation } from './act/act-danger.js';
@@ -313,11 +314,8 @@ export const BROWSER_TOOLS: ToolDef[] = [
       session.lastAct.markNavigated(session.elapsed());
       deps.recordings.markNavigated();
       try {
-        const result = (await commandOrThrow(
-          deps,
-          asString(args['sessionId']),
-          ReticleCommand.NAVIGATE,
-          { url },
+        const result = (await callStep('the page to accept the navigation', () =>
+          commandOrThrow(deps, asString(args['sessionId']), ReticleCommand.NAVIGATE, { url }),
         )) as { ok?: unknown; url?: unknown; reason?: unknown };
         // `ok` is the browser accepting the instruction, not the page arriving — see navigate-result.
         // The daemon is the only party that CAN see arrival (the SDK reconnects to it), so it looks,
@@ -326,20 +324,22 @@ export const BROWSER_TOOLS: ToolDef[] = [
         const timeoutMs = asNumber(args['timeout_ms']) ?? ARRIVAL_TIMEOUT_MS;
         const arrival =
           true === result.ok
-            ? await awaitArrival(
-                deps.sessions,
-                target,
-                {
-                  // Keep the original Session object and URL so arrival detection can distinguish
-                  // an in-progress navigation from a document that arrived somewhere else. The
-                  // document identity lets a same-URL navigation wait for its replacement instead
-                  // of confirming the document it is about to destroy (#1320).
-                  navigatedSession: session,
-                  navigatedFrom: session.url,
-                  ...(navigatedFromDocumentId === undefined ? {} : { navigatedFromDocumentId }),
-                  priorIds,
-                },
-                timeoutMs,
+            ? await callStep(`the page to arrive at ${target}`, () =>
+                awaitArrival(
+                  deps.sessions,
+                  target,
+                  {
+                    // Keep the original Session object and URL so arrival detection can distinguish
+                    // an in-progress navigation from a document that arrived somewhere else. The
+                    // document identity lets a same-URL navigation wait for its replacement instead
+                    // of confirming the document it is about to destroy (#1320).
+                    navigatedSession: session,
+                    navigatedFrom: session.url,
+                    ...(navigatedFromDocumentId === undefined ? {} : { navigatedFromDocumentId }),
+                    priorIds,
+                  },
+                  timeoutMs,
+                ),
               )
             : null;
         const answer = navigateResult(result, arrival, timeoutMs);

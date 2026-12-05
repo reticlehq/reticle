@@ -67,12 +67,13 @@ import {
   SESSION_BOUND_TOOLS,
   STEP_SHOT_TOOLS,
 } from './tool-kit.js';
-import { ReticleTool } from '@reticlehq/core';
+import { ReticleTool, asNumber } from '@reticlehq/core';
 import { takeFeedbackPrompt } from './feedback-tools.js';
 import { takeFeedbackUndelivered } from '@/telemetry/feedback-delivery.js';
 import type { Session } from '@/portal/session/session.js';
 import { noteRefsMinted, wrongTabRefusal } from '@/portal/session/facts/ref-provenance.js';
 import { span } from '@/trace.js';
+import { DEADLINED_TOOLS, withCallDeadline } from '@/portal/session/timing/call-deadline.js';
 import { takeStepShot } from '@/features/visual/step-shots.js';
 import {
   defectForToolResult,
@@ -534,7 +535,12 @@ async function dispatchTool<Ext>(
     // The Harness's own inner calls carry their drive in an async context (`runDrivenBy`), which is
     // what attributes their verdicts; the outer explore call adjudicates nothing of its own.
     // As the agent on this connection, so a note it reads is marked seen by that agent.
-    raw = await runAsAgent(deps.attachId, invokeHandler);
+    // A total deadline for the tools whose `timeout_ms` is the caller's whole budget (#2301).
+    raw = await runAsAgent(deps.attachId, () =>
+      DEADLINED_TOOLS.has(tool.name)
+        ? withCallDeadline(tool.name, asNumber(args['timeout_ms']), invokeHandler)
+        : invokeHandler(),
+    );
   } catch (error) {
     // The commonest refusal shape by far, and the one nothing could see: the message is built, handed
     // to the agent by the MCP boundary, and discarded. Reported here rather than at that boundary
