@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import {
   asRecord,
+  isPeerRealm,
   ReticleCommand,
   ScreenshotSource,
   STEP_SCREENSHOT,
@@ -216,7 +217,11 @@ async function capture(deps: ToolDeps, session: Session): Promise<Pixels | strin
       const png = (await desktopCapture(deps, session.id, false).catch(() => undefined))?.png;
       const size = png === undefined ? undefined : pngSize(png);
       if (png !== undefined && size !== undefined) {
-        return { bytes: png, source: ScreenshotSource.BROWSER, ext: PNG_EXT, ...size };
+        // A computer session's picture is of an application window, not of a browser.
+        const source = isPeerRealm(session.runtime)
+          ? ScreenshotSource.DESKTOP
+          : ScreenshotSource.BROWSER;
+        return { bytes: png, source, ext: PNG_EXT, ...size };
       }
       reasons.push('the desktop shell did not capture its window');
     }

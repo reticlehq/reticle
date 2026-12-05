@@ -253,6 +253,11 @@ export const RUN_RECORDING_MAX_BYTES = 64 * 1024;
 export const ScreenshotSource = {
   BROWSER: 'browser',
   RENDERED: 'rendered',
+  /**
+   * The window of a desktop application, taken by the computer realm. A PNG: it stays on this
+   * machine, and a run sent to the platform leaves it out.
+   */
+  DESKTOP: 'desktop',
 } as const;
 export type ScreenshotSource = (typeof ScreenshotSource)[keyof typeof ScreenshotSource];
 
