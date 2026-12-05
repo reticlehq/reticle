@@ -111,15 +111,18 @@ func pinProblem(_ app: AXUIElement, wid: Int, token: String, rebind: Bool, needs
     return "the tab of the task's window cannot be read, so the realm does not act"
   }
   if CFEqual(shown, bound) { return nil }
-  // Gone: the element is invalid, or it has no parent. Seen on Dia: after the task's own
-  // navigation the old web area still answers, but it has no parent, and the pin never moved to
-  // the new page. A tab that the person switched away from keeps its parent.
+  // The task's own navigation leaves the old web area alive with no parent (seen on Dia, on the
+  // same origin and across origins). A tab that the person switched away from keeps its parent. A
+  // closed tab leaves an invalid element: the tab that shows next is the person's, and the pin
+  // moved to it when "invalid" counted as navigation. Only the first moves the pin.
   var role: AnyObject?
   var parent: AnyObject?
-  let dead =
-    AXUIElementCopyAttributeValue(bound, kAXRoleAttribute as CFString, &role) == .invalidUIElement
-    || AXUIElementCopyAttributeValue(bound, kAXParentAttribute as CFString, &parent) == .noValue
-  if rebind && dead {
+  if AXUIElementCopyAttributeValue(bound, kAXRoleAttribute as CFString, &role) == .invalidUIElement {
+    return "the task's tab was closed: the realm never acts on a tab of the person"
+  }
+  let navigated =
+    AXUIElementCopyAttributeValue(bound, kAXParentAttribute as CFString, &parent) == .noValue
+  if rebind && navigated {
     pinnedTabs[token] = shown
     return nil
   }

@@ -12,9 +12,10 @@
  *   Another tab is refused, also on the same origin: a person keeps their own signed-in tab of the
  *   same site beside the task's tab. A tab that the helper cannot read is refused too: there is no
  *   fall back to the origin.
- * - The tab is bound again only when its page went away (its web area is dead) in the few seconds
- *   after a click or a press of the task in its page: the task's own navigation. A tab that the
- *   person switched away from is still alive, and is refused.
+ * - The tab is bound again only when its page went away (its web area lost its parent) in the few
+ *   seconds after a click or a press of the task in its page: the task's own navigation. A tab
+ *   that the person switched away from keeps its parent, and is refused. A closed tab leaves an
+ *   invalid web area, and is refused: the tab that shows next is the person's.
  * - Its page has an allowed origin as well: the origin of the pin, the origin of the page at the
  *   pin, or an origin that the window showed in those few seconds. A key never adds an origin.
  * - Keys and the real pointer go to the window in front, so for them the pinned window must be the
@@ -23,8 +24,9 @@
  * The helper checks the tab and the key window again in the same call as the action, just before
  * it, and before each key that it types. A refusal says why in words, and nothing is sent.
  *
- * ponytail: a person who closes the task's tab in those few seconds after a click of the task also
- * leaves a dead web area, and the tab that shows next is bound. The origin rule still holds there.
+ * ponytail: the signals are Dia's (Chromium). Tested live: own navigation on the same origin and
+ * across origins, a switch to another tab, a closed tab, and a link that opens a new tab. Not
+ * tested: a tab dragged to another window. Another browser needs the same probe before it is used.
  */
 import { ActKind, ActRefusal, Delivery } from '../driver.js';
 import type {
