@@ -413,7 +413,7 @@ export class PeerCommands {
     };
   }
 
-  async #find(query: Args): Promise<Seen[]> {
+  async #find(query: Args): Promise<{ all: Seen[]; away: ReturnType<typeof elsewhere> }> {
     const by = text(query['by']);
     const value = text(query['value']);
     const role = by === QueryBy.ROLE ? value : text(query['role']);
@@ -434,8 +434,11 @@ export class PeerCommands {
     if (scope !== undefined && under === undefined) {
       throw new Error(`the scope '${scope}' is not a ref of this session. Give a ref from a look.`);
     }
-    const all = see(read.root);
-    return (under === undefined ? all : subtreeOf(all, under)).filter(
+    const seen = see(read.root);
+    // No window read, and windows on another Space: the answer says so, not only "0 found".
+    const windows = seen.filter((s) => s.node.role === UiRole.WINDOW).length;
+    const away = elsewhere(windows, read.windowsNotOnScreen ?? 0);
+    const all = (under === undefined ? seen : subtreeOf(seen, under)).filter(
       (s) =>
         isAddressable(s.node) &&
         (role === undefined || role === s.node.role) &&
@@ -444,13 +447,15 @@ export class PeerCommands {
         (wanted === undefined ||
           fold(`${s.node.name} ${s.node.value ?? ''}`).includes(fold(wanted))),
     );
+    return { all, away };
   }
 
   async #query(
     args: Args,
     state: string | undefined,
   ): Promise<{ elements: unknown[]; count: number }> {
-    let found = await this.#find(args);
+    const { all, away } = await this.#find(args);
+    let found = all;
     if (state !== undefined) {
       const holds = READ_STATE[state];
       if (holds === undefined) {
@@ -470,7 +475,8 @@ export class PeerCommands {
       }
     }
     const limit = 'number' === typeof args['limit'] ? args['limit'] : found.length;
-    return { elements: found.slice(0, limit).map((s) => this.#describe(s)), count: found.length };
+    const elements = found.slice(0, limit).map((s) => this.#describe(s));
+    return { elements, count: found.length, ...away };
   }
 
   /**

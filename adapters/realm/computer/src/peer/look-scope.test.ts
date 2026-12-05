@@ -108,3 +108,33 @@ describe('limit on a computer session', () => {
     expect(page.unread).toBeUndefined();
   });
 });
+
+// A Finder session with its windows on another Space: find gave 0 elements and no reason.
+describe('an application whose windows are on another Space', () => {
+  const away = (): UiRead => ({
+    root: node(UiRole.APPLICATION, 'Finder'),
+    unread: 0,
+    unmapped: [],
+    windowsNotOnScreen: 2,
+  });
+
+  it('says so in the answer to a find, with the count and what to do', async () => {
+    const found = (await looking(away).answer(ReticleCommand.QUERY, {
+      by: 'role',
+      value: UiRole.IMAGE,
+    })) as { count: number; readable?: boolean; why?: string };
+    expect(found.count).toBe(0);
+    expect(found.readable).toBe(false);
+    expect(found.why).toContain('2 window(s)');
+    expect(found.why).toContain('restore');
+  });
+
+  it('says so in a look at the page', async () => {
+    const page = (await looking(away).answer(ReticleCommand.SNAPSHOT, {})) as {
+      windows: number;
+      readable?: boolean;
+    };
+    expect(page.windows).toBe(0);
+    expect(page.readable).toBe(false);
+  });
+});

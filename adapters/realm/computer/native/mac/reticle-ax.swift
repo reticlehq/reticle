@@ -714,17 +714,20 @@ func systemDialog(at point: CGPoint, over pid: pid_t) -> String? {
 /// on another Space, or made small in the Dock. The Accessibility API does not list them, so an
 /// application with all its windows there reads as an application with none.
 func windowsNotOnScreen(_ pid: pid_t) -> Int {
-  func count(_ options: CGWindowListOption) -> Int {
-    let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
-    return list.filter {
-      ($0[kCGWindowOwnerPID as String] as? pid_t) == pid
-        && ($0[kCGWindowLayer as String] as? Int) == 0
-        && (($0[kCGWindowBounds as String] as? [String: Any])?["Height"] as? Double ?? 0) > 60
-    }.count
-  }
-  return max(
-    0, count([.optionAll, .excludeDesktopElements])
-      - count([.optionOnScreenOnly, .excludeDesktopElements]))
+  // Each window of the application in the list of all Spaces, that the window server says is not
+  // on the screen now. It was the count of all windows less the count of those on the screen, and
+  // a window on the screen that the Accessibility API does not list (Finder has some) made a
+  // Finder with its windows on another Space count none: the look then gave an empty tree and no
+  // reason.
+  let list =
+    CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID)
+    as? [[String: Any]] ?? []
+  return list.filter {
+    ($0[kCGWindowOwnerPID as String] as? pid_t) == pid
+      && ($0[kCGWindowLayer as String] as? Int) == 0
+      && (($0[kCGWindowBounds as String] as? [String: Any])?["Height"] as? Double ?? 0) > 60
+      && ($0[kCGWindowIsOnscreen as String] as? Bool) != true
+  }.count
 }
 
 enum Reach {
