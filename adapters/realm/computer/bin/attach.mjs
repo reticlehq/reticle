@@ -24,6 +24,9 @@ import { nodeWorkspace } from '@reticlehq/terminal';
 
 import {
   MacDriver,
+  PIN_WAIT_MS,
+  PinnedDriver,
+  findWindow,
   attachPlan,
   panelPlan,
   wantsPanel,
@@ -324,21 +327,52 @@ const electron = isElectron(program, existsSync);
 // Numbers). The driver tries that switch at its first read that shows a window, and keeps it only
 // when it fills a container that was empty.
 const screenReader = plan.electronSwitch && !electron && !windows;
-const sessionId = `cu-${plan.app}-${String(pid)}`.replace(/[^\w.-]/g, '-');
+let driver = new MacDriver({
+  helper,
+  app: plan.app,
+  pid,
+  screenReaderSwitch: screenReader,
+  ...(launch === undefined || 0 === launch.prefix.length
+    ? {}
+    : { run: servingHelper(launch.prefix) }),
+});
+// A pin: the session reads and acts on the task's window alone. With no such window in the wait,
+// the join fails. It never takes the front window in its place: that can be a tab of the person.
+let pinned;
+// A browser gives the address of its page only with its accessibility switch on, so a pin sets the
+// switch before it looks, and sets it back when no window is found.
+const switchedEarly = plan.window !== undefined && plan.electronSwitch && electron;
+if (switchedEarly) {
+  ask(['web-tree', String(pid), 'on']);
+}
+if (plan.window !== undefined) {
+  const found = await findWindow(driver, plan.window, {
+    waitMs: PIN_WAIT_MS,
+    sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+    now: () => Date.now(),
+  });
+  if ('error' in found) {
+    if (switchedEarly) {
+      ask(['web-tree', String(pid), 'off']);
+    }
+    say(found.error);
+    process.exit(1);
+  }
+  pinned = found;
+  driver = new PinnedDriver(driver, found, { now: () => Date.now() });
+}
+// A pinned session has an id of its own: one browser can hold the windows of two tasks.
+const sessionId =
+  `cu-${plan.app}-${String(pid)}${pinned === undefined ? '' : `-w${String(pinned.windowId)}`}`.replace(
+    /[^\w.-]/g,
+    '-',
+  );
 const peer = connectPeer({
   url: plan.url,
   ...(plan.token === undefined ? {} : { token: plan.token }),
   sessionId,
   projectId: plan.projectId ?? `cu-${plan.app}`.replace(/[^\w.-]/g, '-'),
-  driver: new MacDriver({
-    helper,
-    app: plan.app,
-    pid,
-    screenReaderSwitch: screenReader,
-    ...(launch === undefined || 0 === launch.prefix.length
-      ? {}
-      : { run: servingHelper(launch.prefix) }),
-  }),
+  driver,
   ...(warning === undefined ? {} : { noEffectNote: warning }),
   foreground: plan.foreground,
   ...(hud === undefined ? {} : { hud }),
@@ -354,6 +388,9 @@ const peer = connectPeer({
 try {
   await peer.ready;
 } catch (error) {
+  if (switchedEarly) {
+    ask(['web-tree', String(pid), 'off']);
+  }
   say(`Could not reach the bridge at ${plan.url}: ${String(error)}. Start it with: reticle serve`);
   process.exit(1);
 }
@@ -370,7 +407,7 @@ if (hud?.event !== undefined && (await hud.started)) {
 }
 // Only after the bridge answered: a command that ends before this leaves the application as it was.
 const switched = plan.electronSwitch && electron;
-if (switched) {
+if (switched && !switchedEarly) {
   ask(['web-tree', String(pid), 'on']);
 }
 say(`${plan.app} (${String(pid)}) is joined to ${plan.url}.`);
@@ -384,7 +421,13 @@ try {
 } catch {
   seen = undefined;
 }
-const joined = joinedAnswer(plan, sessionId, pid, seen);
+const joined = joinedAnswer(
+  plan,
+  sessionId,
+  pid,
+  seen,
+  pinned === undefined ? undefined : { windowId: pinned.windowId, title: pinned.title },
+);
 if (false === joined.readable) {
   say(joined.why);
 }

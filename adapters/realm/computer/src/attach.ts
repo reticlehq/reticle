@@ -18,6 +18,8 @@ const Flag = {
   NO_HUD: '--no-hud',
   OPEN: '--open',
   PANEL: '--panel',
+  WINDOW_URL: '--window-url',
+  WINDOW_TITLE: '--window-title',
 } as const;
 const Env = {
   TOKEN: 'RETICLE_TOKEN',
@@ -85,6 +87,11 @@ export interface AttachPlan {
    * `--open`: a command that joins must not start a program that nobody asked for.
    */
   open: boolean;
+  /**
+   * The task's window: the session reads and acts on it alone (`pin/pin.ts`). Absent: the whole
+   * application, as before.
+   */
+  window?: { url?: string; title?: string };
 }
 
 /** True when the caller asked for the control panel alone: no application is joined. */
@@ -139,7 +146,14 @@ export function attachPlan(
     }
   }
   const { url, token } = panelPlan(argv, env, home, readFile);
+  const pinUrl = valuesOf(Flag.WINDOW_URL)[0];
+  const pinTitle = valuesOf(Flag.WINDOW_TITLE)[0];
+  const window = {
+    ...(pinUrl === undefined || '' === pinUrl ? {} : { url: pinUrl }),
+    ...(pinTitle === undefined || '' === pinTitle ? {} : { title: pinTitle }),
+  };
   return {
+    ...(0 === Object.keys(window).length ? {} : { window }),
     app,
     url,
     ...(token === undefined ? {} : { token }),
@@ -227,6 +241,7 @@ export function joinedAnswer(
   sessionId: string,
   pid: number,
   seen?: { windows: number; windowsNotOnScreen: number },
+  pinned?: { windowId: number; title: string },
 ): Record<string, unknown> {
   const inProject = plan.projectId !== undefined;
   const away = seen !== undefined && 0 === seen.windows && seen.windowsNotOnScreen > 0;
@@ -247,7 +262,13 @@ export function joinedAnswer(
           why: `The window of ${plan.app} is on another Space, in another set of Stage Manager, or made small, and the operating system gives no elements there. ${bring}`,
         }
       : {}),
+    ...(pinned === undefined ? {} : { window: pinned }),
     next: [
+      ...(pinned === undefined
+        ? []
+        : [
+            `This session reads and acts on only the window "${pinned.title}" of ${plan.app}. It refuses an action when that window is closed, shows a page that the task did not open, or is not in front for a key or a real click.`,
+          ]),
       `reticle_look { action: "page"${session} } gives the window as lines with refs.`,
       `reticle_act_and_wait { ref, action, until${session} } acts and proves the consequence in one call.`,
       'Actions: click, fill, type, press, clear, check, uncheck, select, submit, scroll. With args.foreground: true also dblclick, hover, drag, focus and a real click.',

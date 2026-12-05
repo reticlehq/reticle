@@ -67,6 +67,10 @@ export interface UiNode {
    * thing beside the element. It is a guess, and the lines say so.
    */
   nameGuessed?: boolean;
+  /** For a window: the number the window server gives it. It stays the same while the window lives. */
+  windowId?: number;
+  /** For a page in a web view: the address of the page it shows now. */
+  url?: string;
   children: readonly UiNode[];
 }
 

@@ -80,6 +80,11 @@ export const ActRefusal = {
   BAD_VALUE: 'bad-value',
   /** A window action on an element that is in no window, or on a window the application does not have. */
   NO_WINDOW: 'no-window',
+  /**
+   * The session is pinned to one window, and the action would not reach that window, or the window
+   * shows a page that the task did not open (a tab of the person). The detail says which.
+   */
+  NOT_PINNED: 'not-pinned',
 } as const;
 export type ActRefusal = (typeof ActRefusal)[keyof typeof ActRefusal];
 
@@ -94,6 +99,10 @@ export interface UiRead {
    * The reader cannot read them. Absent when the reader does not know.
    */
   windowsNotOnScreen?: number;
+  /** The `windowId` of the window that has the keyboard of the application. Absent: not known. */
+  keyWindow?: number;
+  /** The application is the one in front. Absent: not known. */
+  front?: boolean;
 }
 
 export interface ActRequest {

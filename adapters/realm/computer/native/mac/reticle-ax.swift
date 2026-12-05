@@ -1,6 +1,7 @@
 // reticle-ax: reads and drives one macOS application through the Accessibility API.
 //
-//   reticle-ax tree <pid>
+//   reticle-ax tree <pid>   (each window has "wid", its number; each web area "url", its page;
+//                           the answer names the key window as "keyWindow", and "front")
 //   reticle-ax reach <pid> <path> <role> <name>
 //   reticle-ax act  <pid> <path> <role> <name> press|set|type|key|window [value] [budgetMs] [user-path|direct][:quietMs] [folder...]
 //
@@ -39,6 +40,17 @@ let attributes =
     // The words a person gets when the pointer rests on the element.
     kAXHelpAttribute,
   ] as CFArray
+
+/// The number the window server gives a window. The Accessibility API gives no public one. This
+/// private call is the one that window managers use, and it has been in macOS since 10.x. A pinned
+/// session knows the task's window by it, as the title and the place of a window change.
+@_silgen_name("_AXUIElementGetWindow")
+func axWindowNumber(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
+
+func windowNumber(_ element: AXUIElement) -> Int? {
+  var id: CGWindowID = 0
+  return axWindowNumber(element, &id) == .success && id != 0 ? Int(id) : nil
+}
 
 func values(_ element: AXUIElement) -> [AnyObject]? {
   var out: CFArray?
@@ -100,6 +112,15 @@ func readElement(_ element: AXUIElement, _ depth: Int, _ unread: inout Int) -> [
   // many rows were left out.
   var places: [Int]?
   let role = text(v[0]) ?? ""
+  if role == "AXWindow", let id = windowNumber(element) { node["wid"] = id }
+  // The page a web area shows: Chromium and WebKit give it as AXURL. Asked only of a web area: a
+  // link gives one too, and a page has many links.
+  if role == "AXWebArea" {
+    var url: AnyObject?
+    if AXUIElementCopyAttributeValue(element, "AXURL" as CFString, &url) == .success {
+      if let u = url as? URL { node["url"] = u.absoluteString } else if let u = url as? String { node["url"] = u }
+    }
+  }
   // The menu bar of an application that is not in front is not on the screen: a person cannot
   // see it or press it, and a press on it is refused. It is given no size and its menus are not
   // read. They are most of the elements of an application, and each one costs a call.
@@ -1363,10 +1384,22 @@ func run(_ args: [String]) throws {
         if same { break }
       }
     }
-    try emit([
-      "tree": shot.tree, "unread": shot.unread, "windowsNotOnScreen": windowsNotOnScreen(pid),
-      "readMs": Int(Date().timeIntervalSince(started) * 1000),
-    ])
+    // The window that has the keyboard of the application, and whether the application is in
+    // front: a key and the real pointer go there.
+    var key: AnyObject?
+    var keyWindow: Int?
+    if AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &key) == .success,
+      let found = key, CFGetTypeID(found) == AXUIElementGetTypeID()
+    {
+      keyWindow = windowNumber(found as! AXUIElement)
+    }
+    RunLoop.current.run(until: Date())
+    let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+    try emit(
+      [
+        "tree": shot.tree, "unread": shot.unread, "windowsNotOnScreen": windowsNotOnScreen(pid),
+        "readMs": Int(Date().timeIntervalSince(started) * 1000), "front": front,
+      ].merging(keyWindow.map { ["keyWindow": $0] } ?? [:]) { $1 })
   }
 
   let onlyReach = args[1] == "reach"

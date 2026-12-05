@@ -53,6 +53,8 @@ const TreeSchema = z.object({
   tree: AxNodeSchema,
   unread: z.number(),
   windowsNotOnScreen: z.number().optional(),
+  keyWindow: z.number().optional(),
+  front: z.boolean().optional(),
 });
 const TextsSchema = z.object({
   texts: z.array(
@@ -312,6 +314,8 @@ export class MacDriver implements UiDriver {
       ...(answer.windowsNotOnScreen === undefined
         ? {}
         : { windowsNotOnScreen: answer.windowsNotOnScreen }),
+      ...(answer.keyWindow === undefined ? {} : { keyWindow: answer.keyWindow }),
+      ...(answer.front === undefined ? {} : { front: answer.front }),
     };
   }
 

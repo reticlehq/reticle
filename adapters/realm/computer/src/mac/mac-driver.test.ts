@@ -26,6 +26,35 @@ function driverAnswering(act: unknown): { driver: MacDriver; calls: string[][] }
 }
 
 describe('MacDriver', () => {
+  // A pinned session finds the task's window by its number and its page, and checks before a key
+  // that the window has the keyboard. The helper gives these; the driver must not drop them.
+  it('keeps the window number, the page address, the key window and the front', async () => {
+    const page = {
+      role: 'AXApplication',
+      children: [
+        {
+          role: 'AXWindow',
+          title: 'Task 7',
+          wid: 42,
+          children: [{ role: 'AXWebArea', url: 'http://localhost:3000/tasks/7', children: [] }],
+        },
+      ],
+    };
+    const driver = new MacDriver({
+      helper: 'reticle-ax',
+      app: 'Dia',
+      pid: 7,
+      run: () =>
+        Promise.resolve(JSON.stringify({ tree: page, unread: 0, keyWindow: 42, front: false })),
+    });
+    const read = await driver.read();
+    const window = read.root.children[0];
+    expect(window?.windowId).toBe(42);
+    expect(window?.children[0]?.url).toBe('http://localhost:3000/tasks/7');
+    expect(read.keyWindow).toBe(42);
+    expect(read.front).toBe(false);
+  });
+
   // The daemon deletes a picture after it reads it. A picture it never read (a command that timed
   // out, a read that failed) stayed in the temporary folder: 25 pictures of a person's screen were
   // found there after two days of work. The driver removes every picture it wrote when it stops.

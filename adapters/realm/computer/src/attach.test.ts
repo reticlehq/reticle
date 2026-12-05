@@ -25,6 +25,20 @@ const posix = (path: string): string => path.replaceAll('\\', '/');
 const read = (path: string): string | undefined => files[posix(path)];
 
 describe('attachPlan', () => {
+  // Reticle Desktop opened a task in the person's browser and joined the browser: the realm acted
+  // on the front window, a chat tab of the person. The open now names the task's window.
+  it('reads the window to pin: the page of the task and the title', () => {
+    expect(
+      attachPlan(
+        ['--app', 'Dia', '--window-url', 'http://localhost:3000/t', '--window-title', 'Task'],
+        {},
+        '/home',
+        read,
+      ),
+    ).toMatchObject({ window: { url: 'http://localhost:3000/t', title: 'Task' } });
+    expect(attachPlan(['--app', 'Dia'], {}, '/home', read)).not.toHaveProperty('window');
+  });
+
   it('reads the application, the port and the folders, and finds the token of the bridge', () => {
     const plan = attachPlan(
       ['--app', 'Notes', '--port', '14400', '--watch', '/out'],
@@ -347,5 +361,16 @@ describe('panelPlan: the control panel alone (`reticle-computer --panel`)', () =
   it('is asked for with --panel only', () => {
     expect(wantsPanel(['--panel'])).toBe(true);
     expect(wantsPanel(['--app', 'Notes'])).toBe(false);
+  });
+});
+
+describe('joinedAnswer with a pin', () => {
+  it('names the pinned window, and says that the session acts on it alone', () => {
+    const answer = joinedAnswer({ app: 'Dia', foreground: true }, 'cu-Dia-5-w42', 5, undefined, {
+      windowId: 42,
+      title: 'Task 7',
+    });
+    expect(answer['window']).toEqual({ windowId: 42, title: 'Task 7' });
+    expect(String(answer['next'])).toContain('only the window "Task 7"');
   });
 });

@@ -178,6 +178,9 @@ export function refusalWords(
   if (outcome.refused === ActRefusal.STALE) {
     return `ref '${ref}' no longer resolves to an element`;
   }
+  if (outcome.refused === ActRefusal.NOT_PINNED) {
+    return `${outcome.detail ?? "the task's window cannot be reached"}. No action was sent.`;
+  }
   if (outcome.refused === ActRefusal.SYSTEM_DIALOG) {
     return `a dialog of the system is over ${what}: ${outcome.detail ?? 'a prompt'}. It waits for an answer from the person at the machine, and no action reaches ${app} under it. Ask the person to answer the dialog, then act again.`;
   }
