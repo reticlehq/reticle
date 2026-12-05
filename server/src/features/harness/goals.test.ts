@@ -48,6 +48,28 @@ describe('the goals a drive was asked to prove (#1316)', () => {
     ).toEqual([{ text: 'Order confirmed' }]);
   });
 
+  // Seen from Reticle Desktop: a person typed "check that the page says You clicked: Ok" with no
+  // quotes. The drive had no goal, so nothing could prove the task, and every run was "not proved".
+  it('reads the text after "says" or "shows" in a check that quotes nothing', () => {
+    expect(
+      goalsIn(
+        'Open https://the-internet.herokuapp.com/javascript_alerts, click Click for JS Confirm, accept it, and check that the page says You clicked: Ok',
+      ),
+    ).toEqual(['You clicked: Ok']);
+    expect(
+      goalsIn(
+        'finish the order, and check that the page says Thank you for your order! Then stop.',
+      ),
+    ).toEqual(['Thank you for your order']);
+    expect(goalsIn('Verify the list shows Ada Lovelace; then sign out')).toEqual(['Ada Lovelace']);
+    expect(parseGoals('make sure the page does not show Error 500.')).toEqual([
+      { text: 'Error 500', absent: true },
+    ]);
+    // A quote decides alone: the words around it are not a second goal.
+    expect(goalsIn('check that the page says "Saved" after the click')).toEqual(['Saved']);
+    expect(goalsIn('click the button that says Next')).toEqual([]);
+  });
+
   /** A page whose snapshot reads `tree`; `below` holds text only a scroll brings into the tree. */
   const page = (tree: string, assertSays: string, below: readonly string[] = []) => {
     const asked: [string, Record<string, unknown>][] = [];
