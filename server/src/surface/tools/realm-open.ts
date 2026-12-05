@@ -69,6 +69,8 @@ export interface RealmIo {
   askAgain?: { read: () => string | undefined; write: (text: string) => void };
   /** How long an open waits for the person's answer. Below the MCP client's limit. */
   consentWaitMs?: number;
+  /** Whether the process `pid` still runs. Tests give their own. */
+  alive?: (pid: number) => boolean;
 }
 
 /**
@@ -434,6 +436,22 @@ async function askToOpen(
   return undefined;
 }
 
+/** The process id in a computer session's id (`cu-<app>-<pid>`), or undefined. */
+function pidOf(sessionId: string): number | undefined {
+  const found = /-(\d+)$/.exec(sessionId);
+  return null === found ? undefined : Number(found[1]);
+}
+
+/** A process that runs answers signal 0; one that ended throws ESRCH. EPERM: it runs as another user. */
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err: unknown) {
+    return 'EPERM' === (err as NodeJS.ErrnoException).code;
+  }
+}
+
 async function openComputer(
   deps: ToolDeps,
   args: Record<string, unknown>,
@@ -458,12 +476,21 @@ async function openComputer(
   }
   // A second open of the same app started a second process, with a second HUD and a second pointer
   // on the screen. The live one is reused: it is the same app, and its session already answers.
-  const live = [...opened.values()].find(
+  const same = [...opened.values()].find(
     (o) =>
       o.realm === Realm.COMPUTER &&
       o.app?.toLowerCase() === app.toLowerCase() &&
       deps.sessions.get(o.sessionId) !== undefined,
   );
+  // The realm process keeps its session after its app ended (quit, or installed again). That one
+  // is not live: close it and open the app that runs now.
+  const pid = same === undefined ? undefined : pidOf(same.sessionId);
+  const ended = pid !== undefined && !(io.alive ?? processAlive)(pid);
+  if (same !== undefined && ended) {
+    opened.delete(same.sessionId);
+    await same.close();
+  }
+  const live = ended ? undefined : same;
   if (live !== undefined) {
     return {
       ok: true,

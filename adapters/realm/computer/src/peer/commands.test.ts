@@ -247,6 +247,19 @@ describe('PeerCommands', () => {
     ]);
   });
 
+  // The page realm takes `{ text: " " }` for the space bar, as a browser names the key. The
+  // computer realm sent " " to the helper, which knows the key only as "space": "unknown-key".
+  it('presses the space bar for a key of one space, as the page realm does', async () => {
+    const { commands, asked } = peer();
+    const ref = await refOf(commands, 'Save');
+    await commands.answer(ReticleCommand.ACT, {
+      ref,
+      action: ActionType.PRESS,
+      args: { text: ' ', modifiers: ['Meta'] },
+    });
+    expect(asked.map((a) => [a.kind, a.value])).toEqual([['key', 'Meta+Space']]);
+  });
+
   // `{ key: 'Escape' }` came to the helper as no key at all, and the answer was "unknown-key":
   // nothing said that the key goes in `args.text`.
   it('says where the key goes when a press has none', async () => {

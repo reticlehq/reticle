@@ -79,6 +79,8 @@ export const VALUE_OF: Readonly<Partial<Record<string, string>>> = {
   [ActionType.CLEAR]: '',
   [ActionType.SUBMIT]: 'Return',
 };
+/** The space bar: a browser names it " ", and every helper of this realm names it "Space". */
+export const SPACE_BAR = { BROWSER: ' ', HELPER: 'Space' } as const;
 /** The state each of these actions asks for. */
 export const WANTS_CHECKED: Readonly<Partial<Record<string, boolean>>> = {
   [ActionType.CHECK]: true,

@@ -39,6 +39,7 @@ import {
   SELECT_ALL,
   SettleReason,
   TEXT_ROLES,
+  SPACE_BAR,
   VALUE_OF,
   WANTS_CHECKED,
   heldBy,
@@ -854,7 +855,9 @@ export class PeerCommands {
       throw new Error(refused);
     }
     const modifiers = Array.isArray(more['modifiers']) ? more['modifiers'].map(String) : [];
-    const key = text(more['text']);
+    // A browser names the space bar " ". Every helper of the realm names it "Space".
+    const named = text(more['text']);
+    const key = named === SPACE_BAR.BROWSER ? SPACE_BAR.HELPER : named;
     if (kind === ActKind.KEY && key === undefined && VALUE_OF[action] === undefined) {
       throw new Error(
         `${action} needs the key in args.text, as the page realm takes it: { text: "Escape" }, or { text: "r", modifiers: ["Alt", "Shift"] }.`,

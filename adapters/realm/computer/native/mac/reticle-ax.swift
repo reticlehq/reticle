@@ -1706,7 +1706,7 @@ func run(_ args: [String]) throws {
         // agent looking for a window that it could already read.
         let detail =
           value == "restore" && !windows.isEmpty
-          ? "no window of the application is minimized, in full screen or away: nothing to restore"
+          ? "no window of the application is minimized, in full screen or away: nothing to restore. To bring a window that is behind other applications to the front, use the action focus with args { foreground: true }"
           : "the application has no such window"
         try emit(["refused": "no-window", "detail": detail])
       }

@@ -320,6 +320,34 @@ describe('open and close a realm', () => {
     await closeOpenedBy('agent-a');
   });
 
+  // Seen on the founder's Mac: the app was quit and installed again, and a new open answered
+  // `reused: true` with the session of the old process ("cu-Reticle-11853"). The next look failed:
+  // "Reticle (11853) is not running". The realm process kept the session after its app ended.
+  it('opens a fresh realm when the app of the live one has quit, and closes the dead one', async () => {
+    const spawned: string[] = [];
+    const killed: string[] = [];
+    let next = 1;
+    const spawn: NonNullable<RealmIo['spawn']> = (cmd, args) => {
+      spawned.push(args.join(' '));
+      const id = `cu-maps-${String(next)}`;
+      next += 1;
+      return fakeComputer(joined(id), killed)(cmd, args);
+    };
+    const sessions: FakeSession[] = [
+      { id: 'cu-maps-1', url: 'app://Maps/' },
+      { id: 'cu-maps-2', url: 'app://Maps/' },
+    ];
+    const deps = fakeDeps('agent-a', sessions);
+    await openRealm(deps, { realm: 'computer', app: 'Maps' }, io(spawn));
+    const dead = { ...io(spawn), alive: (pid: number) => pid !== 1 };
+    const again = await openRealm(deps, { realm: 'computer', app: 'Maps' }, dead);
+    expect(again).toMatchObject({ ok: true, sessionId: 'cu-maps-2' });
+    expect(again).not.toHaveProperty('reused');
+    expect(spawned).toHaveLength(2);
+    expect(killed).toHaveLength(1);
+    await closeOpenedBy('agent-a');
+  });
+
   it('closes a realm whose session no agent has used for the idle window', async () => {
     const killed: string[] = [];
     const idle = {
