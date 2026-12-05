@@ -126,6 +126,7 @@ export * from './words/upgrade.js'; // self-update policy shared by the CLI
 export * from './telemetry.js';
 export * from './words/no-session-reason.js';
 export * from './telemetry-refusal.js';
+export * from './telemetry-desktop.js';
 export * from './wire/narrow.js';
 export * from './wire/tool-names.js';
 export * from './wire/next-step.js'; // who does what next after a refusal, and the connect command

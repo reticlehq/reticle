@@ -161,6 +161,7 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
     chapters: 4,
     video: true,
   },
+  desktop: { from: 'launcher', result: 'proved', actions: '4-9' },
 };
 
 async function propertiesFor(extra: TelemetryExtra): Promise<Record<string, unknown>> {

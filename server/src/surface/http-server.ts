@@ -8,6 +8,7 @@ import {
   STATUS_PATH,
   STATUS_HOLD_QUERY,
   DRIVE_PATH,
+  DESKTOP_EVENT_PATH,
   SHUTDOWN_PATH,
   PROXY_ID_PARAM,
 } from '@reticlehq/core';
@@ -72,6 +73,12 @@ export interface SharedServer {
    */
   attachDrive(provider: (url: string) => Promise<unknown>): void;
   /**
+   * Register the handler behind POST /desktop/event: Reticle Desktop's telemetry moments, sent to
+   * the engine it bundles. The handler returns false for a body it refused (400). Left unattached,
+   * the route 404s.
+   */
+  attachDesktopEvents(handler: (body: unknown) => boolean): void;
+  /**
    * Register the handler behind POST /shutdown: the daemon's normal shutdown path. Only a loopback
    * caller with the pairing token reaches it. Left unattached, the route 404s, and the caller falls
    * back to a signal.
@@ -123,6 +130,7 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
   let pageSdkVersions: () => readonly (string | undefined)[] = () => [];
   let statusProvider: ((held: boolean) => unknown) | undefined;
   let driveProvider: ((url: string) => Promise<unknown>) | undefined;
+  let desktopEvents: ((body: unknown) => boolean) | undefined;
   let shutdownHandler: (() => void) | undefined;
   let eventsServer: ((req: http.IncomingMessage, res: http.ServerResponse) => void) | undefined;
   let controlHandler: ((control: PanelControl) => PanelControlResult) | undefined;
@@ -183,6 +191,7 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
     if (
       path === STATUS_PATH ||
       path === DRIVE_PATH ||
+      path === DESKTOP_EVENT_PATH ||
       path === MCP_SSE_PATH ||
       path === MCP_MESSAGE_PATH
     ) {
@@ -291,6 +300,11 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
       // Answer first: the shutdown closes this server.
       res.writeHead(202, { 'Content-Type': 'text/plain' });
       res.end('stopping', () => handler());
+      return;
+    }
+
+    if ('POST' === req.method && path === DESKTOP_EVENT_PATH) {
+      answerDesktopEvent(req, res, desktopEvents);
       return;
     }
 
@@ -454,6 +468,10 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
     statusProvider = provider;
   }
 
+  function attachDesktopEvents(handler: (body: unknown) => boolean): void {
+    desktopEvents = handler;
+  }
+
   function attachDrive(provider: (url: string) => Promise<unknown>): void {
     driveProvider = provider;
   }
@@ -542,6 +560,7 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
     attachPageSdkVersions,
     attachStatus,
     attachDrive,
+    attachDesktopEvents,
     attachShutdown,
     attachEvents,
     attachControl,
@@ -568,6 +587,43 @@ const JSON_MEDIA_TYPE = 'application/json';
 const PROXY_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function proxyIdOf(raw: string | null): string | undefined {
   return null !== raw && PROXY_ID_SHAPE.test(raw) ? raw : undefined;
+}
+
+/**
+ * POST /desktop/event: JSON only, for the same reason as /drive (a browser cannot send it cross-origin
+ * without a preflight). 202 when the handler took the event, 400 when it refused the body.
+ */
+function answerDesktopEvent(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  handler: ((body: unknown) => boolean) | undefined,
+): void {
+  if (handler === undefined) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('not found');
+    return;
+  }
+  if (!isJsonRequest(req)) {
+    res.writeHead(415, { 'Content-Type': 'text/plain' });
+    res.end('expected content-type: application/json');
+    return;
+  }
+  readBody(req)
+    .then((body) => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(body);
+      } catch {
+        parsed = undefined;
+      }
+      const took = parsed !== undefined && handler(parsed);
+      res.writeHead(took ? 202 : 400, { 'Content-Type': 'text/plain' });
+      res.end(took ? 'sent' : 'not a desktop event');
+    })
+    .catch(() => {
+      res.writeHead(400, { 'Content-Type': 'text/plain' });
+      res.end('not a desktop event');
+    });
 }
 
 function isJsonRequest(req: http.IncomingMessage): boolean {

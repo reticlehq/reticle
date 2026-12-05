@@ -3,6 +3,7 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
+  DESKTOP_EVENT_PATH,
   DRIVE_PATH,
   MCP_SHUTDOWN_EVENT,
   MCP_SSE_PATH,
@@ -389,6 +390,63 @@ describe('POST /drive', () => {
       host: 'evil.com',
     });
     expect(res.status).toBe(401);
+  });
+});
+
+/**
+ * Reticle Desktop sends its own telemetry moments to the engine it bundles. The route takes JSON
+ * only (a browser cannot send it without a preflight nobody opts into), from a loopback caller, and
+ * answers 400 for a body the handler refuses, so a wrong sender learns it at once.
+ */
+describe('POST /desktop/event', () => {
+  function post(
+    port: number,
+    body: string,
+    headers: http.OutgoingHttpHeaders = {},
+  ): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: DESKTOP_EVENT_PATH,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+  }
+
+  it('hands the body to the attached handler: 202 when it took it, 400 when it refused', async () => {
+    shared = createSharedServer();
+    const seen: unknown[] = [];
+    shared.attachDesktopEvents((body) => {
+      seen.push(body);
+      return 'desktop_opened' === (body as { event?: string }).event;
+    });
+    const port = await listen(shared);
+    expect(await post(port, JSON.stringify({ event: 'desktop_opened', desktop: {} }))).toBe(202);
+    expect(await post(port, JSON.stringify({ event: 'other' }))).toBe(400);
+    expect(await post(port, 'not json')).toBe(400);
+    expect(seen).toEqual([{ event: 'desktop_opened', desktop: {} }, { event: 'other' }]);
+  });
+
+  it('refuses a body that is not JSON, a rebound Host, and answers 404 with no handler', async () => {
+    shared = createSharedServer();
+    shared.attachDesktopEvents(() => true);
+    const port = await listen(shared);
+    expect(await post(port, '{}', { 'Content-Type': 'text/plain' })).toBe(415);
+    expect(await post(port, '{}', { host: 'evil.com' })).toBe(401);
+    await shared.close();
+    shared = createSharedServer();
+    const bare = await listen(shared);
+    expect(await post(bare, '{}')).toBe(404);
   });
 });
 

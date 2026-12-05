@@ -31,6 +31,7 @@ import { onPanelChange, panelConnected, startHookStream } from './hooks/hook-str
 import { routePanelControl } from './portal/session/human/panel-control.js';
 import { openLoopbackAlias } from './command/daemon/binding/loopback-alias.js';
 import { reportAppInstrumented } from './telemetry/app-instrumented.js';
+import { reportDesktopEvent } from './telemetry/desktop-events.js';
 import { resolveBridgeSecurityWithAutoToken } from './portal/bridge/bridge-security.js';
 import type { StartOptions } from './start-options.js';
 export type { StartOptions } from './start-options.js';
@@ -684,6 +685,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     ),
   );
   shared.attachDrive(leaseUrl); // `reticle drive <url>` — see cli/drive/drive-attach.ts.
+  shared.attachDesktopEvents(reportDesktopEvent); // Reticle Desktop's own moments.
   // The hook bus over HTTP: the control panel reads every realm's run from it (hook-stream.ts).
   const hookStream = startHookStream();
   shared.attachEvents((req, res) => hookStream.serve(req, res));
