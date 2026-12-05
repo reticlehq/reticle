@@ -50,6 +50,7 @@ let presenterVisible = false;
  */
 export function setPresenterVisible(visible: boolean): void {
   presenterVisible = visible;
+  refreshIgnoreSelector();
 }
 
 /**
@@ -61,6 +62,7 @@ let harnessViewing = false;
 /** Set around each command by who sent it (`CommandActor.HARNESS`). */
 export function setPresenterViewer(harness: boolean): void {
   harnessViewing = harness;
+  refreshIgnoreSelector();
 }
 
 /** The hatch is open for whoever is looking now: never for the Harness. */
@@ -74,6 +76,7 @@ export function isPresenterVisible(): boolean {
 /** Let the host app add selectors to exclude from snapshots (e.g. its own dev widgets). */
 export function setIgnoreSelectors(selectors: string[]): void {
   extraIgnore = selectors.join(',');
+  refreshIgnoreSelector();
 }
 
 /** True if the element is part of Reticle's own presenter overlay. */
@@ -126,13 +129,27 @@ export function isReticleUi(node: Element | null): boolean {
 const HUD_NARRATION =
   '[data-reticle-log],[data-reticle-harness-log],[data-reticle-chat-pill-text],[data-reticle-agent-said],[data-reticle-agent-note],[data-reticle-act-line]';
 
+function buildIgnoreSelector(): string {
+  const ours = exposed() ? HUD_NARRATION : RETICLE_OVERLAY;
+  return [ours, DEV_OVERLAYS, extraIgnore].filter((part) => part.length > 0).join(',');
+}
+
+let cachedIgnoreSelector = buildIgnoreSelector();
+
+function refreshIgnoreSelector(): void {
+  cachedIgnoreSelector = buildIgnoreSelector();
+}
+
+/** Combined selector for ignored elements under the current presenter/ignore settings. */
+export function ignoreSelector(): string {
+  return cachedIgnoreSelector;
+}
+
 /** True if the element should be excluded from snapshots/queries (Reticle overlay or dev overlay). */
 export function isIgnored(el: Element): boolean {
   // With the hatch open, Reticle's own overlay drops out of the ignore set — but the third-party
   // dev overlays do not. They are somebody else's furniture and were never the thing being verified.
-  const ours = exposed() ? HUD_NARRATION : RETICLE_OVERLAY;
-  const sel = [ours, DEV_OVERLAYS, extraIgnore].filter((part) => part.length > 0).join(',');
-  return el.closest(sel) !== null;
+  return el.closest(cachedIgnoreSelector) !== null;
 }
 
 /**
