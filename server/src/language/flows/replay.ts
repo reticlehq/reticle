@@ -611,6 +611,12 @@ export function compileSequenceStep(args: Record<string, unknown>, res: unknown)
  * the 2 with testids replayed, the 3 without were unreplayable, and the flow reported ok:false at
  * the first of them.
  */
+/**
+ * A recorded anchor that matched nothing on the page as it is now. A sequence tells it apart from a
+ * failed query: an earlier sub-step can still render the control.
+ */
+class AnchorNotOnPage extends Error {}
+
 async function resolveRef(
   session: Session,
   step: {
@@ -640,7 +646,7 @@ async function resolveRef(
     const refs = queryRefs(result);
     const ref = refs[0];
     if (ref === undefined) {
-      throw new Error(`testid '${value}' did not resolve in current page`);
+      throw new AnchorNotOnPage(`testid '${value}' did not resolve in current page`);
     }
     return refs.length > 1 ? { ref, note: ambiguousTestidNote(value) } : { ref };
   }
@@ -657,7 +663,7 @@ async function resolveRef(
     const meant = refFor(step, refs);
     const ref = meant ?? refs[0];
     if (ref === undefined) {
-      throw new Error(
+      throw new AnchorNotOnPage(
         name === undefined
           ? `no ${value} with no accessible name resolved in current page`
           : `${value} named '${String(name)}' did not resolve in current page`,
@@ -680,7 +686,7 @@ async function resolveRef(
     const refs = queryRefs(result);
     const ref = refs[0];
     if (ref === undefined) {
-      throw new Error(`component '${String(component)}' did not resolve in current page`);
+      throw new AnchorNotOnPage(`component '${String(component)}' did not resolve in current page`);
     }
     // A source location identifies a JSX SITE, not an instance: one `<input>` inside a row renders
     // once per row and every one of them shares this anchor. Saying so is the difference between a
@@ -789,30 +795,37 @@ export async function replayProgram(
       if (step.tool === ReticleTool.ACT_SEQUENCE) {
         const subs = Array.isArray(step.args['steps']) ? step.args['steps'] : [];
         const notes: string[] = [];
-        const liveSteps: { ref: string; action: string; args: Record<string, unknown> }[] = [];
+        let batch: LiveSubStep[] = [];
+        let r: CommandResult | undefined;
         for (const raw of subs) {
           const sub = asRecord(raw);
-          const { ref, note } = await resolveRef(session, sub);
-          if (note !== undefined) {
-            notes.push(note);
+          let found: { ref: string; note?: string };
+          try {
+            found = await resolveRef(session, sub);
+          } catch (error: unknown) {
+            if (!(error instanceof AnchorNotOnPage) || 0 === batch.length) {
+              throw error;
+            }
+            // An earlier sub-step can render this one: a select mounts the field for its choice
+            // (#2279). Run the sub-steps found so far, then look again, as the live drive does.
+            r = await sendSequence(session, batch);
+            batch = [];
+            if (!r.ok) {
+              break;
+            }
+            found = await resolveAfterBatch(session, sub);
           }
-          liveSteps.push({
-            ref,
+          if (found.note !== undefined) {
+            notes.push(found.note);
+          }
+          batch.push({
+            ref: found.ref,
             action: asString(sub['action']) ?? '',
             args: replayActionArgs(sub['args'], confirmDangerous, recordedFieldName(sub)),
           });
         }
-        // Attribute the step's effects to the step: unattributed effects are learned as ambient
-        // churn on the regions the flow exercises, which teaches the settle oracle to ignore them.
-        session.beginAction(ReticleTool.REPLAY, { steps: liveSteps.length });
-        let r;
-        try {
-          // DIVERGENCE: replay sends one batched ACT_SEQUENCE command to the browser;
-          // live (tools/act-tools.ts) sends N individual ACT commands for per-step timeout +
-          // progress. A bug in either is invisible from the other.
-          r = await session.command(ReticleCommand.ACT_SEQUENCE, { steps: liveSteps });
-        } finally {
-          session.finishAction();
+        if (r === undefined || (r.ok && batch.length > 0)) {
+          r = await sendSequence(session, batch);
         }
         results.push(buildResult(step.tool, r.ok, r.error, notes));
         if (!r.ok) {
@@ -850,6 +863,53 @@ export async function replayProgram(
     }
   }
   return results;
+}
+
+/** One sub-step of a recorded sequence, bound to a live ref. */
+type LiveSubStep = { ref: string; action: string; args: Record<string, unknown> };
+
+/**
+ * How many more looks a sub-step gets after the sub-steps before it ran, and the wait between them.
+ * The page renders what an action mounts after the action returns, so the first look can be early.
+ */
+const LATE_ANCHOR_ATTEMPTS = 8;
+const LATE_ANCHOR_DELAY_MS = 150;
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Send sub-steps to the page as one ACT_SEQUENCE. */
+async function sendSequence(
+  session: Session,
+  steps: readonly LiveSubStep[],
+): Promise<CommandResult> {
+  // Attribute the step's effects to the step: unattributed effects are learned as ambient
+  // churn on the regions the flow exercises, which teaches the settle oracle to ignore them.
+  session.beginAction(ReticleTool.REPLAY, { steps: steps.length });
+  try {
+    // DIVERGENCE: replay sends batched ACT_SEQUENCE commands to the browser;
+    // live (tools/act-tools.ts) sends N individual ACT commands for per-step timeout +
+    // progress. A bug in either is invisible from the other.
+    return await session.command(ReticleCommand.ACT_SEQUENCE, { steps });
+  } finally {
+    session.finishAction();
+  }
+}
+
+/** Find a sub-step that an earlier sub-step can render. Give the page time to mount it. */
+async function resolveAfterBatch(
+  session: Session,
+  sub: Record<string, unknown>,
+): Promise<{ ref: string; note?: string }> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await resolveRef(session, sub);
+    } catch (error: unknown) {
+      if (!(error instanceof AnchorNotOnPage) || attempt >= LATE_ANCHOR_ATTEMPTS) {
+        throw error;
+      }
+    }
+    await sleep(LATE_ANCHOR_DELAY_MS);
+  }
 }
 
 function buildResult(
