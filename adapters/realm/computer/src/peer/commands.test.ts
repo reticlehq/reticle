@@ -1073,6 +1073,20 @@ describe('PeerCommands', () => {
     ).rejects.toThrow(/Notes ended while the action on button "Save" ran/);
   });
 
+  // Meta+q on Reticle answered with an error, "it quit, or it crashed", and a nudge to report a
+  // defect. The agent asked the application to quit, and it quit: that is the answer.
+  it('answers a quit shortcut after which the application ended as done, with no error', async () => {
+    const { commands } = peer({ delivered: true, appGone: true });
+    const result = (await commands.answer(ReticleCommand.ACT, {
+      ref: '',
+      action: ActionType.PRESS,
+      args: { text: 'q', modifiers: ['Meta'] },
+    })) as { ok: boolean; effect: Record<string, unknown> };
+    expect(result.ok).toBe(true);
+    expect(result.effect['appQuit']).toBe(true);
+    expect(String(result.effect['note'])).toContain('Notes quit');
+  });
+
   /**
    * `clear`, `check`, `uncheck` and `submit` are actions every agent sends to a form. The realm
    * refused each one by name, and a form with a checkbox could not be completed.

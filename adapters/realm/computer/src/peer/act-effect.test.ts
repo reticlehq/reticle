@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ActKind, ActRefusal } from '../driver.js';
 import type { ActOutcome, UiRead } from '../driver.js';
 import { UiRole } from '../ui-node.js';
-import { refusalWords } from './act-effect.js';
+import { askedToQuit, refusalWords } from './act-effect.js';
 import type { Seen } from './seen.js';
 
 const EMPTY: UiRead = {
@@ -50,5 +50,27 @@ describe('the words of a refused action', () => {
     expect(words).toContain('UserNotificationCenter "reticle-desktop would like to access files"');
     expect(words).toContain('person at the machine');
     expect(words).not.toContain('allowOccluded');
+  });
+});
+
+describe('an action that asks the application to quit', () => {
+  const item = (name: string): Seen => ({
+    ...target,
+    node: { role: UiRole.MENUITEM, name, states: [], children: [] },
+  });
+  it('is the quit shortcut, or the Quit item of the menu', () => {
+    expect(askedToQuit(ActKind.KEY, 'Meta+q', target)).toBe(true);
+    expect(askedToQuit(ActKind.KEY, 'Meta+w', target)).toBe(false);
+    expect(askedToQuit(ActKind.PRESS, undefined, item('Quit Reticle'))).toBe(true);
+    expect(askedToQuit(ActKind.PRESS, undefined, item('Quick Look'))).toBe(false);
+    expect(askedToQuit(ActKind.PRESS, undefined, target)).toBe(false);
+  });
+
+  it('ends with its application and is not an error', () => {
+    const quit = outcome({ delivered: true, appGone: true });
+    expect(refusalWords(quit, ActKind.KEY, target, '', 'Reticle', true)).toBeUndefined();
+    expect(refusalWords(quit, ActKind.CLICK, target, 'e4', 'Reticle', false)).toContain(
+      'Reticle ended while the action',
+    );
   });
 });

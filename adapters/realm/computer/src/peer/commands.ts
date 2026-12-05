@@ -23,7 +23,7 @@ import {
 import { ActKind, Delivery, PIXELS_CHANGED_SIGNAL, Reach } from '../driver.js';
 import { missingPermission } from '../doctor.js';
 import type { ActOutcome, UiDriver } from '../driver.js';
-import { pixelEffect, refusalWords, sawNothing } from './act-effect.js';
+import { askedToQuit, pixelEffect, quitNote, refusalWords, sawNothing } from './act-effect.js';
 import { ChangeKind, effectOf } from '../effect.js';
 import type { Change } from '../effect.js';
 import { REWRITTEN, rewrittenSince, writeTimeOnDisk, writeTimesOf } from '../files.js';
@@ -669,7 +669,9 @@ export class PeerCommands {
     } finally {
       this.#acting -= 1;
     }
-    const refused = refusalWords(outcome, kind, target, ref, this.#deps.driver.subject().app);
+    const app = this.#deps.driver.subject().app;
+    const quit = askedToQuit(kind, value, target);
+    const refused = refusalWords(outcome, kind, target, ref, app, quit);
     if (refused !== undefined) {
       throw new Error(refused);
     }
@@ -966,7 +968,13 @@ export class PeerCommands {
         // Changes to elements that are not on the screen. They are not in the count above.
         ...(offScreen > 0 ? { changedOffScreen: offScreen } : {}),
         ...pixelEffect(outcome),
-        ...(kind === ActKind.PRESS && sawNothing(outcome, changes.length + byItself + offScreen)
+        // The action asked the application to quit, and it did: the drive let it through.
+        ...(true === outcome.appGone
+          ? { appQuit: true, note: quitNote(this.#deps.driver.subject().app) }
+          : {}),
+        ...(true !== outcome.appGone &&
+        kind === ActKind.PRESS &&
+        sawNothing(outcome, changes.length + byItself + offScreen)
           ? { note: this.#deps.noEffectNote ?? NOTHING_SEEN_NOTE }
           : {}),
         occluded: !outcome.reachable,

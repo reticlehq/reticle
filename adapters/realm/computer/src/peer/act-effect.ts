@@ -9,6 +9,7 @@ import { ActKind, ActRefusal } from '../driver.js';
 import type { ActOutcome } from '../driver.js';
 import { needsForeground } from './pointer.js';
 import type { Seen } from './seen.js';
+import { UiRole } from '../ui-node.js';
 
 /** The pixels in the answer: what changed, and what moved by itself and cannot be read. */
 export function pixelEffect({ pixels }: ActOutcome): Record<string, number> {
@@ -27,14 +28,39 @@ export function sawNothing(outcome: ActOutcome, changesOnScreen: number): boolea
   );
 }
 
-/** The error for an outcome, or undefined when the action ran. */
+/** The keys that quit an application, in lower case: Meta is the Command key of macOS. */
+const QUIT_KEYS: ReadonlySet<string> = new Set(['meta+q', 'command+q', 'cmd+q']);
+/** The name of the menu item that quits an application: "Quit" and the name of the application. */
+const QUIT_ITEM = /^quit\b/i;
+
+/** True when the action asks the application to quit: the quit shortcut, or the Quit menu item. */
+export function askedToQuit(kind: ActKind, value: string | undefined, target: Seen): boolean {
+  if (kind === ActKind.KEY) {
+    return QUIT_KEYS.has((value ?? '').toLowerCase());
+  }
+  return target.node.role === UiRole.MENUITEM && QUIT_ITEM.test(target.node.name);
+}
+
+/** What the answer says when the application quit because the action asked it to. */
+export function quitNote(app: string): string {
+  return `${app} quit, as the action asked. Its session ends with it. To go on, open it again with reticle_open_realm.`;
+}
+
+/**
+ * The error for an outcome, or undefined when the action ran. `quit`: the action asked the
+ * application to quit, so an application that ended is the effect, not an error.
+ */
 export function refusalWords(
   outcome: ActOutcome,
   kind: ActKind,
   target: Seen,
   ref: string,
   app: string,
+  quit = false,
 ): string | undefined {
+  if (quit && true === outcome.appGone) {
+    return undefined;
+  }
   const what = `${target.node.role} "${target.node.name}"`;
   if (outcome.refused === ActRefusal.STALE) {
     return `ref '${ref}' no longer resolves to an element`;
