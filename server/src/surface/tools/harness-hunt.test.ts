@@ -222,3 +222,36 @@ describe('the Harness map of a site', () => {
     expect(mapFileFor('about:blank')).toBe('harness-map.json');
   });
 });
+
+/*
+ * Seen on a long login task: the drive checked "You logged into a secure area!" on the page that
+ * showed it, and the check held. Then it logged out, as asked. Grading looked for the first goal only
+ * where the drive ended, where it can no longer be, and the run was not proved.
+ */
+describe('a goal checked on the way', () => {
+  const LOGIN = '- heading "Login Page"\n- text "You logged out of the secure area!"';
+  const IN = 'You logged into a secure area!';
+  const OUT = 'You logged out of the secure area!';
+
+  it('counts when a check of it held during the drive', async () => {
+    const app = fakeApp({ '/login': { tree: LOGIN } }, '/login');
+    const graded = await huntAndGrade(deps([]), app.invoke, {
+      goals: [IN, OUT],
+      opening: '- heading "Login Page"',
+      proved: [IN],
+    });
+    expect(graded.goals[0]).toMatchObject({ text: IN, verified: Verified.YES });
+    expect(graded.goals[0]?.reason).toContain('during the drive');
+    expect(graded.goals[1]).toMatchObject({ text: OUT, verified: Verified.YES });
+  });
+
+  it('never makes the end goal, or a goal the page showed before the drive, a pass', async () => {
+    const app = fakeApp({ '/login': { tree: '- heading "Login Page"' } }, '/login');
+    const graded = await huntAndGrade(deps([]), app.invoke, {
+      goals: [IN, OUT],
+      opening: `- heading "Login Page"\n- text "${IN}"`,
+      proved: [IN, OUT],
+    });
+    expect(graded.goals.map((g) => g.verified)).not.toContain(Verified.YES);
+  });
+});

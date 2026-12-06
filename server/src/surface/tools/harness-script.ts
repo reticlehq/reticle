@@ -33,6 +33,7 @@ import {
   checkTally,
   pagesReached,
   typedValues,
+  provedTexts,
   verdictLine,
   type JourneyStatus,
 } from '@/features/harness/drive-report.js';
@@ -384,6 +385,7 @@ async function runPlan(
             own,
             reached: pagesReached(result.toolCalls),
             typed: typedValues(result.toolCalls),
+            proved: provedTexts(result.toolCalls),
           }),
         );
       if (persona !== undefined) {
@@ -515,6 +517,7 @@ async function runPlan(
           own,
           reached: pagesReached(run.toolCalls),
           typed: typedValues(run.toolCalls),
+          proved: provedTexts(run.toolCalls),
         });
   const goals = graded.goals;
   for (const id of lanes.all()) noteHarnessDisparity(id, graded.disparity);

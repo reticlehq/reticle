@@ -54,6 +54,16 @@ const UNQUOTED_CHECK =
  */
 const CONTROL_BEFORE = /\b(?:click|press|tap|hit|push|select|choose)(?:\s+(?:on|the|a))*\s*$/i;
 
+/**
+ * A quote that names a kind of control: `two "Delete" buttons`. With a count before it, the persona
+ * asks how many there are, not for a text. A long task's "exactly two "Delete" buttons are left"
+ * passed because the word "Delete" was on the page.
+ */
+const CONTROL_NOUN_AFTER =
+  /^\s*(?:buttons?|links?|tabs?|checkbox(?:es)?|fields?|rows?|options?|items?)\b/i;
+const COUNT_BEFORE =
+  /\b(?:exactly|only|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b[^"“”.,;]{0,20}$/i;
+
 /** One goal: text the page must show, or — when the persona negated it — must not. */
 export interface Goal {
   text: string;
@@ -258,12 +268,19 @@ export function parseGoals(persona: string | undefined): Goal[] {
   }
   const out = new Map<string, Goal>();
   const controls = new Set<string>();
+  let counted = false;
   for (const m of persona.matchAll(QUOTED)) {
     const text = (m[1] ?? m[2] ?? '').trim();
     if (0 === text.length || out.has(text)) {
       continue;
     }
     const before = persona.slice(0, m.index);
+    const after = persona.slice(m.index + m[0].length);
+    // A counted control is not a text to find: no text goal can grade a count.
+    if (CONTROL_NOUN_AFTER.test(after) && COUNT_BEFORE.test(before)) {
+      counted = true;
+      continue;
+    }
     const absent = NEGATED_BEFORE.test(before);
     out.set(text, absent ? { text, absent } : { text });
     if (CONTROL_BEFORE.test(before)) {
@@ -272,7 +289,8 @@ export function parseGoals(persona: string | undefined): Goal[] {
   }
   // A quoted control is a goal only when no other quote names an end to show.
   const ends = [...out.values()].filter((g) => true !== g.absent && !controls.has(g.text));
-  if (0 < ends.length) {
+  // A count named the end: the controls the persona clicks on the way are not goals either.
+  if (0 < ends.length || counted) {
     for (const text of controls) {
       out.delete(text);
     }
