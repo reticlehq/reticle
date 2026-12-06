@@ -100,12 +100,16 @@ describe('the goals a drive was asked to prove (#1316)', () => {
     const asked: [string, Record<string, unknown>][] = [];
     const invoke = (name: string, args: Record<string, unknown>): Promise<unknown> => {
       asked.push([name, args]);
-      if (ReticleTool.SNAPSHOT === name) return Promise.resolve({ tree });
+      if (ReticleTool.SNAPSHOT === name) {
+        return Promise.resolve({ tree });
+      }
       if (ReticleTool.SCROLL_TO === name) {
         const value = String(args['value']);
         return Promise.resolve({ found: tree.includes(value) || below.includes(value) });
       }
-      if (ReticleTool.WAIT_FOR === name) return Promise.resolve({ pass: true });
+      if (ReticleTool.WAIT_FOR === name) {
+        return Promise.resolve({ pass: true });
+      }
       return Promise.resolve({ verified: assertSays });
     };
     return { asked, invoke };
@@ -159,10 +163,15 @@ describe('the goals a drive was asked to prove (#1316)', () => {
     const tree = 'textbox "Name": Nina release 2\nheading "Generated script for: Fixed it"';
     const asked: Record<string, unknown>[] = [];
     const invoke = (name: string, args: Record<string, unknown>): Promise<unknown> => {
-      if (ReticleTool.SNAPSHOT === name) return Promise.resolve({ tree });
-      if (ReticleTool.SCROLL_TO === name)
+      if (ReticleTool.SNAPSHOT === name) {
+        return Promise.resolve({ tree });
+      }
+      if (ReticleTool.SCROLL_TO === name) {
         return Promise.resolve({ found: tree.includes(String(args['value'])) });
-      if (ReticleTool.ASSERT !== name) return Promise.resolve({ pass: true });
+      }
+      if (ReticleTool.ASSERT !== name) {
+        return Promise.resolve({ pass: true });
+      }
       asked.push(asRecord(args['predicate']));
       const contains = asRecord(args['predicate'])['contains'];
       return Promise.resolve({
@@ -268,11 +277,16 @@ describe('a goal shown only in text the Harness wrote itself', () => {
     const asked: [string, Record<string, unknown>][] = [];
     const invoke = (name: string, args: Record<string, unknown>): Promise<unknown> => {
       asked.push([name, args]);
-      if (ReticleTool.SNAPSHOT === name) return Promise.resolve({ tree });
+      if (ReticleTool.SNAPSHOT === name) {
+        return Promise.resolve({ tree });
+      }
       // The browser's text search lands on the row too, and hands back its cut text.
-      if (ReticleTool.SCROLL_TO === name)
+      if (ReticleTool.SCROLL_TO === name) {
         return Promise.resolve({ found: true, element: { text: found } });
-      if (ReticleTool.WAIT_FOR === name) return Promise.resolve({ pass: true });
+      }
+      if (ReticleTool.WAIT_FOR === name) {
+        return Promise.resolve({ pass: true });
+      }
       return Promise.resolve({ verified: 'yes' });
     };
     return { asked, invoke };
@@ -411,7 +425,9 @@ describe('looking for an end settles over the whole session', () => {
   it('waits from the session start, so a request opened before the look still counts', async () => {
     const waits: Record<string, unknown>[] = [];
     const invoke = (name: string, args: Record<string, unknown>): Promise<unknown> => {
-      if (ReticleTool.WAIT_FOR === name) waits.push(args);
+      if (ReticleTool.WAIT_FOR === name) {
+        waits.push(args);
+      }
       return Promise.resolve({ tree: '- text "Done"', found: true });
     };
     await lookFor(invoke, 'Done');
@@ -487,5 +503,32 @@ describe('asksOnlyToCheck: a task that only looks', () => {
       expect(asksOnlyToCheck(task), task).toBe(false);
     }
     expect(asksOnlyToCheck(undefined)).toBe(false);
+  });
+});
+
+/*
+ * Seen on a long task, after the browser stopped reading unchosen options as text: the plan still
+ * marked "Option 2" as already on the page before the journey acted, and never drove. The page
+ * read it looked at holds every option's line; an option is a choice, not what the page shows.
+ */
+describe('an option of a dropdown in the page read', () => {
+  const tree =
+    '- heading "Dropdown List"\n- combobox (ref=e8)\n  - option "Option 1" (ref=e10)\n  - option "Option 2" (ref=e11)';
+  const invoke = (name: string): Promise<unknown> => {
+    if (ReticleTool.SNAPSHOT === name) {
+      return Promise.resolve({ tree });
+    }
+    if (ReticleTool.SCROLL_TO === name) {
+      return Promise.resolve({ found: false });
+    }
+    if (ReticleTool.WAIT_FOR === name) {
+      return Promise.resolve({ pass: true });
+    }
+    return Promise.resolve({ verified: 'no' });
+  };
+
+  it('is not the page showing the goal', async () => {
+    expect(await lookFor(invoke, 'Option 2')).toBe(false);
+    expect(await lookFor(invoke, 'Dropdown List')).toBe(true);
   });
 });

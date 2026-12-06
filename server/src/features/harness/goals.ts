@@ -124,7 +124,8 @@ export function writtenByHarness(shown: string, goal: string, own: readonly stri
  * Whether a snapshot shows `goal` anywhere but inside text the Harness wrote itself. Read as text,
  * not parsed: the journey quotes its goals, so its quotes cut a parsed name short.
  */
-function shownByApp(tree: string, goal: string, own: readonly string[]): boolean {
+function shownByApp(page: string, goal: string, own: readonly string[]): boolean {
+  const tree = withoutOptions(page);
   const wanted = collapse(goal);
   const mine = own.map(collapse).filter((o) => wanted.length < o.length && o.includes(wanted));
   if (0 === mine.length) {
