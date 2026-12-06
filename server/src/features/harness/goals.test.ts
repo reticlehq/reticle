@@ -15,6 +15,7 @@ import {
   lookFor,
   parseGoals,
   unprovedGoals,
+  withoutOptions,
   writtenByHarness,
 } from './goals.js';
 
@@ -78,6 +79,15 @@ describe('the goals a drive was asked to prove (#1316)', () => {
     expect(goalsIn('check that 3 "Remove" links show')).toEqual([]);
     // A quoted message is still a goal, and so is a control named without a count.
     expect(goalsIn('check that the page says "2 items left"')).toEqual(['2 items left']);
+  });
+
+  // Seen on a long task: "choose "Option 2" in the dropdown". "Option 2" was one of the options
+  // on the page as it opened, so the goal read as already shown and nothing could prove it.
+  it('does not take an option of a dropdown as text the page showed before the drive', () => {
+    const opening =
+      '- combobox (ref=e8)\n  - option "Option 1" (ref=e10)\n  - option "Option 2" (ref=e11)';
+    expect(withoutOptions(opening)).not.toContain('Option 2');
+    expect(withoutOptions(opening)).toContain('combobox');
   });
 
   // Seen from Reticle Desktop: a person typed "check that the page says You clicked: Ok" with no

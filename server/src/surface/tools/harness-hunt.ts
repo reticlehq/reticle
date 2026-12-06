@@ -16,6 +16,7 @@ import {
   endGoalsOf,
   type Goal,
   type GoalCheck,
+  withoutOptions,
 } from '@/features/harness/goals.js';
 import type { ToolOutcome } from '@/features/harness/harness.js';
 import { ReticleTool } from '@reticlehq/core';
@@ -292,8 +293,10 @@ export async function huntAndGrade(
     ask.typed ?? [],
   );
   // A value in a field is in no text, so it is not hunted by its word: the field is checked.
+  // An option of a closed dropdown is in the page read but not shown.
+  const shown = opening === undefined ? undefined : withoutOptions(opening);
   const end = goals
-    .filter((g) => true !== g.absent && true !== g.field && true !== opening?.includes(g.text))
+    .filter((g) => true !== g.absent && true !== g.field && true !== shown?.includes(g.text))
     .at(-1);
   const hunt = (goal: string) =>
     searchForGoal(invoke, {
