@@ -10,6 +10,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { ElementQuerySchema } from './types.js';
+import { PredicateSchema } from '@/verdict/predicate.js';
 
 describe('ElementQuery.attrs', () => {
   it('refuses a `name=value` string rather than ignoring the value half', () => {
@@ -21,6 +22,27 @@ describe('ElementQuery.attrs', () => {
     const message = parsed.success ? '' : JSON.stringify(parsed.error.issues);
     expect(message).toContain('data-status=bogusvalue');
     expect(message).toContain('attribute NAMES');
+  });
+
+  it('suggests a query.value element predicate that parses under PredicateSchema', () => {
+    const parsed = ElementQuerySchema.safeParse({
+      testid: 'job',
+      attrs: ['value=x'],
+    });
+    expect(parsed.success).toBe(false);
+    const message = parsed.success ? '' : (parsed.error.issues[0]?.message ?? '');
+    expect(message).toContain('query.value');
+
+    const exampleMatch = message.match(/`(\{[^`]+\})`/);
+    const rawExample = exampleMatch?.[1];
+    expect(rawExample).toBeDefined();
+    if (rawExample === undefined) {
+      return;
+    }
+
+    const suggested: unknown = JSON.parse(rawExample);
+    const predicateResult = PredicateSchema.safeParse(suggested);
+    expect(predicateResult.success).toBe(true);
   });
 
   it('keeps a bare attribute name — the supported spelling — working', () => {
