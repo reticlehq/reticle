@@ -36,6 +36,7 @@ import { evalAnimationPredicate } from './predicate-animation.js';
 export { PredicateSchema, PredicateKind };
 export type { Predicate, EvalResult };
 import { withinBudget, type PredicateSession } from './predicate-session.js';
+import { evalElementCount } from './predicate-count.js';
 import { ELEMENT_STATE_ASSERTION, unansweredRead, withoutReadError } from './predicate-eval-kit.js';
 export type { PredicateSession } from './predicate-session.js';
 
@@ -435,6 +436,10 @@ async function evaluatePredicateRaw(
   }
   switch (predicate.kind) {
     case PredicateKind.ELEMENT:
+      if (predicate.count !== undefined) {
+        const { query, state, absent, count } = predicate;
+        return evalElementCount(session, query, state, true === absent, count, diagnose);
+      }
       return evalElement(
         session,
         predicate.query,

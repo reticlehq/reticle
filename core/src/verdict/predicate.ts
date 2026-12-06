@@ -33,6 +33,8 @@ export type Predicate =
       query: ElementQuery;
       state?: ElementState;
       absent?: boolean;
+      /** How many elements a person can see match (or in `state`). Zero means none. */
+      count?: number;
     }
   | {
       kind: typeof PredicateKind.TEXT;
@@ -597,6 +599,11 @@ function predicateUnion() {
         query: ElementQuerySchema,
         state: z.nativeEnum(ElementState).optional(),
         absent: z.boolean().optional(),
+        /**
+         * How many elements match: "exactly two Delete buttons". It counts the elements a person
+         * can see, unless `state` names another. Zero means none. Not with `absent`.
+         */
+        count: z.number().int().nonnegative().optional(),
       })
       .strict(),
     z

@@ -585,7 +585,7 @@ export async function evalElement(
         evidence: announced,
       };
     }
-    return { pass: true, evidence: announced };
+    return { pass: true, evidence: announced, matched: match.count };
   }
   // Matched, but every match was a mounted-and-empty live region. Reported as its own failure rather
   // than the plain miss below, because the fixes are opposite: the container IS on the page, so

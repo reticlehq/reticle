@@ -9,8 +9,10 @@ import type { RunDisparity } from '@reticlehq/core';
 import type { HarnessMap } from '@reticlehq/core/artifacts';
 import {
   asksOnlyToCheck,
+  checkCounts,
   checkExpect,
   checkGoals,
+  countGoalsIn,
   endGoalsOf,
   type Goal,
   type GoalCheck,
@@ -337,6 +339,7 @@ export async function huntAndGrade(
   return {
     goals: [
       ...checks,
+      ...(await checkCounts(invoke, countGoalsIn(ask.journey), opening)),
       ...(ask.expect === undefined ? [] : [await checkExpect(invoke, ask.expect)]),
     ],
     disparity,

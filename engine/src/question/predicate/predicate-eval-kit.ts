@@ -45,6 +45,8 @@ export interface EvalResult {
    */
   decided?: boolean;
   evidence?: unknown;
+  /** How many elements an element check matched, where it passed. A `count` check reads it. */
+  matched?: number;
   failureReason?: string;
   /**
    * The wait ended because the TAB went away, not because the app did anything observable.
