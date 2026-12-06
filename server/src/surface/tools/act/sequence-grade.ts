@@ -15,7 +15,7 @@
  * verified" would be the arithmetic that hides the nine.
  */
 
-import { Verified, VerifiedReason } from '@reticlehq/core';
+import { ReticleTool, Verified, VerifiedReason } from '@reticlehq/core';
 
 /**
  * What to do when a step's declared consequence does not hold.
@@ -235,6 +235,22 @@ export const JOURNEY_RECORDING = 'last-journey';
 
 /** Why saving `last-journey` refuses after a journey that was not offered for keeping. */
 export const JOURNEY_NOT_KEPT = 'the last journey did not verify yes; nothing to keep';
+
+/**
+ * Why saving `last-journey` refuses after an act_and_wait proved something.
+ *
+ * `last-journey` is the last reticle_act { steps }. An agent that proved its newest action with
+ * act_and_wait reads the name as "my last journey", and the save kept an older journey (#2637).
+ */
+export function journeyOvertaken(driveFlow: string): string {
+  return (
+    `the newest proved action was a ${ReticleTool.ACT_AND_WAIT}, after the last ${ReticleTool.ACT} ` +
+    `{ steps }, so "${JOURNEY_RECORDING}" holds an older journey. Session end saves the ${ReticleTool.ACT_AND_WAIT} ` +
+    `in a flow named about '${driveFlow}'. If it extends a flow that is already saved, it keeps that flow's name. ` +
+    `Find it with ${ReticleTool.FLOW_LIST} after the session ends. To save it under ` +
+    `a name of your own now, drive it again as ${ReticleTool.ACT} { steps } and save "${JOURNEY_RECORDING}"`
+  );
+}
 
 export function offerToKeep(grade: SequenceGrade): string | undefined {
   if (grade.verified !== Verified.YES || 0 === grade.declared) {
