@@ -315,6 +315,13 @@ export const OutwardAction = {
   CREATE_KEY: 'create key',
   /** Reassigning, reopening, archiving, approving: changing an item's state for everyone. */
   CHANGE_STATE: 'change state',
+  /**
+   * Following a link to another site. A long TodoMVC task clicked through to todomvc.com and then
+   * GitHub, and drove another site's pages until its budget ran out. Read from where a link goes,
+   * never from its words; a journey asks for it only in words that say so, not with an address,
+   * because the app's own address is where a task starts.
+   */
+  LEAVE_SITE: 'leave the site',
 } as const;
 export type OutwardAction = (typeof OutwardAction)[keyof typeof OutwardAction];
 
@@ -340,6 +347,10 @@ const OUTWARD_WORDS: readonly (readonly [OutwardAction, RegExp])[] = [
     /\b(?:change (?:the |their |his |her )?role|make (?:an? )?(?:admin|owner)|promote|demote|set role)\b/i,
   ],
   [OutwardAction.CREATE_KEY, /\b(?:create|generate|new|mint)(?: an?)?(?: api)? key\b|\/keys\b/i],
+  [
+    OutwardAction.LEAVE_SITE,
+    /\b(?:external (?:link|site|page)|another (?:site|website)|other (?:site|website)|leave the (?:app|site|website)|follow (?:the |a )?link)\b/i,
+  ],
   [
     OutwardAction.CHANGE_STATE,
     /\b(?:reassign|reassigns|reopen|reopens|re-open|archive|archives|unarchive|approve|approves|reject|rejects|mark as (?:fixed|resolved|done|closed))\b/i,
@@ -420,7 +431,8 @@ export function outwardActionOf(text: string, role?: string): OutwardAction | un
   }
   const words = text.replace(/[_-]+/g, ' ');
   return OUTWARD_WORDS.find(
-    ([action, pattern]) => action !== OutwardAction.PAY && pattern.test(words),
+    ([action, pattern]) =>
+      action !== OutwardAction.PAY && action !== OutwardAction.LEAVE_SITE && pattern.test(words),
   )?.[0];
 }
 

@@ -295,6 +295,22 @@ export function assertOutwardAllowed(targets: readonly (ActionTarget | null)[]):
     if (kind !== undefined && !outwardAllowed.includes(kind)) {
       throw new Error(outwardRefusal(kind));
     }
+    if (!outwardAllowed.includes(OutwardAction.LEAVE_SITE) && leavesSite(el)) {
+      throw new Error(outwardRefusal(OutwardAction.LEAVE_SITE));
+    }
+  }
+}
+
+/** A link whose address is on another origin than this page's. */
+function leavesSite(el: ActionTarget): boolean {
+  const href = navigatingHref(el);
+  if (href === undefined) {
+    return false;
+  }
+  try {
+    return new URL(href, location.href).origin !== location.origin;
+  } catch {
+    return false;
   }
 }
 
