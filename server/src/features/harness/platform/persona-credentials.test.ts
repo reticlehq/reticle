@@ -62,6 +62,25 @@ describe('the credentials a persona names', () => {
     expect(nina.persona).not.toContain('Nina-pass-12345!');
   });
 
+  /*
+   * Seen from Reticle Desktop on saucedemo: "sign in as standard_user with password secret_sauce". The
+   * value has no digit, so it was not read: the persona went out with the password in it, the platform
+   * redacted it to "<redacted>", and the Harness typed that. Every sign-in failed. A word with "_" or
+   * a symbol is a value too; prose has neither.
+   */
+  it('reads an unquoted password with an underscore or a symbol and no digit', () => {
+    const shop = personaCredentials(
+      'Open https://www.saucedemo.com, sign in as standard_user with password secret_sauce, add the backpack',
+    );
+    expect(shop.secrets['RETICLE_SECRET_PASSWORD']).toBe('secret_sauce');
+    expect(shop.persona).not.toContain('secret_sauce');
+    expect(
+      personaCredentials('sign in as tomsmith with password SuperSecretPassword! and check')
+        .secrets['RETICLE_SECRET_PASSWORD'],
+    ).toBe('SuperSecretPassword!');
+    expect(personaCredentials('change the password from the settings page').secrets).toEqual({});
+  });
+
   it("offers the persona's own name for a name field, never one it made up", () => {
     const nina = personaCredentials('Nina Patel, who found the dashboard: sign up');
     expect(nina.secrets['RETICLE_SECRET_FIRST_NAME']).toBe('Nina');

@@ -478,6 +478,14 @@ describe('a drive that finishes short of the end its goal names', () => {
     return { port, asked };
   };
 
+  // Seen from Reticle Desktop: the caller asked for 120 turns, and the planned journey still got the
+  // default 40; a six-page checkout ended at checkout step two. The caller's budget is the journey's.
+  it("drives with the caller's budget when the journey names none", async () => {
+    const p = ports(1);
+    await runScript(journey, { ...p.port, openGoalSteps: 120 });
+    expect(p.asked[0]?.[1]).toBe(120);
+  });
+
   it('is sent on once from where it stands, with the turns it has left, and passes there', async () => {
     const p = ports(2);
     const run = await runScript(journey, p.port);
