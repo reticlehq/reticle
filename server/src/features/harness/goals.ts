@@ -149,6 +149,93 @@ function withoutCutStart(line: string, own: string, min: number): string {
   return rest;
 }
 
+/**
+ * Words a site shows in place of its whole page when it refuses an automated browser: a bot check
+ * or a browser check. Several words each, so a page that only mentions robots is not one. Not a
+ * reCAPTCHA badge or an "I'm not a robot" checkbox: a login or sign-up page with one still works,
+ * and Reticle must test it (a side agent's review of the first version, which blocked them).
+ */
+const BOT_WALL_MARKERS = [
+  'request is automated',
+  'robot policy',
+  'verify you are human',
+  'are you a robot',
+  'unusual traffic',
+  'just a moment...',
+  'checking your browser',
+] as const;
+
+/** What the run says when the site refused the browser, in the person's words. */
+export const BLOCKED_BY_SITE =
+  "The site refused Reticle's automated browser (a bot check), so its page was never shown. Nothing on it was checked.";
+
+/**
+ * Why the page cannot be driven: the site showed a bot check in place of its page. Seen with
+ * Wikipedia: the drive spent 45 actions on the check page and said the goal was "not found".
+ */
+export function blockedBy(page: string | undefined): string | undefined {
+  const lower = page?.toLowerCase() ?? '';
+  return BOT_WALL_MARKERS.some((m) => lower.includes(m)) ? BLOCKED_BY_SITE : undefined;
+}
+
+/** How a clause that asks to look and prove begins. */
+const CHECK_LEADS = [
+  'check',
+  'verify',
+  'confirm',
+  'ensure',
+  'make sure',
+  'see that',
+  'see if',
+] as const;
+/** How a clause that only goes to a page or reads it begins. */
+const LOOK_LEADS = [
+  'open',
+  'go to',
+  'visit',
+  'navigate to',
+  'load',
+  'view',
+  'read',
+  'look at',
+] as const;
+/** Where one clause of a task ends: a comma, a sentence, "and", "then". */
+const CLAUSE_END = /[,;]|\.(?=\s|$)|\band then\b|\bthen\b|\band\b/;
+/** An address, set aside before the task is cut into clauses: its dots end no sentence. */
+const ADDRESS = /\b(?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?/g;
+
+const leads = (clause: string, starts: readonly string[]): boolean =>
+  starts.some((s) => clause === s || clause.startsWith(`${s} `));
+
+/**
+ * Whether the task only looks: every clause goes to a page, reads it or checks it, and one checks.
+ * For such a task a goal the opening page shows is the answer, so it is proved there. Seen in
+ * Reticle Desktop: "Open https://example.com and check that the page says documentation
+ * examples" ended "Not proved: on the page when it opened", for words the page plainly showed.
+ *
+ * An allow list, never a list of actions: a side agent's review found that "rename the file, then
+ * check it says X" read as only checking against a list of actions, and would have passed on text
+ * that was there all along. A clause that begins with anything else means the task acts.
+ */
+export function asksOnlyToCheck(persona: string | undefined): boolean {
+  if (persona === undefined) {
+    return false;
+  }
+  const clauses = persona
+    .replace(QUOTED, ' ')
+    .replace(ADDRESS, ' ')
+    .toLowerCase()
+    .split(CLAUSE_END)
+    .map((c) => c.replace(/\s+/g, ' ').trim())
+    .filter((c) => 0 < c.length);
+  // Every clause looks or checks, and one checks. A goal written without quotes that holds "and"
+  // reads as acting: that costs a proof, never a false pass.
+  return (
+    clauses.some((c) => leads(c, CHECK_LEADS)) &&
+    clauses.every((c) => leads(c, CHECK_LEADS) || leads(c, LOOK_LEADS))
+  );
+}
+
 /** The end state a goal quotes: its last quoted text that it does not negate. */
 export function endOf(goal: string): string | undefined {
   return parseGoals(goal)

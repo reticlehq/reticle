@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import type { RunDisparity } from '@reticlehq/core';
 import type { HarnessMap } from '@reticlehq/core/artifacts';
 import {
+  asksOnlyToCheck,
   checkExpect,
   checkGoals,
   endGoalsOf,
@@ -272,15 +273,17 @@ export async function huntAndGrade(
 ): Promise<Graded> {
   const moved: ToolOutcome[] = [];
   const invoke = keepingMoves(driving, moved);
+  // A task that only looks is answered by the page it opened, so no opening text is set aside.
+  // Every grader comes here: explore and each journey of a plan. Seen from the desktop launcher:
+  // "check that the page says documentation examples" read "on the page when it opened".
+  const opening = asksOnlyToCheck(ask.journey) ? undefined : ask.opening;
   // The journey names the plan and the flows this run saves: shown back on a page, it proves nothing.
   const own = [...(ask.own ?? []), ...(ask.journey === undefined ? [] : [ask.journey])];
   const goals = endGoalsOf(
     ask.goals.map((g) => ('string' === typeof g ? { text: g } : g)),
     ask.typed ?? [],
   );
-  const end = goals
-    .filter((g) => true !== g.absent && true !== ask.opening?.includes(g.text))
-    .at(-1);
+  const end = goals.filter((g) => true !== g.absent && true !== opening?.includes(g.text)).at(-1);
   const hunt = (goal: string) =>
     searchForGoal(invoke, {
       goal,
@@ -295,7 +298,7 @@ export async function huntAndGrade(
   if (search !== undefined && !search.found)
     for (const earlier of goals.filter((g) => g !== end && true !== g.absent).reverse())
       if ((await hunt(earlier.text)).found) break;
-  const checks = (await checkGoals(invoke, goals, ask.opening, own)).map((c) =>
+  const checks = (await checkGoals(invoke, goals, opening, own)).map((c) =>
     end !== undefined &&
     c.text === end.text &&
     Verified.YES !== c.verified &&
