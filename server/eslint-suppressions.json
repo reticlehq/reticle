@@ -653,11 +653,6 @@
       "count": 8
     }
   },
-  "src/features/harness/goals.test.ts": {
-    "curly": {
-      "count": 9
-    }
-  },
   "src/features/harness/harness-stops-at-end.test.ts": {
     "curly": {
       "count": 2
