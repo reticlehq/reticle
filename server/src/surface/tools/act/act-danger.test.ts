@@ -235,6 +235,24 @@ describe('a dialog the person asked the Harness to accept', () => {
     });
   });
 
+  /*
+   * Review of this rule: many people write "confirm" to mean "check". "Confirm the delete dialog
+   * appears" read as a yes, and the same words asked for a delete, so both locks opened at once.
+   */
+  it('reads "confirm" and a dialog that appears as a check, never as a yes', async () => {
+    for (const asked of [
+      'Delete the draft and confirm the delete dialog appears',
+      'Confirm that the dialog opens',
+      'Check the confirm dialog is shown',
+      'Confirm the dialog',
+      'Accept the dialog shows the right text',
+    ]) {
+      expect(await inDrive(asked, { confirmDangerous: true }), asked).toEqual({
+        confirmDangerous: true,
+      });
+    }
+  });
+
   it('ignores a yes the step wrote itself', async () => {
     expect(
       await inDrive('Delete the draft', { confirmDangerous: true, [DIALOG_CONSENT_ARG]: true }),

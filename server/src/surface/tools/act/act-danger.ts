@@ -165,17 +165,23 @@ export function withOwnDialogConsent(innerArgs: Record<string, unknown>): Record
  * Words that ask to say yes to a dialog: "accept the confirm dialog", "click OK on the dialog". A
  * long task asked for that, and the Harness pressed its button 55 times to a no each time. The
  * outward-action guard still decides which control the Harness may press; this decides only its
- * confirm().
+ * confirm(). "Confirm" alone is no yes: people write it for "check" ("confirm the dialog appears").
  */
 const ACCEPT_DIALOG =
-  /\b(?:accept|confirm|agree to|say yes to)\b[^.;,]{0,30}?\b(?:dialog|confirm|prompt|pop-?up)\b|\b(?:click|press|choose)\s+(?:ok|yes)\b/i;
+  /\b(?:accept|agree to|say yes to)\b[^.;,]{0,30}?\b(?:dialog|confirm|prompt|pop-?up)\b|\b(?:click|press|choose)\s+(?:ok|yes)\b/i;
 /** A negation just before: "do not accept the dialog". */
 const NEGATED = /(?:\bnot|\bnever|n't|\bwithout)\s+(?:\w+\s+){0,2}$/i;
+/** A clause that says the dialog appears or shows something is a check, not a yes. */
+const DESCRIBES = /\b(?:appears?|shows?|shown|opens|displays?|displayed|pops up|is visible)\b/i;
 
 /** Whether the person's words ask the Harness to say yes to a dialog, and do not negate it. */
 export function asksToAcceptDialog(asked: string): boolean {
   const match = ACCEPT_DIALOG.exec(asked);
-  return match !== null && !NEGATED.test(asked.slice(0, match.index));
+  if (null === match || NEGATED.test(asked.slice(0, match.index))) {
+    return false;
+  }
+  const clause = asked.slice(match.index).split(/[.;,]|\b(?:and|then)\b/i)[0] ?? '';
+  return !DESCRIBES.test(clause);
 }
 
 /** A `reticle_act` call with its inner args through `withOwnDialogConsent`: the caller's own yes. */
