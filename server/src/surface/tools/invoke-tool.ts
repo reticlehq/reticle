@@ -1,3 +1,5 @@
+import { reconnectedAfterLoad, STEP_MAY_HAVE_RUN } from '@/portal/session/session-reconnect.js';
+import { toolAnnotations } from './tool-surface.js';
 import { takeCallSecrets, withCallSecrets } from './tool-kit.js';
 import { healthEnvelope } from '@/portal/session/session-health.js';
 import { sdkBehindNote } from '@/portal/session/session-info.js';
@@ -527,10 +529,28 @@ async function dispatchTool<Ext>(
     // `dispatchArgs`, not `args`: an inferred session is pinned into the arguments before the
     // handler sees them, so a tool that resolves the session a second time cannot land on a
     // different one than the dispatcher chose.
-    const invokeHandler = (): Promise<unknown> =>
+    const handle = (): Promise<unknown> =>
       span('tool.handler', { tool: tool.name, session: session?.id }, () =>
         tool.handler(deps, dispatchArgs, call),
       );
+    // A leased tab that is only loading a page is back in a moment: wait for it rather than end a
+    // drive on the gap (see session-reconnect).
+    const invokeHandler = (): Promise<unknown> =>
+      handle().catch(async (error: unknown) => {
+        const back = await reconnectedAfterLoad(error, rawSessionId, {
+          get: (id) => deps.sessions.get(id),
+          now: deps.now,
+          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        });
+        if (!back) {
+          throw error;
+        }
+        // Read again, but never act again: an action may have run before the page loaded.
+        if (true === toolAnnotations(tool.name).readOnlyHint) {
+          return handle();
+        }
+        throw new Error(STEP_MAY_HAVE_RUN);
+      });
     // The Harness's own inner calls carry their drive in an async context (`runDrivenBy`), which is
     // what attributes their verdicts; the outer explore call adjudicates nothing of its own.
     // As the agent on this connection, so a note it reads is marked seen by that agent.

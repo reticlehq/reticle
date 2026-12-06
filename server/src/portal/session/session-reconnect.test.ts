@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { waitForReconnect } from './session-reconnect.js';
+import { reconnectedAfterLoad, waitForReconnect } from './session-reconnect.js';
 
 /** A fake clock whose `sleep` simply advances it — no real timers, no flake. */
 function fakeTime(): { now: () => number; sleep: (ms: number) => Promise<void> } {
@@ -57,5 +57,45 @@ describe('waiting for a reloaded page to come back', () => {
     expect(
       await waitForReconnect({ current: () => undefined, previous, timeoutMs: 300, ...time }),
     ).toBe(false);
+  });
+});
+
+const OPEN =
+  "no connected session with id 'lease-1'. Lease 'lease-1' is still open on https://a.test/login, but that page has no Reticle reader";
+
+// Seen on two long tasks through Reticle Desktop's engine: a page load disconnects a leased tab
+// for about 1.5 s; a Harness call that landed in that gap failed the whole drive with "no
+// connected session … still open", for a tab that came back a moment later.
+describe('reconnectedAfterLoad: a leased tab that is only loading', () => {
+  it('waits for the tab to come back, and says so', async () => {
+    let t = 0;
+    let polls = 0;
+    const back = await reconnectedAfterLoad(new Error(OPEN), 'lease-1', {
+      get: () => (++polls >= 3 ? { id: 'lease-1' } : undefined),
+      now: () => t,
+      sleep: (ms) => {
+        t += ms;
+        return Promise.resolve();
+      },
+    });
+    expect(back).toBe(true);
+  });
+
+  it('gives up after the wait, and never waits for another refusal', async () => {
+    let t = 0;
+    const deps = {
+      get: () => undefined,
+      now: () => t,
+      sleep: (ms: number) => {
+        t += ms;
+        return Promise.resolve();
+      },
+    };
+    expect(await reconnectedAfterLoad(new Error(OPEN), 'lease-1', deps)).toBe(false);
+    t = 0;
+    const ended = new Error("Lease 'lease-1' has ended (it expired or was released)");
+    expect(await reconnectedAfterLoad(ended, 'lease-1', deps)).toBe(false);
+    expect(t).toBe(0);
+    expect(await reconnectedAfterLoad(new Error(OPEN), undefined, deps)).toBe(false);
   });
 });
