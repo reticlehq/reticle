@@ -63,7 +63,6 @@ import { reticleToolset } from './harness-toolset.js';
 import { DriveRefusedError, noteDriveLine } from '@/features/harness/drive-runs.js';
 import { personaCredentials } from '@/features/harness/platform/persona-credentials.js';
 import {
-  asksOnlyToCheck,
   blockedBy,
   endOf,
   goalOfDrive,
@@ -340,8 +339,7 @@ export async function exploreApp(
     sessionId: options.sessionId,
     goals: options.goals ?? parseGoals(options.focus),
     expect: options.expect,
-    // A task that only looks is answered by the page it opened: no opening text is set aside.
-    opening: asksOnlyToCheck(options.focus) ? undefined : opening,
+    opening,
     journey: options.focus,
     map,
     reached: pagesReached(drive.toolCalls),

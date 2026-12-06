@@ -441,6 +441,11 @@ describe('asksOnlyToCheck: a task that only looks', () => {
     );
     expect(asksOnlyToCheck('Go to /pricing and verify it shows "Pro"')).toBe(true);
     expect(asksOnlyToCheck('Make sure the footer says "2026"')).toBe(true);
+    expect(
+      asksOnlyToCheck(
+        'Open https://example.com and check that the page says documentation examples',
+      ),
+    ).toBe(true);
   });
 
   it('is not a task that acts on the app before it checks', () => {
@@ -450,6 +455,11 @@ describe('asksOnlyToCheck: a task that only looks', () => {
       'Sign in and check that it says "Welcome"',
       'Fill the form, submit it, and check that the page says "Thanks"',
       'Buy the mug and confirm the receipt shows',
+      // A side agent's review: an action that no list names must not read as "only checks".
+      'Rename the file, then check it says "Report"',
+      'Archive the email and verify the inbox says "Empty"',
+      'Approve the request. Check that it says "Approved"',
+      'Check that it says "Cart", then click "Buy"',
     ]) {
       expect(asksOnlyToCheck(task), task).toBe(false);
     }
