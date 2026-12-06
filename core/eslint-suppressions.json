@@ -106,7 +106,7 @@
   },
   "src/realm/registry.ts": {
     "curly": {
-      "count": 6
+      "count": 3
     }
   },
   "src/redaction-config.test.ts": {
