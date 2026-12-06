@@ -405,7 +405,6 @@ describe('blockedBy: a page that refuses an automated browser', () => {
       '- heading "Verify you are human by completing the action below."',
       '- text "Our systems have detected unusual traffic from your computer network."',
       '- heading "Just a moment..."',
-      '- img "reCAPTCHA"',
     ]) {
       expect(blockedBy(page), page).toMatch(/refused Reticle's automated browser/);
     }
@@ -416,6 +415,16 @@ describe('blockedBy: a page that refuses an automated browser', () => {
       blockedBy('- heading "Paris" - text "The Seine runs through the city."'),
     ).toBeUndefined();
     expect(blockedBy('- text "Robots for warehouses"')).toBeUndefined();
+    // A side agent's review: many login and sign-up pages carry a reCAPTCHA badge or checkbox and
+    // still work. Reticle must test them, so a badge or a checkbox alone is not a bot wall.
+    const login = [
+      '- heading "Sign in"',
+      '- textbox "Email"',
+      '- checkbox "I\'m not a robot"',
+      '- text "This site is protected by reCAPTCHA and the Google Privacy Policy applies."',
+      '- button "Sign in"',
+    ].join('\n');
+    expect(blockedBy(login)).toBeUndefined();
     expect(blockedBy(undefined)).toBeUndefined();
   });
 });

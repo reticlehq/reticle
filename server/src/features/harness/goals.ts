@@ -150,24 +150,24 @@ function withoutCutStart(line: string, own: string, min: number): string {
 }
 
 /**
- * Words a site shows in place of its page when it refuses an automated browser: a bot check, a
- * CAPTCHA, a browser check. Several words each, so a page that only mentions robots is not one.
+ * Words a site shows in place of its whole page when it refuses an automated browser: a bot check
+ * or a browser check. Several words each, so a page that only mentions robots is not one. Not a
+ * reCAPTCHA badge or an "I'm not a robot" checkbox: a login or sign-up page with one still works,
+ * and Reticle must test it (a side agent's review of the first version, which blocked them).
  */
 const BOT_WALL_MARKERS = [
   'request is automated',
   'robot policy',
   'verify you are human',
   'are you a robot',
-  'not a robot',
   'unusual traffic',
-  'captcha',
   'just a moment...',
   'checking your browser',
 ] as const;
 
 /** What the run says when the site refused the browser, in the person's words. */
 export const BLOCKED_BY_SITE =
-  "The site refused Reticle's automated browser (a bot check or CAPTCHA), so its page was never shown. Nothing on it was checked.";
+  "The site refused Reticle's automated browser (a bot check), so its page was never shown. Nothing on it was checked.";
 
 /**
  * Why the page cannot be driven: the site showed a bot check in place of its page. Seen with
