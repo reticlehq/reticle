@@ -318,9 +318,11 @@ export function decideVerified(inputs: VerifiedInputs): VerifiedVerdict {
 
   // ABOVE the failure clause. The app asked a question and Reticle answered "no" so that the tab
   // cannot wedge. A consequence that needed "yes" then did not happen, and that is Reticle's choice,
-  // not an app defect. A pass is untouched: the app reached the consequence without the "yes".
+  // not an app defect. A pass of a DECLARED consequence is untouched: the app reached it without the
+  // "yes". With nothing declared, the answer is said too: a long task's click opened a confirm, the
+  // page said "You clicked: Cancel", and "nothing_declared" hid that the app had asked at all.
   const dialog = inputs.declinedDialog;
-  if (false === pass && dialog !== undefined) {
+  if ((false === pass || false === inputs.declaredConsequence) && dialog !== undefined) {
     const asked = dialog.message === undefined ? '' : ` ("${clipBody(dialog.message)}")`;
     return {
       verified: Verified.UNKNOWN,
