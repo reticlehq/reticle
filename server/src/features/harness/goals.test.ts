@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { asRecord, ReticleTool } from '@reticlehq/core';
 import {
+  asksOnlyToCheck,
   blockedBy,
   checkExpect,
   checkGoals,
@@ -426,5 +427,32 @@ describe('blockedBy: a page that refuses an automated browser', () => {
     ].join('\n');
     expect(blockedBy(login)).toBeUndefined();
     expect(blockedBy(undefined)).toBeUndefined();
+  });
+});
+
+// Seen in Reticle Desktop: "Open https://example.com and check that the page says documentation
+// examples" ended "Not proved: On the page when it opened. Nothing acted". The person asked only
+// to check, and the page said it. The already-shown rule is for a task that acts: there, text
+// that was on the page before the drive proves nothing.
+describe('asksOnlyToCheck: a task that only looks', () => {
+  it('is a task that opens a page and checks it', () => {
+    expect(asksOnlyToCheck('Open https://example.com and check that the page says "Example"')).toBe(
+      true,
+    );
+    expect(asksOnlyToCheck('Go to /pricing and verify it shows "Pro"')).toBe(true);
+    expect(asksOnlyToCheck('Make sure the footer says "2026"')).toBe(true);
+  });
+
+  it('is not a task that acts on the app before it checks', () => {
+    for (const task of [
+      'Add the blue mug to the cart and check that the page says "Receipt"',
+      'Search for Eiffel Tower and check that the article says "Paris"',
+      'Sign in and check that it says "Welcome"',
+      'Fill the form, submit it, and check that the page says "Thanks"',
+      'Buy the mug and confirm the receipt shows',
+    ]) {
+      expect(asksOnlyToCheck(task), task).toBe(false);
+    }
+    expect(asksOnlyToCheck(undefined)).toBe(false);
   });
 });

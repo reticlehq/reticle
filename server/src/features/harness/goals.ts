@@ -178,6 +178,88 @@ export function blockedBy(page: string | undefined): string | undefined {
   return BOT_WALL_MARKERS.some((m) => lower.includes(m)) ? BLOCKED_BY_SITE : undefined;
 }
 
+/** Words that ask to look and prove: a task with one and no action only checks. */
+const CHECK_WORDS = [
+  'check',
+  'verify',
+  'confirm',
+  'ensure',
+  'make sure',
+  'see that',
+  'see if',
+] as const;
+
+/**
+ * Words that act on the app before the check: with one, text already on the page proves nothing.
+ * Opening or going to a page is not one: the task looks at it.
+ */
+const ACTION_WORDS = new Set([
+  'add',
+  'buy',
+  'click',
+  'tap',
+  'press',
+  'fill',
+  'type',
+  'enter',
+  'submit',
+  'sign',
+  'log',
+  'login',
+  'search',
+  'create',
+  'delete',
+  'remove',
+  'send',
+  'book',
+  'pay',
+  'upload',
+  'change',
+  'set',
+  'select',
+  'choose',
+  'pick',
+  'save',
+  'edit',
+  'update',
+  'register',
+  'order',
+  'apply',
+  'subscribe',
+  'post',
+  'write',
+  'drag',
+  'drop',
+  'toggle',
+  'filter',
+  'sort',
+  'checkout',
+  'purchase',
+  'cancel',
+]);
+
+/** A word with an ending (adds, added, adding) as its stem. */
+function stem(word: string): string {
+  return word.replace(/(?:ing|ed|es|s)$/, '');
+}
+
+/**
+ * Whether the task only looks: it asks to check, and names no action on the app. For such a task
+ * a goal the opening page shows is the answer, so it is proved there. Seen in Reticle Desktop:
+ * "Open https://example.com and check that the page says documentation examples" ended "Not
+ * proved: on the page when it opened", for words the page plainly showed.
+ */
+export function asksOnlyToCheck(persona: string | undefined): boolean {
+  if (persona === undefined) {
+    return false;
+  }
+  const words = persona.replace(QUOTED, ' ').toLowerCase();
+  if (!CHECK_WORDS.some((w) => words.includes(w))) {
+    return false;
+  }
+  return !words.split(/[^a-z]+/).some((w) => ACTION_WORDS.has(w) || ACTION_WORDS.has(stem(w)));
+}
+
 /** The end state a goal quotes: its last quoted text that it does not negate. */
 export function endOf(goal: string): string | undefined {
   return parseGoals(goal)
