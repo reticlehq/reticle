@@ -65,9 +65,16 @@ const NAME_FROM_CONTENT = new Set([
   'alert',
 ]);
 
+const FILE_INPUT_TYPE = 'file';
+const FILE_INPUT_DEFAULT_NAME = 'Choose File';
 const INPUT_TEXT_TYPES = new Set(['text', 'email', 'tel', 'url', 'password', '']);
 // A file or image input is pressed, not typed into: Chromium and Playwright call it a button.
-const INPUT_BUTTON_TYPES = new Set(['submit', 'button', 'reset', 'file', 'image']);
+const INPUT_BUTTON_TYPES = new Set(['submit', 'button', 'reset', FILE_INPUT_TYPE, 'image']);
+
+/** True when `el` is a native file input (`<input type="file">`). */
+export function isFileInput(el: Element): boolean {
+  return isInput(el) && el.type.toLowerCase() === FILE_INPUT_TYPE;
+}
 
 function inputRole(input: HTMLInputElement): string {
   const type = input.type.toLowerCase();
@@ -378,7 +385,7 @@ export function getAccessibleName(el: Element): string {
         }
       }
     }
-    if (isInput(el) || isTextArea(el)) {
+    if ((isInput(el) && !isFileInput(el)) || isTextArea(el)) {
       const placeholder = el.getAttribute('placeholder');
       if (placeholder !== null && placeholder.trim().length > 0) {
         return placeholder.trim();
@@ -396,6 +403,11 @@ export function getAccessibleName(el: Element): string {
   const title = el.getAttribute('title');
   if (title !== null && title.trim().length > 0) {
     return title.trim();
+  }
+
+  // An unlabelled file input has no DOM text or value caption; browsers show "Choose File".
+  if (isFileInput(el)) {
+    return FILE_INPUT_DEFAULT_NAME;
   }
 
   return '';

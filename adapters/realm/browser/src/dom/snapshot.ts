@@ -1,7 +1,7 @@
 import { ElementState, SnapshotMode } from '@reticlehq/core/page';
 import { capturedRootOf } from './shadow-registry.js';
 import { isElement, isFrame } from './realm.js';
-import { getAccessibleName, getRole, getStates, getValue } from './a11y.js';
+import { getAccessibleName, getRole, getStates, getValue, isFileInput } from './a11y.js';
 import { isVisible } from './visibility.js';
 import { refs } from './addressing/refs.js';
 import { readTestId } from './addressing/testid-attr.js';
@@ -275,6 +275,9 @@ function stateSuffix(el: Element): string {
   return states.length > 0 ? ` [${states.join(',')}]` : '';
 }
 
+/** Marker on `<input type="file">` snapshot lines so an agent can tell upload targets from buttons. */
+const FILE_INPUT_MARKER = '[type=file]';
+
 function formatLine(
   el: Element,
   depth: number,
@@ -302,6 +305,7 @@ function formatLine(
   const label = name;
   const namePart = label.length > 0 ? ` "${label}"` : '';
   const refPart = INTERACTIVE.has(role) || label.length > 0 ? ` (ref=${refs.refFor(el)})` : '';
+  const typePart = isFileInput(el) ? ` ${FILE_INPUT_MARKER}` : '';
   const valuePart = value !== undefined && value.length > 0 ? ` [value="${value}"]` : '';
   const layoutPart = layout.length > 0 ? ` [${layout}]` : '';
   // `[text="…"]` rather than a second quoted string: the bare quoted form already means the
@@ -321,7 +325,7 @@ function formatLine(
     who = ` [component=${component}]`;
   }
   const idPart = `${who}${where === undefined ? '' : ` [src=${where.file}:${String(where.line)}]`}`;
-  return `${indent}- ${role}${namePart}${refPart}${valuePart}${textPart}${layoutPart}${stateSuffix(el)}${idPart}`;
+  return `${indent}- ${role}${namePart}${refPart}${typePart}${valuePart}${textPart}${layoutPart}${stateSuffix(el)}${idPart}`;
 }
 
 /** A generic container's own text content, with no ref (kept lean — text isn't actionable). */
