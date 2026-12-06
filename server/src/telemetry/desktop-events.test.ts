@@ -79,4 +79,57 @@ describe('Reticle Desktop events', () => {
     const failing = { emit: (): Promise<boolean> => Promise.reject(new Error('offline')) };
     expect(reportDesktopEvent({ event: 'desktop_opened', desktop: {} }, failing)).toBe(true);
   });
+
+  // The person allows or blocks an app or a command in Settings, Permissions. Seen: the screen
+  // shipped with no event, so nobody could see if people use it. Names, never values: the app's or
+  // the program's name never leaves the Mac, only its kind and whether it can run any code.
+  it('sends desktop_access_changed with the kind and two flags, never the name', () => {
+    const t = recorder();
+    expect(
+      reportDesktopEvent(
+        {
+          event: 'desktop_access_changed',
+          desktop: { access: 'command', allowed: true, broad: true },
+        },
+        t,
+      ),
+    ).toBe(true);
+    expect(t.sent.at(-1)?.kind).toBe(TelemetryEventKind.DESKTOP_ACCESS_CHANGED);
+    expect(
+      reportDesktopEvent(
+        {
+          event: 'desktop_access_changed',
+          desktop: { access: 'app', allowed: false, name: 'TextEdit' },
+        },
+        t,
+      ),
+    ).toBe(false);
+  });
+
+  // First use had no events: nobody could see where a new person stops, at sign-in or at a step
+  // of the tour. Each step shown or skipped, and each sign-in state, is one event of enums.
+  it('sends desktop_tour_step and desktop_signin_changed with their enums only', () => {
+    const t = recorder();
+    expect(
+      reportDesktopEvent(
+        { event: 'desktop_tour_step', desktop: { tourStep: 'first_task', tourAction: 'shown' } },
+        t,
+      ),
+    ).toBe(true);
+    expect(t.sent.at(-1)?.kind).toBe(TelemetryEventKind.DESKTOP_TOUR_STEP);
+    expect(
+      reportDesktopEvent(
+        { event: 'desktop_signin_changed', desktop: { signIn: 'did_not_finish' } },
+        t,
+      ),
+    ).toBe(true);
+    expect(t.sent.at(-1)?.kind).toBe(TelemetryEventKind.DESKTOP_SIGNIN_CHANGED);
+    // A step or a state the contract does not name is refused.
+    expect(
+      reportDesktopEvent(
+        { event: 'desktop_tour_step', desktop: { tourStep: 'secret_page', tourAction: 'shown' } },
+        t,
+      ),
+    ).toBe(false);
+  });
 });

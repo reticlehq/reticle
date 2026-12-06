@@ -1,5 +1,5 @@
 /**
- * Reticle Desktop's own events: `desktop_opened` and `desktop_task_ended`. The app POSTs them to the
+ * Reticle Desktop's own events: `desktop_opened`, `desktop_task_ended` and `desktop_access_changed`. The app POSTs them to the
  * engine it bundles (`DESKTOP_EVENT_PATH`), and the engine sends them like every other event, so
  * every opt-out applies and the app never talks to the telemetry service itself.
  *
