@@ -22,9 +22,14 @@ import { freePortSafely, startOwnedDaemon } from '../gate-harness.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const CLI = path.join(ROOT, 'server/dist/command/cli.js');
-/** The daemon's real port, and the port the MCP proxy is pointed at. The fault sits between them. */
-const DAEMON_PORT = Number(process.env.TRANSPORT_FAULTS_DAEMON_PORT ?? '4746');
-const LINK_PORT = Number(process.env.TRANSPORT_FAULTS_LINK_PORT ?? '4747');
+/**
+ * The daemon's real port, and the port the MCP proxy is pointed at. The fault sits between them.
+ * In the batteries' 14xxx range: 4747 is a common local port, and the gate refuses an occupied port
+ * rather than stop its owner, so on a developer's machine with something on 4747 the test always
+ * failed before it began.
+ */
+const DAEMON_PORT = Number(process.env.TRANSPORT_FAULTS_DAEMON_PORT ?? '14746');
+const LINK_PORT = Number(process.env.TRANSPORT_FAULTS_LINK_PORT ?? '14747');
 /** Comfortably past QUEUE_WAIT_MS (20s), so "the proxy answered it itself" is reachable. */
 const ANSWER_BUDGET_MS = 32_000;
 
