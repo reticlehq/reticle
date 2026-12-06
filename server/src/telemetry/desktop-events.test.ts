@@ -105,4 +105,31 @@ describe('Reticle Desktop events', () => {
       ),
     ).toBe(false);
   });
+
+  // First use had no events: nobody could see where a new person stops, at sign-in or at a step
+  // of the tour. Each step shown or skipped, and each sign-in state, is one event of enums.
+  it('sends desktop_tour_step and desktop_signin_changed with their enums only', () => {
+    const t = recorder();
+    expect(
+      reportDesktopEvent(
+        { event: 'desktop_tour_step', desktop: { tourStep: 'first_task', tourAction: 'shown' } },
+        t,
+      ),
+    ).toBe(true);
+    expect(t.sent.at(-1)?.kind).toBe(TelemetryEventKind.DESKTOP_TOUR_STEP);
+    expect(
+      reportDesktopEvent(
+        { event: 'desktop_signin_changed', desktop: { signIn: 'did_not_finish' } },
+        t,
+      ),
+    ).toBe(true);
+    expect(t.sent.at(-1)?.kind).toBe(TelemetryEventKind.DESKTOP_SIGNIN_CHANGED);
+    // A step or a state the contract does not name is refused.
+    expect(
+      reportDesktopEvent(
+        { event: 'desktop_tour_step', desktop: { tourStep: 'secret_page', tourAction: 'shown' } },
+        t,
+      ),
+    ).toBe(false);
+  });
 });

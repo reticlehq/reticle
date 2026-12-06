@@ -1,6 +1,6 @@
 /**
- * Reticle Desktop's own telemetry: `desktop_opened`, `desktop_task_ended` and
- * `desktop_access_changed`. The app POSTs them to
+ * Reticle Desktop's own telemetry: `desktop_opened`, `desktop_task_ended`,
+ * `desktop_access_changed`, `desktop_tour_step` and `desktop_signin_changed`. The app POSTs them to
  * the engine it bundles (`DESKTOP_EVENT_PATH`); the engine checks the body against
  * `DesktopEventRequestSchema` and sends it like its own events, so every opt-out applies.
  *
@@ -23,6 +23,10 @@ export const DesktopEventName = {
   TASK_ENDED: 'desktop_task_ended',
   /** The person allowed or blocked an app or a command for agents (Settings, Permissions). */
   ACCESS_CHANGED: 'desktop_access_changed',
+  /** A step of the first-use tour was shown, skipped or finished. */
+  TOUR_STEP: 'desktop_tour_step',
+  /** Sign-in moved to another state. */
+  SIGNIN_CHANGED: 'desktop_signin_changed',
 } as const;
 export type DesktopEventName = (typeof DesktopEventName)[keyof typeof DesktopEventName];
 
@@ -34,6 +38,8 @@ export const DesktopEventKind = {
   DESKTOP_OPENED: DesktopEventName.OPENED,
   DESKTOP_TASK_ENDED: DesktopEventName.TASK_ENDED,
   DESKTOP_ACCESS_CHANGED: DesktopEventName.ACCESS_CHANGED,
+  DESKTOP_TOUR_STEP: DesktopEventName.TOUR_STEP,
+  DESKTOP_SIGNIN_CHANGED: DesktopEventName.SIGNIN_CHANGED,
 } as const;
 
 /** Where a Reticle Desktop task started. */
@@ -66,8 +72,43 @@ export const DesktopAccessKind = {
 } as const;
 export type DesktopAccessKind = (typeof DesktopAccessKind)[keyof typeof DesktopAccessKind];
 
+/** A step of the first-use tour, in its order. */
+export const DesktopTourStep = {
+  WELCOME: 'welcome',
+  YOUR_WORK: 'your_work',
+  FIRST_TASK: 'first_task',
+  WATCH: 'watch',
+  CONTROL: 'control',
+  ASK: 'ask',
+  PROOF: 'proof',
+  QUICK_TASK: 'quick_task',
+  READY: 'ready',
+} as const;
+export type DesktopTourStep = (typeof DesktopTourStep)[keyof typeof DesktopTourStep];
+
+/** What happened at a tour step. */
+export const DesktopTourAction = {
+  SHOWN: 'shown',
+  /** The person pressed "Skip the tour" at this step. */
+  SKIPPED: 'skipped',
+  /** The person ended the tour at its last step. */
+  FINISHED: 'finished',
+} as const;
+export type DesktopTourAction = (typeof DesktopTourAction)[keyof typeof DesktopTourAction];
+
+/** A state of sign-in that the app moved to. */
+export const DesktopSignIn = {
+  STARTING: 'starting',
+  WAITING_FOR_BROWSER: 'waiting_for_browser',
+  SIGNED_IN: 'signed_in',
+  DID_NOT_FINISH: 'did_not_finish',
+  OFFLINE: 'offline',
+  SESSION_ENDED: 'session_ended',
+} as const;
+export type DesktopSignIn = (typeof DesktopSignIn)[keyof typeof DesktopSignIn];
+
 /**
- * `desktop_opened` / `desktop_task_ended` / `desktop_access_changed`: the desktop app's own moments. Enums, a version and two
+ * The desktop app's own moments (`DesktopEventName`). Enums, a version and two
  * flags only: never the task's words, a page address or a setting's value.
  */
 export const DesktopEventSchema = z
@@ -92,6 +133,11 @@ export const DesktopEventSchema = z
     allowed: z.boolean().optional(),
     /** Only on `desktop_access_changed`: a program that runs any code (python3, bash, open). */
     broad: z.boolean().optional(),
+    /** Only on `desktop_tour_step`. */
+    tourStep: z.nativeEnum(DesktopTourStep).optional(),
+    tourAction: z.nativeEnum(DesktopTourAction).optional(),
+    /** Only on `desktop_signin_changed`. */
+    signIn: z.nativeEnum(DesktopSignIn).optional(),
   })
   .strict();
 export type DesktopEvent = z.infer<typeof DesktopEventSchema>;
