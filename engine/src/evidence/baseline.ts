@@ -19,6 +19,7 @@ import type { Baseline } from '@/question/predicate/property.js';
 export type { Baselines } from '@/question/predicate/predicate.js';
 import type { PredicateSession } from '@/question/predicate/predicate-session.js';
 import { matchOnce, textPredicateQuery } from '@/question/predicate/predicate-element.js';
+import { resolveTextScope } from '@/question/predicate/text-scope.js';
 
 /** The properties that mean nothing without a before-reading. Mirrors `RELATIVE` in property.ts. */
 const NEEDS_BASELINE: ReadonlySet<string> = new Set([
@@ -94,7 +95,12 @@ async function readText(
   session: PredicateSession,
   predicate: Extract<Predicate, { kind: typeof PredicateKind.TEXT }>,
 ): Promise<Baseline | undefined> {
-  const query = textPredicateQuery(predicate, session.sdkVersion);
+  // The same scope the verdict will use. A scope that cannot name one element gives no baseline.
+  const scope = await resolveTextScope(session, predicate.scope, false);
+  if (!scope.resolved) {
+    return undefined;
+  }
+  const query = textPredicateQuery({ ...predicate, scope: scope.scope }, session.sdkVersion);
   // Read the way the property will read it after the action: a before-reading of the display form
   // against an after-reading of the whole text would call every long text "changed".
   // Through the verdict's own round-trip, so a page whose SDK refuses `matchCase` is asked again

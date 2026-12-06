@@ -40,14 +40,16 @@ export type Predicate =
       visible?: boolean;
       absent?: boolean;
       /**
-       * Restrict the match to a subtree, as a CSS selector or a ref — the same field, and the same
-       * meaning, as `scope` on an element query.
+       * Restrict the match to a subtree, as a CSS selector, a ref, or an element query
+       * (`{ role, name }`, as `element.query` takes it). A CSS selector or a ref is the same field,
+       * and the same meaning, as `scope` on an element query. An element query must match exactly
+       * one element: the engine finds it first, then checks the text inside it.
        *
        * Without it the match is page-wide, and a word that appears both in a background tab label
        * and in the dialog that just opened satisfies the predicate BEFORE the action runs, so
        * `act_and_wait` reports `already_true` for an action that did exactly the right thing.
        */
-      scope?: string;
+      scope?: string | ElementQuery;
       /** Match the scope root itself and check its combined subtree text. Requires `scope`. */
       self?: boolean;
       /**
@@ -610,7 +612,7 @@ function predicateUnion() {
         contains: z.string().optional(),
         visible: z.boolean().optional(),
         absent: z.boolean().optional(),
-        scope: z.string().optional(),
+        scope: z.union([z.string(), ElementQuerySchema]).optional(),
         self: z.boolean().optional(),
         satisfies: propertyAssertionSchema.optional(),
         /**

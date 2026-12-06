@@ -20,6 +20,7 @@ import { isAmbient, ambientKeyOf } from '@/window/ambient.js';
 import { evalRoute } from './predicate-route.js';
 import { describeSuperseded } from './observed-in-window.js';
 import { evalElement, textPredicateQuery, withTextProperty } from './predicate-element.js';
+import { resolveTextScope } from './text-scope.js';
 import { evalState } from './predicate-state.js';
 import { evalCompare } from './predicate-compare.js';
 import {
@@ -443,9 +444,14 @@ async function evaluatePredicateRaw(
         diagnose,
       );
     case PredicateKind.TEXT: {
-      // `scope` passes straight through: the text predicate has always been an element query with
-      // only `text` filled in, so scoping it needs the field, not a second code path.
-      const query = textPredicateQuery(predicate, session.sdkVersion);
+      // A string `scope` passes straight through: the text predicate has always been an element query
+      // with only `text` filled in, so scoping it needs the field, not a second code path. A scope
+      // that is an element query is resolved to one element's ref first (#2398).
+      const scope = await resolveTextScope(session, predicate.scope, predicate.absent ?? false);
+      if (!scope.resolved) {
+        return scope.result;
+      }
+      const query = textPredicateQuery({ ...predicate, scope: scope.scope }, session.sdkVersion);
       const found = await evalElement(
         session,
         query,
