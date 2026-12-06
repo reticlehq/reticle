@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DisparityKind, Verified, type JournalAction } from '@reticlehq/core';
 import type { ToolDeps } from './tool-kit.js';
 import { fakeApp } from '@/features/harness/explore/fake-app.js';
-import { bestOfLanes, huntAndGrade } from './harness-hunt.js';
+import { bestOfLanes, huntAndGrade, mapFileFor } from './harness-hunt.js';
 
 /** The agent's own tab: it asserted the goal and it held. */
 const agentProved = (claim: string): JournalAction => ({
@@ -199,5 +199,26 @@ describe('the live persona 21 miss', () => {
     expect(graded.disparity).toEqual([
       expect.objectContaining({ goal: 'Free shipping threshold', kind: DisparityKind.FINDABLE }),
     ]);
+  });
+});
+
+/*
+ * Seen from Reticle Desktop: every task ran in one project, and its one Harness map held routes from
+ * four sites. The hunt for a saucedemo goal opened Wikipedia's /w/index.php on saucedemo's host. A
+ * map holds the routes of one origin only.
+ */
+describe('the Harness map of a site', () => {
+  it('is one file per origin, and one for all the paths of an origin', () => {
+    const wiki = mapFileFor('https://en.wikipedia.org/wiki/Main_Page');
+    expect(mapFileFor('https://en.wikipedia.org/w/index.php?search=x')).toBe(wiki);
+    expect(mapFileFor('https://www.saucedemo.com/')).not.toBe(wiki);
+    expect(mapFileFor('http://localhost:5173/')).not.toBe(mapFileFor('http://localhost:3000/'));
+    expect(wiki).toMatch(/^harness-map-[0-9a-f]{8}\.json$/);
+  });
+
+  it('keeps the old single file when the page has no origin', () => {
+    expect(mapFileFor(undefined)).toBe('harness-map.json');
+    expect(mapFileFor('not a url')).toBe('harness-map.json');
+    expect(mapFileFor('about:blank')).toBe('harness-map.json');
   });
 });

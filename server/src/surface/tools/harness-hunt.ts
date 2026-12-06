@@ -3,6 +3,7 @@
  * and compare the verdict with the coding agent's. The drive itself is the platform's; these are the
  * daemon's deterministic halves, shared by the planned and the unplanned path.
  */
+import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import type { RunDisparity } from '@reticlehq/core';
 import type { HarnessMap } from '@reticlehq/core/artifacts';
@@ -43,17 +44,45 @@ import type { ToolDeps } from './tool-kit.js';
  * and the ignore file to learn it; give it its own name if it ever needs to be shared.
  */
 const HARNESS_MAP_FILE = 'harness-map.json';
+/** The name of a site's own map: `harness-map-<8 hex of its origin>.json`. */
+const HARNESS_MAP_PREFIX = 'harness-map-';
+const ORIGIN_HASH_CHARS = 8;
 /** Fewer pages than this and the kept map is not a map of the app. */
 const MIN_MAPPED_PAGES = 2;
 /** Sessions read from disk for the agent's verdicts: the recent past of one project, not its history. */
 const MAX_JOURNALS_READ = 40;
 
 function mapPath(deps: ToolDeps, sessionId: string | undefined): string | undefined {
+  let url: string | undefined;
   try {
-    return join(reticleDirPaths(sessionRoot(deps, sessionId)).plans, HARNESS_MAP_FILE);
+    url = deps.sessions.resolve(sessionId).url;
+  } catch {
+    url = undefined;
+  }
+  try {
+    return join(reticleDirPaths(sessionRoot(deps, sessionId)).plans, mapFileFor(url));
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The map file of the site at `url`: one map for each origin. Seen from Reticle Desktop: every task
+ * ran in one project, and its one map held routes from four sites, so the hunt for a saucedemo goal
+ * opened Wikipedia's /w/index.php on saucedemo's host. A page with no origin keeps the one old file.
+ */
+export function mapFileFor(url: string | undefined): string {
+  let origin: string | undefined;
+  try {
+    origin = url === undefined ? undefined : new URL(url).origin;
+  } catch {
+    origin = undefined;
+  }
+  if (origin === undefined || 'null' === origin) {
+    return HARNESS_MAP_FILE;
+  }
+  const site = createHash('sha256').update(origin).digest('hex').slice(0, ORIGIN_HASH_CHARS);
+  return `${HARNESS_MAP_PREFIX}${site}.json`;
 }
 
 async function readMap(deps: ToolDeps, path: string): Promise<HarnessMap | undefined> {
