@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { asRecord, ReticleTool } from '@reticlehq/core';
 import {
+  blockedBy,
   checkExpect,
   checkGoals,
   endGoalsOf,
@@ -391,5 +392,30 @@ describe('looking for an end settles over the whole session', () => {
     };
     await lookFor(invoke, 'Done');
     expect(waits[0]?.['since']).toBe(0);
+  });
+});
+
+// Seen in Reticle Desktop: "check that Wikipedia's Paris page says Seine" ended "Not found on the
+// pages it reached" after 45 actions. Wikipedia had served the engine's browser a bot check, so the
+// article was never on screen, and the reason said nothing about it.
+describe('blockedBy: a page that refuses an automated browser', () => {
+  it('names the refusal for a bot check, a CAPTCHA or a browser check', () => {
+    for (const page of [
+      '- paragraph [text="We suspect this request is automated: if so, please respect our robot policy."]',
+      '- heading "Verify you are human by completing the action below."',
+      '- text "Our systems have detected unusual traffic from your computer network."',
+      '- heading "Just a moment..."',
+      '- img "reCAPTCHA"',
+    ]) {
+      expect(blockedBy(page), page).toMatch(/refused Reticle's automated browser/);
+    }
+  });
+
+  it('is silent for an ordinary page, also one that mentions robots', () => {
+    expect(
+      blockedBy('- heading "Paris" - text "The Seine runs through the city."'),
+    ).toBeUndefined();
+    expect(blockedBy('- text "Robots for warehouses"')).toBeUndefined();
+    expect(blockedBy(undefined)).toBeUndefined();
   });
 });

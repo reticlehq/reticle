@@ -63,6 +63,7 @@ import { reticleToolset } from './harness-toolset.js';
 import { DriveRefusedError, noteDriveLine } from '@/features/harness/drive-runs.js';
 import { personaCredentials } from '@/features/harness/platform/persona-credentials.js';
 import {
+  blockedBy,
   endOf,
   goalOfDrive,
   parseGoals,
@@ -291,24 +292,30 @@ export async function exploreApp(
   const opening = await readOpening(invoke);
   narrate(`Harness is driving${options.focus === undefined ? '' : `: ${options.focus}`}`, true);
   const driveStarted = deps.now();
-  const drive = await runHarness(driver, toolset, {
-    ...steering(options),
-    ...drivesDesktopApplication(deps, options.sessionId),
-    maxSteps,
-    routes: knownRoutes(map),
-    // The plan rides in as standing instruction, so it is in front of the model on every turn
-    // rather than remembered from a first one. `focus` is the caller's own words and goes last:
-    // somebody who named a journey meant that journey, whatever the project's backlog says.
-    focus: [
-      planAsText(driving),
-      ...(options.focus === undefined ? [] : [`Focus: ${options.focus}`]),
-    ].join('\n\n'),
-    // The end the caller's words quote stops the drive once it shows: see HarnessOptions.endsAt.
-    ...((end) =>
-      end === undefined || options.focus === undefined
-        ? {}
-        : { endsAt: { text: end, own: [options.focus] } })(endOf(options.focus ?? '')),
-  });
+  // A site that shows a bot check in place of its page cannot be driven: say so, and spend nothing.
+  // Seen with Wikipedia: 45 actions on the check page, then "not found" for words the article has.
+  const wall = blockedBy(opening);
+  const drive: HarnessResult =
+    wall !== undefined
+      ? blockedDrive(wall)
+      : await runHarness(driver, toolset, {
+          ...steering(options),
+          ...drivesDesktopApplication(deps, options.sessionId),
+          maxSteps,
+          routes: knownRoutes(map),
+          // The plan rides in as standing instruction, so it is in front of the model on every turn
+          // rather than remembered from a first one. `focus` is the caller's own words and goes last:
+          // somebody who named a journey meant that journey, whatever the project's backlog says.
+          focus: [
+            planAsText(driving),
+            ...(options.focus === undefined ? [] : [`Focus: ${options.focus}`]),
+          ].join('\n\n'),
+          // The end the caller's words quote stops the drive once it shows: see HarnessOptions.endsAt.
+          ...((end) =>
+            end === undefined || options.focus === undefined
+              ? {}
+              : { endsAt: { text: end, own: [options.focus] } })(endOf(options.focus ?? '')),
+        });
 
   // Before the session ends and is graded: a drive whose goal was missed, or that was cut off part-way,
   // must not sync as "Proved" on the checks that held before it stopped.
@@ -599,6 +606,20 @@ export function cutOffReason(drive: { stopReason?: unknown; error?: unknown }): 
         ? 'autonomous driving was switched off.'
         : 'the drive broke.';
   return `The drive stopped before it finished: ${why} Nothing was proved; what it saved stays, and the next run replays it.`;
+}
+
+/** A drive that never started: the site refused the browser. It proved nothing and met no goal. */
+function blockedDrive(why: string): HarnessResult {
+  return {
+    stopReason: StopReason.BROKEN,
+    summary: '',
+    steps: 0,
+    toolCalls: [],
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    proved: false,
+    goalMet: false,
+    error: why,
+  };
 }
 
 /** The Agent Log's last line for a drive the platform cut off: its reason, and that it proved nothing. */

@@ -149,6 +149,35 @@ function withoutCutStart(line: string, own: string, min: number): string {
   return rest;
 }
 
+/**
+ * Words a site shows in place of its page when it refuses an automated browser: a bot check, a
+ * CAPTCHA, a browser check. Several words each, so a page that only mentions robots is not one.
+ */
+const BOT_WALL_MARKERS = [
+  'request is automated',
+  'robot policy',
+  'verify you are human',
+  'are you a robot',
+  'not a robot',
+  'unusual traffic',
+  'captcha',
+  'just a moment...',
+  'checking your browser',
+] as const;
+
+/** What the run says when the site refused the browser, in the person's words. */
+export const BLOCKED_BY_SITE =
+  "The site refused Reticle's automated browser (a bot check or CAPTCHA), so its page was never shown. Nothing on it was checked.";
+
+/**
+ * Why the page cannot be driven: the site showed a bot check in place of its page. Seen with
+ * Wikipedia: the drive spent 45 actions on the check page and said the goal was "not found".
+ */
+export function blockedBy(page: string | undefined): string | undefined {
+  const lower = page?.toLowerCase() ?? '';
+  return BOT_WALL_MARKERS.some((m) => lower.includes(m)) ? BLOCKED_BY_SITE : undefined;
+}
+
 /** The end state a goal quotes: its last quoted text that it does not negate. */
 export function endOf(goal: string): string | undefined {
   return parseGoals(goal)
