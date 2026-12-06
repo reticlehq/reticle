@@ -282,6 +282,24 @@ describe('what a Harness command may press', () => {
     }
   });
 
+  /*
+   * Seen on a long TodoMVC task: the Harness clicked "real TodoMVC app." to todomvc.com, then a link
+   * to GitHub, and drove another site's pages until its budget ran out. A Harness command stays on
+   * the site it tests unless the journey asks to leave it.
+   */
+  it('refuses a link to another site unless the journey asked to leave', async () => {
+    document.body.innerHTML =
+      '<a id="x" href="https://github.com/tastejs/todomvc">real TodoMVC app.</a>' +
+      `<a id="h" href="${location.origin}/todomvc/#/active">Active</a>` +
+      '<a id="r" href="#/completed">Completed</a>';
+    setOutwardPolicy([]);
+    await expect(executeAction(refTo('#x'), 'click')).rejects.toThrow(/leave the site/);
+    await expect(executeAction(refTo('#h'), 'click')).resolves.toBeDefined();
+    await expect(executeAction(refTo('#r'), 'click')).resolves.toBeDefined();
+    setOutwardPolicy(['leave the site']);
+    await expect(executeAction(refTo('#x'), 'click')).resolves.toBeDefined();
+  });
+
   it('refuses to type into a card field or follow a link to a payment provider', async () => {
     document.body.innerHTML =
       '<input id="n" autocomplete="cc-number"><input id="c" name="cvc" inputmode="numeric">' +

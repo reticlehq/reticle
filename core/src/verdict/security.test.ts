@@ -390,3 +390,19 @@ describe('a control that clears or marks every item', () => {
     expect(plain).not.toContain(OutwardAction.CHANGE_STATE);
   });
 });
+
+describe('leaving the site the Harness tests', () => {
+  it('is asked for only in words that say so', () => {
+    for (const asked of [
+      'Open the external link and check the docs',
+      'Follow the link to the GitHub repo',
+      'Leave the app for the help site',
+    ]) {
+      expect(outwardActionsAsked(asked), asked).toContain(OutwardAction.LEAVE_SITE);
+    }
+    // The app's own address in a task is where it starts, not a request to leave.
+    expect(
+      outwardActionsAsked('Open https://demo.playwright.dev/todomvc and add three todos'),
+    ).not.toContain(OutwardAction.LEAVE_SITE);
+  });
+});
