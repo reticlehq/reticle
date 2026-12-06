@@ -57,6 +57,9 @@ export function terminalJoined(
   };
 }
 
+/** The environment name that makes Python write each line at once on a pipe. */
+const PYTHON_UNBUFFERED = 'PYTHONUNBUFFERED';
+
 /** A real child process: its stdout and stderr by line, its exit, and its stdin. */
 export function nodeProcess(
   argv: readonly string[],
@@ -66,6 +69,10 @@ export function nodeProcess(
   const [command = '', ...args] = argv;
   const child = spawn(command, args, {
     ...(cwd === undefined ? {} : { cwd }),
+    // On a pipe, Python holds its output in a buffer until the buffer is full or the program
+    // ends: a server's "Serving HTTP" line never arrived, and an assert on it said "no".
+    // ponytail: Python only; a pseudo-terminal would also cover C stdio, at the cost of a native module.
+    env: { ...process.env, [PYTHON_UNBUFFERED]: '1' },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   createInterface({ input: child.stdout }).on('line', (line) => {
