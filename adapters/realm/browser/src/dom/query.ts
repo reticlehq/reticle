@@ -76,7 +76,7 @@ const MAX_PRESENT_TESTIDS = 12;
  */
 function visibleTextOf(el: Element, memo: Map<Element, boolean>): string {
   // A hidden root hides its whole subtree: nothing under it is visible, so none of it is read.
-  if (isHiddenSubtree(el, memo) || isNonRendered(el) || isWordsIgnored(el)) {
+  if (isHiddenSubtree(el, memo) || isNonRendered(el) || isWordsIgnored(el) || isUnshownOption(el)) {
     return '';
   }
   const visible = isVisible(el, memo);
@@ -98,6 +98,26 @@ function visibleTextOf(el: Element, memo: Map<Element, boolean>): string {
     }
   }
   return text;
+}
+
+/** The tag of a dropdown's option, as `tagName` reads it. */
+const OPTION_TAG = 'OPTION';
+
+/**
+ * An option a closed dropdown does not show: a single-choice `<select>` shows its selected option
+ * only. Seen on a long task: "check that the page shows "Option 2"" held while "Option 1" was
+ * chosen, because every option's text read as text on the page. A list box that shows its options
+ * (`multiple`, or `size` above 1) shows them all.
+ */
+function isUnshownOption(el: Element): boolean {
+  if (OPTION_TAG !== el.tagName) {
+    return false;
+  }
+  const select = el.closest('select');
+  if (null === select || select.multiple || 1 < select.size) {
+    return false;
+  }
+  return !(el as HTMLOptionElement).selected;
 }
 
 /** A flex or grid container lays its children out as separate boxes, whatever they are. */
@@ -238,7 +258,11 @@ function findCandidates(query: ElementQuery): {
   const seen = new Set<HTMLElement>();
   const out: HTMLElement[] = [];
   // A text search reads the app's words only: the HUD's never prove a text claim, hatch open or not.
-  const ignored = wantedTextOf(query) === undefined ? isIgnored : isWordsIgnored;
+  // A text search reads what a person sees: a closed dropdown's other options are not on screen.
+  const ignored =
+    wantedTextOf(query) === undefined
+      ? isIgnored
+      : (el: Element): boolean => isWordsIgnored(el) || isUnshownOption(el);
   const collect = (els: HTMLElement[]): void => {
     for (const el of els) {
       if (seen.has(el)) {

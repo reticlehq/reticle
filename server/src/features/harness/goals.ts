@@ -326,7 +326,9 @@ export async function checkGoals(
   }
   const all = [...byText.values()];
   const before = new Set(
-    all.filter((g) => true !== g.absent && true === opening?.includes(g.text)).map((g) => g.text),
+    all
+      .filter((g) => true !== g.absent && true === shownBefore(opening)?.includes(g.text))
+      .map((g) => g.text),
   );
   const unchecked = (g: Goal, reason: string): GoalCheck => ({
     text: g.text,
@@ -555,4 +557,20 @@ export function endGoalsOf(goals: readonly Goal[], typed: readonly string[]): Go
   const end = goals.filter((g) => true !== g.absent).at(-1);
   const inputs = new Set(typed.map((t) => t.trim()));
   return goals.filter((g) => true === g.absent || g === end || !inputs.has(g.text.trim()));
+}
+
+/** A line of a dropdown's option in a page read: `- option "Option 2" (ref=e11)`. */
+const OPTION_LINE = /^\s*- option\b.*$/gm;
+
+/**
+ * A page read without its dropdown options. An option is a choice, not what the page shows: a long
+ * task's "Choose "Option 2"" read as already shown, because "Option 2" was one of the options.
+ */
+export function withoutOptions(tree: string): string {
+  return tree.replace(OPTION_LINE, '');
+}
+
+/** The page as it opened, as a person saw it: no dropdown option it did not show. */
+function shownBefore(opening: string | undefined): string | undefined {
+  return opening === undefined ? undefined : withoutOptions(opening);
 }

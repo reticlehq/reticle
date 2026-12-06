@@ -12,6 +12,7 @@ import {
   lookFor,
   parseGoals,
   unprovedGoals,
+  withoutOptions,
   writtenByHarness,
 } from './goals.js';
 
@@ -61,6 +62,15 @@ describe('the goals a drive was asked to prove (#1316)', () => {
     expect(goalsIn('press the "Save" button, then see "Saved"')).toEqual(['Saved']);
     // With no other end named, the control stays: it is all the persona gave.
     expect(goalsIn('click "Publish"')).toEqual(['Publish']);
+  });
+
+  // Seen on a long task: "choose "Option 2" in the dropdown". "Option 2" was one of the options
+  // on the page as it opened, so the goal read as already shown and nothing could prove it.
+  it('does not take an option of a dropdown as text the page showed before the drive', () => {
+    const opening =
+      '- combobox (ref=e8)\n  - option "Option 1" (ref=e10)\n  - option "Option 2" (ref=e11)';
+    expect(withoutOptions(opening)).not.toContain('Option 2');
+    expect(withoutOptions(opening)).toContain('combobox');
   });
 
   // Seen from Reticle Desktop: a person typed "check that the page says You clicked: Ok" with no

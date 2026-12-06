@@ -14,6 +14,7 @@ import {
   endGoalsOf,
   type Goal,
   type GoalCheck,
+  withoutOptions,
 } from '@/features/harness/goals.js';
 import type { ToolOutcome } from '@/features/harness/harness.js';
 import { ReticleTool } from '@reticlehq/core';
@@ -283,7 +284,8 @@ export async function huntAndGrade(
     ask.goals.map((g) => ('string' === typeof g ? { text: g } : g)),
     ask.typed ?? [],
   );
-  const end = goals.filter((g) => true !== g.absent && true !== opening?.includes(g.text)).at(-1);
+  const shown = opening === undefined ? undefined : withoutOptions(opening);
+  const end = goals.filter((g) => true !== g.absent && true !== shown?.includes(g.text)).at(-1);
   const hunt = (goal: string) =>
     searchForGoal(invoke, {
       goal,
