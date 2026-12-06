@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — the Harness could never say yes to a dialog, even when the task said to.** A task said "click the button and accept the confirm dialog". The Harness pressed the button 55 times, and each `confirm()` was answered no, because a Harness run never gave a yes. Now a Harness step gives one yes to its `confirm()` when the step carries `confirmDangerous` and the person's own words say to accept the dialog ("accept the confirm dialog", "click OK"). Words that negate it ("do not accept the dialog") give no yes. The outward-action guard still decides which controls the Harness may press. `alert`, `prompt` and `beforeunload` are still dismissed.
