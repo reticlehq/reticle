@@ -280,6 +280,27 @@ describe('a click that changed nothing', () => {
     );
     expect(app.ran).toEqual(['plus', 'plus']);
   });
+
+  // Seen from Reticle Desktop: "click Click for JS Confirm, accept it". The engine declined the
+  // confirm, the page did not move, and the Harness's retry WITH confirmDangerous (the one way to
+  // answer yes) was refused as the same click repeated. The permission makes it another action.
+  it('may be done again with the permission it lacked', async () => {
+    const app = reacting({});
+    const allowed: ToolRequest = {
+      id: 'c-allowed',
+      name: ReticleTool.ACT,
+      args: { ref: 'confirm', action: 'click', args: { confirmDangerous: true } },
+    };
+    await runHarness(
+      scripted([
+        { text: '', calls: [click('confirm')] },
+        { text: '', calls: [allowed] },
+      ]),
+      toolset(app.invoke),
+      { maxSteps: 2 },
+    );
+    expect(app.ran).toEqual(['confirm', 'confirm']);
+  });
 });
 
 /*
