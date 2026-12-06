@@ -7,6 +7,20 @@ import { carryReticleIdentity } from './lease-tools.js';
 const SESSION = 'lease-8f1cde21';
 
 describe('carryReticleIdentity', () => {
+  // Seen on TodoMVC through Reticle Desktop: a relative hash URL took the marker after the "#", as
+  // `#/&__reticle_session=...`. A hash router read it as a route and showed nothing.
+  it('puts the marker before the hash of a relative URL', () => {
+    const from = `https://todomvc.test/app/?__reticle_session=${SESSION}#/`;
+    expect(carryReticleIdentity(from, '#/active')).toBe(`?__reticle_session=${SESSION}#/active`);
+    expect(carryReticleIdentity(from, '/app/?x=1#/done')).toBe(
+      `/app/?x=1&__reticle_session=${SESSION}#/done`,
+    );
+    expect(carryReticleIdentity(from, '/app/')).toBe(`/app/?__reticle_session=${SESSION}`);
+    // A relative URL that carries the marker already is left as it is: no second marker.
+    const marked = `?__reticle_session=${SESSION}#/`;
+    expect(carryReticleIdentity(from, marked)).toBe(marked);
+  });
+
   it('carries the lease marker onto the destination, so the lease is not orphaned', () => {
     const out = carryReticleIdentity(
       `http://app.test/login?__reticle_session=${SESSION}`,
