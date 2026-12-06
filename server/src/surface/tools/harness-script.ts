@@ -319,6 +319,7 @@ async function runPlan(
   const ports: ScriptPorts = {
     own,
     parallel: leasing ? Math.max(1, Math.min(script.lanes.length, pool.capacity(), MAX_LANES)) : 1,
+    openGoalSteps: maxSteps,
     stopped: () => off || true === options.stopped?.(),
     // A replay-only plan started without the model's gates; a fallback is the model, so it asks now.
     fallbackRefused: async () => {
