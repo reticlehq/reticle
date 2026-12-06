@@ -668,11 +668,6 @@
       "count": 3
     }
   },
-  "src/features/harness/harness.ts": {
-    "curly": {
-      "count": 16
-    }
-  },
   "src/features/harness/platform-config.ts": {
     "curly": {
       "count": 5

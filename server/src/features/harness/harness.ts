@@ -18,7 +18,7 @@
  *    it, which is what lets the whole thing be tested against a scripted model with no API key.
  */
 
-import { ReticleTool, Verified, WRITING_RULE, asRecord } from '@reticlehq/core';
+import { RETICLE_URL_PARAM, ReticleTool, Verified, WRITING_RULE, asRecord } from '@reticlehq/core';
 import { claimsOnlyRoute, knownPagesLine, routeHint } from './route-guess.js';
 import { withTimeout } from './with-timeout.js';
 import { lookFor } from './goals.js';
@@ -170,6 +170,12 @@ export const MSG_FINISH_UNPROVED =
   `${ReticleTool.ACT_AND_WAIT} and an \`until\` naming the end state it must reach, or ` +
   `${ReticleTool.ASSERT} on it. A drive that proves nothing replays as "verified nothing".`;
 
+/** The answer to the third navigation in a row to one page, with nothing done between. */
+export const MSG_REPEAT_NAVIGATION =
+  'Not opened again: this page was opened twice in a row already, and nothing was done on it. ' +
+  'Opening it again will not change it. Look at the page and act on it, or finish and say what ' +
+  'stopped the journey.';
+
 /**
  * The answer to a click repeated after it changed nothing. A persona drive clicked the logo four
  * times on the page the logo leads to, each a wasted action and a wrong route guess.
@@ -191,20 +197,29 @@ export const MSG_OPENED_IN_PLACE =
 
 /** A route-only guess that missed, on a click that added content: it opened something in place. */
 function openedInPlace(outcome: ToolOutcome): boolean {
-  if (outcome.isError || ReticleTool.ACT_AND_WAIT !== outcome.name) return false;
-  if (!claimsOnlyRoute(asRecord(outcome.args)['until'])) return false;
+  if (outcome.isError || ReticleTool.ACT_AND_WAIT !== outcome.name) {
+    return false;
+  }
+  if (!claimsOnlyRoute(asRecord(outcome.args)['until'])) {
+    return false;
+  }
   const result = asRecord(outcome.result);
-  if (Verified.YES === result['verified']) return false;
+  if (Verified.YES === result['verified']) {
+    return false;
+  }
   const summary = asRecord(asRecord(result['trace'])['summary']);
   return 0 < (Number(summary['domAdded']) || 0);
 }
 
 /** A route-only guess that missed: the known page to go to instead, when the map knows any. */
 function missedRouteHint(outcome: ToolOutcome, routes: readonly string[]): string | undefined {
-  if (outcome.isError || ReticleTool.ACT_AND_WAIT !== outcome.name) return undefined;
-  const until = asRecord(outcome.args)['until'];
-  if (!claimsOnlyRoute(until) || Verified.YES === asRecord(outcome.result)['verified'])
+  if (outcome.isError || ReticleTool.ACT_AND_WAIT !== outcome.name) {
     return undefined;
+  }
+  const until = asRecord(outcome.args)['until'];
+  if (!claimsOnlyRoute(until) || Verified.YES === asRecord(outcome.result)['verified']) {
+    return undefined;
+  }
   return routeHint(until, routes);
 }
 
@@ -213,16 +228,105 @@ const ACTING_TOOLS: ReadonlySet<string> = new Set([ReticleTool.ACT, ReticleTool.
 
 /** What an action did to which control, or undefined for a call that does not act on one. */
 function actKey(name: string, args: Record<string, unknown>): string | undefined {
-  if (!ACTING_TOOLS.has(name)) return undefined;
+  if (!ACTING_TOOLS.has(name)) {
+    return undefined;
+  }
   const target = args['ref'] ?? args['target'];
-  if (target === undefined) return undefined;
+  if (target === undefined) {
+    return undefined;
+  }
   return JSON.stringify([target, args['action'] ?? null, args['value'] ?? null]);
+}
+
+/** Navigations to one page in a row, with no action between them. */
+export interface NavigationStreak {
+  readonly page: string | undefined;
+  readonly count: number;
+}
+
+/** No navigation yet, or an action since the last one. */
+export const NO_STREAK: NavigationStreak = { page: undefined, count: 0 };
+
+/** Opening the same page this many times in a row, with nothing done between, is enough. */
+const NAVIGATE_REPEATS = 2;
+
+/** Calls that act on the page: one ends a streak of navigations. */
+const STREAK_ENDERS: ReadonlySet<string> = new Set([
+  ReticleTool.ACT,
+  ReticleTool.ACT_AND_WAIT,
+  ReticleTool.ACT_SEQUENCE,
+]);
+
+/** The base a page address that has no host is read against: it never shows in the result. */
+const NO_HOST = 'http://no-host.invalid';
+
+/** The page a navigation opens, without Reticle's own params or a closing slash. */
+function navigatedPage(name: string, args: Record<string, unknown>): string | undefined {
+  const url = args['url'];
+  if (ReticleTool.NAVIGATE !== name || 'string' !== typeof url) {
+    return undefined;
+  }
+  try {
+    const u = new URL(url, NO_HOST);
+    for (const param of Object.values(RETICLE_URL_PARAM)) {
+      u.searchParams.delete(param);
+    }
+    const host = u.origin === NO_HOST ? '' : u.origin;
+    return `${host}${u.pathname.replace(/\/$/, '')}${u.search}${u.hash}`;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The streak after one outcome: a navigation that went through to the same page counts once more;
+ * another page starts a new streak; an action ends it. A failed call changes nothing.
+ */
+export function nextStreak(
+  streak: NavigationStreak,
+  outcome: { name: string; args: Record<string, unknown>; isError: boolean },
+): NavigationStreak {
+  if (outcome.isError) {
+    return streak;
+  }
+  const page = navigatedPage(outcome.name, outcome.args);
+  if (page !== undefined) {
+    return page === streak.page ? { page, count: streak.count + 1 } : { page, count: 1 };
+  }
+  return STREAK_ENDERS.has(outcome.name) ? NO_STREAK : streak;
+}
+
+/**
+ * Whether `call` opens the page the drive already opened twice in a row with nothing done between.
+ * Seen on a long task: after a failed login the drive opened /login more than 20 times.
+ */
+export function repeatsNavigation(
+  streak: NavigationStreak,
+  call: { name: string; args: Record<string, unknown> },
+): boolean {
+  const page = navigatedPage(call.name, call.args);
+  return page !== undefined && page === streak.page && NAVIGATE_REPEATS <= streak.count;
+}
+
+/** Why a call is not run: a repeat that changed nothing, or a page opened again; else undefined. */
+function refusalOf(
+  call: { name: string; args: Record<string, unknown> },
+  inert: ReadonlySet<string>,
+  streak: NavigationStreak,
+): string | undefined {
+  const key = actKey(call.name, call.args);
+  if (key !== undefined && inert.has(key)) {
+    return MSG_REPEAT_CHANGED_NOTHING;
+  }
+  return repeatsNavigation(streak, call) ? MSG_REPEAT_NAVIGATION : undefined;
 }
 
 /** Whether a result's reaction digest says the page did nothing at all; undefined when it has none. */
 function changedNothing(result: unknown): boolean | undefined {
   const summary = asRecord(asRecord(asRecord(result)['trace'])['summary']);
-  if ('number' !== typeof summary['total']) return undefined;
+  if ('number' !== typeof summary['total']) {
+    return undefined;
+  }
   const moved = ['network', 'domAdded', 'domRemoved', 'domChanged', 'routeChanges', 'signals'].some(
     (k) => 0 < (Number(summary[k]) || 0),
   );
@@ -231,8 +335,12 @@ function changedNothing(result: unknown): boolean | undefined {
 
 /** A check that ran: the only thing that turns a drive into evidence. */
 function isProof(outcome: ToolOutcome): boolean {
-  if (outcome.isError) return false;
-  if (ReticleTool.ASSERT === outcome.name) return true;
+  if (outcome.isError) {
+    return false;
+  }
+  if (ReticleTool.ASSERT === outcome.name) {
+    return true;
+  }
   return ReticleTool.ACT_AND_WAIT === outcome.name && asRecord(outcome.args)['until'] !== undefined;
 }
 
@@ -480,7 +588,9 @@ export async function runHarness(
   const result = await driveToEnd(driver, toolset, options);
   // A drive ended here (its goal on the page, the budget, a stop) never heard the platform's last
   // word on spend, and a plan summed it as 0 while the workspace paid 3.5 (night 7).
-  if (result.creditsSpent !== undefined || driver.spent === undefined) return result;
+  if (result.creditsSpent !== undefined || driver.spent === undefined) {
+    return result;
+  }
   const spent = await driver.spent().catch(() => undefined);
   return spent === undefined ? result : { ...result, creditsSpent: spent };
 }
@@ -503,6 +613,7 @@ async function driveToEnd(
   let endTold = false;
   // Actions that just changed nothing; forgotten as soon as any action moves the page.
   const inert = new Set<string>();
+  let streak = NO_STREAK;
 
   for (let step = 0; step < maxSteps; step += 1) {
     if (true === options.stopped?.()) {
@@ -516,7 +627,9 @@ async function driveToEnd(
         goalMet: false,
       };
     }
-    for (const text of options.inbox?.() ?? []) history.push({ role: 'user', text });
+    for (const text of options.inbox?.() ?? []) {
+      history.push({ role: 'user', text });
+    }
     let turn: ModelTurn;
     try {
       turn = await withTimeout(
@@ -608,13 +721,13 @@ async function driveToEnd(
     // budget on a call that already ran, against an app it already changed.
     const outcomes = await Promise.all(
       turn.calls.map((call) => {
-        const key = actKey(call.name, call.args);
-        return key !== undefined && inert.has(key)
+        const refusal = refusalOf(call, inert, streak);
+        return refusal !== undefined
           ? Promise.resolve<ToolOutcome>({
               id: call.id,
               name: call.name,
               args: call.args,
-              result: { error: MSG_REPEAT_CHANGED_NOTHING },
+              result: { error: refusal },
               isError: true,
             })
           : invokeOne(toolset, call);
@@ -622,15 +735,22 @@ async function driveToEnd(
     );
     for (const [i, outcome] of outcomes.entries()) {
       const hint = openedInPlace(outcome) ? MSG_OPENED_IN_PLACE : missedRouteHint(outcome, routes);
-      if (hint !== undefined)
+      if (hint !== undefined) {
         outcomes[i] = { ...outcome, result: { ...asRecord(outcome.result), next: hint } };
+      }
     }
     for (const outcome of outcomes) {
+      streak = nextStreak(streak, outcome);
       const key = actKey(outcome.name, outcome.args);
-      if (key === undefined || outcome.isError) continue;
+      if (key === undefined || outcome.isError) {
+        continue;
+      }
       const nothing = changedNothing(outcome.result);
-      if (true === nothing) inert.add(key);
-      else if (false === nothing) inert.clear();
+      if (true === nothing) {
+        inert.add(key);
+      } else if (false === nothing) {
+        inert.clear();
+      }
     }
     toolCalls.push(...outcomes);
     history.push({ role: 'tool', outcomes });
