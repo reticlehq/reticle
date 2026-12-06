@@ -219,6 +219,10 @@ export function bestOfLanes(lanes: readonly Graded[]): Graded {
   return { goals, disparity, moved: lanes.flatMap((l) => l.moved) };
 }
 
+/** Why a goal before the end is proved though the drive ended elsewhere. */
+export const PROVED_ON_THE_WAY =
+  'proved during the drive: checked on the page that showed it, before the journey moved on';
+
 /**
  * The goals graded after a hunt for the journey's end. The end is the last goal the page did not
  * already show; when the hunt does not find it the check is undecided and says where it looked.
@@ -239,6 +243,8 @@ export async function huntAndGrade(
     reached?: readonly string[] | undefined;
     /** The values the drive typed (`typedValues`): inputs, graded only when one is the end. */
     typed?: readonly string[] | undefined;
+    /** Texts the drive asserted where the assert held (`provedTexts`). See `PROVED_ON_THE_WAY`. */
+    proved?: readonly string[] | undefined;
   },
 ): Promise<Graded> {
   const moved: ToolOutcome[] = [];
@@ -266,7 +272,7 @@ export async function huntAndGrade(
   if (search !== undefined && !search.found)
     for (const earlier of goals.filter((g) => g !== end && true !== g.absent).reverse())
       if ((await hunt(earlier.text)).found) break;
-  const checks = (await checkGoals(invoke, goals, ask.opening, own)).map((c) =>
+  const graded = (await checkGoals(invoke, goals, ask.opening, own)).map((c) =>
     end !== undefined &&
     c.text === end.text &&
     Verified.YES !== c.verified &&
@@ -276,6 +282,19 @@ export async function huntAndGrade(
           ...c,
           reason: `${VerifiedReason.INCONCLUSIVE}: not found after searching ${search.searched.join(' → ')}`,
         }
+      : c,
+  );
+  // A goal before the end, checked where it showed during the drive, can be gone from the page the
+  // drive ends on: the journey moved past it ("log in ... then log out"). The end goal must still
+  // hold where the drive ends, and a goal the page showed before the drive proves nothing.
+  const onTheWay = new Set(ask.proved ?? []);
+  const checks = graded.map((c) =>
+    c.text !== end?.text &&
+    true !== c.absent &&
+    Verified.YES !== c.verified &&
+    onTheWay.has(c.text) &&
+    true !== ask.opening?.includes(c.text)
+      ? { ...c, verified: Verified.YES, reason: PROVED_ON_THE_WAY }
       : c,
   );
   const agent = await agentVerdicts(deps, ask.sessionId);
