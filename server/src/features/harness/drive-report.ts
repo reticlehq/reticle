@@ -422,6 +422,22 @@ export function pagesReached(toolCalls: readonly ToolOutcome[]): string[] {
   return pages;
 }
 
+/** The texts the drive asserted on a page, where the assert held: `reticle_assert` text checks. */
+export function provedTexts(toolCalls: readonly ToolOutcome[]): string[] {
+  const out: string[] = [];
+  for (const call of toolCalls) {
+    if (ReticleTool.ASSERT !== call.name || call.isError) {
+      continue;
+    }
+    const predicate = asRecord(call.args['predicate']);
+    const text = asString(predicate['contains']);
+    if (text !== undefined && Verified.YES === asRecord(call.result)['verified']) {
+      out.push(text);
+    }
+  }
+  return out;
+}
+
 /** The values the drive's acts filled or typed, sequence steps included. */
 export function typedValues(toolCalls: readonly ToolOutcome[]): string[] {
   const out: string[] = [];
