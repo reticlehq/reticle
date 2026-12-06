@@ -199,3 +199,65 @@ describe('withOwnDialogConsent', () => {
     });
   });
 });
+
+/*
+ * Seen on a long task: "Click "Click for JS Confirm", accept the confirm dialog, and check the result
+ * says "You clicked: Ok"". The Harness pressed the button 55 times, and every confirm() was answered
+ * no, because a Harness run never gave a yes. A Harness step gives one yes only when the person's own
+ * words say to accept the dialog. The outward-action guard still decides what may be pressed.
+ */
+describe('a dialog the person asked the Harness to accept', () => {
+  const HARNESS = { harness: 'h1', driver: 'server' } as const;
+  const inDrive = (
+    asked: string,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> =>
+    runDrivenBy(HARNESS, () => Promise.resolve(withOwnDialogConsent(args)), asked);
+  const ACCEPT = 'Click "Click for JS Confirm", accept the confirm dialog, and check the result';
+
+  it('gets a yes for its confirm when the person said to accept it', async () => {
+    expect(await inDrive(ACCEPT, { confirmDangerous: true })).toEqual({
+      confirmDangerous: true,
+      [DIALOG_CONSENT_ARG]: true,
+    });
+    expect(
+      await inDrive('Delete the draft and click OK on the dialog', { confirmDangerous: true }),
+    ).toMatchObject({ [DIALOG_CONSENT_ARG]: true });
+  });
+
+  it('gets no yes when the person did not say so, or the step has no flag', async () => {
+    expect(await inDrive('Delete the draft', { confirmDangerous: true })).toEqual({
+      confirmDangerous: true,
+    });
+    expect(await inDrive(ACCEPT, {})).toEqual({});
+    expect(await inDrive('Do not accept the dialog', { confirmDangerous: true })).toEqual({
+      confirmDangerous: true,
+    });
+  });
+
+  /*
+   * Review of this rule: many people write "confirm" to mean "check". "Confirm the delete dialog
+   * appears" read as a yes, and the same words asked for a delete, so both locks opened at once.
+   */
+  it('reads "confirm" and a dialog that appears as a check, never as a yes', async () => {
+    for (const asked of [
+      'Delete the draft and confirm the delete dialog appears',
+      'Confirm that the dialog opens',
+      'Check the confirm dialog is shown',
+      'Confirm the dialog',
+      'Accept the dialog shows the right text',
+    ]) {
+      expect(await inDrive(asked, { confirmDangerous: true }), asked).toEqual({
+        confirmDangerous: true,
+      });
+    }
+  });
+
+  it('ignores a yes the step wrote itself', async () => {
+    expect(
+      await inDrive('Delete the draft', { confirmDangerous: true, [DIALOG_CONSENT_ARG]: true }),
+    ).toEqual({
+      confirmDangerous: true,
+    });
+  });
+});
