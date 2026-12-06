@@ -39,15 +39,15 @@ export const REDACTED_SECRET = '[redacted]';
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 /**
  * "password: x", "password is x", "password = x", a quoted value right after the word, or an
- * unquoted one with a digit in it ("password Nina-pass-12345!"): a word with no digit after
- * "password" is prose ("reset the password from the menu"), never a value.
+ * unquoted one with a digit, "_" or a symbol in it ("password Nina-pass-12345!", "password
+ * secret_sauce"): a plain word after "password" is prose ("reset the password from the menu").
  */
 /**
  * An unquoted value stops at a closing bracket, and a sentence's full stop is not part of it:
  * "(password: x!)" typed "x!)" and every sign-in was refused.
  */
 const PASSWORD =
-  /\bpass(?:word|code)\b(?:\s*(?::|=|\bis\b)\s*(?:"([^"\n]+)"|“([^”\n]+)”|([^\s"“,;()]+?)(?=\.?(?:\s|$|[,;)])))|\s+(?:"([^"\n]+)"|“([^”\n]+)”)|\s+([^\s"“,;()]*\d[^\s"“,;()]*?)(?=\.?(?:\s|$|[,;)])))/i;
+  /\bpass(?:word|code)\b(?:\s*(?::|=|\bis\b)\s*(?:"([^"\n]+)"|“([^”\n]+)”|([^\s"“,;()]+?)(?=\.?(?:\s|$|[,;)])))|\s+(?:"([^"\n]+)"|“([^”\n]+)”)|\s+([^\s"“,;()]*[\d_!@#$%^&*][^\s"“,;()]*?)(?=\.?(?:\s|$|[,;)])))/i;
 
 export interface PersonaCredentials {
   /** The persona with its password redacted: what may be sent to the platform and stored. */
