@@ -285,6 +285,8 @@ function formatLine(
   ownText = '',
   /** Name the element's test id on its line (`SnapshotOptions.ids`). */
   withTestId = false,
+  /** The row a control sits in (`rowLabel`), when the row says more than the control does. */
+  row = '',
 ): string {
   const indent = '  '.repeat(depth);
   const value = getValue(el);
@@ -308,6 +310,7 @@ function formatLine(
   // ACCESSIBLE NAME, and two of them on one line would be unreadable. This is the element's own
   // text and never a descendant's, so a reader can tell whose it is — which is the whole complaint.
   const textPart = ownText.length > 0 ? ` [text="${ownText}"]` : '';
+  const rowPart = row.length > 0 ? ` [row="${row}"]` : '';
   const testid = withTestId ? readTestId(el) : null;
   // Without a test id, the component it renders in is the next most stable identity a map can key on;
   // and where it is written, so a finding on it names the file to open.
@@ -321,7 +324,30 @@ function formatLine(
     who = ` [component=${component}]`;
   }
   const idPart = `${who}${where === undefined ? '' : ` [src=${where.file}:${String(where.line)}]`}`;
-  return `${indent}- ${role}${namePart}${refPart}${valuePart}${textPart}${layoutPart}${stateSuffix(el)}${idPart}`;
+  return `${indent}- ${role}${namePart}${refPart}${valuePart}${textPart}${rowPart}${layoutPart}${stateSuffix(el)}${idPart}`;
+}
+
+/** A container that holds one item of a list or table: its text tells its controls apart. */
+const ROW_SELECTOR = 'li, tr, [role="row"], [role="listitem"], article';
+/** The most characters of a row's text a control carries: a label, not the row's content. */
+const ROW_LABEL_MAX = 40;
+
+/**
+ * The text of the row a control sits in, without the control's own name, cut to a short label.
+ * Seen through Reticle Desktop on TodoMVC: every row's checkbox is "Toggle Todo", the interactive
+ * snapshot printed identical lines, and "mark pay bills as completed" ticked a row by luck. Empty
+ * when the row says no more than the control ("<li><a>Home</a></li>"), so a menu costs nothing.
+ */
+function rowLabel(el: Element, name: string): string {
+  const row = el.parentElement?.closest(ROW_SELECTOR);
+  if (null === row || row === undefined) {
+    return '';
+  }
+  const text = (row.textContent ?? '').replace(/\s+/g, ' ').replace(name, '').trim();
+  if (0 === text.length || name.includes(text)) {
+    return '';
+  }
+  return text.length > ROW_LABEL_MAX ? `${text.slice(0, ROW_LABEL_MAX - 1)}…` : text;
 }
 
 /** A generic container's own text content, with no ref (kept lean — text isn't actionable). */
@@ -526,7 +552,16 @@ function visit(child: Element, depth: number, ctx: WalkCtx, inLive: boolean): vo
       // away what kind of element it was, which is half of what a snapshot is for.
       'generic' === role && 0 === name.length && text.length > 0 && 0 === layout.length
         ? formatTextLine(depth, text)
-        : formatLine(child, depth, role, name, layout, text, true === ctx.ids),
+        : formatLine(
+            child,
+            depth,
+            role,
+            name,
+            layout,
+            text,
+            true === ctx.ids,
+            lean && interactive ? rowLabel(child, name) : '',
+          ),
     );
     walk(child, depth + 1, ctx, announce);
   } else {

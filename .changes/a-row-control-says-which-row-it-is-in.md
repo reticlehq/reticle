@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/browser` — rows with the same control looked identical in the interactive snapshot.** On TodoMVC every row's checkbox is "Toggle Todo", so the snapshot printed three identical lines, and an agent asked to "mark pay bills as completed" ticked a row by luck. The same held for "Edit" and "Delete" in every table row. Now a control inside a row (`li`, `tr`, `role="row"`, `role="listitem"`, `article`) carries the row's text: `checkbox "Toggle Todo" (ref=e16) [row="pay bills"]`. The label is at most 40 characters, and a row that says no more than its control ("<li><a>Home</a></li>") adds nothing.
