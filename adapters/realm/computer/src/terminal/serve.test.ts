@@ -51,4 +51,22 @@ describe('nodeProcess: a real child process behind the port', () => {
     expect(await ended).toBe(3);
     expect(lines).toContain('got hi');
   });
+
+  // Seen: `python3 -m http.server` served pages, but its "Serving HTTP" line never reached the
+  // realm. On a pipe Python holds its output in a buffer, so an assert on the line said "no".
+  it('asks Python not to hold output in a buffer, so a printed line arrives at once', async () => {
+    const lines: string[] = [];
+    await new Promise<void>((resolve) => {
+      nodeProcess(
+        [
+          process.execPath,
+          '-e',
+          "process.stdout.write(String(process.env.PYTHONUNBUFFERED) + '\\n')",
+        ],
+        undefined,
+        { onLine: (_stream, line) => lines.push(line), onExit: () => resolve() },
+      );
+    });
+    expect(lines).toEqual(['1']);
+  });
 });
