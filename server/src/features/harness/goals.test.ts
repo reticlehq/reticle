@@ -63,6 +63,20 @@ describe('the goals a drive was asked to prove (#1316)', () => {
     expect(goalsIn('click "Publish"')).toEqual(['Publish']);
   });
 
+  // Seen on a long task: "check that exactly two "Delete" buttons are left" passed because the word
+  // "Delete" was on the page. A count of controls is not a text the page shows: no goal of that
+  // shape is graded by the word, so the run cannot pass on it.
+  it('reads a counted control as a count, not as a text to find', () => {
+    expect(
+      goalsIn(
+        'Click "Add Element" three times, then delete one of the added elements, and check that exactly two "Delete" buttons are left',
+      ),
+    ).toEqual([]);
+    expect(goalsIn('check that 3 "Remove" links show')).toEqual([]);
+    // A quoted message is still a goal, and so is a control named without a count.
+    expect(goalsIn('check that the page says "2 items left"')).toEqual(['2 items left']);
+  });
+
   // Seen from Reticle Desktop: a person typed "check that the page says You clicked: Ok" with no
   // quotes. The drive had no goal, so nothing could prove the task, and every run was "not proved".
   it('reads the text after "says" or "shows" in a check that quotes nothing', () => {
