@@ -326,7 +326,9 @@ const OUTWARD_WORDS: readonly (readonly [OutwardAction, RegExp])[] = [
   [OutwardAction.SHARE, /\b(?:share|shares|sharing)\b/i],
   [
     OutwardAction.DELETE,
-    /\b(?:delete|deletes|deleting|remove|removes|removing|destroy|erase|drop)\b/i,
+    // "Clear completed", "Empty trash", "Reset all data": a clear of the person's own items, never
+    // a clear of what was typed or filtered ("Clear search", "Clear filters").
+    /\b(?:delete|deletes|deleting|remove|removes|removing|destroy|erase|drop|purge|wipe)\b|\bclear (?:all|completed|done|history|everything|list|items|data|messages|notifications)\b|\bempty (?:the )?(?:trash|bin|cart)\b|\breset (?:all|everything|(?:all )?data)\b/i,
   ],
   [
     OutwardAction.PAY,
@@ -342,7 +344,7 @@ const OUTWARD_WORDS: readonly (readonly [OutwardAction, RegExp])[] = [
   [OutwardAction.CREATE_KEY, /\b(?:create|generate|new|mint)(?: an?)?(?: api)? key\b|\/keys\b/i],
   [
     OutwardAction.CHANGE_STATE,
-    /\b(?:reassign|reassigns|reopen|reopens|re-open|archive|archives|unarchive|approve|approves|reject|rejects|mark as (?:fixed|resolved|done|closed))\b/i,
+    /\b(?:reassign|reassigns|reopen|reopens|re-open|archive|archives|unarchive|approve|approves|reject|rejects|mark as (?:fixed|resolved|done|closed)|mark all (?:as )?(?:complete|completed|done|read))\b/i,
   ],
 ];
 
