@@ -53,3 +53,57 @@ export async function waitForReconnect(opts: WaitForReconnectOptions): Promise<b
     await opts.sleep(poll);
   }
 }
+
+/**
+ * A leased tab that is only loading a page. Its SDK disconnects while the new page loads and
+ * dials in again under the same id, about 1.5 s later on the-internet.herokuapp.com. A tool call
+ * that lands in that gap failed with "no connected session … is still open", and the Harness
+ * treated it as the end of the drive: two of five long tasks broke this way through Reticle
+ * Desktop's engine. `runTool` (surface/tools/invoke-tool.ts) asks this before it gives up. When
+ * the tab came back, a tool that only reads is called once more; a tool that acts is NOT, because
+ * its action may have run before the page loaded (a side agent's review: a second "Pay"). It
+ * answers STEP_MAY_HAVE_RUN, so the drive reads the page before it acts again. Only that refusal
+ * waits; an ended lease, or any other error, does not.
+ */
+/** The answer for a tool that acts when its tab loaded a page during the step. */
+export const STEP_MAY_HAVE_RUN =
+  'The tab loaded a new page during this step, and it is connected again. The step may have run: read the page before you act again.';
+
+/** The words of the refusal for a lease that is still open while its page has no reader. */
+const STILL_OPEN = 'is still open on';
+/** The start of that refusal: it names a session that is not connected. */
+const NOT_CONNECTED = 'no connected session with id';
+
+/** What the wait reads: the session now, and the clock. */
+export interface ReconnectDeps {
+  get: (sessionId: string) => object | undefined;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+}
+
+/**
+ * True when `error` is the refusal for the open lease `sessionId` and its tab connected again
+ * within the reload wait. False at once for any other error, or with no session id.
+ */
+export async function reconnectedAfterLoad(
+  error: unknown,
+  sessionId: string | undefined,
+  deps: ReconnectDeps,
+): Promise<boolean> {
+  const message = error instanceof Error ? error.message : String(error);
+  if (
+    sessionId === undefined ||
+    !message.includes(NOT_CONNECTED) ||
+    !message.includes(STILL_OPEN)
+  ) {
+    return false;
+  }
+  return waitForReconnect({
+    current: () => deps.get(sessionId),
+    // Any session under the id is the tab back: none was connected when the call failed.
+    previous: {},
+    timeoutMs: RELOAD_RECONNECT_TIMEOUT_MS,
+    now: deps.now,
+    sleep: deps.sleep,
+  });
+}
