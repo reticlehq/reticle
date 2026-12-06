@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { asRecord, ReticleTool } from '@reticlehq/core';
 import {
+  asksOnlyToCheck,
+  blockedBy,
   checkExpect,
   checkGoals,
   endGoalsOf,
@@ -391,5 +393,76 @@ describe('looking for an end settles over the whole session', () => {
     };
     await lookFor(invoke, 'Done');
     expect(waits[0]?.['since']).toBe(0);
+  });
+});
+
+// Seen in Reticle Desktop: "check that Wikipedia's Paris page says Seine" ended "Not found on the
+// pages it reached" after 45 actions. Wikipedia had served the engine's browser a bot check, so the
+// article was never on screen, and the reason said nothing about it.
+describe('blockedBy: a page that refuses an automated browser', () => {
+  it('names the refusal for a bot check, a CAPTCHA or a browser check', () => {
+    for (const page of [
+      '- paragraph [text="We suspect this request is automated: if so, please respect our robot policy."]',
+      '- heading "Verify you are human by completing the action below."',
+      '- text "Our systems have detected unusual traffic from your computer network."',
+      '- heading "Just a moment..."',
+    ]) {
+      expect(blockedBy(page), page).toMatch(/refused Reticle's automated browser/);
+    }
+  });
+
+  it('is silent for an ordinary page, also one that mentions robots', () => {
+    expect(
+      blockedBy('- heading "Paris" - text "The Seine runs through the city."'),
+    ).toBeUndefined();
+    expect(blockedBy('- text "Robots for warehouses"')).toBeUndefined();
+    // A side agent's review: many login and sign-up pages carry a reCAPTCHA badge or checkbox and
+    // still work. Reticle must test them, so a badge or a checkbox alone is not a bot wall.
+    const login = [
+      '- heading "Sign in"',
+      '- textbox "Email"',
+      '- checkbox "I\'m not a robot"',
+      '- text "This site is protected by reCAPTCHA and the Google Privacy Policy applies."',
+      '- button "Sign in"',
+    ].join('\n');
+    expect(blockedBy(login)).toBeUndefined();
+    expect(blockedBy(undefined)).toBeUndefined();
+  });
+});
+
+// Seen in Reticle Desktop: "Open https://example.com and check that the page says documentation
+// examples" ended "Not proved: On the page when it opened. Nothing acted". The person asked only
+// to check, and the page said it. The already-shown rule is for a task that acts: there, text
+// that was on the page before the drive proves nothing.
+describe('asksOnlyToCheck: a task that only looks', () => {
+  it('is a task that opens a page and checks it', () => {
+    expect(asksOnlyToCheck('Open https://example.com and check that the page says "Example"')).toBe(
+      true,
+    );
+    expect(asksOnlyToCheck('Go to /pricing and verify it shows "Pro"')).toBe(true);
+    expect(asksOnlyToCheck('Make sure the footer says "2026"')).toBe(true);
+    expect(
+      asksOnlyToCheck(
+        'Open https://example.com and check that the page says documentation examples',
+      ),
+    ).toBe(true);
+  });
+
+  it('is not a task that acts on the app before it checks', () => {
+    for (const task of [
+      'Add the blue mug to the cart and check that the page says "Receipt"',
+      'Search for Eiffel Tower and check that the article says "Paris"',
+      'Sign in and check that it says "Welcome"',
+      'Fill the form, submit it, and check that the page says "Thanks"',
+      'Buy the mug and confirm the receipt shows',
+      // A side agent's review: an action that no list names must not read as "only checks".
+      'Rename the file, then check it says "Report"',
+      'Archive the email and verify the inbox says "Empty"',
+      'Approve the request. Check that it says "Approved"',
+      'Check that it says "Cart", then click "Buy"',
+    ]) {
+      expect(asksOnlyToCheck(task), task).toBe(false);
+    }
+    expect(asksOnlyToCheck(undefined)).toBe(false);
   });
 });
