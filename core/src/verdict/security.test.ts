@@ -340,3 +340,53 @@ describe('dangerousActionWord, destructiveActionWord and dangerousNavigationReas
     expect(isDangerousNavigation('/billing/payment')).toBe(false);
   });
 });
+
+/*
+ * Seen on a long TodoMVC task: asked to add three todos, mark one done and show the active ones, the
+ * Harness pressed "Mark all as complete" and then "Clear completed", and erased every todo. Neither
+ * read as outward. On a customer's app that is their data.
+ */
+describe('a control that clears or marks every item', () => {
+  it('is a delete, or a change of state, by its words', () => {
+    for (const text of [
+      'Clear completed',
+      'Clear all',
+      'Clear history',
+      'Empty trash',
+      'Empty the bin',
+      'Delete all',
+      'Remove all items',
+      'Reset all data',
+      'Purge cache',
+      'Wipe data',
+    ]) {
+      expect(outwardActionOf(text, 'button'), text).toBe(OutwardAction.DELETE);
+    }
+    expect(outwardActionOf('Mark all as complete', 'checkbox')).toBe(OutwardAction.CHANGE_STATE);
+    expect(outwardActionOf('Mark all as read', 'button')).toBe(OutwardAction.CHANGE_STATE);
+  });
+
+  it('leaves a clear that only resets what the person typed or filtered', () => {
+    for (const text of [
+      'Clear',
+      'Clear search',
+      'Clear filters',
+      'Clear selection',
+      'Reset filters',
+    ]) {
+      expect(outwardActionOf(text, 'button'), text).toBeUndefined();
+    }
+  });
+
+  it('is allowed when the person asked for it in those words', () => {
+    expect(outwardActionsAsked('Add two todos, then clear completed todos')).toContain(
+      OutwardAction.DELETE,
+    );
+    expect(outwardActionsAsked('Mark all as complete and check the count')).toContain(
+      OutwardAction.CHANGE_STATE,
+    );
+    const plain = outwardActionsAsked('Add three todos and mark pay bills as completed');
+    expect(plain).not.toContain(OutwardAction.DELETE);
+    expect(plain).not.toContain(OutwardAction.CHANGE_STATE);
+  });
+});
