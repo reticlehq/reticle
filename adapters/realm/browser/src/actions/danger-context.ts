@@ -22,6 +22,7 @@ import {
   destructiveActionWord,
   isInertHref,
   isPaymentField,
+  leavesSite,
   outwardActionOf,
   outwardRefusal,
   withoutFilenameTokens,
@@ -295,7 +296,16 @@ export function assertOutwardAllowed(targets: readonly (ActionTarget | null)[]):
     if (kind !== undefined && !outwardAllowed.includes(kind)) {
       throw new Error(outwardRefusal(kind));
     }
+    if (!outwardAllowed.includes(OutwardAction.LEAVE_SITE) && leavesThisSite(el)) {
+      throw new Error(outwardRefusal(OutwardAction.LEAVE_SITE));
+    }
   }
+}
+
+/** A link that leaves this page's site (`leavesSite`). */
+function leavesThisSite(el: ActionTarget): boolean {
+  const href = navigatingHref(el);
+  return href !== undefined && leavesSite(href, location.href);
 }
 
 /**

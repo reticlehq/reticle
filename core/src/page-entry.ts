@@ -47,6 +47,7 @@ export {
   isLocalPage,
   isLoopbackHostname,
   isPaymentField,
+  leavesSite,
   outwardActionOf,
   outwardRefusal,
   withoutFilenameTokens,
