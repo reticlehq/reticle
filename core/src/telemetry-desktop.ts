@@ -1,9 +1,10 @@
 /**
- * Reticle Desktop's own telemetry: `desktop_opened` and `desktop_task_ended`. The app POSTs them to
+ * Reticle Desktop's own telemetry: `desktop_opened`, `desktop_task_ended` and
+ * `desktop_access_changed`. The app POSTs them to
  * the engine it bundles (`DESKTOP_EVENT_PATH`); the engine checks the body against
  * `DesktopEventRequestSchema` and sends it like its own events, so every opt-out applies.
  *
- * The two names are defined here and `TelemetryEventKind` takes them from here, so the request
+ * The names are defined here and `TelemetryEventKind` takes them from here, so the request
  * schema names the kinds without copying them (and without importing telemetry.ts, which imports
  * this file through telemetry-signals.ts).
  */
@@ -16,12 +17,24 @@ import { CountBucket } from './telemetry-signals.js';
  */
 export const DESKTOP_EVENT_PATH = '/desktop/event';
 
-/** The two desktop kinds. `TelemetryEventKind.DESKTOP_OPENED` and `.DESKTOP_TASK_ENDED` are these. */
+/** The desktop kinds. `TelemetryEventKind.DESKTOP_*` are these. */
 export const DesktopEventName = {
   OPENED: 'desktop_opened',
   TASK_ENDED: 'desktop_task_ended',
+  /** The person allowed or blocked an app or a command for agents (Settings, Permissions). */
+  ACCESS_CHANGED: 'desktop_access_changed',
 } as const;
 export type DesktopEventName = (typeof DesktopEventName)[keyof typeof DesktopEventName];
+
+/**
+ * The desktop kinds as `TelemetryEventKind` names them. telemetry.ts spreads this object into the
+ * kinds and into the session-scoped set, so a new desktop kind cannot be left out of either.
+ */
+export const DesktopEventKind = {
+  DESKTOP_OPENED: DesktopEventName.OPENED,
+  DESKTOP_TASK_ENDED: DesktopEventName.TASK_ENDED,
+  DESKTOP_ACCESS_CHANGED: DesktopEventName.ACCESS_CHANGED,
+} as const;
 
 /** Where a Reticle Desktop task started. */
 export const DesktopTaskFrom = {
@@ -46,8 +59,15 @@ export const DesktopTaskResult = {
 } as const;
 export type DesktopTaskResult = (typeof DesktopTaskResult)[keyof typeof DesktopTaskResult];
 
+/** What the person allowed or blocked: an app an agent may open, or a program it may run. */
+export const DesktopAccessKind = {
+  APP: 'app',
+  COMMAND: 'command',
+} as const;
+export type DesktopAccessKind = (typeof DesktopAccessKind)[keyof typeof DesktopAccessKind];
+
 /**
- * `desktop_opened` / `desktop_task_ended`: the desktop app's own moments. Enums, a version and two
+ * `desktop_opened` / `desktop_task_ended` / `desktop_access_changed`: the desktop app's own moments. Enums, a version and two
  * flags only: never the task's words, a page address or a setting's value.
  */
 export const DesktopEventSchema = z
@@ -66,11 +86,17 @@ export const DesktopEventSchema = z
     result: z.nativeEnum(DesktopTaskResult).optional(),
     /** How many actions the run did, bucketed. */
     actions: z.nativeEnum(CountBucket).optional(),
+    /** Only on `desktop_access_changed`: an app or a command. Never its name. */
+    access: z.nativeEnum(DesktopAccessKind).optional(),
+    /** Only on `desktop_access_changed`: allowed (true) or blocked (false). */
+    allowed: z.boolean().optional(),
+    /** Only on `desktop_access_changed`: a program that runs any code (python3, bash, open). */
+    broad: z.boolean().optional(),
   })
   .strict();
 export type DesktopEvent = z.infer<typeof DesktopEventSchema>;
 
-/** The body Reticle Desktop POSTs to its engine's `DESKTOP_EVENT_PATH`: one of its two kinds. */
+/** The body Reticle Desktop POSTs to its engine's `DESKTOP_EVENT_PATH`: one of its kinds. */
 export const DesktopEventRequestSchema = z
   .object({
     event: z.nativeEnum(DesktopEventName),

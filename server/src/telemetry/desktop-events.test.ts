@@ -79,4 +79,30 @@ describe('Reticle Desktop events', () => {
     const failing = { emit: (): Promise<boolean> => Promise.reject(new Error('offline')) };
     expect(reportDesktopEvent({ event: 'desktop_opened', desktop: {} }, failing)).toBe(true);
   });
+
+  // The person allows or blocks an app or a command in Settings, Permissions. Seen: the screen
+  // shipped with no event, so nobody could see if people use it. Names, never values: the app's or
+  // the program's name never leaves the Mac, only its kind and whether it can run any code.
+  it('sends desktop_access_changed with the kind and two flags, never the name', () => {
+    const t = recorder();
+    expect(
+      reportDesktopEvent(
+        {
+          event: 'desktop_access_changed',
+          desktop: { access: 'command', allowed: true, broad: true },
+        },
+        t,
+      ),
+    ).toBe(true);
+    expect(t.sent.at(-1)?.kind).toBe(TelemetryEventKind.DESKTOP_ACCESS_CHANGED);
+    expect(
+      reportDesktopEvent(
+        {
+          event: 'desktop_access_changed',
+          desktop: { access: 'app', allowed: false, name: 'TextEdit' },
+        },
+        t,
+      ),
+    ).toBe(false);
+  });
 });

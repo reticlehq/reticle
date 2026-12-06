@@ -73,7 +73,7 @@ PostHog adds some properties at ingestion. Reticle does not send them. Do not re
 
 `isSessionScoped()` in `core/src/telemetry.ts` decides if an event carries `sessionId`. Fourteen kinds are session-scoped:
 
-`daemon_started`, `daemon_stopped`, `session_progress`, `mcp_client_connected`, `app_instrumented`, `project_profiled`, `verification_completed`, `bug_found`, `tool_refused`, `runtime_crashed`, `feedback_submitted`, `hud_viewed`, `hud_signin_prompted`, `harness_run`, `desktop_opened`, `desktop_task_ended`.
+`daemon_started`, `daemon_stopped`, `session_progress`, `mcp_client_connected`, `app_instrumented`, `project_profiled`, `verification_completed`, `bug_found`, `tool_refused`, `runtime_crashed`, `feedback_submitted`, `hud_viewed`, `hud_signin_prompted`, `harness_run`, `desktop_opened`, `desktop_task_ended`, `desktop_access_changed`.
 
 The other kinds are one-shot or come from the MCP proxy process. A per-process id on `reticle status` joins to nothing, so it is not sent.
 
@@ -844,9 +844,9 @@ Reticle never infers an identity from a git remote, a git email or anything else
 6. Add the kind or the field to this page and to [`docs/telemetry.md`](../../docs/telemetry.md).
 7. Run `pnpm verify`, then `pnpm test:e2e`.
 
-## desktop_opened and desktop_task_ended
+## desktop_opened, desktop_task_ended and desktop_access_changed
 
-**When:** Reticle Desktop opened (`desktop_opened`), or a task in it ended (`desktop_task_ended`). The app POSTs `{ event, desktop }` to `DESKTOP_EVENT_PATH` on the engine it bundles. The engine checks the body against `DesktopEventRequestSchema` in `@reticlehq/core` and sends it from `server/src/telemetry/desktop-events.ts`, so every opt-out applies. The app never talks to the telemetry service itself. **Why:** whether the desktop app is used, and whether its tasks get the work done. The engine's own events (`harness_run`, `verification_completed`) say what ran; these say what the person saw. **Unit:** one open, or one task. The desktop engine has its own machine id, which differs from the id of the same person's CLI engine.
+**When:** Reticle Desktop opened (`desktop_opened`), a task in it ended (`desktop_task_ended`), or the person allowed or blocked an app or a command for agents in Settings, Permissions (`desktop_access_changed`). The app POSTs `{ event, desktop }` to `DESKTOP_EVENT_PATH` on the engine it bundles. The engine checks the body against `DesktopEventRequestSchema` in `@reticlehq/core` and sends it from `server/src/telemetry/desktop-events.ts`, so every opt-out applies. The app never talks to the telemetry service itself. **Why:** whether the desktop app is used, whether its tasks get the work done, and whether people give agents access to their apps and commands (and to programs that run any code). The engine's own events (`harness_run`, `verification_completed`) say what ran; these say what the person saw. **Unit:** one open, one task, or one change of access. The desktop engine has its own machine id, which differs from the id of the same person's CLI engine.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -856,6 +856,9 @@ Reticle never infers an identity from a git remote, a git email or anything else
 | `from` | `DesktopTaskFrom`, `desktop_task_ended` only | `home`, `launcher` (Option+Space), `tour` or `chat` (more words in a task's chat). |
 | `result` | `DesktopTaskResult`, `desktop_task_ended` only | `proved`, `broke` (a goal did not hold), `not_proved`, `answered` (words only, nothing ran) or `stopped`. |
 | `actions` | `CountBucket`, `desktop_task_ended` only | How many actions the run did. |
+| `access` | `DesktopAccessKind`, `desktop_access_changed` only | `app` (an app an agent may open) or `command` (a program it may run). Never its name. |
+| `allowed` | boolean, `desktop_access_changed` only | Allowed (true) or blocked (false). |
+| `broad` | boolean, `desktop_access_changed` only | A program that runs any code, such as `python3`, `bash` or `open`. |
 
 ```json
 {
