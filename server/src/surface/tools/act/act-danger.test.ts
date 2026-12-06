@@ -199,3 +199,47 @@ describe('withOwnDialogConsent', () => {
     });
   });
 });
+
+/*
+ * Seen on a long task: "Click "Click for JS Confirm", accept the confirm dialog, and check the result
+ * says "You clicked: Ok"". The Harness pressed the button 55 times, and every confirm() was answered
+ * no, because a Harness run never gave a yes. A Harness step gives one yes only when the person's own
+ * words say to accept the dialog. The outward-action guard still decides what may be pressed.
+ */
+describe('a dialog the person asked the Harness to accept', () => {
+  const HARNESS = { harness: 'h1', driver: 'server' } as const;
+  const inDrive = (
+    asked: string,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> =>
+    runDrivenBy(HARNESS, () => Promise.resolve(withOwnDialogConsent(args)), asked);
+  const ACCEPT = 'Click "Click for JS Confirm", accept the confirm dialog, and check the result';
+
+  it('gets a yes for its confirm when the person said to accept it', async () => {
+    expect(await inDrive(ACCEPT, { confirmDangerous: true })).toEqual({
+      confirmDangerous: true,
+      [DIALOG_CONSENT_ARG]: true,
+    });
+    expect(
+      await inDrive('Delete the draft and click OK on the dialog', { confirmDangerous: true }),
+    ).toMatchObject({ [DIALOG_CONSENT_ARG]: true });
+  });
+
+  it('gets no yes when the person did not say so, or the step has no flag', async () => {
+    expect(await inDrive('Delete the draft', { confirmDangerous: true })).toEqual({
+      confirmDangerous: true,
+    });
+    expect(await inDrive(ACCEPT, {})).toEqual({});
+    expect(await inDrive('Do not accept the dialog', { confirmDangerous: true })).toEqual({
+      confirmDangerous: true,
+    });
+  });
+
+  it('ignores a yes the step wrote itself', async () => {
+    expect(
+      await inDrive('Delete the draft', { confirmDangerous: true, [DIALOG_CONSENT_ARG]: true }),
+    ).toEqual({
+      confirmDangerous: true,
+    });
+  });
+});
