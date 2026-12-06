@@ -13,6 +13,7 @@ import {
   outwardActionOf,
   outwardActionsAsked,
   withoutFilenameTokens,
+  leavesSite,
 } from './security.js';
 
 describe('isLoopbackHostname', () => {
@@ -354,5 +355,34 @@ describe('leaving the site the Harness tests', () => {
     expect(
       outwardActionsAsked('Open https://demo.playwright.dev/todomvc and add three todos'),
     ).not.toContain(OutwardAction.LEAVE_SITE);
+  });
+});
+
+/*
+ * Review of the leave-site rule: an exact origin was too strict. A marketing site's "Log in" goes to
+ * the app's subdomain, and "Sign in with Google" goes to a sign-in provider. Neither leaves the
+ * product. Another site, or another app on a shared host, still does.
+ */
+describe('which link leaves the site', () => {
+  it('stays on one site across its subdomains, and through a sign-in provider', () => {
+    expect(leavesSite('https://app.example.com/login', 'https://www.example.com/')).toBe(false);
+    expect(leavesSite('https://shop.example.co.uk/', 'https://www.example.co.uk/')).toBe(false);
+    expect(leavesSite('https://accounts.google.com/o/oauth2/v2/auth?x=1', 'https://a.test/')).toBe(
+      false,
+    );
+    expect(leavesSite('https://github.com/login/oauth/authorize?x=1', 'https://a.test/')).toBe(
+      false,
+    );
+  });
+
+  it('leaves for another site, another app on a shared host, or a plain provider page', () => {
+    expect(leavesSite('https://github.com/tastejs/todomvc', 'https://demo.playwright.dev/')).toBe(
+      true,
+    );
+    expect(leavesSite('https://other.herokuapp.com/', 'https://the-internet.herokuapp.com/')).toBe(
+      true,
+    );
+    expect(leavesSite('https://todomvc.com/', 'https://demo.playwright.dev/todomvc/')).toBe(true);
+    expect(leavesSite('not a url', 'https://a.test/')).toBe(false);
   });
 });
