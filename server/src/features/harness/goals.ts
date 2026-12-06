@@ -46,6 +46,14 @@ const NEGATED_BEFORE = /(?:\b(?:not|never|no|nor|without|no longer)|n't)\b[^"“
 const UNQUOTED_CHECK =
   /\b(?:check|verify|confirm|make sure|ensure)\b([^.;!?"“”]{0,60}?)\b(?:say|show|display|read|contain)s?\s+([^\n"“”]{1,200}?)\s*(?=[.!?](?:\s|$)|[;,]\s|\s(?:and|then)\s|$)/gi;
 
+/**
+ * A verb that acts on a control, just before a quote: `click "Click for JS Confirm"`, `press the
+ * "Save" button`. The quote names the control, not the end state. A long task graded its button as
+ * a goal: it was on the page before the drive started, so it read "already true" and nothing was
+ * proved.
+ */
+const CONTROL_BEFORE = /\b(?:click|press|tap|hit|push|select|choose)(?:\s+(?:on|the|a))*\s*$/i;
+
 /** One goal: text the page must show, or — when the persona negated it — must not. */
 export interface Goal {
   text: string;
@@ -249,13 +257,25 @@ export function parseGoals(persona: string | undefined): Goal[] {
     return [];
   }
   const out = new Map<string, Goal>();
+  const controls = new Set<string>();
   for (const m of persona.matchAll(QUOTED)) {
     const text = (m[1] ?? m[2] ?? '').trim();
     if (0 === text.length || out.has(text)) {
       continue;
     }
-    const absent = NEGATED_BEFORE.test(persona.slice(0, m.index));
+    const before = persona.slice(0, m.index);
+    const absent = NEGATED_BEFORE.test(before);
     out.set(text, absent ? { text, absent } : { text });
+    if (CONTROL_BEFORE.test(before)) {
+      controls.add(text);
+    }
+  }
+  // A quoted control is a goal only when no other quote names an end to show.
+  const ends = [...out.values()].filter((g) => true !== g.absent && !controls.has(g.text));
+  if (0 < ends.length) {
+    for (const text of controls) {
+      out.delete(text);
+    }
   }
   // A person who quotes nothing still names the end: "check that the page says You clicked: Ok".
   // Without this the drive had no goal, and no run of such a task could be proved.

@@ -50,6 +50,19 @@ describe('the goals a drive was asked to prove (#1316)', () => {
     ).toEqual([{ text: 'Order confirmed' }]);
   });
 
+  // Seen from Reticle Desktop on a long task: the quoted button was graded as a goal. It was on the
+  // page before the drive started, so it read "already true", and the run was not proved.
+  it('reads a quoted control the persona says to click as a control, when another quote is the end', () => {
+    expect(
+      goalsIn(
+        'Open the alerts page, click "Click for JS Confirm", accept it, and check the page says "You clicked: Ok"',
+      ),
+    ).toEqual(['You clicked: Ok']);
+    expect(goalsIn('press the "Save" button, then see "Saved"')).toEqual(['Saved']);
+    // With no other end named, the control stays: it is all the persona gave.
+    expect(goalsIn('click "Publish"')).toEqual(['Publish']);
+  });
+
   // Seen from Reticle Desktop: a person typed "check that the page says You clicked: Ok" with no
   // quotes. The drive had no goal, so nothing could prove the task, and every run was "not proved".
   it('reads the text after "says" or "shows" in a check that quotes nothing', () => {
