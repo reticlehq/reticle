@@ -255,3 +255,24 @@ describe('a goal checked on the way', () => {
     expect(graded.goals.map((g) => g.verified)).not.toContain(Verified.YES);
   });
 });
+
+/*
+ * Seen on a held-out task: "check that the field holds "42"". The hunt searched pages for the word
+ * "42", which is in no text, and its reload cleared the field before the value was checked.
+ */
+describe('a value the persona says a field holds', () => {
+  it('is not hunted by its word, so the field keeps it', async () => {
+    const app = fakeApp(
+      { '/inputs': { tree: '- spinbutton (ref=e8) [value="41"]' }, '/': { tree: NAV } },
+      '/inputs',
+    );
+    const graded = await huntAndGrade(deps([]), app.invoke, {
+      goals: [{ text: '42', field: true }],
+      opening: '- spinbutton (ref=e8)',
+      reached: ['/inputs'],
+      journey: 'Type 42 into the number field and check that the field holds "42"',
+    });
+    expect(graded.moved).toEqual([]);
+    expect(graded.goals[0]?.reason ?? '').not.toContain('not found after searching');
+  });
+});
