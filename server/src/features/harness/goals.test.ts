@@ -7,6 +7,7 @@ import {
   checkCounts,
   checkGoals,
   countGoalsIn,
+  endOf,
   endGoalsOf,
   goalOfDrive,
   goalsIn,
@@ -566,6 +567,124 @@ describe('a count of controls in a state', () => {
     const invoke = (): Promise<unknown> => Promise.resolve({ verified: 'yes' });
     const opening = '- checkbox [checked] (ref=e1)\n- checkbox [checked] (ref=e2)';
     const [check] = await checkCounts(invoke, countGoalsIn(L11), opening);
+    expect(check?.verified).toBe('unknown');
+  });
+});
+
+// Seen on held-out tasks: "check that the first row of the first table is "Bach"" was read as the
+// word "Bach", which the page showed before the sort, so it proved nothing; "the first product is
+// "Sauce Labs Onesie"" passed on the word alone, wherever the product stood. A position is checked
+// inside the first (or last) item of the list that holds the text.
+describe('a goal that names a position', () => {
+  const table = (first: string, second: string): string =>
+    [
+      '- table',
+      '  - rowgroup',
+      '    - row "Last Name First Name" (ref=e9)',
+      '      - columnheader "Last Name" (ref=e10)',
+      '  - rowgroup',
+      `    - row "${first} John" (ref=e16)`,
+      `      - cell "${first}" (ref=e17)`,
+      `    - row "${second} Frank" (ref=e25)`,
+      `      - cell "${second}" (ref=e26)`,
+    ].join('\n');
+  const TASK =
+    'Sort the first table by Last Name and check that the first row of the first table is "Bach"';
+
+  // The plan stopped after two steps: "Bach" was on the page, so the end read as already shown.
+  it('is not the end the plan looks for by its word', () => {
+    expect(endOf(TASK)).toBeUndefined();
+    expect(endOf('check that the page says "Saved"')).toBe('Saved');
+  });
+
+  it('is read with the position it names', () => {
+    expect(parseGoals(TASK)).toEqual([{ text: 'Bach', position: 'first' }]);
+    expect(parseGoals('check that the last item is "Zed"')).toEqual([
+      { text: 'Zed', position: 'last' },
+    ]);
+    expect(parseGoals('check that the page says "Bach"')).toEqual([{ text: 'Bach' }]);
+  });
+
+  it('is checked inside the first item, not anywhere on the page', async () => {
+    const asked: unknown[] = [];
+    const invoke = (name: string, args: Record<string, unknown>): Promise<unknown> => {
+      if (ReticleTool.SNAPSHOT === name) {
+        return Promise.resolve({ tree: table('Bach', 'Smith') });
+      }
+      if (ReticleTool.ASSERT === name) {
+        asked.push(args);
+        return Promise.resolve({ verified: 'yes' });
+      }
+      if (ReticleTool.SCROLL_TO === name) {
+        return Promise.resolve({ found: true });
+      }
+      return Promise.resolve({ pass: true });
+    };
+    const [check] = await checkGoals(invoke, parseGoals(TASK), table('Smith', 'Bach'));
+    expect(check?.verified).toBe('yes');
+    expect(asked).toContainEqual({ predicate: { kind: 'text', contains: 'Bach' } });
+  });
+
+  it('is "no" when another item is first, and says which', async () => {
+    const invoke = (name: string): Promise<unknown> =>
+      Promise.resolve(
+        ReticleTool.SNAPSHOT === name ? { tree: table('Smith', 'Bach') } : { verified: 'yes' },
+      );
+    const [check] = await checkGoals(invoke, parseGoals(TASK), table('Doe', 'Bach'));
+    expect(check?.verified).toBe('no');
+    expect(check?.reason).toContain('Smith');
+  });
+
+  // A product list read flat: each product is a run of buttons named "View details for ...".
+  it('finds the first item of a flat list by the name its items share', async () => {
+    const flat = (first: string, second: string): string =>
+      [
+        '- main',
+        `  - button "View details for ${first}" (ref=e38)`,
+        `    - img "${first}" (ref=e17)`,
+        `  - button "View details for ${first}" (ref=e39)`,
+        '  - button "Add to cart" (ref=e50)',
+        `  - button "View details for ${second}" (ref=e29)`,
+        `  - button "View details for ${second}" (ref=e30)`,
+        '  - button "Add to cart" (ref=e52)',
+      ].join('\n');
+    const goal = parseGoals('sort by price and check that the first product is "Onesie"');
+    const shown =
+      (tree: string) =>
+      (name: string): Promise<unknown> =>
+        Promise.resolve(ReticleTool.SNAPSHOT === name ? { tree } : { verified: 'yes' });
+    const ok = await checkGoals(shown(flat('Onesie', 'Bike')), goal, '- form "Login" (ref=e7)');
+    expect(ok[0]?.verified).toBe('yes');
+    const wrong = await checkGoals(shown(flat('Bike', 'Onesie')), goal, '- form "Login" (ref=e7)');
+    expect(wrong[0]?.verified).toBe('no');
+  });
+
+  it('proves nothing when the item was already first before the drive', async () => {
+    const invoke = (name: string): Promise<unknown> =>
+      Promise.resolve(
+        ReticleTool.SNAPSHOT === name ? { tree: table('Bach', 'Smith') } : { verified: 'yes' },
+      );
+    const [check] = await checkGoals(invoke, parseGoals(TASK), table('Bach', 'Smith'));
+    expect(check?.verified).toBe('unknown');
+  });
+
+  // The drive put another row first: the goal does not hold at the end, which is a real "no".
+  it('is "no" when it held before the drive but not at the end', async () => {
+    const invoke = (name: string): Promise<unknown> =>
+      Promise.resolve(
+        ReticleTool.SNAPSHOT === name ? { tree: table('Bach', 'Smith') } : { verified: 'yes' },
+      );
+    const smith = parseGoals('check that the first row of the first table is "Smith"');
+    const [check] = await checkGoals(invoke, smith, table('Smith', 'Bach'));
+    expect(check?.verified).toBe('no');
+  });
+
+  it('is not proved when no list holds the text', async () => {
+    const invoke = (name: string): Promise<unknown> =>
+      Promise.resolve(
+        ReticleTool.SNAPSHOT === name ? { tree: '- heading "Bach" (ref=e3)' } : { verified: 'yes' },
+      );
+    const [check] = await checkGoals(invoke, parseGoals(TASK), '- heading "Data" (ref=e1)');
     expect(check?.verified).toBe('unknown');
   });
 });
