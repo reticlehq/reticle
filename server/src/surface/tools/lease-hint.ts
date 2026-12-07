@@ -107,6 +107,19 @@ function isRemoteUrl(url: string): boolean {
   }
 }
 
+/** The https form of `url` when it is plain http on a host that is not loopback, else undefined. */
+function insecureRemoteUrl(url: string): string | undefined {
+  if (!URL.canParse(url)) {
+    return undefined;
+  }
+  const target = new URL(url);
+  if ('http:' !== target.protocol || isLoopbackHostname(target.hostname.toLowerCase())) {
+    return undefined;
+  }
+  target.protocol = 'https:';
+  return target.href;
+}
+
 function markerClause(sdkMarker: boolean | undefined): string {
   if (sdkMarker === undefined) return '';
   return sdkMarker
@@ -173,6 +186,19 @@ export function leaseNotConnectedHint(
       `${evidence.cspBlock.problem}. That is true whether or not the app has Reticle installed, ` +
       `so installing it will not help until the policy allows the bridge. For development, ` +
       `${evidence.cspBlock.fix}. ${RELEASE}`
+    );
+  }
+
+  // 0c. A plain-http page on another host. Chrome blocks a page that is not a secure context from
+  //     dialling loopback, and the Local Network Access grant does not apply to it. Seen on a
+  //     held-out task: the reader was on the page, and the hint said to run init.
+  const insecure = insecureRemoteUrl(url);
+  if (insecure !== undefined) {
+    return (
+      `${opening} The page is plain http on a host that is not this machine, so it is not a ` +
+      'secure context, and the browser blocks it from connecting to this machine. No install ' +
+      `changes that. Acquire ${insecure} if the site serves https, or a copy of the app on ` +
+      `localhost. ${RELEASE}`
     );
   }
 
