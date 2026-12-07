@@ -91,7 +91,7 @@ type Position = 'first' | 'last';
  * first and check that the page shows" names no position.
  */
 const POSITION_BEFORE =
-  /\b(first|top|last|bottom)\b(?:\s+(?!and\b|then\b|check\b|that\b)[\w-]+){0,6}\s+(?:is|are|shows|reads)\s*$/i;
+  /\b(first|top|last|bottom)\b(?:\s+(?!and\b|then\b|check\b|that\b)[\w-]+){0,6}\s+(?:is|are|shows|reads|says)\s*$/i;
 
 function positionIn(before: string): Position | undefined {
   const word = POSITION_BEFORE.exec(before)?.[1]?.toLowerCase();
@@ -385,7 +385,8 @@ export function parseGoals(persona: string | undefined): Goal[] {
     }
     const absent = NEGATED_BEFORE.test(before);
     const position = absent ? undefined : positionIn(before);
-    if (!absent && FIELD_BEFORE.test(before)) {
+    // "the first box says" names where a text stands, not what a field holds.
+    if (!absent && position === undefined && FIELD_BEFORE.test(before)) {
       out.set(text, { text, field: true });
       continue;
     }
