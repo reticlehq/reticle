@@ -16,7 +16,7 @@
  * teaches the agent to route around the block, and the routing-around generalises to the controls
  * that do matter.
  */
-import { describe, expect, it, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, beforeEach } from 'vitest';
 import { executeAction } from './actions.js';
 import { setOutwardPolicy, submitControlFor } from './danger-context.js';
 import { refs } from '@/dom/addressing/refs.js';
@@ -485,6 +485,7 @@ describe('text that is fading in still counts as the control text', () => {
     readonly effect: {
       readonly getKeyframes: () => Record<string, string>[];
       readonly getTiming?: () => Record<string, unknown>;
+      readonly pseudoElement?: string | null;
     };
   }
   const animation = (
@@ -501,6 +502,10 @@ describe('text that is fading in still counts as the control text', () => {
       getTiming: () => ({ fill: 'none', iterations: 1, direction: 'normal', ...timing }),
     },
   });
+  const onPseudo = (pseudoElement: string): StubAnimation => {
+    const anim = animation('opacity');
+    return { ...anim, effect: { ...anim.effect, pseudoElement } };
+  };
   const fadeOut = (timing: Record<string, unknown>): StubAnimation =>
     animation('opacity', 'running', '1', '0', timing);
   const animate = (selector: string, animations: readonly StubAnimation[]): void => {
@@ -512,8 +517,18 @@ describe('text that is fading in still counts as the control text', () => {
       animations;
   };
 
+  // jsdom reports `document.hidden === true`, so `stalledFade` would read every opacity 0 under a
+  // running animation as shown. Pin a visible tab so these cases test the fade walk itself.
+  const hide = (hidden: boolean): void => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  };
+
   beforeEach(() => {
+    hide(false);
     document.body.innerHTML = '';
+  });
+  afterEach(() => {
+    hide(false);
   });
 
   it.each([
@@ -568,6 +583,11 @@ describe('text that is fading in still counts as the control text', () => {
       'a fade inside display:none',
       '<span style="display:none"><span id="f" style="opacity:0">Delete</span></span>',
       [animation('opacity')],
+    ],
+    [
+      'a fade on its ::after pseudo-element',
+      '<span id="f" style="opacity:0">Delete</span>',
+      [onPseudo('::after')],
     ],
     [
       'a fade around text that is itself at opacity 0',

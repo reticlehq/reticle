@@ -115,7 +115,9 @@ function paintedText(
       parts.push(node.textContent ?? '');
     } else if (
       isElement(node) &&
-      (!isHiddenSubtree(node, memo) || isHiddenByAriaOnly(node) || hiddenOnlyByFade(node, control, memo))
+      (!isHiddenSubtree(node, memo) ||
+        isHiddenByAriaOnly(node) ||
+        hiddenOnlyByFade(node, control, memo))
     ) {
       parts.push(...paintedText(node, control, memo));
     }
