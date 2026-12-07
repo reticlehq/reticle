@@ -171,6 +171,9 @@ export function quitNote(app: string): string {
   return `${app} quit, as the action asked. Its session ends with it. To go on, open it again with reticle_open_realm.`;
 }
 
+/** The application of the window in front, as the helper names it in an unreachable detail. */
+const FRONT_WINDOW = /front window: (.+?)(?: "|$)/;
+
 /**
  * The error for an outcome, or undefined when the action ran. `quit`: the action asked the
  * application to quit, so an application that ended is the effect, not an error.
@@ -201,7 +204,13 @@ export function refusalWords(
     return `a dialog of the system is over ${what}: ${outcome.detail ?? 'a prompt'}. It waits for an answer from the person at the machine, and no action reaches ${app} under it. Ask the person to answer the dialog, then act again.`;
   }
   if (outcome.refused === ActRefusal.UNREACHABLE) {
-    return `a person cannot reach ${what}: ${outcome.detail ?? 'another view or window'} is over it. If that window lets clicks through (an overlay that draws only), act again with args { allowOccluded: true }.`;
+    const over = outcome.detail ?? 'another view or window';
+    // The window in front is of another application: the app is behind it, as after an open.
+    const front = FRONT_WINDOW.exec(over)?.[1];
+    if (front !== undefined && front !== app) {
+      return `a person cannot reach ${what}: ${over} is over it. ${app} is behind another application. Bring ${app} to the front first: the action "focus" on its window, with args { foreground: true }. Then act again.`;
+    }
+    return `a person cannot reach ${what}: ${over} is over it. If that window lets clicks through (an overlay that draws only), act again with args { allowOccluded: true }.`;
   }
   if (true === outcome.appGone) {
     return `${app} ended while the action on ${what} ran: it quit, or it crashed. The action can be the cause. Do not send it again before you know.`;

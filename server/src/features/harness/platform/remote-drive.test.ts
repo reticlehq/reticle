@@ -504,6 +504,34 @@ describe('a drive with a spec', () => {
     });
   });
 
+  // A task in the person's apps has no tab: its tools must not be locked to one, so the platform can
+  // open each app the task names through the computer realm.
+  it('tells the session a drive is in the apps of the computer', async () => {
+    const p = routed({
+      '/next': [
+        { drive: { id: 'ld_c', goal: 'copy', spec: { target: 'computer', mode: 'platform' } } },
+      ],
+      '/session': [{ done: true }],
+    });
+    const asked: [string | undefined, string | undefined][] = [];
+    await start({
+      fetch: p.fetch,
+      prepare: () =>
+        Promise.resolve({
+          sessionId: undefined,
+          applied: { target: 'computer', mode: 'platform' },
+          ignored: [],
+        }),
+      session: (sessionId, target) => {
+        asked.push([sessionId, target]);
+        return { invoke: () => Promise.resolve({ ok: true }) };
+      },
+      drive: () => Promise.resolve({ ok: true, summary: '' }),
+      now: () => 0,
+    }).tick();
+    expect(asked).toEqual([[undefined, 'computer']]);
+  });
+
   it('runs a drive the platform orchestrates as a tool session, never its own Harness', async () => {
     const p = routed({
       '/next': [{ drive: { id: 'ld_p', goal: 'pay', spec: { mode: 'platform' } } }],

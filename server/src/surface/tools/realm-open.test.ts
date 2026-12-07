@@ -157,10 +157,18 @@ describe('open and close a realm', () => {
     const answer = await openRealm(
       deps,
       { realm: 'computer', app: 'Nope' },
-      io(fakeComputer(undefined, [])),
+      io(
+        fakeComputer(
+          undefined,
+          [],
+          'No application named Nope is open. These are open: Mail. To start it and join it, add --open.',
+        ),
+      ),
     );
     expect(answer).toMatchObject({ ok: false });
     expect(String(answer['error'])).toContain('No application named Nope is open');
+    // The error and the next step disagreed: "add --open" beside "launch: true".
+    expect(String(answer['error'])).not.toContain('--open');
     // The realm's own error names its command-line flag (--open). An agent that sent `open: true`
     // got a refusal: the tool's argument is `launch`, and the answer says so.
     expect(String(answer['next'])).toContain('launch: true');
@@ -324,6 +332,23 @@ describe('open and close a realm', () => {
     expect(again).toMatchObject({ ok: true, sessionId: 'cu-maps-1', reused: true });
     expect(spawned).toHaveLength(1);
     await closeOpenedBy('agent-a');
+  });
+
+  // Seen on a rig: agent A opened Reticle and left. Agent B got `reused: true` for that session,
+  // and 30 s later the leave of agent A closed it under agent B: "no connected session".
+  it('gives a reused realm to the agent that asked, so the leave of the first one keeps it', async () => {
+    const killed: string[] = [];
+    const sessions: FakeSession[] = [{ id: 'cu-maps-1', url: 'app://Maps/' }];
+    const spawn = fakeComputer(joined('cu-maps-1'), killed);
+    await openRealm(fakeDeps('agent-a', sessions), { realm: 'computer', app: 'Maps' }, io(spawn));
+    const again = await openRealm(
+      fakeDeps('agent-b', sessions),
+      { realm: 'computer', app: 'Maps' },
+      io(spawn),
+    );
+    expect(again).toMatchObject({ reused: true, sessionId: 'cu-maps-1' });
+    expect(await closeOpenedBy('agent-a')).toEqual([]);
+    expect(await closeOpenedBy('agent-b')).toEqual(['cu-maps-1']);
   });
 
   // Seen on the founder's Mac: the app was quit and installed again, and a new open answered

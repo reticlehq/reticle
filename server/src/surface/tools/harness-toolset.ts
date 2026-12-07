@@ -89,6 +89,27 @@ const REMOTE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * What a drive the platform plans in the person's apps may run: what a remote drive may, plus opening
+ * and closing an app through the computer realm. The person's open list still decides which apps.
+ */
+const REALM_TOOLS: ReadonlySet<string> = new Set([
+  ...REMOTE_TOOLS,
+  ReticleTool.OPEN_REALM,
+  ReticleTool.CLOSE_REALM,
+]);
+
+/** What such a drive is shown: open an app, read it, act in it, check it, close it. */
+const REALM_ADVERTISED: readonly string[] = [
+  ReticleTool.OPEN_REALM,
+  ReticleTool.CLOSE_REALM,
+  ReticleTool.SNAPSHOT,
+  ReticleTool.QUERY,
+  ReticleTool.ACT,
+  ReticleTool.ACT_AND_WAIT,
+  ReticleTool.ASSERT,
+];
+
+/**
  * Parameters the model is never asked for, because the harness supplies them.
  *
  * `sessionId` is pinned by the run: `invoke` stamps it on every call so a drive that leased one tab
@@ -116,9 +137,10 @@ const TOOL_TIMEOUT_MS = 300_000;
 const MCP_SCHEMA_OPTIONS = { target: 'draft-7', io: 'input' } as const;
 
 /** Convert one tool's zod shape into the JSON Schema the model wire wants. */
-function toHarnessTool(tool: ToolDef): HarnessTool {
+function toHarnessTool(tool: ToolDef, namesSession = false): HarnessTool {
+  // A drive in the person's apps names the app session of each call: no tab is pinned for it.
   const asked = Object.fromEntries(
-    Object.entries(tool.inputSchema).filter(([name]) => !INJECTED_PARAMS.has(name)),
+    Object.entries(tool.inputSchema).filter(([name]) => namesSession || !INJECTED_PARAMS.has(name)),
   );
   return {
     name: tool.name,
@@ -147,6 +169,11 @@ export interface ReticleToolsetOptions {
   asked?: string;
   /** The pinned session wins over any a call names: a remote caller never reaches another tab. */
   locked?: boolean;
+  /**
+   * A drive the platform plans in the person's apps: the remote tools plus opening and closing an
+   * app, with no tab pinned, so each call names the app session it opened.
+   */
+  realms?: boolean;
 }
 
 /**
@@ -162,7 +189,9 @@ export function reticleToolset(
 ): HarnessToolset {
   const usable = TOOLS.filter(
     (tool) =>
-      !HARNESS_EXCLUDED.has(tool.name) && (true !== options.locked || REMOTE_TOOLS.has(tool.name)),
+      !HARNESS_EXCLUDED.has(tool.name) &&
+      (true !== options.locked || REMOTE_TOOLS.has(tool.name)) &&
+      (true !== options.realms || REALM_TOOLS.has(tool.name)),
   );
   /**
    * Everything callable, whether or not it is advertised. `reticle_run` dispatches against this, so
@@ -170,16 +199,17 @@ export function reticleToolset(
    */
   const byName = new Map(usable.map((tool) => [tool.name, tool]));
 
+  const only = options.only ?? (true === options.realms ? REALM_ADVERTISED : undefined);
   const advertised =
-    options.only === undefined
+    only === undefined
       ? [
           ...filterTools([...usable], TOOL_SURFACE.DEFAULT),
           ...usable.filter((tool) => HARNESS_EXTRA_TOOLS.includes(tool.name)),
         ]
-      : usable.filter((tool) => true === options.only?.includes(tool.name));
+      : usable.filter((tool) => only.includes(tool.name));
 
   return {
-    tools: advertised.map(toHarnessTool),
+    tools: advertised.map((tool) => toHarnessTool(tool, true === options.realms)),
     async invoke(name, args) {
       const [target, targetArgs] =
         ReticleTool.RUN === name ? [asName(args['tool']), asArgs(args['args'])] : [name, args];

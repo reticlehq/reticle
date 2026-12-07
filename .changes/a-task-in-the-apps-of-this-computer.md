@@ -1,0 +1,3 @@
+### Added
+
+- **`@reticlehq/core`, `@reticlehq/server` — the platform can plan a task in the apps of this computer.** A drive the platform plans can now have the target `computer`. It takes no browser tab. Its tools are the ones a remote drive gets, plus opening and closing an app through the computer realm, and each call names the app session it opened. Only the platform plans such a drive, and the person's open list (`~/.reticle/computer-open.json`) still decides which apps open. The daemon reports the `target:computer` capability. Seen from Reticle Desktop: "Open Granola, copy the last meeting, and give it to Claude Desktop" was answered "I cannot control Claude Desktop".

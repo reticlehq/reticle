@@ -145,6 +145,9 @@ const LAUNCH_NEXT =
 /** The computer realm's error when the application is not running (`attach.ts`). */
 const NOT_OPEN = /^No application named .+ is open\./m;
 
+/** The realm's hint for a person at a command line: an agent's argument is `launch` (LAUNCH_NEXT). */
+const CLI_OPEN_HINT = / To start it and join it, add --open\./;
+
 /** Every realm opened through `open` on this daemon, by session id. */
 const opened = new Map<string, Opened>();
 const leaving = new Map<string, NodeJS.Timeout>();
@@ -528,6 +531,8 @@ async function openComputer(
     await stale.close();
   }
   if (live !== undefined) {
+    // The agent that asks now holds it: the leave of the agent that opened it must not close it.
+    opened.set(live.sessionId, { ...live, owner: deps.attachId });
     return {
       ok: true,
       realm: Realm.COMPUTER,
@@ -556,7 +561,7 @@ async function openComputer(
     return {
       ok: false,
       realm: Realm.COMPUTER,
-      error: joined.error,
+      error: joined.error.replace(CLI_OPEN_HINT, ''),
       ...(true !== args['launch'] && NOT_OPEN.test(joined.error) ? { next: LAUNCH_NEXT } : {}),
     };
   }
