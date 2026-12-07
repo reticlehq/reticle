@@ -157,10 +157,18 @@ describe('open and close a realm', () => {
     const answer = await openRealm(
       deps,
       { realm: 'computer', app: 'Nope' },
-      io(fakeComputer(undefined, [])),
+      io(
+        fakeComputer(
+          undefined,
+          [],
+          'No application named Nope is open. These are open: Mail. To start it and join it, add --open.',
+        ),
+      ),
     );
     expect(answer).toMatchObject({ ok: false });
     expect(String(answer['error'])).toContain('No application named Nope is open');
+    // The error and the next step disagreed: "add --open" beside "launch: true".
+    expect(String(answer['error'])).not.toContain('--open');
     // The realm's own error names its command-line flag (--open). An agent that sent `open: true`
     // got a refusal: the tool's argument is `launch`, and the answer says so.
     expect(String(answer['next'])).toContain('launch: true');
