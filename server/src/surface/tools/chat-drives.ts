@@ -12,6 +12,7 @@ import { basename, dirname, join } from 'node:path';
 import { homedir, hostname } from 'node:os';
 import type { SessionInfo } from '../../portal/session/session-info.js';
 import {
+  DriveTarget,
   LinkCapability,
   ReticleDir,
   ReticleTool,
@@ -92,6 +93,7 @@ export const CHAT_CAPABILITIES: readonly LinkCapability[] = [
   LinkCapability.HUD,
   LinkCapability.TOOL_SESSION,
   LinkCapability.FRAMES,
+  LinkCapability.TARGET_COMPUTER,
 ];
 
 /** The slice of the session manager this needs. */
@@ -277,7 +279,13 @@ export function startChatDrives(
       }),
     // A platform drive: Reticle's own tools on the driven tab, and nothing else. Locked, so a call
     // naming another tab still lands on this one; with no tab picked, nothing runs at all.
-    session: (sessionId) => {
+    session: (sessionId, target) => {
+      // A task in the person's apps: Reticle's tools with no tab lock, so the platform opens each app
+      // through the computer realm. The person's open list still decides which apps open.
+      if (DriveTarget.COMPUTER === target) {
+        const tools = reticleToolset(deps, { realms: true });
+        return { tools: tools.tools, invoke: (tool, args) => tools.invoke(tool, args) };
+      }
       if (sessionId === undefined)
         return { invoke: () => Promise.reject(new Error(NO_DRIVEN_TAB)) };
       const tools = reticleToolset(deps, { sessionId, locked: true });
