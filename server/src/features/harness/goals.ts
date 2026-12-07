@@ -315,6 +315,88 @@ export function goalsIn(persona: string | undefined): string[] {
   return parseGoals(persona).flatMap((g) => (true === g.absent ? [] : [g.text]));
 }
 
+/** A count the persona names: `exactly two "Delete" buttons`. */
+export interface CountGoal {
+  name: string;
+  role: string;
+  count: number;
+}
+
+const COUNT_WORDS: Readonly<Record<string, number>> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+};
+const NUMBER_WORD = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi;
+/** The role a person's word for a control names. */
+const CONTROL_ROLES: readonly (readonly [RegExp, string])[] = [
+  [/^\s*buttons?\b/i, 'button'],
+  [/^\s*links?\b/i, 'link'],
+  [/^\s*tabs?\b/i, 'tab'],
+  [/^\s*checkbox(?:es)?\b/i, 'checkbox'],
+  [/^\s*fields?\b/i, 'textbox'],
+  [/^\s*rows?\b/i, 'row'],
+  [/^\s*options?\b/i, 'option'],
+  [/^\s*items?\b/i, 'listitem'],
+];
+
+/** The counts of controls a persona names. A count with no number ("only") gives nothing to count. */
+export function countGoalsIn(persona: string | undefined): CountGoal[] {
+  const out: CountGoal[] = [];
+  for (const m of (persona ?? '').matchAll(QUOTED)) {
+    const name = (m[1] ?? m[2] ?? '').trim();
+    const before = persona?.slice(0, m.index) ?? '';
+    const after = persona?.slice(m.index + m[0].length) ?? '';
+    const said = COUNT_BEFORE.exec(before)?.[0];
+    const role = CONTROL_ROLES.find(([noun]) => noun.test(after))?.[1];
+    const word = [...(said ?? '').matchAll(NUMBER_WORD)].at(-1)?.[1]?.toLowerCase();
+    if (0 === name.length || role === undefined || word === undefined) {
+      continue;
+    }
+    out.push({ name, role, count: COUNT_WORDS[word] ?? Number(word) });
+  }
+  return out.slice(0, MAX_GOALS);
+}
+
+/**
+ * Grade each count with an element check that counts the controls a person can see. A count the
+ * page already showed before the drive proves nothing, the same as a text goal.
+ */
+export async function checkCounts(
+  invoke: (name: string, args: Record<string, unknown>) => Promise<unknown>,
+  counts: readonly CountGoal[],
+  opening?: string,
+): Promise<GoalCheck[]> {
+  const out: GoalCheck[] = [];
+  for (const c of counts) {
+    const text = `${String(c.count)} "${c.name}" ${c.role}(s)`;
+    const line = `- ${c.role} ${JSON.stringify(c.name)}`;
+    const shown = (opening ?? '').split('\n').filter((l) => l.trim().startsWith(line)).length;
+    if (opening !== undefined && shown === c.count) {
+      out.push({ text, verified: Verified.UNKNOWN, reason: ALREADY_SHOWN });
+      continue;
+    }
+    const query = { role: c.role, name: c.name };
+    const predicate = { kind: PredicateKind.ELEMENT, query, count: c.count };
+    let verified: string = Verified.UNKNOWN;
+    try {
+      const result = asRecord(await invoke(ReticleTool.ASSERT, { predicate }));
+      verified = 'string' === typeof result['verified'] ? result['verified'] : Verified.UNKNOWN;
+    } catch {
+      verified = Verified.UNKNOWN;
+    }
+    out.push({ text, verified });
+  }
+  return out;
+}
+
 /**
  * Check each goal on the page the drive ended on, recording ONE assert for the drive.
  *

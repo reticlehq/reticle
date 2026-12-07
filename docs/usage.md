@@ -513,6 +513,17 @@ reticle_assert({ timeout_ms: 3000, predicate: { kind: "element",
 
 > Note: if your list is **virtualized** (react-window/virtuoso), an off-screen row is not in the DOM at all, so `reticle_look { action: "find" }` correctly finds nothing. Use **`reticle_scroll_to`** to scroll the windowed container until the row renders. First get the container's ref, for example with `reticle_look({ action: "find", by: "testid", value: "item-list" })`, then pass that ref: `reticle_run({ tool: "reticle_scroll_to", args: { by: "text", value: "Invoice #4821", container: "e12" } })`. `container` takes a ref, not a CSS selector. Asserting against the data with `reticle.signal` or `reticle_look { action: "state" }` also works and is cheaper.
 
+### "Exactly two rows are left after a delete"
+
+Give `count`. It counts the elements a person can see. Give `state` to count in another state. `count: 0` means none.
+
+```jsonc
+reticle_assert({ timeout_ms: 3000, predicate: { kind: "element",
+  query: { role: "button", name: "Delete" }, count: 2 } })
+```
+
+A count on a virtualized list counts only the rows in the DOM.
+
 ### "Login form: does it actually authorize?"
 
 ```jsonc

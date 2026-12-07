@@ -4,7 +4,9 @@ import {
   asksOnlyToCheck,
   blockedBy,
   checkExpect,
+  checkCounts,
   checkGoals,
+  countGoalsIn,
   endGoalsOf,
   goalOfDrive,
   goalsIn,
@@ -491,5 +493,45 @@ describe('asksOnlyToCheck: a task that only looks', () => {
       expect(asksOnlyToCheck(task), task).toBe(false);
     }
     expect(asksOnlyToCheck(undefined)).toBe(false);
+  });
+});
+
+// Seen on a long task: "check that exactly two "Delete" buttons are left" could not be proved, as no
+// check could state a number. The count is graded with an element check that counts.
+describe('a count of controls the persona names', () => {
+  const L9 =
+    'Click "Add Element" three times, then delete one of the added elements, and check that exactly two "Delete" buttons are left';
+
+  it('is read with its number, its role and its name', () => {
+    expect(countGoalsIn(L9)).toEqual([{ name: 'Delete', role: 'button', count: 2 }]);
+    expect(countGoalsIn('check that 3 "Remove" links show')).toEqual([
+      { name: 'Remove', role: 'link', count: 3 },
+    ]);
+    // "only" with no number gives nothing to count.
+    expect(countGoalsIn('check that only "Save" buttons show')).toEqual([]);
+    expect(countGoalsIn('check that the page says "2 items left"')).toEqual([]);
+  });
+
+  it('is graded by an element check with the count', async () => {
+    const asked: unknown[] = [];
+    const invoke = (name: string, args: Record<string, unknown>): Promise<unknown> => {
+      asked.push({ name, args });
+      return Promise.resolve({ verified: 'yes' });
+    };
+    const checks = await checkCounts(invoke, countGoalsIn(L9), '- button "Add Element" (ref=e1)');
+    expect(checks).toEqual([{ text: '2 "Delete" button(s)', verified: 'yes' }]);
+    expect(asked).toContainEqual({
+      name: ReticleTool.ASSERT,
+      args: {
+        predicate: { kind: 'element', query: { role: 'button', name: 'Delete' }, count: 2 },
+      },
+    });
+  });
+
+  it('proves nothing when the page showed that count before the drive', async () => {
+    const invoke = (): Promise<unknown> => Promise.resolve({ verified: 'yes' });
+    const opening = '- button "Delete" (ref=e1)\n- button "Delete" (ref=e2)';
+    const [check] = await checkCounts(invoke, countGoalsIn(L9), opening);
+    expect(check?.verified).toBe('unknown');
   });
 });
