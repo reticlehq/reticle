@@ -43,6 +43,11 @@ const Key = { ENTER: ['enter', 'return'], INTERRUPT: ['control+c', 'ctrl+c'] } a
 /** What the command did, pushed by the process as it happens. */
 export interface ProcessEvents {
   onLine(stream: Stream, line: string): void;
+  /**
+   * The text after the last newline, while it has none: a prompt such as "Name? ". Shown as the
+   * newest line, so an agent sees that the program waits for input.
+   */
+  onPartial?(stream: Stream, text: string): void;
   onExit(code: number | undefined, signal: string | undefined): void;
 }
 
@@ -126,6 +131,8 @@ export class TerminalDriver implements UiDriver {
   readonly #label: string;
   readonly #process: ProcessPort;
   readonly #lines: Record<Stream, string[]> = { stdout: [], stderr: [] };
+  /** The text after each stream's last newline: a prompt that ends no line. */
+  readonly #partial: Record<Stream, string> = { stdout: '', stderr: '' };
   /** Grows with every line, so a settle can see that something new arrived. */
   #seen = 0;
   #exit: string | undefined;
@@ -137,6 +144,11 @@ export class TerminalDriver implements UiDriver {
     this.#process = input.start(input.argv, input.cwd, {
       onLine: (stream, line) => {
         this.#lines[stream].push(line);
+        this.#partial[stream] = '';
+        this.#seen += 1;
+      },
+      onPartial: (stream, partial) => {
+        this.#partial[stream] = partial;
         this.#seen += 1;
       },
       onExit: (code, signal) => {
@@ -144,6 +156,12 @@ export class TerminalDriver implements UiDriver {
         this.#seen += 1;
       },
     });
+  }
+
+  /** A stream's lines, with the text after its last newline as the newest. */
+  #shown(stream: Stream): readonly string[] {
+    const partial = this.#partial[stream];
+    return '' === partial ? this.#lines[stream] : [...this.#lines[stream], partial];
   }
 
   /** The session closes: a command still running gets SIGTERM. */
@@ -176,8 +194,8 @@ export class TerminalDriver implements UiDriver {
       children: [
         status,
         stdin,
-        list(TerminalName.OUTPUT, this.#lines.stdout),
-        list(TerminalName.ERRORS, this.#lines.stderr),
+        list(TerminalName.OUTPUT, this.#shown(Stream.STDOUT)),
+        list(TerminalName.ERRORS, this.#shown(Stream.STDERR)),
       ],
     };
     const root: UiNode = {

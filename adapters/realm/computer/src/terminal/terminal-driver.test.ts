@@ -209,3 +209,17 @@ describe('TerminalDriver: acting on the command', () => {
     expect(outcome.detail).toMatch(/stdin/);
   });
 });
+
+// Seen on a terminal task: `printf "Name? "; read name` printed its prompt with no newline, and the
+// output list stayed empty, so an agent could not see that the program was waiting for input.
+describe('a prompt with no newline', () => {
+  it('is shown as the newest output line until the line ends', async () => {
+    const { d, fake } = driver();
+    fake.events().onPartial?.('stdout', 'Name? ');
+    const output = find((await d.read()).root, UiRole.LIST, TerminalName.OUTPUT);
+    expect(output.node.children.map((c) => c.name)).toEqual(['Name? ']);
+    fake.events().onLine('stdout', 'Name? Hello Ada');
+    const after = find((await d.read()).root, UiRole.LIST, TerminalName.OUTPUT);
+    expect(after.node.children.map((c) => c.name)).toEqual(['Name? Hello Ada']);
+  });
+});
