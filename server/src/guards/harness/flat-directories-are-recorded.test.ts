@@ -392,7 +392,9 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // a press with `confirmDangerous` gives one `confirm`. Split out of browser-pool.ts at the cap.
   // 18 with `attach-tab.ts`: a tab of the person's own browser joined over its debugging port.
   // Beside zero-install and context-permissions, which it uses, as the lease does.
-  'server/src/portal/pool': 18,
+  // 19 with `browser-slot.ts` (#2276): how a slot's browser is launched, let go and known broken.
+  // Split out of browser-pool.ts at the cap.
+  'server/src/portal/pool': 19,
   // 22 since `session-verdict-facts.ts` was extracted (the count is source files, not tests): both
   // verdict-producing tools were threading the same session facts into `decideVerified` with the
   // same conditional-spread idiom, and a third fact would have been a third copy. Raised on
