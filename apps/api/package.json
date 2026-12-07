@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/api",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "private": true,
   "description": "Demo backend for exercising Reticle against real-world behaviors (auth, errors, eventual consistency, LLM, uploads).",
   "type": "module",

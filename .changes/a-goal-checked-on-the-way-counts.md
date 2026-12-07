@@ -1,3 +1,0 @@
-### Fixed
-
-- **`@reticlehq/server` — a goal the drive proved on the way was graded where the drive ended.** A task said to log in, check "You logged into a secure area!", then log out and check "You logged out of the secure area!". The drive checked the first text on the page that showed it, and the check held. Grading then looked for it only after the logout, where it can no longer be, and the run was not proved. Now a goal before the end counts as proved when a check of it held during the drive. The end goal must still hold where the drive ends, and a text the page showed before the drive proves nothing.

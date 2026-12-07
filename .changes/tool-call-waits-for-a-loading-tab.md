@@ -1,3 +1,0 @@
-### Fixed
-
-- **`@reticlehq/server` — a step that landed while a page loaded ended the drive.** While a leased tab loads a new page, its connection drops for about a second and comes back under the same id. A tool call in that gap failed with "no connected session … is still open", and two of five long Harness tasks broke on it. Now the engine waits up to 5 s for the tab to come back. A tool that only reads is called again. A tool that acts is not, because its action may have run before the page loaded: it answers that the tab loaded a new page during the step and that the step may have run, so the drive reads the page before it acts again.

@@ -1,3 +1,0 @@
-### Fixed
-
-- **`@reticlehq/core` — the Harness pressed "Clear completed" and erased items it was not asked to touch.** A task asked to add three todos and mark one done. The Harness pressed "Mark all as complete", then "Clear completed", and every todo was gone. Neither control read as an outward action. Now a control that clears or empties a person's items ("Clear completed", "Clear all", "Empty trash", "Delete all", "Reset all data", "Purge", "Wipe") is a delete, and "Mark all as complete" or "Mark all as read" is a change of state. The Harness presses one only when the task asks for it in those words. A clear of what was typed or filtered ("Clear search", "Clear filters") stays allowed.
