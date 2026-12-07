@@ -291,7 +291,10 @@ export async function huntAndGrade(
     ask.goals.map((g) => ('string' === typeof g ? { text: g } : g)),
     ask.typed ?? [],
   );
-  const end = goals.filter((g) => true !== g.absent && true !== opening?.includes(g.text)).at(-1);
+  // A value in a field is in no text, so it is not hunted by its word: the field is checked.
+  const end = goals
+    .filter((g) => true !== g.absent && true !== g.field && true !== opening?.includes(g.text))
+    .at(-1);
   const hunt = (goal: string) =>
     searchForGoal(invoke, {
       goal,

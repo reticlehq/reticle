@@ -688,3 +688,44 @@ describe('a goal that names a position', () => {
     expect(check?.verified).toBe('unknown');
   });
 });
+
+// Seen on a held-out task: "Type 42 into the number field and check that the field holds "42"". A
+// field's value is not text the page shows, so the text check could not find it and the goal stayed
+// undecided. A value the persona says a field holds is checked as the field's value.
+describe('a value the persona says a field holds', () => {
+  const TASK = 'Type 42 into the number field and check that the field holds "42"';
+
+  it('is read as a field value', () => {
+    expect(parseGoals(TASK)).toEqual([{ text: '42', field: true }]);
+    expect(parseGoals('check that the search box shows "shoes"')).toEqual([
+      { text: 'shoes', field: true },
+    ]);
+    expect(parseGoals('check that the page says "42"')).toEqual([{ text: '42' }]);
+  });
+
+  it('is graded by the value of a field', async () => {
+    const asked: unknown[] = [];
+    const invoke = (name: string, args: Record<string, unknown>): Promise<unknown> => {
+      if (ReticleTool.ASSERT === name) {
+        asked.push(args);
+        return Promise.resolve({ verified: 'yes' });
+      }
+      return Promise.resolve(
+        ReticleTool.SNAPSHOT === name ? { tree: '- spinbutton (ref=e8) [value="42"]' } : {},
+      );
+    };
+    const [check] = await checkGoals(invoke, parseGoals(TASK), '- spinbutton (ref=e8)');
+    expect(check).toEqual({ text: '42', verified: 'yes' });
+    expect(JSON.stringify(asked)).toContain('"role":"spinbutton","value":"42"');
+  });
+
+  it('proves nothing when the field held it before the drive', async () => {
+    const invoke = (): Promise<unknown> => Promise.resolve({ verified: 'yes' });
+    const [check] = await checkGoals(
+      invoke,
+      parseGoals(TASK),
+      '- spinbutton (ref=e8) [value="42"]',
+    );
+    expect(check?.verified).toBe('unknown');
+  });
+});

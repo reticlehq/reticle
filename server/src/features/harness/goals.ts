@@ -71,7 +71,15 @@ export interface Goal {
   absent?: true;
   /** The persona named where it stands: `the first row is "Bach"`. Checked in that item only. */
   position?: Position;
+  /** The persona said a field holds it: `the field holds "42"`. Checked as the field's value. */
+  field?: true;
 }
+
+/** `the field holds`, `the search box shows`: a value in a field, which no text check can read. */
+const FIELD_BEFORE =
+  /\b(?:field|box|input|textbox)\s+(?:now\s+)?(?:holds|has|contains|shows|reads|says)\s*$/i;
+/** The roles a field a person types into has in a page read. */
+const FIELD_ROLES = ['textbox', 'spinbutton', 'searchbox', 'combobox'] as const;
 
 type Position = 'first' | 'last';
 
@@ -358,6 +366,10 @@ export function parseGoals(persona: string | undefined): Goal[] {
     }
     const absent = NEGATED_BEFORE.test(before);
     const position = absent ? undefined : positionIn(before);
+    if (!absent && FIELD_BEFORE.test(before)) {
+      out.set(text, { text, field: true });
+      continue;
+    }
     out.set(
       text,
       absent ? { text, absent } : { text, ...(position === undefined ? {} : { position }) },
@@ -532,11 +544,17 @@ export async function checkGoals(
     }
   }
   const all = [...byText.values()];
-  // A position goal was shown before only when its item already held it then.
-  const shownBefore = (g: Goal): boolean =>
-    g.position === undefined
-      ? true === opening?.includes(g.text)
-      : true === positionItem(opening ?? '', g.text, g.position)?.line.includes(g.text);
+  // A field goal was shown before when the field held the value; a position goal, when its item
+  // already held it.
+  const shownBefore = (g: Goal): boolean => {
+    if (true === g.field) {
+      return true === opening?.includes(`value=${JSON.stringify(g.text)}`);
+    }
+    if (g.position === undefined) {
+      return true === opening?.includes(g.text);
+    }
+    return true === positionItem(opening ?? '', g.text, g.position)?.line.includes(g.text);
+  };
   const before = new Set(all.filter((g) => true !== g.absent && shownBefore(g)).map((g) => g.text));
   const unchecked = (g: Goal, reason: string): GoalCheck => ({
     text: g.text,
@@ -554,8 +572,13 @@ export async function checkGoals(
   const found = new Set<string>();
   const unplaced = new Set<string>();
   const misplaced = new Map<string, string>();
+  const values = new Map<string, string>();
   for (const g of todo) {
     if (true === g.absent) {
+      continue;
+    }
+    if (true === g.field) {
+      values.set(g.text, await assertValue(invoke, g.text));
       continue;
     }
     if (g.position !== undefined) {
@@ -578,7 +601,7 @@ export async function checkGoals(
   }
   // A position goal the page read already decided is not a goal the drive failed to reach.
   const decided = (g: Goal): boolean =>
-    misplaced.has(g.text) || unplaced.has(g.text) || before.has(g.text);
+    misplaced.has(g.text) || unplaced.has(g.text) || before.has(g.text) || values.has(g.text);
   const unreached = todo.some((g) => true !== g.absent && !decided(g) && !found.has(g.text));
   const absences = unreached ? [] : todo.filter((g) => true === g.absent);
   const recorded = [...todo.filter((g) => found.has(g.text)), ...absences];
@@ -605,6 +628,10 @@ export async function checkGoals(
     if (before.has(g.text)) {
       return unchecked(g, ALREADY_SHOWN);
     }
+    const value = values.get(g.text);
+    if (value !== undefined) {
+      return { text: g.text, verified: value };
+    }
     if (true === g.absent) {
       return unreached
         ? unchecked(g, ABSENCE_UNREACHED)
@@ -625,6 +652,25 @@ export async function checkGoals(
       ? unchecked(g, SHOWN_NOT_HELD)
       : { text: g.text, verified: verdictOf(g) };
   });
+}
+
+/** The verdict on a field holding `text` as its value, or unknown when it could not be asked. */
+async function assertValue(
+  invoke: (name: string, args: Record<string, unknown>) => Promise<unknown>,
+  text: string,
+): Promise<string> {
+  const predicates = FIELD_ROLES.map((role) => ({
+    kind: PredicateKind.ELEMENT,
+    query: { role, value: text },
+  }));
+  try {
+    const result = asRecord(
+      await invoke(ReticleTool.ASSERT, { predicate: { kind: PredicateKind.ANY_OF, predicates } }),
+    );
+    return 'string' === typeof result['verified'] ? result['verified'] : Verified.UNKNOWN;
+  } catch {
+    return Verified.UNKNOWN;
+  }
 }
 
 /** The verdict of one assert over `goals`, or unknown when it could not be asked. */
