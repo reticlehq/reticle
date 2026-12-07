@@ -1,4 +1,5 @@
 import type { Teardown } from './types.js';
+import { isFrame } from '@/dom/realm.js';
 
 /**
  * Same-origin `<iframe>` documents, wired into the top document's observation.
@@ -17,10 +18,13 @@ import type { Teardown } from './types.js';
  * partially instrumented, because a half-seen request channel is worse than an admitted one.
  */
 
+/** An `<iframe>`, or a `<frame>` of a frameset page. */
+export const FRAME_SELECTOR = 'iframe, frame';
+
 /** Frames-inside-frames, bounded. Real embeds nest once, occasionally twice. */
 const DEPTH_MAX = 3;
 
-function bodyOf(frame: HTMLIFrameElement): HTMLElement | null {
+function bodyOf(frame: HTMLIFrameElement | HTMLFrameElement): HTMLElement | null {
   try {
     return frame.contentDocument?.body ?? null;
   } catch {
@@ -33,7 +37,9 @@ export function sameOriginFrameBodies(root: ParentNode): HTMLElement[] {
   const found: HTMLElement[] = [];
   const walk = (node: ParentNode, depth: number): void => {
     if (depth >= DEPTH_MAX) return;
-    for (const frame of node.querySelectorAll('iframe')) {
+    for (const frame of node.querySelectorAll<HTMLIFrameElement | HTMLFrameElement>(
+      FRAME_SELECTOR,
+    )) {
       const body = bodyOf(frame);
       if (null === body) continue;
       found.push(body);
@@ -60,7 +66,7 @@ export function observeSameOriginFrames(attach: (body: HTMLElement) => void): Te
   attachAll();
   // `load` does not bubble, but it DOES reach a capturing listener on the document.
   const onLoad = (event: Event): void => {
-    if (event.target instanceof HTMLIFrameElement) attachAll();
+    if (isFrame(event.target)) attachAll();
   };
   document.addEventListener('load', onLoad, { capture: true, signal: ac.signal });
   return () => ac.abort();

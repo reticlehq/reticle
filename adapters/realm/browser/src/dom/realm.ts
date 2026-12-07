@@ -124,11 +124,17 @@ export const isLabel = (n: unknown): n is HTMLLabelElement =>
     'undefined' === typeof HTMLLabelElement ? undefined : HTMLLabelElement,
   );
 
-export const isFrame = (n: unknown): n is HTMLIFrameElement =>
+/** An `<iframe>`, or a `<frame>` of a frameset page: both hold a document of their own. */
+export const isFrame = (n: unknown): n is HTMLIFrameElement | HTMLFrameElement =>
   isIn<HTMLIFrameElement>(
     n,
     'HTMLIFrameElement',
     'undefined' === typeof HTMLIFrameElement ? undefined : HTMLIFrameElement,
+  ) ||
+  isIn<HTMLFrameElement>(
+    n,
+    'HTMLFrameElement',
+    'undefined' === typeof HTMLFrameElement ? undefined : HTMLFrameElement,
   );
 
 /**
