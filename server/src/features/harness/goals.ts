@@ -69,6 +69,75 @@ export interface Goal {
   text: string;
   /** The persona said the page must NOT show it: an absence goal, graded by asserting it is not there. */
   absent?: true;
+  /** The persona named where it stands: `the first row is "Bach"`. Checked in that item only. */
+  position?: Position;
+}
+
+type Position = 'first' | 'last';
+
+/**
+ * `the first row of the first table is "Bach"`, `the last item is "Zed"`. The words between the
+ * position and the verb name the list; "and", "then", "check" and "that" end the phrase, so "log in
+ * first and check that the page shows" names no position.
+ */
+const POSITION_BEFORE =
+  /\b(first|top|last|bottom)\b(?:\s+(?!and\b|then\b|check\b|that\b)[\w-]+){0,6}\s+(?:is|are|shows|reads)\s*$/i;
+
+function positionIn(before: string): Position | undefined {
+  const word = POSITION_BEFORE.exec(before)?.[1]?.toLowerCase();
+  if (word === undefined) {
+    return undefined;
+  }
+  return 'first' === word || 'top' === word ? 'first' : 'last';
+}
+
+const TREE_LINE = /^(\s*)- (\w+)(.*)$/;
+
+/** The words a tree line names, between its quotes. */
+const nameOf = (line: string): string => /"([^"]*)"/.exec(line)?.[1] ?? '';
+/** Two words that start a name: "View details" of "View details for Sauce Labs Onesie". */
+const leadOf = (line: string): string => nameOf(line).split(/\s+/).slice(0, 2).join(' ');
+
+/**
+ * The first (or last) item of the list that holds `text` in a page read: from the text's own line up,
+ * the nearest line that has same-role siblings under one parent. Where two or more siblings share the
+ * first words of its name ("View details for ..."), only those are the list, so a flat product list
+ * is not mixed with its "Add to cart" buttons. A table's header row is in its own row group.
+ * Undefined when no list holds the text.
+ */
+export function positionItem(
+  tree: string,
+  text: string,
+  position: Position,
+): { line: string } | undefined {
+  const lines = tree.split('\n').flatMap((line) => {
+    const m = TREE_LINE.exec(line);
+    return null === m ? [] : [{ indent: m[1]?.length ?? 0, role: m[2] ?? '', line }];
+  });
+  let at = lines.findIndex((l) => nameOf(l.line).includes(text));
+  while (0 <= at) {
+    const node = lines[at];
+    if (node === undefined) {
+      return undefined;
+    }
+    let parent = at - 1;
+    while (0 <= parent && (lines[parent]?.indent ?? 0) >= node.indent) {
+      parent -= 1;
+    }
+    const end = lines.findIndex((l, i) => i > parent && l.indent <= (lines[parent]?.indent ?? -1));
+    const sameRole = lines
+      .slice(parent + 1, -1 === end ? lines.length : end)
+      .filter((l) => l.indent === node.indent && l.role === node.role);
+    const lead = leadOf(node.line);
+    const sameLead = sameRole.filter((l) => 0 < lead.length && leadOf(l.line) === lead);
+    const siblings = 2 <= sameLead.length ? sameLead : sameRole;
+    const item = 'first' === position ? siblings[0] : siblings.at(-1);
+    if (2 <= siblings.length && item !== undefined) {
+      return { line: item.line };
+    }
+    at = parent;
+  }
+  return undefined;
 }
 
 export interface GoalCheck {
@@ -94,6 +163,9 @@ const NOT_REACHED = `${VerifiedReason.INCONCLUSIVE}: not on the page the drive e
 
 /** Said of a goal the page showed when looked at, which the text check nonetheless did not find. */
 const SHOWN_NOT_HELD = `${VerifiedReason.INCONCLUSIVE}: shown on the page when looked at, but the text check did not find it (a field's value, or text it cannot read)`;
+
+/** Said of a position goal when no list on the page holds its text. */
+const POSITION_UNCHECKED = `${VerifiedReason.INCONCLUSIVE}: the goal names a position, and no list on the page holds the text, so its position was not checked`;
 
 /** Said of an absence goal beside a goal the drive never reached: absent from the wrong page proves nothing. */
 const ABSENCE_UNREACHED = `${VerifiedReason.INCONCLUSIVE}: the drive did not reach the page it ends on, so its absence there proves nothing`;
@@ -254,10 +326,13 @@ export function asksOnlyToCheck(persona: string | undefined): boolean {
   );
 }
 
-/** The end state a goal quotes: its last quoted text that it does not negate. */
+/**
+ * The end state a goal quotes: its last quoted text that it does not negate. A goal that names a
+ * position is not an end by its word: the word can be on the page before the list is in order.
+ */
 export function endOf(goal: string): string | undefined {
   return parseGoals(goal)
-    .filter((g) => true !== g.absent)
+    .filter((g) => true !== g.absent && g.position === undefined)
     .at(-1)?.text;
 }
 
@@ -282,7 +357,11 @@ export function parseGoals(persona: string | undefined): Goal[] {
       continue;
     }
     const absent = NEGATED_BEFORE.test(before);
-    out.set(text, absent ? { text, absent } : { text });
+    const position = absent ? undefined : positionIn(before);
+    out.set(
+      text,
+      absent ? { text, absent } : { text, ...(position === undefined ? {} : { position }) },
+    );
     if (CONTROL_BEFORE.test(before)) {
       controls.add(text);
     }
@@ -453,31 +532,54 @@ export async function checkGoals(
     }
   }
   const all = [...byText.values()];
-  const before = new Set(
-    all.filter((g) => true !== g.absent && true === opening?.includes(g.text)).map((g) => g.text),
-  );
+  // A position goal was shown before only when its item already held it then.
+  const shownBefore = (g: Goal): boolean =>
+    g.position === undefined
+      ? true === opening?.includes(g.text)
+      : true === positionItem(opening ?? '', g.text, g.position)?.line.includes(g.text);
+  const before = new Set(all.filter((g) => true !== g.absent && shownBefore(g)).map((g) => g.text));
   const unchecked = (g: Goal, reason: string): GoalCheck => ({
     text: g.text,
     ...(true === g.absent ? { absent: true } : {}),
     verified: Verified.UNKNOWN,
     reason,
   });
-  const todo = all.filter((g) => !before.has(g.text));
+  // A position goal that held before is still read at the end: a drive that moved it is a "no".
+  const todo = all.filter((g) => !before.has(g.text) || g.position !== undefined);
   if (0 === todo.length) {
     return all.map((g) => unchecked(g, ALREADY_SHOWN));
   }
   await settle(invoke);
   const page = await readOpening(invoke);
   const found = new Set<string>();
+  const unplaced = new Set<string>();
+  const misplaced = new Map<string, string>();
   for (const g of todo) {
     if (true === g.absent) {
       continue;
+    }
+    if (g.position !== undefined) {
+      const item = positionItem(page ?? '', g.text, g.position);
+      if (item === undefined) {
+        unplaced.add(g.text);
+        continue;
+      }
+      if (!nameOf(item.line).includes(g.text)) {
+        misplaced.set(g.text, nameOf(item.line));
+        continue;
+      }
+      if (before.has(g.text)) {
+        continue;
+      }
     }
     if ((await scrolledTo(invoke, g.text, own)) || shownByApp(page ?? '', g.text, own)) {
       found.add(g.text);
     }
   }
-  const unreached = todo.some((g) => true !== g.absent && !found.has(g.text));
+  // A position goal the page read already decided is not a goal the drive failed to reach.
+  const decided = (g: Goal): boolean =>
+    misplaced.has(g.text) || unplaced.has(g.text) || before.has(g.text);
+  const unreached = todo.some((g) => true !== g.absent && !decided(g) && !found.has(g.text));
   const absences = unreached ? [] : todo.filter((g) => true === g.absent);
   const recorded = [...todo.filter((g) => found.has(g.text)), ...absences];
   const verified: string =
@@ -492,6 +594,14 @@ export async function checkGoals(
   }
   const verdictOf = (g: Goal): string => each.get(g.text) ?? verified;
   return all.map((g) => {
+    const instead = misplaced.get(g.text);
+    if (instead !== undefined) {
+      return {
+        text: g.text,
+        verified: Verified.NO,
+        reason: `the ${g.position ?? ''} item of the list is "${instead}", not "${g.text}"`,
+      };
+    }
     if (before.has(g.text)) {
       return unchecked(g, ALREADY_SHOWN);
     }
@@ -500,8 +610,15 @@ export async function checkGoals(
         ? unchecked(g, ABSENCE_UNREACHED)
         : { text: g.text, absent: true, verified: verdictOf(g) };
     }
+    if (unplaced.has(g.text)) {
+      return unchecked(g, POSITION_UNCHECKED);
+    }
     if (!found.has(g.text)) {
       return unchecked(g, NOT_REACHED);
+    }
+    // In the item its position names, so a "no" from the text check is a real "no".
+    if (g.position !== undefined) {
+      return { text: g.text, verified: verdictOf(g) };
     }
     // Seen on the page yet the text check says no: a field's value, or text the check cannot read.
     return Verified.NO === verdictOf(g)
