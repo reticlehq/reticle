@@ -28,7 +28,9 @@ const MAX_GOAL_LENGTH = 200;
  * `"Check failed: an element matching {"testid":"pay"}"` — stays one goal. Matching any `"` split
  * that title into `{`, `:` and `}`, and graded the fragments.
  */
-const QUOTED = /(?<![^\s([])"([^\n]{1,200}?)"(?![^\s.,;!?)\]])|“([^”\n]{1,200})”/g;
+// Mixed pairs too: macOS makes the first `"` typed in a WebKit text area a curly one.
+const QUOTED =
+  /(?<![^\s([])"([^\n]{1,200}?)"(?![^\s.,;!?)\]])|“([^”"\n]{1,200})[”"]|"([^"”\n]{1,200})”/g;
 
 /**
  * A negation in the same clause just before a quote: "must not show "payments"". The window stops
@@ -386,7 +388,7 @@ export function parseGoals(persona: string | undefined): Goal[] {
   const controls = new Set<string>();
   let counted = false;
   for (const m of persona.matchAll(QUOTED)) {
-    const text = (m[1] ?? m[2] ?? '').trim();
+    const text = (m[1] ?? m[2] ?? m[3] ?? '').trim();
     if (0 === text.length || out.has(text)) {
       continue;
     }
@@ -485,7 +487,7 @@ const CONTROL_ROLES: readonly (readonly [RegExp, string])[] = [
 export function countGoalsIn(persona: string | undefined): CountGoal[] {
   const out: CountGoal[] = [];
   for (const m of (persona ?? '').matchAll(QUOTED)) {
-    const name = (m[1] ?? m[2] ?? '').trim();
+    const name = (m[1] ?? m[2] ?? m[3] ?? '').trim();
     const before = persona?.slice(0, m.index) ?? '';
     const after = persona?.slice(m.index + m[0].length) ?? '';
     const said = COUNT_BEFORE.exec(before)?.[0];

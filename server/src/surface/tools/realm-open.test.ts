@@ -334,6 +334,23 @@ describe('open and close a realm', () => {
     await closeOpenedBy('agent-a');
   });
 
+  // Seen on a rig: agent A opened Reticle and left. Agent B got `reused: true` for that session,
+  // and 30 s later the leave of agent A closed it under agent B: "no connected session".
+  it('gives a reused realm to the agent that asked, so the leave of the first one keeps it', async () => {
+    const killed: string[] = [];
+    const sessions: FakeSession[] = [{ id: 'cu-maps-1', url: 'app://Maps/' }];
+    const spawn = fakeComputer(joined('cu-maps-1'), killed);
+    await openRealm(fakeDeps('agent-a', sessions), { realm: 'computer', app: 'Maps' }, io(spawn));
+    const again = await openRealm(
+      fakeDeps('agent-b', sessions),
+      { realm: 'computer', app: 'Maps' },
+      io(spawn),
+    );
+    expect(again).toMatchObject({ reused: true, sessionId: 'cu-maps-1' });
+    expect(await closeOpenedBy('agent-a')).toEqual([]);
+    expect(await closeOpenedBy('agent-b')).toEqual(['cu-maps-1']);
+  });
+
   // Seen on the founder's Mac: the app was quit and installed again, and a new open answered
   // `reused: true` with the session of the old process ("cu-Reticle-11853"). The next look failed:
   // "Reticle (11853) is not running". The realm process kept the session after its app ended.

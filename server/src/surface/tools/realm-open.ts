@@ -531,6 +531,8 @@ async function openComputer(
     await stale.close();
   }
   if (live !== undefined) {
+    // The agent that asks now holds it: the leave of the agent that opened it must not close it.
+    opened.set(live.sessionId, { ...live, owner: deps.attachId });
     return {
       ok: true,
       realm: Realm.COMPUTER,
