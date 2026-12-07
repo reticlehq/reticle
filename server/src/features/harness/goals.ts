@@ -317,9 +317,12 @@ export function goalsIn(persona: string | undefined): string[] {
 
 /** A count the persona names: `exactly two "Delete" buttons`. */
 export interface CountGoal {
-  name: string;
+  /** The quoted name, when the persona gave one: `two "Delete" buttons`. */
+  name?: string;
   role: string;
   count: number;
+  /** The state they are in: `both checkboxes are checked`. Only a state the page read shows. */
+  state?: string;
 }
 
 const COUNT_WORDS: Readonly<Record<string, number>> = {
@@ -334,6 +337,12 @@ const COUNT_WORDS: Readonly<Record<string, number>> = {
   nine: 9,
   ten: 10,
 };
+/**
+ * `both checkboxes are checked`, `3 buttons are disabled`. Only the states a page read prints, so a
+ * count the page showed before the drive can be told apart.
+ */
+const STATE_COUNT =
+  /\b(both|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:of\s+the\s+)?((?:checkbox(?:es)?|buttons?|links?|tabs?|options?|items?|rows?|fields?))\s+(?:are|is|stay|remain)\s+(?:still\s+)?(checked|disabled|expanded|pressed)\b/gi;
 const NUMBER_WORD = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi;
 /** The role a person's word for a control names. */
 const CONTROL_ROLES: readonly (readonly [RegExp, string])[] = [
@@ -362,6 +371,15 @@ export function countGoalsIn(persona: string | undefined): CountGoal[] {
     }
     out.push({ name, role, count: COUNT_WORDS[word] ?? Number(word) });
   }
+  for (const m of (persona ?? '').matchAll(STATE_COUNT)) {
+    const word = (m[1] ?? '').toLowerCase();
+    const role = CONTROL_ROLES.find(([noun]) => noun.test(m[2] ?? ''))?.[1];
+    const state = (m[3] ?? '').toLowerCase();
+    if (role !== undefined) {
+      const count = 'both' === word ? 2 : (COUNT_WORDS[word] ?? Number(word));
+      out.push({ role, count, state });
+    }
+  }
   return out.slice(0, MAX_GOALS);
 }
 
@@ -376,15 +394,25 @@ export async function checkCounts(
 ): Promise<GoalCheck[]> {
   const out: GoalCheck[] = [];
   for (const c of counts) {
-    const text = `${String(c.count)} "${c.name}" ${c.role}(s)`;
-    const line = `- ${c.role} ${JSON.stringify(c.name)}`;
-    const shown = (opening ?? '').split('\n').filter((l) => l.trim().startsWith(line)).length;
+    const named = c.name === undefined ? '' : ` ${JSON.stringify(c.name)}`;
+    const text = `${String(c.count)}${named} ${c.role}(s)${c.state === undefined ? '' : ` ${c.state}`}`;
+    const line = `- ${c.role}${named}`;
+    const inState = (l: string): boolean =>
+      c.state === undefined || true === /\[([^\]]*)\]/.exec(l)?.[1]?.split(',').includes(c.state);
+    const shown = (opening ?? '')
+      .split('\n')
+      .filter((l) => l.trim().startsWith(line) && inState(l)).length;
     if (opening !== undefined && shown === c.count) {
       out.push({ text, verified: Verified.UNKNOWN, reason: ALREADY_SHOWN });
       continue;
     }
-    const query = { role: c.role, name: c.name };
-    const predicate = { kind: PredicateKind.ELEMENT, query, count: c.count };
+    const query = { role: c.role, ...(c.name === undefined ? {} : { name: c.name }) };
+    const predicate = {
+      kind: PredicateKind.ELEMENT,
+      query,
+      count: c.count,
+      ...(c.state === undefined ? {} : { state: c.state }),
+    };
     let verified: string = Verified.UNKNOWN;
     try {
       const result = asRecord(await invoke(ReticleTool.ASSERT, { predicate }));

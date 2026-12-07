@@ -535,3 +535,37 @@ describe('a count of controls the persona names', () => {
     expect(check?.verified).toBe('unknown');
   });
 });
+
+// Seen on a held-out task: "Tick the first checkbox and check that both checkboxes are checked". No
+// text names the end, so nothing graded it, and only the model's word said it was done.
+describe('a count of controls in a state', () => {
+  const L11 = 'Tick the first checkbox and check that both checkboxes are checked';
+
+  it('is read with its number, its role and its state', () => {
+    expect(countGoalsIn(L11)).toEqual([{ role: 'checkbox', count: 2, state: 'checked' }]);
+    expect(countGoalsIn('check that 3 buttons are disabled')).toEqual([
+      { role: 'button', count: 3, state: 'disabled' },
+    ]);
+  });
+
+  it('is graded by an element check with the count and the state', async () => {
+    const asked: unknown[] = [];
+    const invoke = (_name: string, args: Record<string, unknown>): Promise<unknown> => {
+      asked.push(args);
+      return Promise.resolve({ verified: 'yes' });
+    };
+    const opening = '- checkbox (ref=e1)\n- checkbox [checked] (ref=e2)';
+    const checks = await checkCounts(invoke, countGoalsIn(L11), opening);
+    expect(checks).toEqual([{ text: '2 checkbox(s) checked', verified: 'yes' }]);
+    expect(asked).toContainEqual({
+      predicate: { kind: 'element', query: { role: 'checkbox' }, count: 2, state: 'checked' },
+    });
+  });
+
+  it('proves nothing when the page showed that many before the drive', async () => {
+    const invoke = (): Promise<unknown> => Promise.resolve({ verified: 'yes' });
+    const opening = '- checkbox [checked] (ref=e1)\n- checkbox [checked] (ref=e2)';
+    const [check] = await checkCounts(invoke, countGoalsIn(L11), opening);
+    expect(check?.verified).toBe('unknown');
+  });
+});
