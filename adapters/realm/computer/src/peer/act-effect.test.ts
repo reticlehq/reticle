@@ -34,6 +34,38 @@ function outcome(more: Partial<ActOutcome>): ActOutcome {
 }
 
 describe('the words of a refused action', () => {
+  // A platform task opened TextEdit behind Visual Studio Code. The click was refused with only the
+  // allowOccluded hint, the planner tried a full-screen arrange, which macOS refused, and gave up.
+  it('says to bring the app to the front when the window over it is of another app', () => {
+    const words = refusalWords(
+      outcome({
+        refused: ActRefusal.UNREACHABLE,
+        detail: 'a AXScrollArea of Code; front window: Visual Studio Code',
+      }),
+      ActKind.CLICK,
+      target,
+      'e62',
+      'TextEdit',
+    );
+    expect(words).toContain('"focus"');
+    expect(words).toContain('{ foreground: true }');
+    expect(words).not.toContain('allowOccluded');
+  });
+
+  it('keeps the allowOccluded hint when the window over it is of the same app', () => {
+    const words = refusalWords(
+      outcome({
+        refused: ActRefusal.UNREACHABLE,
+        detail: 'sheet "Save" in window "Untitled" of TextEdit; front window: TextEdit "Untitled"',
+      }),
+      ActKind.CLICK,
+      target,
+      'e62',
+      'TextEdit',
+    );
+    expect(words).toContain('allowOccluded');
+  });
+
   // Five drags onto a target under a privacy prompt of macOS were "dispatched" and did nothing.
   // The prompt waited for the person. The refusal names it, and does not offer allowOccluded.
   it('names a dialog of macOS over the target, and says that it waits for the person', () => {
