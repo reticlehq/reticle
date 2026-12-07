@@ -195,11 +195,31 @@ function isSameSession(a: ReticleEvent, b: ReticleEvent): boolean {
 }
 
 /**
+ * Passive, network, perf, and SDK/HUD events that can arrive while a document is still stuck
+ * waiting on an in-flight navigation, and therefore do not prove the navigation was cancelled.
+ */
+const NON_SUPERSEDING_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>([
+  EventType.PAGE_HEALTH,
+  EventType.NET_DETAIL,
+  EventType.NET_REQUEST,
+  EventType.NET_PENDING,
+  EventType.NET_UNPATCHED,
+  EventType.NET_STREAM,
+  EventType.NET_RESPONSE_BODY,
+  EventType.PERF,
+  EventType.TRANSPORT_OVERFLOW,
+  EventType.TRUNCATED,
+  EventType.BLIND_SPOT,
+  EventType.SDK_FAILED,
+  EventType.HUD_USED,
+]);
+
+/**
  * True when `later` proves the document stayed active or moved to a new document.
  *
- * `PAGE_HEALTH` events fire passively while a page waits on a hung server, so they do not clear
- * a pending navigation on the same document. A new `documentId` or any non-health event proves
- * the pending navigation is no longer stuck.
+ * Passive health, network, perf, and SDK diagnostic events can arrive while a page waits on a
+ * hung server, so they do not clear a pending navigation on the same document. A new `documentId`
+ * or an active same-document event proves the pending navigation is no longer stuck.
  */
 function provesPageStayedOrReplaced(nav: ReticleEvent, later: ReticleEvent): boolean {
   if (
@@ -209,7 +229,7 @@ function provesPageStayedOrReplaced(nav: ReticleEvent, later: ReticleEvent): boo
   ) {
     return true;
   }
-  return later.type !== EventType.PAGE_HEALTH;
+  return !NON_SUPERSEDING_EVENT_TYPES.has(later.type);
 }
 
 function isSupersededNavigation(

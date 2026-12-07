@@ -233,4 +233,24 @@ describe('a long-pending request is reported on session health', () => {
     );
     expect(age).toBe(18_000);
   });
+
+  it('keeps an in-flight navigation pending when passive NET_DETAIL or background network events arrive', () => {
+    const netDetail = {
+      type: EventType.NET_DETAIL,
+      t: 300,
+      sessionId: 's1',
+      documentId: 'doc-1',
+      data: { url: 'https://app.test/other.csv', status: 200, headers: {} },
+    } as unknown as ReticleEvent;
+    const age = pendingNavigationMs(
+      [
+        pending('nav-1', 100, NetInitiator.NAVIGATION, 's1', 'doc-1'),
+        netDetail,
+        pending('bg-1', 400, NetInitiator.FETCH, 's1', 'doc-1'),
+        settled('bg-1', 500),
+      ],
+      20_000,
+    );
+    expect(age).toBe(19_900);
+  });
 });
