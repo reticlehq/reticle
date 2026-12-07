@@ -214,7 +214,8 @@ export function writtenByHarness(shown: string, goal: string, own: readonly stri
  * Whether a snapshot shows `goal` anywhere but inside text the Harness wrote itself. Read as text,
  * not parsed: the journey quotes its goals, so its quotes cut a parsed name short.
  */
-function shownByApp(tree: string, goal: string, own: readonly string[]): boolean {
+function shownByApp(page: string, goal: string, own: readonly string[]): boolean {
+  const tree = withoutOptions(page);
   const wanted = collapse(goal);
   const mine = own.map(collapse).filter((o) => wanted.length < o.length && o.includes(wanted));
   if (0 === mine.length) {
@@ -551,7 +552,7 @@ export async function checkGoals(
       return true === opening?.includes(`value=${JSON.stringify(g.text)}`);
     }
     if (g.position === undefined) {
-      return true === opening?.includes(g.text);
+      return true === shownText(opening)?.includes(g.text);
     }
     return true === positionItem(opening ?? '', g.text, g.position)?.line.includes(g.text);
   };
@@ -849,4 +850,20 @@ export function endGoalsOf(goals: readonly Goal[], typed: readonly string[]): Go
   const end = goals.filter((g) => true !== g.absent).at(-1);
   const inputs = new Set(typed.map((t) => t.trim()));
   return goals.filter((g) => true === g.absent || g === end || !inputs.has(g.text.trim()));
+}
+
+/** A line of a dropdown's option in a page read: `- option "Option 2" (ref=e11)`. */
+const OPTION_LINE = /^\s*- option\b.*$/gm;
+
+/**
+ * A page read without its dropdown options. An option is a choice, not what the page shows: a long
+ * task's "Choose "Option 2"" read as already shown, because "Option 2" was one of the options.
+ */
+export function withoutOptions(tree: string): string {
+  return tree.replace(OPTION_LINE, '');
+}
+
+/** The page as it opened, as a person saw it: no dropdown option it did not show. */
+function shownText(opening: string | undefined): string | undefined {
+  return opening === undefined ? undefined : withoutOptions(opening);
 }
