@@ -355,7 +355,7 @@ const OUTWARD_WORDS: readonly (readonly [OutwardAction, RegExp])[] = [
   ],
   [
     OutwardAction.CHANGE_STATE,
-    /\b(?:reassign|reassigns|reopen|reopens|re-open|archive|archives|unarchive|approve|approves|reject|rejects|mark as (?:fixed|resolved|done|closed)|mark all (?:as )?(?:complete|completed|done|read))\b/i,
+    /\b(?:reassign|reassigns|reopen|reopens|re-open|archive|archives|unarchive|approve|approves|reject|rejects|mark as (?:fixed|resolved|done|closed)|mark (?:all|them all|every \w+|each \w+)(?: \w+){0,2}? (?:as )?(?:complete|completed|done|read))\b/i,
   ],
 ];
 
