@@ -7,6 +7,7 @@
  * same assert any agent would make, and reports one verdict per goal.
  */
 import {
+  ElementState,
   PredicateKind,
   QueryBy,
   ReticleTool,
@@ -615,6 +616,15 @@ export async function checkGoals(
       each.set(g.text, await assertGoals(invoke, [g]));
     }
   }
+  // A goal the page read showed that the text check did not find may be the name of a picture.
+  for (const g of recorded) {
+    if (true !== g.absent && Verified.NO === (each.get(g.text) ?? verified)) {
+      const picture = await assertPicture(invoke, g.text);
+      if (Verified.YES === picture) {
+        each.set(g.text, picture);
+      }
+    }
+  }
   const verdictOf = (g: Goal): string => each.get(g.text) ?? verified;
   return all.map((g) => {
     const instead = misplaced.get(g.text);
@@ -767,6 +777,31 @@ export async function readOpening(
     return undefined;
   }
 }
+
+/**
+ * The verdict on a visible picture named `text`, asked when the text check said "no" for a goal the
+ * page read showed. A shop often shows a title cut short and the whole title only on its picture
+ * ("A Light in the ..." beside the cover of "A Light in the Attic").
+ */
+async function assertPicture(
+  invoke: (name: string, args: Record<string, unknown>) => Promise<unknown>,
+  text: string,
+): Promise<string> {
+  const predicate = {
+    kind: PredicateKind.ELEMENT,
+    query: { role: PICTURE_ROLE, name: text },
+    state: ElementState.VISIBLE,
+  };
+  try {
+    const result = asRecord(await invoke(ReticleTool.ASSERT, { predicate }));
+    return 'string' === typeof result['verified'] ? result['verified'] : Verified.UNKNOWN;
+  } catch {
+    return Verified.UNKNOWN;
+  }
+}
+
+/** The role a picture has in a page read. */
+const PICTURE_ROLE = 'img';
 
 function allOf(goals: readonly Goal[]): Record<string, unknown> {
   const each = goals.map((g) => {
