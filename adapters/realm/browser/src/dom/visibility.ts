@@ -86,12 +86,15 @@ function fadesOut(animation: Animation, effect: KeyframeEffect): boolean {
  * Whether a live animation on `el` changes its opacity and may leave it on the screen: a CSS
  * transition, a CSS animation or `el.animate()`. A transition of `all` is one animation per
  * property, so it is found too. A sure fade-out (a menu fading away as it closes) does not count.
+ * An animation on a pseudo-element (`::before`, `::after`) does not count: it fades that box, not
+ * `el` or its text.
  */
 function fadesIn(el: Element): boolean {
   return liveAnimations(el).some((a) => {
     const effect = a.effect as KeyframeEffect | null;
     return (
       'function' === typeof effect?.getKeyframes &&
+      null === (effect.pseudoElement ?? null) &&
       effect.getKeyframes().some((frame) => 'opacity' in frame) &&
       !fadesOut(a, effect)
     );
