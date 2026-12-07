@@ -1,6 +1,6 @@
 [package]
 name = "reticle-tauri"
-version = "4.1.0"
+version = "4.2.0"
 edition = "2021"
 description = "Reticle screenshots and headless mode for a Tauri app"
 license = "MIT"

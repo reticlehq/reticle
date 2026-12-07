@@ -1,3 +1,0 @@
-### Fixed
-
-- **`@reticlehq/browser`, `@reticlehq/server` — a dropdown's other options read as text on the page.** A closed `<select>` shows only its selected option, but every option's text matched a text check. A task said "choose "Option 2" and check that it shows as selected": the check for "Option 2" held whichever option was chosen, and the Harness graded "Option 2" as already on the page before the drive, so nothing could prove it. Now a text check matches only the option a closed single-choice dropdown shows, and grading leaves a dropdown's options out of what the page showed before the drive. A list box that shows all its options (`multiple`, or `size` above 1) still matches every option.
