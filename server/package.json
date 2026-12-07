@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "4.2 makes the Harness finish more real tasks, and grade them honestly. An element check can now count (count: 2), so a task like \"exactly two Delete buttons are left\" is proved by a count, not by a word on the page. The Harness checks a position (\"the first row is Bach\") in its list, a value in a field as the field's value, and a title shown only on a picture. It chooses the option a task names, presses the key it names, hovers what it names, sorts a list as asked, and stops once a removed item is gone. It no longer reads a dropdown's hidden options or hidden text as shown. A terminal prompt with no newline now shows, and the engine no longer opens a second copy of a browser that is running.",
+    "changelog": "4.2 grades more of what a task asks, and grades it honestly. An element check can now count (count: 2), so a task like \"exactly two Delete buttons are left\" is proved by a count, not by a word on the page. The Harness checks a position (\"the first row is Bach\") in its list, a value in a field as the field's value, and a title shown only on a picture. It no longer reads a dropdown's hidden options or hidden text as shown, and \"mark all of them as complete\" now asks for \"Mark all as complete\". A terminal prompt with no newline now shows, and the engine no longer opens a second copy of a browser that is running.",
     "breakingChanges": []
   },
   "publishConfig": {
