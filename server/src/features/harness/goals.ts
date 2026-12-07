@@ -216,7 +216,21 @@ export function writtenByHarness(shown: string, goal: string, own: readonly stri
  * Whether a snapshot shows `goal` anywhere but inside text the Harness wrote itself. Read as text,
  * not parsed: the journey quotes its goals, so its quotes cut a parsed name short.
  */
+/** A goal that is a number of one to three digits: "the cart badge shows "2"". */
+const SHORT_NUMBER = /^\d{1,3}$/;
+
+/**
+ * The page shows `number` as a whole text: an element whose quoted text is that number and nothing
+ * else. Seen on a held-out task: a badge goal of "2" passed on "$29.99", with one item in the cart.
+ */
+function numberAlone(page: string, number: string): boolean {
+  return page.split('\n').some((line) => line.includes(`"${number}"`));
+}
+
 function shownByApp(page: string, goal: string, own: readonly string[]): boolean {
+  if (SHORT_NUMBER.test(goal)) {
+    return numberAlone(page, goal);
+  }
   const tree = withoutOptions(page);
   const wanted = collapse(goal);
   const mine = own.map(collapse).filter((o) => wanted.length < o.length && o.includes(wanted));
@@ -571,7 +585,9 @@ export async function checkGoals(
       return true === opening?.includes(`value=${JSON.stringify(g.text)}`);
     }
     if (g.position === undefined) {
-      return true === shownText(opening)?.includes(g.text);
+      return SHORT_NUMBER.test(g.text)
+        ? numberAlone(opening ?? '', g.text)
+        : true === shownText(opening)?.includes(g.text);
     }
     return true === positionItem(opening ?? '', g.text, g.position)?.line.includes(g.text);
   };
@@ -615,7 +631,11 @@ export async function checkGoals(
         continue;
       }
     }
-    if ((await scrolledTo(invoke, g.text, own)) || shownByApp(page ?? '', g.text, own)) {
+    // A short number is part of too many texts ("2" of "$29.99"): it is found only alone.
+    if (
+      (!SHORT_NUMBER.test(g.text) && (await scrolledTo(invoke, g.text, own))) ||
+      shownByApp(page ?? '', g.text, own)
+    ) {
       found.add(g.text);
     }
   }
@@ -729,7 +749,8 @@ export async function lookFor(
   if (shownByApp((await readOpening(invoke)) ?? '', text, own)) {
     return true;
   }
-  return scrolledTo(invoke, text, own);
+  // A text search finds a short number inside a longer text: the page read decides it alone.
+  return !SHORT_NUMBER.test(text) && scrolledTo(invoke, text, own);
 }
 
 /** Long enough for a lazy route to render; short enough that a page that never quiets costs little. */
