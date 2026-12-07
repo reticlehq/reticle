@@ -51,9 +51,10 @@ const UNQUOTED_CHECK =
  * A verb that acts on a control, just before a quote: `click "Click for JS Confirm"`, `press the
  * "Save" button`. The quote names the control, not the end state. A long task graded its button as
  * a goal: it was on the page before the drive started, so it read "already true" and nothing was
- * proved.
+ * proved. A quote the task opens (`open the tag "love"`) names a thing to open, not an end, too.
  */
-const CONTROL_BEFORE = /\b(?:click|press|tap|hit|push|select|choose)(?:\s+(?:on|the|a))*\s*$/i;
+const CONTROL_BEFORE =
+  /\b(?:(?:click|press|tap|hit|push|select|choose)(?:\s+(?:on|the|a))*|(?:open|go to|visit)(?:\s+(?:the|a|an))?(?:\s+[a-z]+){0,2}?)\s*$/i;
 
 /**
  * A quote that names a kind of control: `two "Delete" buttons`. With a count before it, the persona
@@ -307,6 +308,22 @@ const ADDRESS = /\b(?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?/g;
 const leads = (clause: string, starts: readonly string[]): boolean =>
   starts.some((s) => clause === s || clause.startsWith(`${s} `));
 
+/** What a clause that only looks may name after its lead: the page or its path, never a thing on it. */
+const PAGE_ITSELF =
+  /^(?:it|\/\S*|(?:the|this|that) (?:page|site|website|app|url|address|home ?page))?$/;
+
+/**
+ * The clause goes to a page or reads it, and names nothing on it. "Open the book X" names a thing
+ * on the page, so it acts: seen on a held-out task, where "open" read as going to a page and the
+ * home page's text proved a goal for a book that was never opened.
+ */
+const onlyLooks = (clause: string): boolean =>
+  LOOK_LEADS.some(
+    (s) =>
+      (clause === s || clause.startsWith(`${s} `)) &&
+      PAGE_ITSELF.test(clause.slice(s.length).trim()),
+  );
+
 /**
  * Whether the task only looks: every clause goes to a page, reads it or checks it, and one checks.
  * For such a task a goal the opening page shows is the answer, so it is proved there. Seen in
@@ -332,7 +349,7 @@ export function asksOnlyToCheck(persona: string | undefined): boolean {
   // reads as acting: that costs a proof, never a false pass.
   return (
     clauses.some((c) => leads(c, CHECK_LEADS)) &&
-    clauses.every((c) => leads(c, CHECK_LEADS) || leads(c, LOOK_LEADS))
+    clauses.every((c) => leads(c, CHECK_LEADS) || onlyLooks(c))
   );
 }
 
