@@ -145,7 +145,7 @@ function ownBox(el: Element): boolean {
  * both mean the same thing here: not ours to read. That case is not a silent skip, it is reported
  * separately as a declared blind spot.
  */
-function readableFrameBody(frame: HTMLIFrameElement): HTMLElement | null {
+function readableFrameBody(frame: HTMLIFrameElement | HTMLFrameElement): HTMLElement | null {
   try {
     return frame.contentDocument?.body ?? null;
   } catch {
