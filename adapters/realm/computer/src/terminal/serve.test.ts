@@ -69,4 +69,32 @@ describe('nodeProcess: a real child process behind the port', () => {
     });
     expect(lines).toEqual(['1']);
   });
+
+  // The same prompt from a real program: it arrives before its newline does.
+  it('reports a line with no newline yet, and the whole line when it ends', async () => {
+    const partial: string[] = [];
+    const lines: string[] = [];
+    await new Promise<void>((resolve) => {
+      const port = nodeProcess(
+        [
+          process.execPath,
+          '-e',
+          "process.stdout.write('Name? '); process.stdin.once('data', d => { process.stdout.write('Hello ' + String(d).trim() + '\\r\\n'); process.exit(0) })",
+        ],
+        undefined,
+        {
+          onLine: (_stream, line) => lines.push(line),
+          onPartial: (_stream, text) => {
+            partial.push(text);
+            if ('Name? ' === text) {
+              port.write('Ada\n');
+            }
+          },
+          onExit: () => resolve(),
+        },
+      );
+    });
+    expect(partial).toContain('Name? ');
+    expect(lines).toEqual(['Name? Hello Ada']);
+  });
 });

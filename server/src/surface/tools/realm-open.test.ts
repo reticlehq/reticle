@@ -508,6 +508,9 @@ describe('open a terminal realm: a command-line program as a session', () => {
       io(fakeComputer(joined('term-9'), killed)),
     );
     expect(answer).toMatchObject({ ok: true, realm: 'terminal', sessionId: 'term-9' });
+    // Seen driving a prompt: a fill on stdin with an `until` read "no", because the line was typed
+    // and never sent. The answer says how a line reaches the program.
+    expect(JSON.stringify(answer)).toContain('press Enter on stdin');
     await closeRealm(deps, { sessionId: 'term-9' });
     expect(killed[0]).toContain('reticle-computer --command ["npm","run","migrate"] --cwd /app');
   });

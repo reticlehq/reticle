@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import { createInterface } from 'node:readline';
 import type { ProcessEvents, ProcessPort } from './terminal-driver.js';
 
 /**
@@ -60,6 +59,33 @@ export function terminalJoined(
 /** The environment name that makes Python write each line at once on a pipe. */
 const PYTHON_UNBUFFERED = 'PYTHONUNBUFFERED';
 
+/**
+ * A stream by line, and the text after its last newline as it arrives. `readline` gave only whole
+ * lines, so a prompt such as "Name? " was never seen while the program waited for input.
+ */
+function byLine(
+  stream: NodeJS.ReadableStream,
+  name: 'stdout' | 'stderr',
+  events: ProcessEvents,
+): void {
+  let pending = '';
+  stream.setEncoding('utf8');
+  stream.on('data', (chunk: string) => {
+    const parts = (pending + chunk).split('\n');
+    pending = parts.pop() ?? '';
+    for (const line of parts) {
+      events.onLine(name, line.endsWith('\r') ? line.slice(0, -1) : line);
+    }
+    events.onPartial?.(name, pending);
+  });
+  stream.on('end', () => {
+    if ('' !== pending) {
+      events.onLine(name, pending);
+      pending = '';
+    }
+  });
+}
+
 /** A real child process: its stdout and stderr by line, its exit, and its stdin. */
 export function nodeProcess(
   argv: readonly string[],
@@ -75,12 +101,8 @@ export function nodeProcess(
     env: { ...process.env, [PYTHON_UNBUFFERED]: '1' },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-  createInterface({ input: child.stdout }).on('line', (line) => {
-    events.onLine('stdout', line);
-  });
-  createInterface({ input: child.stderr }).on('line', (line) => {
-    events.onLine('stderr', line);
-  });
+  byLine(child.stdout, 'stdout', events);
+  byLine(child.stderr, 'stderr', events);
   child.on('exit', (code, signal) => {
     events.onExit(code ?? undefined, signal ?? undefined);
   });

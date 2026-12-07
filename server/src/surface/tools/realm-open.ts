@@ -672,7 +672,7 @@ async function openTerminal(
     realm: Realm.TERMINAL,
     sessionId: joined.sessionId,
     command: words.data,
-    next: `Give sessionId "${joined.sessionId}" to every call on it: reticle_look shows its status, a stdin box and the lines it printed. Close it with reticle_run { tool: "reticle_close_realm", args: { sessionId: "${joined.sessionId}" } } when the task is done.`,
+    next: `Give sessionId "${joined.sessionId}" to every call on it: reticle_look shows its status, a stdin box and the lines it printed. Type a line with fill on stdin, then press Enter on stdin to send it: the program gets nothing before the Enter. Close it with reticle_run { tool: "reticle_close_realm", args: { sessionId: "${joined.sessionId}" } } when the task is done.`,
   };
 }
 
