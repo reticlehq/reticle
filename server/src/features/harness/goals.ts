@@ -746,8 +746,11 @@ async function scrolledTo(
     );
     const element = asRecord(result['element']);
     const shown = element['text'] ?? element['name'];
+    // Found in the page but hidden, as a caption is until its picture is hovered: not shown.
     return (
-      true === result['found'] && !('string' === typeof shown && writtenByHarness(shown, text, own))
+      true === result['found'] &&
+      false !== element['visible'] &&
+      !('string' === typeof shown && writtenByHarness(shown, text, own))
     );
   } catch {
     return false;
