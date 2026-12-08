@@ -57,6 +57,8 @@ export async function searchForGoal(
     moves?: number;
     /** Text the Harness wrote itself: a match inside it is not the goal found. */
     own?: readonly string[];
+    /** For a short number: the words the task put before it (`Goal.near`). */
+    near?: readonly string[];
     /** The pages the drive reached, in order: the goal may be on one it left. */
     reached?: readonly string[];
   },
@@ -76,7 +78,7 @@ export async function searchForGoal(
     if (page === undefined) return false;
     searched.push(page.route);
     looked.add(page.route);
-    if (await lookFor(invoke, goal, options.own)) {
+    if (await lookFor(invoke, goal, options.own, options.near)) {
       at = page.route;
       return true;
     }

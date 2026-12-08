@@ -16,6 +16,7 @@ import {
   endGoalsOf,
   type Goal,
   type GoalCheck,
+  withNear,
   withoutOptions,
 } from '@/features/harness/goals.js';
 import type { ToolOutcome } from '@/features/harness/harness.js';
@@ -288,25 +289,23 @@ export async function huntAndGrade(
   const opening = asksOnlyToCheck(ask.journey) ? undefined : ask.opening;
   // The journey names the plan and the flows this run saves: shown back on a page, it proves nothing.
   const own = [...(ask.own ?? []), ...(ask.journey === undefined ? [] : [ask.journey])];
-  const goals = endGoalsOf(
-    ask.goals.map((g) => ('string' === typeof g ? { text: g } : g)),
-    ask.typed ?? [],
-  );
+  const goals = endGoalsOf(withNear(ask.goals, ask.journey), ask.typed ?? []);
   // A value in a field is in no text, so it is not hunted by its word: the field is checked.
   // An option of a closed dropdown is in the page read but not shown.
   const shown = opening === undefined ? undefined : withoutOptions(opening);
   const end = goals
     .filter((g) => true !== g.absent && true !== g.field && true !== shown?.includes(g.text))
     .at(-1);
-  const hunt = (goal: string) =>
+  const hunt = (goal: string, near?: readonly string[]) =>
     searchForGoal(invoke, {
       goal,
+      ...(near === undefined ? {} : { near }),
       ...(ask.journey === undefined ? {} : { journey: ask.journey }),
       ...(ask.map === undefined ? {} : { map: ask.map }),
       ...(ask.reached === undefined ? {} : { reached: ask.reached }),
       own,
     });
-  const search = end === undefined ? undefined : await hunt(end.text);
+  const search = end === undefined ? undefined : await hunt(end.text, end.near);
   // The end not found anywhere: the tab is left where an earlier goal is, so that one is graded
   // where it shows rather than where the hunt gave up.
   if (search !== undefined && !search.found)
