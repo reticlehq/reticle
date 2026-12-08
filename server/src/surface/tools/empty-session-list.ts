@@ -128,14 +128,14 @@ function nextStepFor(
  */
 export function nextStepBesideLiveSessions(
   deps: ToolDeps,
-  sessions: readonly { projectId?: string }[],
+  _sessions: readonly { projectId?: string }[],
 ): Record<string, unknown> | undefined {
   const dir = callingClientDirectory();
   if (dir === undefined) {
     return undefined;
   }
-  const projectId = readProjectId(dir);
-  if (projectId !== undefined && sessions.some((session) => session.projectId === projectId)) {
+  // A worktree whose project is already wired never needs a first-run `init` offer beside live sessions.
+  if (readProjectId(dir) !== undefined) {
     return undefined;
   }
   return nextStepFor(deps, () => dir, deps.sessions.noSessionNextAction());

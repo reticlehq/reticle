@@ -1,4 +1,6 @@
 import {
+  isPeerHello,
+  isPeerRealm,
   NO_SESSION_CONNECTED_ERROR,
   NO_SESSION_NAVIGATE_FIX,
   originOf,
@@ -717,14 +719,20 @@ export class SessionManager {
     if (byCheckout.refusal !== undefined) {
       throw new Error(byCheckout.refusal);
     }
-    const all = byCheckout.sessions;
-    if (0 === all.length) {
+    const scoped = byCheckout.sessions;
+    if (0 === scoped.length) {
       // Sessions exist, but none belong to the scoped project — never fall back to a foreign tab.
       // ponytail: still a refusal, deliberately. Auto-targeting the only connected tab would be the
       // friendlier 90% case and would also silently defeat the anti-cross-talk guard this scope
       // exists to be. Naming the tab and its sessionId costs the agent one extra argument.
       throw new Error(scopeMissError(connected, effectiveScope));
     }
+
+    // Peer sessions (desktop apps and terminals) are targeted by explicit sessionId whenever an
+    // in-app session is also connected, so a focused terminal peer never steals id-less calls or
+    // project memory from the web app (#2641).
+    const inApp = scoped.filter((s) => !isPeerHello(s.adapters) && !isPeerRealm(s.runtime));
+    const all = inApp.length > 0 ? inApp : scoped;
 
     // Two projects and nothing to choose between them: refuse, BEFORE any scoring.
     //
@@ -899,6 +907,7 @@ export class SessionManager {
 export interface Tab {
   id: string;
   url: string;
+  projectRoot?: string | undefined;
 }
 
 export interface CheckoutScope<S> {

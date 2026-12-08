@@ -197,7 +197,12 @@ export function liveCheckoutSource(
         return placed.get(tab);
       }
       const origin = originOf(tab.url);
-      const checkout = origin === undefined ? undefined : placeOrigin(origin);
+      const byOrigin = origin === undefined ? undefined : placeOrigin(origin);
+      const checkout =
+        byOrigin ??
+        (tab.projectRoot !== undefined && 0 < tab.projectRoot.length
+          ? checkoutAt(tab.projectRoot)
+          : undefined);
       placed.set(tab, checkout);
       return checkout;
     },
