@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — a replay refused a destructive press only when it reached it.** A flow whose third step presses "Remove" ran its first two steps, then stopped at the third, and left the app half changed. `reticle_flow_replay`, a suite run and `reticle_replay` now read every recorded press before the first step, including the sub-steps of a sequence and the steps of an invoked flow. If the recorded name of a press reads as destructive, the replay refuses before it presses anything, and names the step. Replay with `confirmDangerous: true` to run it. The browser guard still reads the live control, so a press that the recording does not name is still refused at its step. Closes [#2323](https://github.com/reticlehq/reticle/issues/2323).
