@@ -77,6 +77,11 @@ export interface Goal {
   position?: Position;
   /** The persona said a field holds it: `the field holds "42"`. Checked as the field's value. */
   field?: true;
+  /**
+   * For a short number: the words just before it (`the cart badge shows "1"` → cart, badge). The
+   * number also counts inside a name that holds one of them ("Cart, 1 items").
+   */
+  near?: string[];
 }
 
 /** `the field holds`, `the search box shows`: a value in a field, which no text check can read. */
@@ -214,10 +219,6 @@ export function writtenByHarness(shown: string, goal: string, own: readonly stri
   });
 }
 
-/**
- * Whether a snapshot shows `goal` anywhere but inside text the Harness wrote itself. Read as text,
- * not parsed: the journey quotes its goals, so its quotes cut a parsed name short.
- */
 /** A goal that is a number of one to three digits: "the cart badge shows "2"". */
 const SHORT_NUMBER = /^\d{1,3}$/;
 
@@ -225,13 +226,43 @@ const SHORT_NUMBER = /^\d{1,3}$/;
  * The page shows `number` as a whole text: an element whose quoted text is that number and nothing
  * else. Seen on a held-out task: a badge goal of "2" passed on "$29.99", with one item in the cart.
  */
-function numberAlone(page: string, number: string): boolean {
-  return page.split('\n').some((line) => line.includes(`"${number}"`));
+function numberAlone(page: string, number: string, near: readonly string[] = []): boolean {
+  // The number as a word of its own: not a part of "$29.99", "1.5" or "12".
+  const word = new RegExp(`(?:^|[\\s(,])${number}(?=[\\s),]|$)`);
+  return page.split('\n').some((line) => {
+    if (line.includes(`"${number}"`)) {
+      return true;
+    }
+    const name = /"([^"]*)"/.exec(line)?.[1]?.toLowerCase();
+    return name !== undefined && word.test(name) && near.some((w) => name.includes(w));
+  });
 }
 
-function shownByApp(page: string, goal: string, own: readonly string[]): boolean {
+/** Words before a quoted goal that say nothing about where it shows. */
+const NOT_NEAR =
+  /^(?:the|an?|that|check|shows|says|reads|is|now|displays|has|and|of|its|page|screen|text|site|app)$/;
+
+/** The words just before a short-number goal that name what shows it: `the cart badge shows`. */
+function nearWords(before: string): string[] {
+  return before
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((w) => 2 < w.length && !NOT_NEAR.test(w))
+    .slice(-2);
+}
+
+/**
+ * Whether a snapshot shows `goal` anywhere but inside text the Harness wrote itself. Read as text,
+ * not parsed: the journey quotes its goals, so its quotes cut a parsed name short.
+ */
+function shownByApp(
+  page: string,
+  goal: string,
+  own: readonly string[],
+  near: readonly string[] = [],
+): boolean {
   if (SHORT_NUMBER.test(goal)) {
-    return numberAlone(page, goal);
+    return numberAlone(page, goal, near);
   }
   const tree = withoutOptions(page);
   const wanted = collapse(goal);
@@ -406,9 +437,16 @@ export function parseGoals(persona: string | undefined): Goal[] {
       out.set(text, { text, field: true });
       continue;
     }
+    const near = SHORT_NUMBER.test(text) ? nearWords(before.slice(-60)) : [];
     out.set(
       text,
-      absent ? { text, absent } : { text, ...(position === undefined ? {} : { position }) },
+      absent
+        ? { text, absent }
+        : {
+            text,
+            ...(position === undefined ? {} : { position }),
+            ...(0 < near.length ? { near } : {}),
+          },
     );
     if (CONTROL_BEFORE.test(before)) {
       controls.add(text);
@@ -435,6 +473,18 @@ export function parseGoals(persona: string | undefined): Goal[] {
     }
   }
   return [...out.values()].slice(0, MAX_GOALS);
+}
+
+/** Plain-text goals (a planned journey's), each short number with the words the journey put before it. */
+export function withNear(goals: readonly (string | Goal)[], journey: string | undefined): Goal[] {
+  const parsed = parseGoals(journey);
+  return goals.map((g) => {
+    if ('string' !== typeof g) {
+      return g;
+    }
+    const near = parsed.find((p) => p.text === g.trim())?.near;
+    return near === undefined ? { text: g } : { text: g, near };
+  });
 }
 
 /** The texts a persona says must be on the page: the quoted goals it did not negate. */
@@ -588,7 +638,7 @@ export async function checkGoals(
     }
     if (g.position === undefined) {
       return SHORT_NUMBER.test(g.text)
-        ? numberAlone(opening ?? '', g.text)
+        ? numberAlone(opening ?? '', g.text, g.near)
         : true === shownText(opening)?.includes(g.text);
     }
     return true === positionItem(opening ?? '', g.text, g.position)?.line.includes(g.text);
@@ -636,7 +686,7 @@ export async function checkGoals(
     // A short number is part of too many texts ("2" of "$29.99"): it is found only alone.
     if (
       (!SHORT_NUMBER.test(g.text) && (await scrolledTo(invoke, g.text, own))) ||
-      shownByApp(page ?? '', g.text, own)
+      shownByApp(page ?? '', g.text, own, g.near)
     ) {
       found.add(g.text);
     }
@@ -746,9 +796,11 @@ export async function lookFor(
   text: string,
   /** Text the Harness wrote itself: a match inside it is not the page showing the goal. */
   own: readonly string[] = [],
+  /** For a short number: the words the task put before it (`Goal.near`). */
+  near: readonly string[] = [],
 ): Promise<boolean> {
   await settle(invoke);
-  if (shownByApp((await readOpening(invoke)) ?? '', text, own)) {
+  if (shownByApp((await readOpening(invoke)) ?? '', text, own, near)) {
     return true;
   }
   // A text search finds a short number inside a longer text: the page read decides it alone.
