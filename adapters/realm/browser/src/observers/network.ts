@@ -424,11 +424,17 @@ export function extractTiming(entry: PerformanceResourceTiming | undefined): Net
   return timing;
 }
 
-/** Best-effort lookup of the most-recent resource-timing entry for a URL. */
-function resourceTiming(rawUrl: string): NetTiming {
+/**
+ * Best-effort lookup of the resource-timing entry of the request that started at `start`. The browser
+ * names an entry by its absolute URL, so a relative URL found nothing. And it writes the entry only
+ * when the body ends, so the last entry for the URL was often an earlier call: its TTFB and size are
+ * wrong for this one. An entry that started before `start` is not this request, so it is not used.
+ */
+function resourceTiming(rawUrl: string, start: number): NetTiming {
   try {
-    const entries = performance.getEntriesByName(rawUrl, 'resource');
-    return extractTiming(entries[entries.length - 1] as PerformanceResourceTiming | undefined);
+    const entries = performance.getEntriesByName(absoluteUrl(rawUrl), 'resource');
+    const own = entries.find((entry) => entry.startTime >= start);
+    return extractTiming(own as PerformanceResourceTiming | undefined);
   } catch {
     return {};
   }
@@ -579,7 +585,7 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
             durationMs: Math.round(headersAt - start),
             initiator: 'fetch',
             ...initiatorFields,
-            ...resourceTiming(rawUrl),
+            ...resourceTiming(rawUrl, start),
             ...netResponseMeta(res.statusText, contentType, res.headers.get('content-length')),
             ...bodyFields,
             ...nextActionFields,
@@ -758,7 +764,7 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
                 durationMs: Math.round(performance.now() - cur.start),
                 initiator: 'xhr',
                 ...(cur.initiatorStack === undefined ? {} : { initiatorStack: cur.initiatorStack }),
-                ...resourceTiming(cur.rawUrl),
+                ...resourceTiming(cur.rawUrl, cur.start),
                 ...netResponseMeta(
                   this.statusText,
                   xhrContentType,
