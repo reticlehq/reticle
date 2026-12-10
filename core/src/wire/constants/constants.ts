@@ -988,13 +988,13 @@ export type MessageKind = (typeof MessageKind)[keyof typeof MessageKind];
 export const LeaseNotReadyReason = {
   /** No SDK dialled in within the wait. */
   SDK_NEVER_DIALLED: 'sdk_never_dialled',
+  SDK_DIAL_REFUSED: 'sdk_dial_refused', // A page dialled and the bridge refused it.
   /** SDK dialled in and stopped answering; tab is wedged. */
   SDK_STOPPED_ANSWERING: 'sdk_stopped_answering',
   /** SDK answers but tab is hidden; timers and rAF are throttled. */
   TAB_HIDDEN: 'tab_hidden',
   /** Non-HTML document; zero-install reader did not run. */
   NOT_HTML_DOCUMENT: 'not_html_document',
-  /** Zero-install reader failed. */
-  READER_FAILED: 'reader_failed',
+  READER_FAILED: 'reader_failed', // Zero-install reader failed.
 } as const;
 export type LeaseNotReadyReason = (typeof LeaseNotReadyReason)[keyof typeof LeaseNotReadyReason];
