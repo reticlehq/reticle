@@ -156,6 +156,35 @@ describe('a saved flow with a destructive press', () => {
     expect(steps[0]?.error).toContain('"Delete"');
   });
 
+  it('does not refuse a sequence that starts with a fill into a field whose name has the word', async () => {
+    // A recorded sequence has no action of its own and borrows the anchor of its first sub-step.
+    const session = new FakeSession();
+    const flow = flowOf('seq-fill', [
+      {
+        tool: FlowStepTool.ACT_SEQUENCE,
+        anchor: { kind: AnchorKind.ROLE, role: 'textbox', name: 'Delete reason' },
+        steps: [{ ...press('Delete reason', ActionType.FILL), args: { value: 'duplicate' } }],
+      },
+    ]);
+    const steps = await replayFlow(session, flow, waitForPredicate, FAST);
+
+    expect(session.sequences).toHaveLength(1);
+    expect(steps[0]?.ok).toBe(true);
+  });
+
+  it('does not read a step with no action as a press', async () => {
+    const session = new FakeSession();
+    const { action: _none, ...noAction } = press('Remove');
+    const steps = await replayFlow(
+      session,
+      flowOf('no-action', [noAction]),
+      waitForPredicate,
+      FAST,
+    );
+
+    expect(steps[0]?.error ?? '').not.toContain('before its first step');
+  });
+
   it('refuses a destructive press in an invoked flow before the caller runs', async () => {
     const session = new FakeSession();
     const cleanup = flowOf('cleanup', [press('Remove')]);

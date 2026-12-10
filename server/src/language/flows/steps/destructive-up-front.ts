@@ -63,7 +63,8 @@ function flowStepPress(step: FlowStep): string | undefined {
   if (anchor.kind !== AnchorKind.ROLE && anchor.kind !== AnchorKind.COMPONENT) {
     return undefined;
   }
-  return destructivePress(step.action ?? ActionType.CLICK, anchor.role, anchor.name);
+  // A missing action is not a press: the runner sends it as ''.
+  return destructivePress(step.action, anchor.role, anchor.name);
 }
 
 /**
@@ -86,7 +87,8 @@ export async function firstDestructiveFlowStep(
       continue;
     }
     const at = `${flow.name}#${String(index)}`;
-    for (const part of [step, ...(step.steps ?? [])]) {
+    // A sequence has no action of its own and borrows its first sub-step's anchor: read the subs.
+    for (const part of step.steps ?? [step]) {
       const why = flowStepPress(part);
       if (why !== undefined) {
         return upFrontRefusal(index, at, why);
