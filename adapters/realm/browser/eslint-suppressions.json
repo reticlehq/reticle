@@ -402,11 +402,6 @@
       "count": 1
     }
   },
-  "src/observers/storage.ts": {
-    "curly": {
-      "count": 16
-    }
-  },
   "src/patching/capture-method.ts": {
     "curly": {
       "count": 1

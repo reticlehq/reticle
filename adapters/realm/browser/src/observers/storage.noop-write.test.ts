@@ -56,4 +56,42 @@ describe('a storage write that changes nothing emits nothing', () => {
     localStorage.setItem('ui', 'x');
     expect(localStorage.getItem('ui')).toBe('x');
   });
+
+  /*
+   * Apps pass numbers and booleans to setItem, and the browser stores them as strings. The observer
+   * compared and redacted the raw value: `scrubKnownSecrets(1)` threw inside observeSafely, so the
+   * write emitted nothing, and `'1' === 1` was false, so a rewrite of the same number was never a no-op.
+   */
+  const write = (key: string, value: unknown): void => {
+    localStorage.setItem(key, value as string);
+  };
+
+  it('emits a write of a number or a boolean as its stored string', () => {
+    write('count', 1);
+    write('flag', true);
+    expect(events.map((e) => e.data)).toEqual([
+      expect.objectContaining({ key: 'count', new: '1' }),
+      expect.objectContaining({ key: 'flag', new: 'true' }),
+    ]);
+  });
+
+  it('does not emit when the same number is written back', () => {
+    write('count', 1);
+    write('count', 1);
+    write('count', 2);
+    expect(changes()).toBe(2);
+    expect(events.at(-1)?.data).toMatchObject({ key: 'count', old: '1', new: '2' });
+  });
+
+  it('does not emit a removal of a key that was absent', () => {
+    localStorage.removeItem('never-set');
+    expect(changes(), 'nothing was removed').toBe(0);
+  });
+
+  it('still emits a removal of a key that was present', () => {
+    localStorage.setItem('cart', '3');
+    localStorage.removeItem('cart');
+    expect(changes()).toBe(2);
+    expect(events.at(-1)?.data).toEqual({ area: 'local', key: 'cart', old: '3' });
+  });
 });
