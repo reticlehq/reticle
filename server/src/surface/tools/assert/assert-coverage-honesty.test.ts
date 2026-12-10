@@ -285,6 +285,14 @@ describe('reticle_assert carries the verdict, not just pass', () => {
     expect(result['verified']).toBe(Verified.YES);
   });
 
+  it('is still held when `since` equals the time of the 202 (#1657)', async () => {
+    const result = (await runAssert(acceptedWrite, { ...absentConsole, since: 10 })) as Record<
+      string,
+      unknown
+    >;
+    expect(result['verifiedReason']).toBe(VerifiedReason.OUTCOME_PENDING);
+  });
+
   it('reports yes on a clean window', async () => {
     const result = (await runAssert([])) as Record<string, unknown>;
     expect(result['verified']).toBe(Verified.YES);
