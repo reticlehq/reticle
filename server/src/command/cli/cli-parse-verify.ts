@@ -13,7 +13,7 @@ import {
   VERIFY_COMMAND,
   missingOperand,
   missingValue,
-  notANumber,
+  parseWholeNumber,
   unknownArgument,
 } from './cli-parse-grammar.js';
 
@@ -172,9 +172,9 @@ export function parseVerifySuffix(args: string[], defaultPort: number): VerifySu
       if (n === undefined) {
         return missingValue(PORT_FLAG);
       }
-      const parsed = parseInt(n, 10);
-      if (isNaN(parsed)) {
-        return notANumber(PORT_FLAG, n);
+      const parsed = parseWholeNumber(PORT_FLAG, n);
+      if (typeof parsed !== 'number') {
+        return parsed;
       }
       port = parsed;
     } else if (arg === TIMEOUT_FLAG) {
@@ -183,9 +183,9 @@ export function parseVerifySuffix(args: string[], defaultPort: number): VerifySu
       if (n === undefined) {
         return missingValue(TIMEOUT_FLAG);
       }
-      const parsed = parseInt(n, 10);
-      if (isNaN(parsed)) {
-        return notANumber(TIMEOUT_FLAG, n);
+      const parsed = parseWholeNumber(TIMEOUT_FLAG, n);
+      if (typeof parsed !== 'number') {
+        return parsed;
       }
       timeoutMs = parsed;
     } else if (arg === STORAGE_STATE_FLAG) {
