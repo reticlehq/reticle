@@ -2734,11 +2734,6 @@
       "count": 12
     }
   },
-  "src/surface/tools/act/navigation/navigate-result.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/surface/tools/act/proved-controls.ts": {
     "curly": {
       "count": 1

@@ -21,6 +21,7 @@ import {
   SESSION_STARTED_NOTE,
   SessionStartedVia,
   relativeUrlNoSession,
+  withoutReticleMarks,
   type SessionStarted,
 } from '@reticlehq/core';
 import { ReticleTool } from '@reticlehq/core';
@@ -44,17 +45,24 @@ async function navigateLease(
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const timeoutMs = asNumber(args['timeout_ms']) ?? ARRIVAL_TIMEOUT_MS;
+  const reportedUrl = withoutReticleMarks(url);
   const went = (await deps.pool?.gotoLease(sessionId, url, timeoutMs)) ?? false;
   if (!went) {
-    return { ok: false, url, reason: 'the leased page did not navigate' };
+    return { ok: false, url: reportedUrl, reason: 'the leased page did not navigate' };
   }
   const back = await waitForSession(deps, sessionId, timeoutMs);
   if (LeaseWait.ENDED === back) {
-    return { ok: false, url, reason: leaseEndedRefusal(sessionId) };
+    return { ok: false, url: reportedUrl, reason: leaseEndedRefusal(sessionId) };
   }
   return LeaseWait.BACK === back
-    ? { ok: true, url, confirmed: true, sessionId }
-    : { ok: true, url, confirmed: false, waitedMs: timeoutMs, note: MSG_LEASE_WITHOUT_SDK };
+    ? { ok: true, url: reportedUrl, confirmed: true, sessionId }
+    : {
+        ok: true,
+        url: reportedUrl,
+        confirmed: false,
+        waitedMs: timeoutMs,
+        note: MSG_LEASE_WITHOUT_SDK,
+      };
 }
 
 /** How the wait for a lease's SDK ended. */
