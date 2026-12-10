@@ -728,13 +728,7 @@ export class SessionManager {
       throw new Error(scopeMissError(connected, effectiveScope));
     }
 
-    // Peer sessions (desktop apps and terminals) are targeted by explicit sessionId whenever an
-    // in-app session is also connected, so a focused terminal peer never steals id-less calls or
-    // project memory from the web app (#2641).
-    const inApp = scoped.filter((s) => !isPeerHello(s.adapters) && !isPeerRealm(s.runtime));
-    const all = inApp.length > 0 ? inApp : scoped;
-
-    // Two projects and nothing to choose between them: refuse, BEFORE any scoring.
+    // Two projects and nothing to choose between them: refuse, BEFORE any scoring or peer preference.
     //
     // Reported from the field: a call from `apps/next-app-router` was answered by a `rowy-*`
     // session, and `act_and_wait` spent 16.9s returning `verified:'no'` about an app never under
@@ -745,12 +739,13 @@ export class SessionManager {
     // fresher tab of the wrong project is still the wrong project. The reported case had a clear
     // winner, so the ambiguity check passed and the wrong app was selected.
     //
-    // This sits ahead of scoring so freshness cannot rescue it. It only fires when nothing scoped
-    // the call — an explicit `sessionId` never reaches here, and an explicit or default scope has
-    // already narrowed `all` to one project by here. One session is one project, so it never fires.
-    const projects = new Set(all.map((s) => s.projectId).filter((p) => p !== undefined));
+    // This sits ahead of both peer preference and scoring so neither dropping a peer nor freshness
+    // can collapse two projects into one. It only fires when nothing scoped the call — an explicit
+    // `sessionId` never reaches here, and an explicit or default scope has already narrowed
+    // `scoped` to one project by here. One session is one project, so it never fires.
+    const projects = new Set(scoped.map((s) => s.projectId).filter((p) => p !== undefined));
     if (projects.size > 1) {
-      const listed = all
+      const listed = scoped
         .filter((s) => s.projectId !== undefined)
         .map((s) => `'${String(s.projectId)}' (${s.url}, sessionId '${s.id}')`)
         .join(', ');
@@ -762,7 +757,12 @@ export class SessionManager {
           'several apps leaves it unable to tell them apart.',
       );
     }
-    return all;
+
+    // Peer sessions (desktop apps and terminals) are targeted by explicit sessionId whenever an
+    // in-app session of the surviving project is also connected, so a focused terminal peer never
+    // steals id-less calls or project memory from the web app (#2641).
+    const inApp = scoped.filter((s) => !isPeerHello(s.adapters) && !isPeerRealm(s.runtime));
+    return inApp.length > 0 ? inApp : scoped;
   }
 
   resolve(sessionId?: string, scope?: ResolveScope): Session {

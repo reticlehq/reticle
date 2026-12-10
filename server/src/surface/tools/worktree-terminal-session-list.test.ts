@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import type { WebSocket } from 'ws';
 import {
   MessageKind,
+  NoSessionAction,
   PEER_ADAPTER,
   RETICLE_PROTOCOL_VERSION,
   ReticleDir,
@@ -26,6 +27,7 @@ import { firstRunWiring } from '@/portal/session/first-run-wiring.js';
 import { liveCheckoutSource } from '@/portal/session/serving-directory.js';
 import { Session } from '@/portal/session/session.js';
 import { SessionManager } from '@/portal/session/session-manager.js';
+import { nextStepBesideLiveSessions } from './empty-session-list.js';
 import { resetNextStep } from './next-step.js';
 import { createToolInvoker } from './tool-invoker.js';
 import type { ToolDeps } from './tool-kit.js';
@@ -116,12 +118,17 @@ function makeTerminalSession(options: {
   return session;
 }
 
-function makeWebSession(sessionId: string, url: string, now: () => number): Session {
+function makeWebSession(
+  sessionId: string,
+  url: string,
+  now: () => number,
+  projectId: string = PROJECT_ID,
+): Session {
   const hello: HelloMessage = {
     kind: MessageKind.HELLO,
     protocolVersion: RETICLE_PROTOCOL_VERSION,
     sessionId,
-    projectId: PROJECT_ID,
+    projectId,
     url,
     title: 'App A',
     adapters: [],
@@ -236,5 +243,45 @@ describe('terminal session from another worktree (#2641)', () => {
     const own = runWithClientDirectory(wtB, () => sessions.resolve());
     expect(own.id).toBe('term-b');
     expect(main).toBeTruthy();
+  });
+
+  it('refuses when an unscoped call sees a web tab in project A and a terminal peer in project B', () => {
+    const sessions = new SessionManager();
+    sessions.add(makeWebSession('tab-a', APP_A_URL, () => 500, 'project-a'));
+    sessions.add(makeTerminalSession({ sessionId: 'term-b', projectId: 'project-b' }));
+
+    expect(() => sessions.resolve()).toThrow(/2 different projects are connected/);
+  });
+
+  it('keeps start_dev_server next_step for a wired worktree beside another project while suppressing init-shaped actions', () => {
+    const { wtA } = twoWorktrees();
+    const otherLive = [{ projectId: 'other-project' }];
+    const makeStubDeps = (action: NoSessionAction): ToolDeps =>
+      ({
+        sessions: {
+          noSessionNextAction: () => ({
+            action,
+            command: 'npm run dev',
+            port: 5173,
+            reason: 'test',
+          }),
+        },
+        firstRun: { projectDirectory: (d: string) => d },
+      }) as unknown as ToolDeps;
+
+    const startStep = runWithClientDirectory(wtA, () =>
+      nextStepBesideLiveSessions(makeStubDeps(NoSessionAction.START_DEV_SERVER), otherLive),
+    );
+    expect(startStep).toBeDefined();
+
+    const initStep = runWithClientDirectory(wtA, () =>
+      nextStepBesideLiveSessions(makeStubDeps(NoSessionAction.RUN_INIT), otherLive),
+    );
+    expect(initStep).toBeUndefined();
+
+    const openStep = runWithClientDirectory(wtA, () =>
+      nextStepBesideLiveSessions(makeStubDeps(NoSessionAction.OPEN_APP), otherLive),
+    );
+    expect(openStep).toBeUndefined();
   });
 });
