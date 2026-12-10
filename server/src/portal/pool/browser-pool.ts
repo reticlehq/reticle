@@ -13,6 +13,12 @@
 import { LEASE_CLOSE_TIMEOUT_MS, NavigateHistory, unreachableUrlIn } from '@reticlehq/core';
 import { log } from '@/log.js';
 import { closeLeaseTab, LEASE_CLOSE_TIMED_OUT, settledWithin } from './bounded-close.js';
+import {
+  browserOf,
+  dropBrowser,
+  HeadlessBrowserCrashedError,
+  isBrowserCrash,
+} from './browser-slot.js';
 import { seedStorageInto, targetOriginOf } from './storage-seed.js';
 import { installLeaseMarker, leaseMarkerOf } from './lease-marker-stamp.js';
 import {
@@ -616,7 +622,7 @@ export class BrowserPool {
    * waits FIFO until a slot frees (or until `signal` aborts, if provided), unless `whenFull` is
    * `'refuse'`: then it throws {@link PoolAtCapacityError} at once and claims nothing.
    */
-  async acquire(url: string, opts: AcquireOptions = {}): Promise<Lease> {
+  async acquire(url: string, opts: AcquireOptions = {}, crashRetry = false): Promise<Lease> {
     if (this.#closed) {
       throw new Error('browser pool is shut down');
     }
@@ -637,10 +643,12 @@ export class BrowserPool {
     }
     const sessionId = opts.sessionId ?? this.#genId();
     let context: PooledContext | undefined;
+    let browser: PooledBrowser | undefined;
+    let tabOpen = false;
     let pending: string | undefined;
     const dialogs = new LeaseDialogs();
     try {
-      const browser = await this.#ensureBrowser(slot);
+      browser = await this.#ensureBrowser(slot);
       const contextOpts = {
         ...(true === opts.ignoreHTTPSErrors ? { ignoreHTTPSErrors: true } : {}),
         ...(true === opts.jsCoverage ? { jsCoverage: true } : {}),
@@ -655,6 +663,7 @@ export class BrowserPool {
       await grantLocalNetworkAccess(context, url);
       const csp = await widenLeaseCsp(context, url, this.#daemonOrigin);
       const page = await context.newPage({ now: this.#now });
+      tabOpen = true;
       // A desktop-shell stub must exist before the app's first module: added before goto, and kept.
       let hostStub: InitScriptHandle | undefined;
       if (opts.initScript !== undefined) {
@@ -757,6 +766,17 @@ export class BrowserPool {
         await settledWithin(context.close(), LEASE_CLOSE_TIMEOUT_MS);
       }
       this.#releaseSlot();
+      // Only before the tab exists: nothing of the app has run, so a second try repeats nothing.
+      if (!slot.headed && !tabOpen && browser !== undefined && isBrowserCrash(err)) {
+        // Another lease, or an acquire in flight, may use this browser. Keep it then.
+        if (this.#occupied === this.#active.size && !this.#hasLease(slot.headed)) {
+          await dropBrowser(slot, browser);
+        }
+        if (crashRetry) {
+          throw new HeadlessBrowserCrashedError(err, this.#headed.launch !== undefined);
+        }
+        return this.acquire(url, { ...opts, sessionId }, true);
+      }
       if (err instanceof SameSiteRedirect) {
         return this.acquire(err.url, { ...opts, redirected: true, sessionId });
       }
@@ -835,15 +855,16 @@ export class BrowserPool {
   /** Close the browser of a tab that did not close in time, unless another lease still uses it. */
   async #dropWedgedBrowser(sessionId: string, headed: boolean): Promise<void> {
     const slot = headed ? this.#headed : this.#headless;
-    const shared = [...this.#active.values()].some((other) => other.headed === headed);
     const browser = slot.browser;
-    const drop = !shared && browser !== undefined && slot.launching === undefined;
+    const drop = !this.#hasLease(headed) && browser !== undefined && slot.launching === undefined;
     log(LEASE_CLOSE_TIMED_OUT, { lease: sessionId, browserClosed: drop });
-    if (!drop) {
-      return;
+    if (drop) {
+      await dropBrowser(slot, browser);
     }
-    slot.browser = undefined;
-    await settledWithin(browser.close(), LEASE_CLOSE_TIMEOUT_MS);
+  }
+
+  #hasLease(headed: boolean): boolean {
+    return [...this.#active.values()].some((lease) => lease.headed === headed);
   }
 
   /**
@@ -860,8 +881,7 @@ export class BrowserPool {
       if (browser === undefined || slot.launching !== undefined) {
         continue;
       }
-      slot.browser = undefined;
-      await settledWithin(browser.close(), LEASE_CLOSE_TIMEOUT_MS);
+      await dropBrowser(slot, browser);
     }
   }
 
@@ -931,31 +951,7 @@ export class BrowserPool {
     if (this.#closed) {
       throw new Error('browser pool is shut down');
     }
-    if (slot.browser !== undefined && slot.browser.isConnected()) {
-      return slot.browser;
-    }
-    const launch = slot.launch;
-    if (launch === undefined) {
-      throw new Error(NO_HEADED_BROWSER);
-    }
-    // De-dupe concurrent launches: the first acquire to find no browser starts one; the rest await it.
-    if (slot.launching === undefined) {
-      // The in-flight promise MUST be cleared on failure as well as success. It used to be cleared only
-      // in the success callback, so the first failed launch — Chromium not downloaded, a transient
-      // EAGAIN — left a permanently rejected promise here, and every subsequent acquire for the daemon's
-      // lifetime re-returned that same stale rejection. Running `npx playwright install` did not help;
-      // only restarting the daemon did. A retry must be allowed to actually retry.
-      slot.launching = launch()
-        .then((b) => {
-          b.onDisconnected(() => this.#onCrash(slot, b));
-          slot.browser = b;
-          return b;
-        })
-        .finally(() => {
-          slot.launching = undefined;
-        });
-    }
-    return slot.launching;
+    return browserOf(slot, (crashed) => this.#onCrash(slot, crashed));
   }
 
   /**

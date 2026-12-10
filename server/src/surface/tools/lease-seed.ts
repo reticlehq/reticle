@@ -8,6 +8,7 @@ import {
   scrubKnownSecrets,
   type SeedStorage,
 } from '@reticlehq/core';
+import { HeadlessBrowserCrashedError } from '@/portal/pool/browser-slot.js';
 
 function redactExactValue(text: string, value: string): string {
   if (0 === value.length) return text;
@@ -143,6 +144,10 @@ export function navFailureMessage(
   seed?: SeedStorage,
   serverAccepted = false,
 ): string {
+  // The browser never reached the URL, so "is the app running?" would be the wrong question.
+  if (err instanceof HeadlessBrowserCrashedError) {
+    return `could not open ${url} — ${err.message}`;
+  }
   const reason = cleanNavError(err, seed);
   // A certificate the browser refused is not an app that is down: the server answered, with a cert
   // no CA here vouches for (a self-signed or mkcert dev certificate). Asking "is the app running?"
