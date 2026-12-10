@@ -424,7 +424,11 @@ export function decideVerified(inputs: VerifiedInputs): VerifiedVerdict {
       verifiedReason: VerifiedReason.OUTCOME_PENDING,
       because:
         `a write returned 202 Accepted (${outcomePending.join('; ')}), so the server has not finished ` +
-        'processing it — this window cannot contain the outcome; re-check that call once it reconciles',
+        'processing it — this window cannot contain the outcome; ' +
+        (true === pass ? 'the predicate passed, but the pending write holds the verdict; ' : '') +
+        're-check that call once it reconciles, with `since` set to a cursor taken after the 202 ' +
+        'response. If the app sends that endpoint on its own (analytics, ingest), list it under ' +
+        '`background` in .reticle.json',
     };
   }
 

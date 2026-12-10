@@ -74,3 +74,24 @@ describe('the name reaches the verdict an agent reads', () => {
     expect(decision.because).toContain('re-check that call');
   });
 });
+
+describe('the reason says how to get out from under a 202 (#1657)', () => {
+  const pending = (pass: boolean): string =>
+    decideVerified({
+      pass,
+      settled: true,
+      declaredConsequence: true,
+      outcomePending: ['POST /api/dispatch'],
+      honesty: buildHonestyBlock({ grade: 'net', attribution: 'window' }),
+    }).because;
+
+  it('names both remedies', () => {
+    expect(pending(true)).toContain('`since`');
+    expect(pending(true)).toContain('`background` in .reticle.json');
+  });
+
+  it('says the predicate passed only when it did', () => {
+    expect(pending(true)).toContain('the predicate passed');
+    expect(pending(false)).not.toContain('the predicate passed');
+  });
+});
