@@ -20,7 +20,7 @@ import { isAmbient, ambientKeyOf } from '@/window/ambient.js';
 import { evalRoute } from './predicate-route.js';
 import { describeSuperseded } from './observed-in-window.js';
 import { evalElement, textPredicateQuery, withTextProperty } from './predicate-element.js';
-import { resolveTextScope } from './text-scope.js';
+import { checkInTextScope, reportsScopeMissing } from './text-scope.js';
 import { evalState } from './predicate-state.js';
 import { evalCompare } from './predicate-compare.js';
 import {
@@ -447,22 +447,32 @@ async function evaluatePredicateRaw(
       // A string `scope` passes straight through: the text predicate has always been an element query
       // with only `text` filled in, so scoping it needs the field, not a second code path. A scope
       // that is an element query is resolved to one element's ref first (#2398).
-      const scope = await resolveTextScope(session, predicate.scope, predicate.absent ?? false);
-      if (!scope.resolved) {
-        return scope.result;
-      }
-      const query = textPredicateQuery({ ...predicate, scope: scope.scope }, session.sdkVersion);
-      const found = await evalElement(
+      // A re-render between the two round trips detaches the ref: the scope is found again then.
+      const scoped = await checkInTextScope(
         session,
-        query,
-        true === predicate.visible ? ElementState.VISIBLE : undefined,
+        predicate.scope,
         predicate.absent ?? false,
-        diagnose,
-        // A property is judged on the whole text, for an absence too: there only a match that
-        // satisfies it fails the check, and the matches come back re-bounded.
-        undefined !== predicate.satisfies,
-        true === predicate.absent ? predicate.satisfies : undefined,
+        async (scope) => {
+          const query = textPredicateQuery({ ...predicate, scope }, session.sdkVersion);
+          const found = await evalElement(
+            session,
+            query,
+            true === predicate.visible ? ElementState.VISIBLE : undefined,
+            predicate.absent ?? false,
+            diagnose,
+            // A property is judged on the whole text, for an absence too: there only a match that
+            // satisfies it fails the check, and the matches come back re-bounded.
+            undefined !== predicate.satisfies,
+            true === predicate.absent ? predicate.satisfies : undefined,
+          );
+          return { query, found };
+        },
+        ({ found }) => reportsScopeMissing(found.evidence),
       );
+      if (!scoped.resolved) {
+        return scoped.result;
+      }
+      const { query, found } = scoped.value;
       // An absence judged its property above, on each match.
       if (undefined === predicate.satisfies || true === predicate.absent) {
         return found;

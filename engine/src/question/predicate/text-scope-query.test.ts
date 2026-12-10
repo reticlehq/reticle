@@ -198,3 +198,74 @@ describe('text predicate: scope as an element query (#2398)', () => {
     expect(session.queries[0]).toEqual(SCOPE);
   });
 });
+
+// The scope and the text check are two round trips. A re-render between them replaces the scope
+// element, so its ref is detached and the page reads the scope as missing. An absence in a missing
+// scope passes, so without a second look the check passes on text that is still on the screen.
+describe('text predicate: the scope element is replaced between the two round trips', () => {
+  /** The dialog re-renders `replacements` times: each text check sees the ref of the old node. */
+  function pageThatReRenders(replacements: number): RecordingSession {
+    let scopeAsks = 0;
+    return new RecordingSession((query) => {
+      if ('dialog' === query.role) {
+        scopeAsks += 1;
+        return { matched: true, count: 1, elements: [element(`e${String(scopeAsks)}`)] };
+      }
+      if (scopeAsks <= replacements) {
+        return { matched: false, count: 0, elements: [], scopeMissing: true };
+      }
+      if (`e${String(scopeAsks)}` === query.scope && 'Cannot be undone' === query.text) {
+        return { matched: true, count: 1, elements: [element('e9')] };
+      }
+      return NONE;
+    });
+  }
+
+  it('finds the scope again, and does not pass an absence while the text is still there', async () => {
+    const session = pageThatReRenders(1);
+
+    const result = await evaluatePredicate(
+      session,
+      { kind: 'text', contains: 'Cannot be undone', scope: SCOPE, absent: true },
+      0,
+    );
+
+    expect(result.pass).toBe(false);
+    expect(session.queries.filter((q) => 'dialog' === q.role)).toHaveLength(2);
+  });
+
+  it('finds the text in the new scope element when it is present', async () => {
+    const result = await evaluatePredicate(
+      pageThatReRenders(1),
+      { kind: 'text', contains: 'Cannot be undone', scope: SCOPE },
+      0,
+    );
+
+    expect(result.pass).toBe(true);
+  });
+
+  it('says the absence is not proved when the scope is replaced at each look', async () => {
+    const result = await evaluatePredicate(
+      pageThatReRenders(99),
+      { kind: 'text', contains: 'Cannot be undone', scope: SCOPE, absent: true },
+      0,
+    );
+
+    expect(result.pass).toBe(false);
+    expect(result.inconclusive).toContain('replaced');
+  });
+
+  it('takes no before-reading from a scope that was replaced at each look', async () => {
+    const session = pageThatReRenders(99);
+    const predicate: Predicate = {
+      kind: 'text',
+      scope: SCOPE,
+      satisfies: { property: 'changed' },
+    };
+
+    const baselines = await captureBaselines(session, predicate);
+
+    // A reading of "" would call any text after the action "changed".
+    expect(baselines.get(predicate)).toBeUndefined();
+  });
+});
