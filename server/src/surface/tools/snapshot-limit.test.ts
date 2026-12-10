@@ -60,6 +60,7 @@ describe('look { action: "page", limit }: a capped tree that says it is capped',
       truncated: true,
       unread: ['e2', 'e3'],
       unreadElements: 52,
+      unreadElementsCapped: true,
       unreadOverflow: true,
     };
     const { call } = look(payload);
@@ -78,6 +79,7 @@ describe('look { action: "page", limit }: a capped tree that says it is capped',
     }
     const parsed = z.object(snapshotTool.outputSchema).parse(result);
     expect(parsed['unreadElements']).toBe(52);
+    expect(parsed['unreadElementsCapped']).toBe(true);
     expect(parsed['unreadOverflow']).toBe(true);
   });
 });

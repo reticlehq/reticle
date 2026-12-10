@@ -1,6 +1,12 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { SnapshotMode } from '@reticlehq/core';
-import { buildSnapshot, MAX_UNREAD_BRANCHES, SNAPSHOT_MAX_NODES } from './snapshot.js';
+import {
+  buildSnapshot,
+  MAX_UNREAD_BRANCHES,
+  MAX_UNREAD_SAMPLE,
+  SNAPSHOT_MAX_NODES,
+  UNREAD_COUNT_BUDGET,
+} from './snapshot.js';
 import { installShadowRegistry } from './shadow-registry.js';
 
 /**
@@ -57,14 +63,53 @@ describe('a truncated snapshot names the branches it did not read', () => {
   });
 
   it('declares an overflow rather than silently shortening the frontier', () => {
+    // No `maxNodes`: the walk's own cap cuts, as on a complete read.
     const wide = Array.from(
-      { length: MAX_UNREAD_BRANCHES + 5 },
+      { length: SNAPSHOT_MAX_NODES + MAX_UNREAD_BRANCHES + 5 },
+      (_, i) => `<button>b${String(i)}</button>`,
+    );
+    document.body.innerHTML = wide.join('');
+    const snap = buildSnapshot();
+    expect(snap.unread?.length).toBe(MAX_UNREAD_BRANCHES);
+    expect(snap.unreadOverflow).toBe(true);
+  });
+
+  it('declares an overflow when a limit read names only a sample of the frontier', () => {
+    const wide = Array.from(
+      { length: MAX_UNREAD_SAMPLE + 5 },
       (_, i) => `<button>b${String(i)}</button>`,
     );
     document.body.innerHTML = wide.join('');
     const snap = buildSnapshot({ maxNodes: 1 });
-    expect(snap.unread?.length).toBe(MAX_UNREAD_BRANCHES);
+    expect(snap.unread?.length).toBe(MAX_UNREAD_SAMPLE);
     expect(snap.unreadOverflow).toBe(true);
+  });
+
+  /*
+   * The first version of #2648 cut the frontier to five branches for every read. A complete read
+   * (`readCompleteTree`, before reconcile says a value is absent) re-reads every named branch and
+   * stops on `unreadOverflow`, so a page cut into 6 to 50 branches could no longer be read in full.
+   */
+  it('names the whole frontier on a read with no limit, so a page cut into 20 branches completes', () => {
+    const head = Array.from(
+      { length: SNAPSHOT_MAX_NODES },
+      (_, i) => `<button>h${String(i)}</button>`,
+    );
+    const tail = Array.from(
+      { length: 20 },
+      (_, i) => `<section><button>Tail${String(i)}</button></section>`,
+    );
+    document.body.innerHTML = head.join('') + tail.join('');
+    const snap = buildSnapshot();
+    expect(snap.truncated).toBe(true);
+    expect(snap.unreadOverflow).toBeUndefined();
+    expect(snap.unread?.length).toBe(20);
+    const rest = (snap.unread ?? []).map((ref) => buildSnapshot({ scope: ref, includeRoot: true }));
+    expect(rest.every((part) => undefined === part.unread)).toBe(true);
+    const text = rest.map((part) => part.tree).join('\n');
+    for (let i = 0; i < 20; i += 1) {
+      expect(text).toContain(`Tail${String(i)}`);
+    }
   });
 });
 
@@ -114,7 +159,7 @@ describe('a capped snapshot keeps unread refs small and counts unread DOM elemen
     expect(snap.nodes).toBe(8);
     expect(snap.truncated).toBe(true);
     expect(snap.unreadOverflow).toBe(true);
-    expect(snap.unread?.length).toBe(MAX_UNREAD_BRANCHES);
+    expect(snap.unread?.length).toBe(MAX_UNREAD_SAMPLE);
     expect(snap.unread?.length ?? 0).toBeLessThanOrEqual(8);
     expect(snap.unreadElements).toBe(52);
   });
@@ -177,6 +222,21 @@ describe('a capped snapshot keeps unread refs small and counts unread DOM elemen
     expect(snap.truncated).toBe(true);
     expect(snap.unread?.length).toBe(3);
     expect(snap.unreadElements).toBe(8);
+  });
+
+  /** The count walked the whole uncut DOM on every cut read. It now stops at a budget and says so. */
+  it('stops counting at the budget and says the count is a lower bound', () => {
+    document.body.innerHTML = `<button>First</button><div>${'<span></span>'.repeat(UNREAD_COUNT_BUDGET + 100)}</div>`;
+    const snap = buildSnapshot({ mode: SnapshotMode.INTERACTIVE, maxNodes: 1 });
+    expect(snap.unreadElements).toBe(UNREAD_COUNT_BUDGET);
+    expect(snap.unreadElementsCapped).toBe(true);
+  });
+
+  it('does not mark a count that fits in the budget', () => {
+    document.body.innerHTML = '<button>First</button><div><span></span></div>';
+    const snap = buildSnapshot({ mode: SnapshotMode.INTERACTIVE, maxNodes: 1 });
+    expect(snap.unreadElements).toBe(2);
+    expect(snap.unreadElementsCapped).toBeUndefined();
   });
 
   it('excludes ignored overlays at branch roots, inside unread subtrees, and on iframe bodies', () => {
