@@ -75,6 +75,11 @@ export interface ActionEffect {
    */
   heldMs?: number;
   /**
+   * paste only: how many characters the field's `maxlength` cut from the paste. OMITTED when none.
+   * A browser cuts a paste the same way, so the field holds less than the pasted text.
+   */
+  pasteTruncated?: number;
+  /**
    * check/uncheck only: the control ALREADY read as the requested state, so NOTHING was dispatched.
    * OMITTED otherwise (the uninformative default).
    *

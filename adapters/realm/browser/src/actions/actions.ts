@@ -51,7 +51,7 @@ import { asSettleBudget, nativeSetTimeout, settle } from '@/timers/native/native
 import { publishSettledField, watchActedField } from '@/observers/field.js';
 import { AppearedText } from './appeared-text.js';
 import { alreadyAtCheckedState, assertAriaToggleLanded, isAriaToggle } from './check-state.js';
-import { resolveUploadInput } from './upload-input.js';
+import { deliverUpload, resolveUploadInput } from './upload-input.js';
 import {
   focusedOrDocument,
   isReflessDocumentPress,
@@ -100,6 +100,7 @@ const FILL_LIKE = new Set<string>([
   ActionType.CLEAR,
   ActionType.SELECT,
   ActionType.INSERT_TEXT,
+  ActionType.PASTE,
 ]);
 const isFillLike = (action: string): boolean => FILL_LIKE.has(action);
 
@@ -320,6 +321,8 @@ function activeRef(el: Element): string | null {
 interface DispatchOutcome {
   prevented: boolean;
   heldMs: number;
+  /** paste only: the characters that the field's `maxlength` cut from the paste. */
+  truncated?: number;
 }
 
 /**
@@ -355,6 +358,11 @@ async function dispatchFor(
       0 === hold ? undefined : { ms: hold, sleep, now: () => Date.now() },
       boxFractionFromArgs(args, ACT_POINT_ARG),
     );
+  }
+  if (ActionType.PASTE === action) {
+    // Imported here, as insertText is: a page that never pastes pays nothing for it on load.
+    const { prevented, truncated } = (await import('./paste.js')).paste(el, args);
+    return { prevented, heldMs: 0, truncated };
   }
   return { prevented: await dispatchOther(el, action, args), heldMs: 0 };
 }
@@ -689,32 +697,7 @@ async function dispatchOther(
     case ActionType.UPLOAD: {
       const input = isInput(el) && 'file' === el.type ? el : resolveUploadInput(el);
       assertUploadArgs(args);
-      // When the daemon read a file from disk it base64-encoded the bytes so they survive JSON
-      // serialisation across the bridge. Decode back to binary before handing to the File API.
-      // Without this the browser would treat the base64 string as UTF-16 text, and the app
-      // would receive garbled bytes — correct name and type, wrong payload, still a false green.
-      const rawContent = asString(args['content'], 'reticle test file');
-      let fileBody: BlobPart = rawContent;
-      if (true === args['__base64']) {
-        const bin = atob(rawContent);
-        const arr = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) {
-          arr[i] = bin.charCodeAt(i);
-        }
-        // Use slice(0) to get a plain ArrayBuffer from the Uint8Array's backing store.
-        // arr.buffer is SharedArrayBuffer-typed in strict tsconfigs; slice(0) narrows it to
-        // ArrayBuffer and avoids the type assertion the linter would flag.
-        fileBody = arr.buffer.slice(0);
-      }
-      const file = new File([fileBody], asString(args['name'], 'file.txt'), {
-        type: asString(args['type'], 'text/plain'),
-      });
-      const dt = new DataTransfer();
-      dt.items.add(file);
-      input.files = dt.files;
-      const inputOk = input.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-      return !inputOk;
+      return deliverUpload(input, args);
     }
     case ActionType.DRAG: {
       const toRef = dragTargetRef(args);
@@ -836,6 +819,7 @@ export async function executeAction(
   let defaultPrevented = false;
   /** How long the pointer was actually held down. Zero for every action that cannot hold. */
   let heldMs = 0;
+  let pasteTruncated = 0;
   let settled = false;
   let settleReason: SettleReason | null = null;
   try {
@@ -844,6 +828,7 @@ export async function executeAction(
     const outcome = await dispatchFor(el, action, args);
     defaultPrevented = outcome.prevented;
     heldMs = outcome.heldMs;
+    pasteTruncated = outcome.truncated ?? 0;
   } finally {
     actionConsent(-1); // first: the yes ends with the dispatch, before the settle below
     // bounded settle — microtask + one BOUNDED frame so React's commit (and the resulting DOM
@@ -894,6 +879,7 @@ export async function executeAction(
     // Omitted when there was no hold: an absent key says "this action does not hold", where a 0
     // would read as "it held for no time", which is a different and misleading claim.
     ...(heldMs > 0 ? { heldMs } : {}),
+    ...(pasteTruncated > 0 ? { pasteTruncated } : {}),
     // Omitted unless it applies: an absent key means the action actually drove the control (or is
     // not a check at all), which is the only reading that must not be ambiguous.
     ...(alreadyAtValue ? { alreadyAtValue: true as const } : {}),

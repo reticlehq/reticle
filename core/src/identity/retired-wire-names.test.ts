@@ -108,6 +108,7 @@ const SHIPPED: readonly string[] = [
   'tap',
   'zoom',
   'insertText',
+  'paste',
   'window',
   'webmcp',
 ];

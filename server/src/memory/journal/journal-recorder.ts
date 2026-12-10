@@ -26,8 +26,13 @@ import { runLedger } from '@/judgement/runs/run-ledger.js';
  */
 const JOURNAL_WRITE_LOST = 'journal_write_lost';
 
-/** The actions whose arguments carry what was typed. */
-const TYPING_ACTIONS: ReadonlySet<string> = new Set([ActionType.FILL, ActionType.TYPE]);
+/** The actions whose arguments carry what was typed. A paste and an insert carry typed text too. */
+const TYPING_ACTIONS: ReadonlySet<string> = new Set([
+  ActionType.FILL,
+  ActionType.TYPE,
+  ActionType.INSERT_TEXT,
+  ActionType.PASTE,
+]);
 const TYPED_KEYS = ['value', 'text'] as const;
 
 /**

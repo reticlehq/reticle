@@ -110,6 +110,31 @@ describe('JournalRecorder', () => {
     expect(sink.actions[0]?.args).toMatchObject({ ref: 'e7', action: 'fill' });
   });
 
+  /*
+   * The paste action put its clipboard text in clear in `actions.jsonl`, and so did `insertText`:
+   * the journal hid typed text only for `fill` and `type`. A pasted password is typed input too.
+   */
+  it('never writes pasted or inserted text', async () => {
+    const PASTED = 'pasted-clipboard-hunter2';
+    const sink = fakeSink();
+    const rec = new JournalRecorder(sink, { now: () => 0, flushAt: 100 });
+    rec.beginAction('c1', 'reticle_act', {
+      ref: 'e7',
+      action: 'paste',
+      args: { text: PASTED, type: 'text/plain' },
+    });
+    rec.finishAction();
+    rec.beginAction('c2', 'reticle_act', {
+      ref: 'e8',
+      action: 'insertText',
+      args: { text: PASTED },
+    });
+    rec.finishAction();
+    await rec.flush();
+    expect(JSON.stringify(sink.actions)).not.toContain(PASTED);
+    expect(sink.actions[0]?.args).toMatchObject({ action: 'paste', args: { type: 'text/plain' } });
+  });
+
   it('journals ambient events with no attribution when no action is active', async () => {
     const sink = fakeSink();
     const rec = new JournalRecorder(sink, { now: () => 0, flushAt: 100 });
