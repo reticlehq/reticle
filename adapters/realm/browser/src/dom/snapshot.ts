@@ -198,6 +198,11 @@ interface SnapshotResult {
    */
   unreadElements?: number;
   /**
+   * True when the count stopped at `UNREAD_COUNT_BUDGET`, so `unreadElements` is a lower bound and
+   * the true number is larger.
+   */
+  unreadElementsCapped?: true;
+  /**
    * True when the frontier itself did not fit in `MAX_UNREAD_BRANCHES`, so `unread` is a prefix of
    * the branches that were cut. Completion is then impossible from this read, and the difference
    * between "impossible" and "not attempted" is the whole point of saying so.
@@ -211,6 +216,10 @@ export const SNAPSHOT_MAX_NODES = 400;
 interface SnapshotOptions {
   scope?: string | undefined;
   mode?: SnapshotMode | undefined;
+  /**
+   * The node cap from an agent's `look { limit }`. A read with it names only `MAX_UNREAD_SAMPLE` cut
+   * branches. A complete read never passes it, so it gets the full frontier.
+   */
   maxNodes?: number | undefined;
   maxDepth?: number | undefined;
   /**
@@ -235,12 +244,32 @@ interface SnapshotOptions {
 /**
  * Cap on how many cut branches one snapshot names.
  *
- * A hostile or large DOM can cut dozens or thousands of siblings at once (such as a file list or a
- * non-virtualized grid). Sending 50 sibling refs on a small `limit` read made `unread` larger than
- * the tree itself. Five keeps the frontier a small hint, and `unreadElements` + `unreadOverflow`
- * still report how much was not read.
+ * A hostile or merely huge DOM can cut thousands of siblings at once (a non-virtualized grid does it
+ * routinely), and a frontier that large is neither affordable to send nor useful to re-read one at a
+ * time. Fifty is well above what a real page's cut produces — the frontier is the branches at the
+ * node cap, not the nodes themselves — and small enough that the list stays a hint rather than a
+ * second snapshot. Past it the read declares `unreadOverflow` instead of quietly sending fewer.
+ *
+ * A complete read (`readCompleteTree`) re-reads every branch named here. It needs the full
+ * frontier, so this cap stays at fifty for every read that does not pass `maxNodes`.
  */
-export const MAX_UNREAD_BRANCHES = 5;
+export const MAX_UNREAD_BRANCHES = 50;
+
+/**
+ * Cap on how many cut branches a read with `maxNodes` names (#2648).
+ *
+ * `maxNodes` comes only from an agent's `look { limit }`. Fifty sibling refs on a read of eight
+ * nodes made `unread` larger than the tree. Five refs are a sample: `unreadOverflow` says that the
+ * list is not the whole frontier, and `unreadElements` says how much was not read.
+ */
+export const MAX_UNREAD_SAMPLE = 5;
+
+/**
+ * The most elements one read visits to count `unreadElements`. Past it the count stops and
+ * `unreadElementsCapped` says that the true number is larger. Without a bound, every cut read walked
+ * the whole uncut DOM to count it, which is the cost the node cap exists to prevent.
+ */
+export const UNREAD_COUNT_BUDGET = 2000;
 
 /** Cheap skips that need no computed style (tags, overlays, aria-hidden, [hidden]). */
 /**
@@ -366,6 +395,11 @@ interface WalkCtx {
   maxDepth: number;
   unread: string[];
   unreadElements: number;
+  /** Elements the count may still visit (`UNREAD_COUNT_BUDGET`). */
+  countBudget: number;
+  unreadElementsCapped: boolean;
+  /** How many cut branches this read names: `MAX_UNREAD_BRANCHES`, or `MAX_UNREAD_SAMPLE`. */
+  unreadCap: number;
   unreadOverflow: boolean;
   countedUnread: Set<Element>;
   /** Cached ignore selector for this snapshot walk — avoids rebuilding it per node. */
@@ -422,21 +456,35 @@ function pushPiercedChildren(parent: Element, into: Element[], ignoreSel?: strin
   }
 }
 
-/** Count DOM elements across unread subtrees, draining one reused stack per root. */
-function countUnreadSubtrees(
-  roots: readonly Element[],
-  counted: Set<Element>,
-  ignoreSel: string,
-): number {
+/**
+ * Count DOM elements across unread subtrees, draining one reused stack per root.
+ *
+ * Bounded by `ctx.countBudget` for the whole read. When the budget runs out, the count stops and
+ * `ctx.unreadElementsCapped` is set, so the reader knows the count is a lower bound.
+ */
+function countUnreadSubtrees(roots: readonly Element[], ctx: WalkCtx): number {
+  const { countedUnread: counted, ignoreSel } = ctx;
   const stack: Element[] = [];
   let total = 0;
+  /** Count `el` and queue its children. False when the budget is spent and the count must stop. */
+  const take = (el: Element): boolean => {
+    if (ctx.countBudget <= 0) {
+      ctx.unreadElementsCapped = true;
+      return false;
+    }
+    ctx.countBudget -= 1;
+    counted.add(el);
+    total += 1;
+    pushPiercedChildren(el, stack, ignoreSel);
+    return true;
+  };
   for (const root of roots) {
     if (counted.has(root) || (ignoreSel.length > 0 && null !== root.closest(ignoreSel))) {
       continue;
     }
-    counted.add(root);
-    total += 1;
-    pushPiercedChildren(root, stack, ignoreSel);
+    if (!take(root)) {
+      return total;
+    }
     while (stack.length > 0) {
       const current = stack.pop();
       // Descendants only need matches(): `root.closest` and top-down pruning already ruled out
@@ -448,9 +496,9 @@ function countUnreadSubtrees(
       ) {
         continue;
       }
-      counted.add(current);
-      total += 1;
-      pushPiercedChildren(current, stack, ignoreSel);
+      if (!take(current)) {
+        return total;
+      }
     }
   }
   return total;
@@ -472,13 +520,13 @@ function recordUnread(
     if (ignoreSel.length > 0 && null !== branch.closest(ignoreSel)) {
       continue;
     }
-    if (ctx.unread.length < MAX_UNREAD_BRANCHES) {
+    if (ctx.unread.length < ctx.unreadCap) {
       ctx.unread.push(refs.refFor(branch));
     } else {
       ctx.unreadOverflow = true;
     }
   }
-  ctx.unreadElements += countUnreadSubtrees(countRoots, ctx.countedUnread, ignoreSel);
+  ctx.unreadElements += countUnreadSubtrees(countRoots, ctx);
 }
 
 /**
@@ -773,6 +821,9 @@ export function buildSnapshot(options: SnapshotOptions = {}): SnapshotResult {
     maxDepth: options.maxDepth ?? 20,
     unread: [],
     unreadElements: 0,
+    countBudget: UNREAD_COUNT_BUDGET,
+    unreadElementsCapped: false,
+    unreadCap: undefined === options.maxNodes ? MAX_UNREAD_BRANCHES : MAX_UNREAD_SAMPLE,
     unreadOverflow: false,
     countedUnread: new Set<Element>(),
     ignoreSel: ignoreSelector(),
@@ -807,6 +858,7 @@ export function buildSnapshot(options: SnapshotOptions = {}): SnapshotResult {
     ...(ctx.hiddenSkipped > 0 ? { hiddenSkipped: ctx.hiddenSkipped } : {}),
     ...(ctx.unread.length > 0 ? { unread: ctx.unread } : {}),
     ...(ctx.unreadElements > 0 ? { unreadElements: ctx.unreadElements } : {}),
+    ...(ctx.unreadElementsCapped ? { unreadElementsCapped: true as const } : {}),
     ...(ctx.unreadOverflow ? { unreadOverflow: true as const } : {}),
     ...(true === options.audit ? { audit: auditLayout(root) } : {}),
     ...(true === options.charts ? { charts: readCharts(root) } : {}),
