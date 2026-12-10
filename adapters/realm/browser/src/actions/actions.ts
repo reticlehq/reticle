@@ -321,6 +321,8 @@ function activeRef(el: Element): string | null {
 interface DispatchOutcome {
   prevented: boolean;
   heldMs: number;
+  /** paste only: the characters that the field's `maxlength` cut from the paste. */
+  truncated?: number;
 }
 
 /**
@@ -356,6 +358,11 @@ async function dispatchFor(
       0 === hold ? undefined : { ms: hold, sleep, now: () => Date.now() },
       boxFractionFromArgs(args, ACT_POINT_ARG),
     );
+  }
+  if (ActionType.PASTE === action) {
+    // Imported here, as insertText is: a page that never pastes pays nothing for it on load.
+    const { prevented, truncated } = (await import('./paste.js')).paste(el, args);
+    return { prevented, heldMs: 0, truncated };
   }
   return { prevented: await dispatchOther(el, action, args), heldMs: 0 };
 }
@@ -511,9 +518,6 @@ async function dispatchOther(
       const { insertText } = await import('./insert-text.js');
       return insertText(el, args['text']);
     }
-    case ActionType.PASTE:
-      // Imported here, as insertText is: a page that never pastes pays nothing for it on load.
-      return (await import('./paste.js')).paste(el, args);
     case ActionType.SELECT:
       if (isSelect(el)) {
         // A MISSING value assigned '' to the <select>. No option carries that, so the browser sets
@@ -815,6 +819,7 @@ export async function executeAction(
   let defaultPrevented = false;
   /** How long the pointer was actually held down. Zero for every action that cannot hold. */
   let heldMs = 0;
+  let pasteTruncated = 0;
   let settled = false;
   let settleReason: SettleReason | null = null;
   try {
@@ -823,6 +828,7 @@ export async function executeAction(
     const outcome = await dispatchFor(el, action, args);
     defaultPrevented = outcome.prevented;
     heldMs = outcome.heldMs;
+    pasteTruncated = outcome.truncated ?? 0;
   } finally {
     actionConsent(-1); // first: the yes ends with the dispatch, before the settle below
     // bounded settle — microtask + one BOUNDED frame so React's commit (and the resulting DOM
@@ -873,6 +879,7 @@ export async function executeAction(
     // Omitted when there was no hold: an absent key says "this action does not hold", where a 0
     // would read as "it held for no time", which is a different and misleading claim.
     ...(heldMs > 0 ? { heldMs } : {}),
+    ...(pasteTruncated > 0 ? { pasteTruncated } : {}),
     // Omitted unless it applies: an absent key means the action actually drove the control (or is
     // not a check at all), which is the only reading that must not be ambiguous.
     ...(alreadyAtValue ? { alreadyAtValue: true as const } : {}),

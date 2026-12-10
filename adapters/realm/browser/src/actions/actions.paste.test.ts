@@ -204,6 +204,73 @@ describe('paste', () => {
     expect(res.effect.defaultPrevented).toBe(false);
   });
 
+  /**
+   * A browser announces a paste with a cancelable `beforeinput` of type `insertFromPaste`. An app
+   * that blocks paste there (a confirm-password field) kept nothing, but the action wrote the text
+   * anyway and reported `valueChanged: true`: a paste the app refused read as a paste that landed.
+   */
+  it('inserts nothing when the app cancels the insertFromPaste beforeinput', async () => {
+    document.body.innerHTML = '<input id="field" value="ab" />';
+    const field = document.getElementById('field') as HTMLInputElement;
+    const kinds: string[] = [];
+    field.addEventListener('beforeinput', (event) => {
+      kinds.push(event.inputType);
+      if ('insertFromPaste' === event.inputType) {
+        event.preventDefault();
+      }
+    });
+    const onInput = vi.fn();
+    field.addEventListener('input', onInput);
+
+    const res = await executeAction(refs.refFor(field), ActionType.PASTE, { text: 'X' });
+
+    expect(kinds).toEqual(['insertFromPaste']);
+    expect(field.value).toBe('ab');
+    expect(onInput).not.toHaveBeenCalled();
+    expect(res.effect.valueChanged).toBe(false);
+  });
+
+  it('marks the input event of a paste with inputType insertFromPaste', async () => {
+    document.body.innerHTML = '<input id="field" value="" />';
+    const field = document.getElementById('field') as HTMLInputElement;
+    const kinds: string[] = [];
+    field.addEventListener('input', (event) => {
+      kinds.push((event as InputEvent).inputType);
+    });
+
+    await executeAction(refs.refFor(field), ActionType.PASTE, { text: 'X' });
+
+    expect(kinds).toEqual(['insertFromPaste']);
+  });
+
+  /**
+   * A browser cuts a paste to the room that `maxlength` leaves. The action wrote the whole text past
+   * the limit, a value no person could make, and did not say that anything was cut.
+   */
+  it('cuts a paste to the room that maxlength leaves, and reports how much it cut', async () => {
+    document.body.innerHTML = '<input id="field" value="ab" maxlength="5" />';
+    const field = document.getElementById('field') as HTMLInputElement;
+    field.focus();
+    field.setSelectionRange(2, 2);
+
+    const res = await executeAction(refs.refFor(field), ActionType.PASTE, { text: '12345' });
+
+    expect(field.value).toBe('ab123');
+    expect(res.effect.pasteTruncated).toBe(2);
+  });
+
+  it('reports no cut when the paste fits in maxlength', async () => {
+    document.body.innerHTML = '<textarea id="field" maxlength="5">ab</textarea>';
+    const field = document.getElementById('field') as HTMLTextAreaElement;
+    field.focus();
+    field.setSelectionRange(0, 2);
+
+    const res = await executeAction(refs.refFor(field), ActionType.PASTE, { text: '12345' });
+
+    expect(field.value).toBe('12345');
+    expect(res.effect.pasteTruncated).toBeUndefined();
+  });
+
   it('replaces the selected text of a field', async () => {
     document.body.innerHTML = '<textarea id="field">one two</textarea>';
     const field = document.getElementById('field') as HTMLTextAreaElement;

@@ -3,6 +3,18 @@ import { type ActionTarget, isActionTarget, isInput, isTextArea } from '@/dom/re
 import { assertEditable, isRichText, setNativeValue } from './value-input.js';
 import { hasEditContext, insertTextInto } from './insert-text.js';
 
+/** The `inputType` that a browser puts on the `beforeinput` and `input` events of a paste. */
+const INSERT_FROM_PASTE = 'insertFromPaste';
+
+/**
+ * What a paste did: `prevented` is the `defaultPrevented` of the paste event, or of its
+ * `beforeinput`. `truncated` counts the characters that the field's `maxlength` cut from the paste.
+ */
+export interface PasteOutcome {
+  prevented: boolean;
+  truncated: number;
+}
+
 /**
  * The `paste` action (#2285): a `paste` event that carries `clipboardData`, as a person's Ctrl+V
  * sends one.
@@ -11,10 +23,10 @@ import { hasEditContext, insertTextInto } from './insert-text.js';
  * send that event. Everything this action needs lives in this module, so the dispatcher pays for a
  * one-line dynamic import, and a page that never pastes downloads none of it.
  *
- * Returns the paste event's `defaultPrevented`. `true` means the app handled the paste itself, which
- * is the success path for a grid or a rich-text editor.
+ * `prevented: true` means the app handled the paste itself, which is the success path for a grid or
+ * a rich-text editor, or that it refused the paste. Read `valueChanged` to tell the two apart.
  */
-export function paste(el: ActionTarget, args: Record<string, unknown>): boolean {
+export function paste(el: ActionTarget, args: Record<string, unknown>): PasteOutcome {
   const text = args[PasteArg.TEXT];
   if ('string' !== typeof text) {
     throw new Error(PasteRefusal.TEXT_REQUIRED);
@@ -33,12 +45,12 @@ export function paste(el: ActionTarget, args: Record<string, unknown>): boolean 
   data.setData(type, text);
   const target = pasteTarget(el);
   if (!target.dispatchEvent(pasteEvent(data))) {
-    return true;
+    return { prevented: true, truncated: 0 };
   }
   if (DEFAULT_PASTE_TYPE === type.toLowerCase()) {
-    insertPlainText(target, text);
+    return insertPlainText(target, text);
   }
-  return false;
+  return { prevented: false, truncated: 0 };
 }
 
 /** The input types that hold text a person can paste into. A checkbox or a file input holds none. */
@@ -60,29 +72,69 @@ const TEXT_INPUT_TYPES: ReadonlySet<string> = new Set([
  * field gets no insert, as in a browser. An EditContext editor takes a paste only through its own
  * handler, so it gets no insert either. An element that is not editable gets nothing.
  */
-function insertPlainText(target: ActionTarget, text: string): void {
+function insertPlainText(target: ActionTarget, text: string): PasteOutcome {
   if (isTextArea(target) || (isInput(target) && TEXT_INPUT_TYPES.has(target.type))) {
-    if (!target.readOnly) {
-      insertIntoField(target, text);
+    if (target.readOnly) {
+      return { prevented: false, truncated: 0 };
     }
-    return;
+    return insertIntoField(target, text);
   }
   if (isRichText(target) && !hasEditContext(target)) {
-    insertTextInto(target, text);
+    return { prevented: insertTextInto(target, text, INSERT_FROM_PASTE), truncated: 0 };
   }
+  return { prevented: false, truncated: 0 };
 }
 
-/** Replace the field's selection with `text` and put the caret after it. */
-function insertIntoField(field: HTMLInputElement | HTMLTextAreaElement, text: string): void {
+/**
+ * Replace the field's selection with `text` and put the caret after it, as a browser does.
+ *
+ * A cancelable `beforeinput` goes first. An app that blocks paste cancels it, and then nothing is
+ * written. The text is cut to the room that `maxlength` leaves, and the cut is returned so the
+ * action can report it.
+ */
+function insertIntoField(
+  field: HTMLInputElement | HTMLTextAreaElement,
+  text: string,
+): PasteOutcome {
+  const announce = new InputEvent('beforeinput', {
+    inputType: INSERT_FROM_PASTE,
+    data: text,
+    bubbles: true,
+    cancelable: true,
+  });
+  if (!field.dispatchEvent(announce)) {
+    return { prevented: true, truncated: 0 };
+  }
   // `selectionStart` is null on an input type with no selection (email, number): append there.
   const start = field.selectionStart ?? field.value.length;
   const end = field.selectionEnd ?? start;
-  setNativeValue(field, field.value.slice(0, start) + text + field.value.slice(end));
+  // A single-line input drops line breaks from its value, so count the text without them.
+  const clean = isInput(field) ? text.replace(/[\r\n]/g, '') : text;
+  const fits = roomFor(field, start, end, clean.length);
+  setNativeValue(
+    field,
+    field.value.slice(0, start) + clean.slice(0, fits) + field.value.slice(end),
+    INSERT_FROM_PASTE,
+  );
   if (null !== field.selectionStart) {
-    // Clamped: a single-line input strips line breaks from its value, so the value can be shorter.
-    const caret = Math.min(start + text.length, field.value.length);
+    const caret = Math.min(start + fits, field.value.length);
     field.setSelectionRange(caret, caret);
   }
+  return { prevented: false, truncated: clean.length - fits };
+}
+
+/** How many characters of a paste fit, after the selection is replaced, under `maxlength`. */
+function roomFor(
+  field: HTMLInputElement | HTMLTextAreaElement,
+  start: number,
+  end: number,
+  length: number,
+): number {
+  if (field.maxLength < 0) {
+    return length;
+  }
+  const kept = field.value.length - (end - start);
+  return Math.max(0, Math.min(length, field.maxLength - kept));
 }
 
 /**

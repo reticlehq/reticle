@@ -43,7 +43,12 @@ export function isAutofillSafeTarget(el: Element, ua: string = navigator.userAge
   return 600 <= Number(/AppleWebKit\/(\d+)/.exec(ua)?.[1] ?? 0);
 }
 
-export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): boolean {
+/** `inputType`, when given, goes on the `input` event as an `InputEvent`, as a paste sends it. */
+export function setNativeValue(
+  el: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+  inputType?: string,
+): boolean {
   // Realm-aware: a controlled input inside a same-origin frame has its own prototype.
   const proto = valuePrototypeOf(el);
   const setter = proto === undefined ? undefined : captureValueSetter(proto);
@@ -52,7 +57,12 @@ export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value
   } else {
     el.value = value;
   }
-  const notPrevented = el.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+  const init = { bubbles: true, cancelable: true };
+  const input =
+    undefined === inputType
+      ? new Event('input', init)
+      : new InputEvent('input', { ...init, inputType });
+  const notPrevented = el.dispatchEvent(input);
   el.dispatchEvent(new Event('change', { bubbles: true }));
   return !notPrevented;
 }

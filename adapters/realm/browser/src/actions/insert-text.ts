@@ -83,10 +83,12 @@ export function hasEditContext(el: Element): boolean {
  * `valueChanged`: `true` plus `valueChanged: true` means the editor applied the edit, not that it
  * refused it.
  *
+ * `inputType` names the edit on the events: `insertFromPaste` for a paste.
+ *
  * This module is imported only when an `insertText` action runs, so none of it is downloaded by a
  * page that merely loads the SDK.
  */
-export function insertTextInto(el: ActionTarget, text: string): boolean {
+export function insertTextInto(el: ActionTarget, text: string, inputType = 'insertText'): boolean {
   el.focus();
   // Put a collapsed range at the end of the surface when the selection is not already inside it,
   // so a fresh editor (no caret yet) receives the text after its existing content rather than at
@@ -103,7 +105,7 @@ export function insertTextInto(el: ActionTarget, text: string): boolean {
   // Announce the edit before performing it. The native command below never fires `beforeinput` from
   // script, so an editor that owns its model learns about the edit here or nowhere.
   const beforeInput = new InputEvent('beforeinput', {
-    inputType: 'insertText',
+    inputType,
     data: text,
     bubbles: true,
     cancelable: true,
@@ -120,7 +122,7 @@ export function insertTextInto(el: ActionTarget, text: string): boolean {
     // desynchronise, so the caret write is the honest path here.
     insertAtCaret(el, text);
     const input = new InputEvent('input', {
-      inputType: 'insertText',
+      inputType,
       data: text,
       bubbles: true,
       cancelable: true,
