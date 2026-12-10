@@ -886,12 +886,15 @@ export function captureProvedAct(
   session?: string,
   wrote?: WriteOutcome,
 ): void {
+  const before = recordings.peekAmbient(session)?.steps.length ?? 0;
   captureVerdictedAct(recordings, args, res, route, held, session, wrote);
-  if (!held) {
+  const tape = recordings.peekAmbient(session);
+  if (!held || tape === undefined || tape.steps.length <= before) {
     return;
   }
-  const driveFlow = driveFlowsFrom(recordings.peekAmbient(session)).programs.at(-1);
-  if (driveFlow !== undefined) {
-    recordings.discardCompiled(JOURNEY_RECORDING, journeyOvertaken(driveFlow.name));
-  }
+  // The tape as it is now. The drive flow name is compiled from it only when a save refuses.
+  const now = { ...tape, steps: tape.steps.slice() };
+  recordings.discardCompiled(JOURNEY_RECORDING, () =>
+    journeyOvertaken(driveFlowsFrom(now).programs.at(-1)?.name),
+  );
 }

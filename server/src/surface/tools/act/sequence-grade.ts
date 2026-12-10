@@ -242,13 +242,15 @@ export const JOURNEY_NOT_KEPT = 'the last journey did not verify yes; nothing to
  * `last-journey` is the last reticle_act { steps }. An agent that proved its newest action with
  * act_and_wait reads the name as "my last journey", and the save kept an older journey (#2637).
  */
-export function journeyOvertaken(driveFlow: string): string {
+export function journeyOvertaken(driveFlow: string | undefined): string {
+  const named = driveFlow === undefined ? 'as a drive flow' : `as a flow named like '${driveFlow}'`;
   return (
-    `the newest proved action was a ${ReticleTool.ACT_AND_WAIT}, after the last ${ReticleTool.ACT} ` +
-    `{ steps }, so "${JOURNEY_RECORDING}" holds an older journey. Session end saves the ${ReticleTool.ACT_AND_WAIT} ` +
-    `in a flow named about '${driveFlow}'. If it extends a flow that is already saved, it keeps that flow's name. ` +
-    `Find it with ${ReticleTool.FLOW_LIST} after the session ends. To save it under ` +
-    `a name of your own now, drive it again as ${ReticleTool.ACT} { steps } and save "${JOURNEY_RECORDING}"`
+    `the newest proved action was a ${ReticleTool.ACT_AND_WAIT}. It came after the last ` +
+    `${ReticleTool.ACT} { steps }, so "${JOURNEY_RECORDING}" holds an older journey. ` +
+    `Session end saves the ${ReticleTool.ACT_AND_WAIT} ${named}. ` +
+    `If the action extends a flow that is already saved, that flow keeps its name. ` +
+    `Find the flow with ${ReticleTool.FLOW_LIST} after the session ends. To save the action under ` +
+    `your own name now, do it again as ${ReticleTool.ACT} { steps } and save "${JOURNEY_RECORDING}".`
   );
 }
 

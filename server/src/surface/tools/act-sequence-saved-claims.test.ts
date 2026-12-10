@@ -14,7 +14,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   EventType,
   ReticleCommand,
@@ -39,6 +39,19 @@ import type { Session } from '@/portal/session/session.js';
 import type { SessionManager } from '@/portal/session/session-manager.js';
 import { LIVE_CONTROL_TOOLS } from '@/portal/session/live-control-tools.js';
 import { JOURNEY_NOT_KEPT, JOURNEY_RECORDING } from './act/sequence-grade.js';
+
+/** Counts compiles of the ambient tape. A held act_and_wait must not compile the whole tape. */
+const compiles = vi.hoisted(() => ({ count: 0 }));
+vi.mock('@/memory/journal/drive-flow.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/memory/journal/drive-flow.js')>();
+  return {
+    ...real,
+    driveFlowsFrom: (...args: Parameters<typeof real.driveFlowsFrom>) => {
+      compiles.count += 1;
+      return real.driveFlowsFrom(...args);
+    },
+  };
+});
 
 const ORIGIN = 'http://localhost:5173';
 const SAVED_AS = 'four-claims';
@@ -265,6 +278,24 @@ describe('a journey whose claims held keeps every claim when it is saved', () =>
     expect(saved.error).toContain(`'${String(driveFlow)}'`);
     expect(saved.error).toContain(ReticleTool.ACT_AND_WAIT);
     expect((await flows.load(SAVED_AS)).ok).toBe(false);
+  });
+
+  it('compiles the tape for the refusal only when a save asks for last-journey', async () => {
+    const { deps } = await driveAndKeep([signalled(1), signalled(2)]);
+    compiles.count = 0;
+    await tool(ReticleTool.ACT_AND_WAIT).handler(deps, {
+      ref: 'e3',
+      action: 'click',
+      until: { kind: 'signal', name: 'step:3' },
+      timeout_ms: 500,
+    });
+    expect(compiles.count).toBe(0);
+    const saved = (await tool(ReticleTool.FLOW_SAVE).handler(deps, {
+      flowName: JOURNEY_RECORDING,
+      saveAs: SAVED_AS,
+    })) as Saved;
+    expect(saved.error).toMatch(/'drive-/);
+    expect(compiles.count).toBe(1);
   });
 
   it('saves last-journey again once a new journey verifies after the act_and_wait', async () => {
