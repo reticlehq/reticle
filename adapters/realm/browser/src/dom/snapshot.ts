@@ -9,7 +9,7 @@ import { identifyComponent } from '@/registry/stores/adapters.js';
 import { auditLayout, type LayoutFinding } from './layout-audit.js';
 import { readCharts, type ChartReading } from './chart-geometry.js';
 import { pageRoute } from '@/security/page-location.js';
-import { isIgnored, isReticleOverlay } from './dom-ignore.js';
+import { ignoreSelector, isIgnored, isReticleOverlay } from './dom-ignore.js';
 
 export const INTERACTIVE = new Set([
   'button',
@@ -193,6 +193,16 @@ interface SnapshotResult {
    */
   unread?: string[];
   /**
+   * How many DOM elements sit inside the unread subtrees, present ONLY when `unreadElements > 0`.
+   * Keeps a capped snapshot honest even when `unread` names only a small sample of branch refs.
+   */
+  unreadElements?: number;
+  /**
+   * True when the count stopped at `UNREAD_COUNT_BUDGET`, so `unreadElements` is a lower bound and
+   * the true number is larger.
+   */
+  unreadElementsCapped?: true;
+  /**
    * True when the frontier itself did not fit in `MAX_UNREAD_BRANCHES`, so `unread` is a prefix of
    * the branches that were cut. Completion is then impossible from this read, and the difference
    * between "impossible" and "not attempted" is the whole point of saying so.
@@ -206,6 +216,10 @@ export const SNAPSHOT_MAX_NODES = 400;
 interface SnapshotOptions {
   scope?: string | undefined;
   mode?: SnapshotMode | undefined;
+  /**
+   * The node cap from an agent's `look { limit }`. A read with it names only `MAX_UNREAD_SAMPLE` cut
+   * branches. A complete read never passes it, so it gets the full frontier.
+   */
   maxNodes?: number | undefined;
   maxDepth?: number | undefined;
   /**
@@ -235,8 +249,27 @@ interface SnapshotOptions {
  * time. Fifty is well above what a real page's cut produces — the frontier is the branches at the
  * node cap, not the nodes themselves — and small enough that the list stays a hint rather than a
  * second snapshot. Past it the read declares `unreadOverflow` instead of quietly sending fewer.
+ *
+ * A complete read (`readCompleteTree`) re-reads every branch named here. It needs the full
+ * frontier, so this cap stays at fifty for every read that does not pass `maxNodes`.
  */
 export const MAX_UNREAD_BRANCHES = 50;
+
+/**
+ * Cap on how many cut branches a read with `maxNodes` names (#2648).
+ *
+ * `maxNodes` comes only from an agent's `look { limit }`. Fifty sibling refs on a read of eight
+ * nodes made `unread` larger than the tree. Five refs are a sample: `unreadOverflow` says that the
+ * list is not the whole frontier, and `unreadElements` says how much was not read.
+ */
+export const MAX_UNREAD_SAMPLE = 5;
+
+/**
+ * The most elements one read visits to count `unreadElements`. Past it the count stops and
+ * `unreadElementsCapped` says that the true number is larger. Without a bound, every cut read walked
+ * the whole uncut DOM to count it, which is the cost the node cap exists to prevent.
+ */
+export const UNREAD_COUNT_BUDGET = 2000;
 
 /** Cheap skips that need no computed style (tags, overlays, aria-hidden, [hidden]). */
 /**
@@ -387,7 +420,16 @@ interface WalkCtx {
   hiddenSkipped: number;
   maxDepth: number;
   unread: string[];
+  unreadElements: number;
+  /** Elements the count may still visit (`UNREAD_COUNT_BUDGET`). */
+  countBudget: number;
+  unreadElementsCapped: boolean;
+  /** How many cut branches this read names: `MAX_UNREAD_BRANCHES`, or `MAX_UNREAD_SAMPLE`. */
+  unreadCap: number;
   unreadOverflow: boolean;
+  countedUnread: Set<Element>;
+  /** Cached ignore selector for this snapshot walk — avoids rebuilding it per node. */
+  ignoreSel: string;
   /** Walk into subtrees an overlay library stamped aria-hidden (see `overlayStamped`). */
   throughOverlay?: boolean;
   /** Annotate each control's line with its test id (`SnapshotOptions.ids`). */
@@ -398,15 +440,119 @@ interface WalkCtx {
 const overlayStamped = (el: Element): boolean =>
   el.hasAttribute('data-aria-hidden') && 'true' === el.getAttribute('aria-hidden');
 
-/** Record a cut branch on the frontier, declaring an overflow rather than shortening it silently. */
-function recordUnread(branches: readonly Element[], ctx: WalkCtx): void {
-  for (const branch of branches) {
-    if (ctx.unread.length >= MAX_UNREAD_BRANCHES) {
-      ctx.unreadOverflow = true;
-      return;
+/** Append elements from a live HTMLCollection without spreading into a temporary array. */
+function appendCollection(collection: HTMLCollection, into: Element[]): void {
+  for (let i = 0; i < collection.length; i += 1) {
+    const child = collection[i];
+    if (child !== undefined) {
+      into.push(child);
     }
-    ctx.unread.push(refs.refFor(branch));
   }
+}
+
+/**
+ * Push direct, shadow, and same-origin iframe children into `into` without temporary array
+ * allocations. When `ignoreSel` is provided, skips an iframe body that matches it.
+ */
+function pushPiercedChildren(parent: Element, into: Element[], ignoreSel?: string): void {
+  appendCollection(parent.children, into);
+  // A CLOSED root reports `shadowRoot === null` forever, but the registry captured it at the moment
+  // `attachShadow` returned it. `query` has been able to reach that content since; the snapshot could
+  // not, so the two tools disagreed about what is on the page — and the snapshot is the one an agent
+  // reads to decide what to query for, which makes its omission the one that actually costs.
+  const shadow = parent.shadowRoot ?? capturedRootOf(parent);
+  if (shadow !== null) {
+    appendCollection(shadow.children, into);
+  }
+  // Realm-aware: an iframe nested INSIDE another frame's body belongs to that frame's realm, so the
+  // top window's constructor never matches it and nested embeds were silently never pierced.
+  if (isFrame(parent)) {
+    try {
+      const body = parent.contentDocument?.body;
+      if (
+        body !== null &&
+        body !== undefined &&
+        (ignoreSel === undefined || 0 === ignoreSel.length || null === body.closest(ignoreSel))
+      ) {
+        appendCollection(body.children, into);
+      }
+    } catch {
+      /* cross-origin frame — inaccessible by design */
+    }
+  }
+}
+
+/**
+ * Count DOM elements across unread subtrees, draining one reused stack per root.
+ *
+ * Bounded by `ctx.countBudget` for the whole read. When the budget runs out, the count stops and
+ * `ctx.unreadElementsCapped` is set, so the reader knows the count is a lower bound.
+ */
+function countUnreadSubtrees(roots: readonly Element[], ctx: WalkCtx): number {
+  const { countedUnread: counted, ignoreSel } = ctx;
+  const stack: Element[] = [];
+  let total = 0;
+  /** Count `el` and queue its children. False when the budget is spent and the count must stop. */
+  const take = (el: Element): boolean => {
+    if (ctx.countBudget <= 0) {
+      ctx.unreadElementsCapped = true;
+      return false;
+    }
+    ctx.countBudget -= 1;
+    counted.add(el);
+    total += 1;
+    pushPiercedChildren(el, stack, ignoreSel);
+    return true;
+  };
+  for (const root of roots) {
+    if (counted.has(root) || (ignoreSel.length > 0 && null !== root.closest(ignoreSel))) {
+      continue;
+    }
+    if (!take(root)) {
+      return total;
+    }
+    while (stack.length > 0) {
+      const current = stack.pop();
+      // Descendants only need matches(): `root.closest` and top-down pruning already ruled out
+      // ignored ancestors in the same tree, and iframe body checks cover frame crossings.
+      if (
+        current === undefined ||
+        counted.has(current) ||
+        (ignoreSel.length > 0 && current.matches(ignoreSel))
+      ) {
+        continue;
+      }
+      if (!take(current)) {
+        return total;
+      }
+    }
+  }
+  return total;
+}
+
+/**
+ * Record cut branches on the frontier and count every unread DOM element under them.
+ *
+ * `countRoots` defaults to `branches`. A depth cut passes `[parent]` as the branch to re-read
+ * (because `scope` needs that root) while counting `children` (the unvisited elements beneath it).
+ */
+function recordUnread(
+  branches: readonly Element[],
+  ctx: WalkCtx,
+  countRoots: readonly Element[] = branches,
+): void {
+  const { ignoreSel } = ctx;
+  for (const branch of branches) {
+    if (ignoreSel.length > 0 && null !== branch.closest(ignoreSel)) {
+      continue;
+    }
+    if (ctx.unread.length < ctx.unreadCap) {
+      ctx.unread.push(refs.refFor(branch));
+    } else {
+      ctx.unreadOverflow = true;
+    }
+  }
+  ctx.unreadElements += countUnreadSubtrees(countRoots, ctx);
 }
 
 /**
@@ -416,27 +562,8 @@ function recordUnread(branches: readonly Element[], ctx: WalkCtx): void {
  * an entire category of modern apps is invisible to reticle_snapshot (systematic false negative).
  */
 function pierceChildren(parent: Element): Element[] {
-  const out: Element[] = [...parent.children];
-  // A CLOSED root reports `shadowRoot === null` forever, but the registry captured it at the moment
-  // `attachShadow` returned it. `query` has been able to reach that content since; the snapshot could
-  // not, so the two tools disagreed about what is on the page — and the snapshot is the one an agent
-  // reads to decide what to query for, which makes its omission the one that actually costs.
-  const shadow = parent.shadowRoot ?? capturedRootOf(parent);
-  if (shadow !== null) {
-    out.push(...shadow.children);
-  }
-  // Realm-aware: an iframe nested INSIDE another frame's body belongs to that frame's realm, so the
-  // top window's constructor never matches it and nested embeds were silently never pierced.
-  if (isFrame(parent)) {
-    try {
-      const body = parent.contentDocument?.body;
-      if (body !== null && body !== undefined) {
-        out.push(...body.children);
-      }
-    } catch {
-      /* cross-origin frame — inaccessible by design */
-    }
-  }
+  const out: Element[] = [];
+  pushPiercedChildren(parent, out);
   return out;
 }
 
@@ -576,7 +703,7 @@ function walk(parent: Element, depth: number, ctx: WalkCtx, inLive = false): voi
     // with nothing said, so a deeply nested form read as a page without it.
     if (children.length > 0) {
       ctx.truncated = true;
-      recordUnread([parent], ctx);
+      recordUnread([parent], ctx, children);
     }
     return;
   }
@@ -739,7 +866,13 @@ export function buildSnapshot(options: SnapshotOptions = {}): SnapshotResult {
     maxNodes: Math.max(1, Math.min(options.maxNodes ?? SNAPSHOT_MAX_NODES, SNAPSHOT_MAX_NODES)),
     maxDepth: options.maxDepth ?? 20,
     unread: [],
+    unreadElements: 0,
+    countBudget: UNREAD_COUNT_BUDGET,
+    unreadElementsCapped: false,
+    unreadCap: undefined === options.maxNodes ? MAX_UNREAD_BRANCHES : MAX_UNREAD_SAMPLE,
     unreadOverflow: false,
+    countedUnread: new Set<Element>(),
+    ignoreSel: ignoreSelector(),
     ...(true === options.ids ? { ids: true } : {}),
   };
   if (true === options.includeRoot) {
@@ -770,6 +903,8 @@ export function buildSnapshot(options: SnapshotOptions = {}): SnapshotResult {
     ...(ctx.leanSkipped > 0 ? { leanSkipped: ctx.leanSkipped } : {}),
     ...(ctx.hiddenSkipped > 0 ? { hiddenSkipped: ctx.hiddenSkipped } : {}),
     ...(ctx.unread.length > 0 ? { unread: ctx.unread } : {}),
+    ...(ctx.unreadElements > 0 ? { unreadElements: ctx.unreadElements } : {}),
+    ...(ctx.unreadElementsCapped ? { unreadElementsCapped: true as const } : {}),
     ...(ctx.unreadOverflow ? { unreadOverflow: true as const } : {}),
     ...(true === options.audit ? { audit: auditLayout(root) } : {}),
     ...(true === options.charts ? { charts: readCharts(root) } : {}),
