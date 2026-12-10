@@ -13,9 +13,10 @@
  * store, so a step does not have to pass it down by hand.
  *
  * The handler is not killed: JavaScript cannot stop a promise. It is told. {@link callSignal}
- * aborts at the deadline, so a step that takes a signal (the pool's slot wait) stops, and a step
- * that finishes late can see that nobody is waiting for its result and undo it (a lease that
- * arrives after the deadline is released, not left to the reaper).
+ * aborts at the deadline. A step that finishes late sees with {@link callAbandoned} that nobody
+ * waits for its result, and undoes it (a lease that arrives after the deadline is released, not
+ * left to the reaper). A slow step that cannot take a signal gets its own bound from
+ * {@link callDeadlineMs}: the lease's page load does.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ReticleTool } from '@reticlehq/core';
@@ -48,6 +49,14 @@ interface CallScope {
 
 const scope = new AsyncLocalStorage<CallScope>();
 
+/** The total deadline for a call with this `timeout_ms`, or `undefined` when it has none. */
+export function callDeadlineMs(timeoutMs: number | undefined): number | undefined {
+  if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs < 0) {
+    return undefined;
+  }
+  return timeoutMs + CALL_DEADLINE_MARGIN_MS;
+}
+
 /** Thrown when a call passes its total deadline. `step` is the step that was still waiting. */
 export class CallDeadlineError extends Error {
   constructor(
@@ -75,10 +84,10 @@ export async function withCallDeadline<T>(
   timeoutMs: number | undefined,
   fn: () => Promise<T>,
 ): Promise<T> {
-  if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs < 0) {
+  const deadlineMs = callDeadlineMs(timeoutMs);
+  if (deadlineMs === undefined) {
     return fn();
   }
-  const deadlineMs = timeoutMs + CALL_DEADLINE_MARGIN_MS;
   const controller = new AbortController();
   const current: CallScope = { step: undefined, signal: controller.signal };
   let timer: ReturnType<typeof setTimeout> | undefined;

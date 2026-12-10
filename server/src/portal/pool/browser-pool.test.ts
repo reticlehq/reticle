@@ -21,6 +21,7 @@ import { queueEarlyConsole } from './lease-page-error.js';
 
 class FakePage implements PooledPage {
   gotoUrls: string[] = [];
+  gotoTimeouts: Array<number | undefined> = [];
   closed = false;
   failNav = false;
   dismissedMessages: string[] = [];
@@ -28,9 +29,10 @@ class FakePage implements PooledPage {
   initScripts: Array<{ script: unknown; arg: unknown }> = [];
   callOrder: string[] = [];
   #onDialog: ((dialog: PooledDialog) => void) | undefined;
-  goto(url: string): Promise<unknown> {
+  goto(url: string, opts?: { timeoutMs?: number }): Promise<unknown> {
     this.callOrder.push(`goto:${url}`);
     this.gotoUrls.push(url);
+    this.gotoTimeouts.push(opts?.timeoutMs);
     return this.failNav ? Promise.reject(new Error('nav timeout')) : Promise.resolve(undefined);
   }
   close(): Promise<void> {
@@ -177,6 +179,23 @@ describe('BrowserPool', () => {
     expect(browsers[0]?.contexts[0]?.pages[0]?.gotoUrls).toEqual([
       'http://localhost:3000/dashboard',
     ]);
+  });
+
+  // A lease call with a total deadline must not hold a tab in a page load that outlives the call
+  // (#2301): the navigation gets the caller's bound, and the pool's own bound only by default.
+  it("bounds the page load by the caller's navTimeoutMs, else by the pool's own", async () => {
+    const { launch, browsers } = fakeLauncher();
+    const pool = new BrowserPool(launch, {
+      maxContexts: 4,
+      genSessionId: counterIds(),
+      navTimeoutMs: 30_000,
+    });
+
+    await pool.acquire('http://localhost:3000/a', { navTimeoutMs: 7_000 });
+    await pool.acquire('http://localhost:3000/b');
+
+    const timeouts = browsers[0]?.contexts.map((c) => c.pages[0]?.gotoTimeouts[0]);
+    expect(timeouts).toEqual([7_000, 30_000]);
   });
 
   // The zero-install reader, handed over only once the daemon knows the page never connected: into

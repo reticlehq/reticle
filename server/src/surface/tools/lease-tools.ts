@@ -60,7 +60,7 @@ import { dirname } from 'node:path';
 import { HOST_STUB_NOTE, type ToolDef, type ToolDeps } from './tool-kit.js';
 import { type BrowserPool, PoolAtCapacityError } from '@/portal/pool/browser-pool.js';
 import { NARRATION_ELSEWHERE, asNumber, asString } from '@reticlehq/core';
-import { callAbandoned, callSignal, callStep } from '@/portal/session/timing/call-deadline.js';
+import { callAbandoned, callDeadlineMs, callStep } from '@/portal/session/timing/call-deadline.js';
 import { timeoutMsSchema } from './args/numeric-bounds.js';
 import { chromiumPreflightRefusal } from '@/command/cli/doctor/browser/chromium-hint.js';
 import {
@@ -646,7 +646,8 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       const navUrl = appendReticleParams(activated?.url ?? url, sessionId, projectId, hud);
       let lease;
       try {
-        const signal = callSignal();
+        // The page load ends with the call (#2301). The pool's own bound let it hold the tab after.
+        const navTimeoutMs = callDeadlineMs(asNumber(args['timeout_ms']));
         lease = await callStep(`the page to load (${url})`, () =>
           pool.acquire(navUrl, {
             sessionId,
@@ -661,7 +662,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
             ...(true === args['ignoreHTTPSErrors'] ? { ignoreHTTPSErrors: true } : {}),
             ...(emulate === undefined ? {} : { emulate }),
             ...(jsCoverage ? { jsCoverage } : {}),
-            ...(signal === undefined ? {} : { signal }),
+            ...(navTimeoutMs === undefined ? {} : { navTimeoutMs }),
           }),
         );
       } catch (err) {
@@ -686,14 +687,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         );
         throw new Error(navFailureMessage(url, err, validatedSeed, accepted));
       }
-      // The call passed its deadline while the page loaded (#2301): the agent already has its refusal
-      // and will never learn this id. Release the tab now instead of holding a slot until the reaper.
-      if (callAbandoned()) {
-        await pool.release(lease.sessionId);
-        throw new Error(
-          `lease ${lease.sessionId} loaded after the call's deadline and was released`,
-        );
-      }
+      await releaseIfAbandoned(pool, lease.sessionId);
       // Wait for the leased tab's SDK to connect so the returned sessionId is usable right away.
       // Resolved rather than assumed: an app that names its own session registers under that name,
       // and the id we hand back has to be the one the agent can actually drive.
@@ -726,6 +720,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
             ),
           )
         : undefined;
+      await releaseIfAbandoned(pool, lease.sessionId);
       // Tell the pool the other name this lease answers to. Every later touch and release arrives
       // under the id we are about to hand back, and the pool is keyed by the id it navigated with;
       // without this the touches miss, the lease ages out despite continuous activity, and the
@@ -770,7 +765,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           notReadyHint = await notConnectedHint(deps, url, pool.dialFailureUrl?.(lease.sessionId));
         }
       }
-      return {
+      const answer = {
         sessionId: registeredId ?? lease.sessionId,
         url,
         ready: mintReason === undefined,
@@ -807,6 +802,8 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           ready ? await notificationReadBack(pool, lease.sessionId, permissions) : undefined,
         ),
       };
+      await releaseIfAbandoned(pool, lease.sessionId);
+      return answer;
     } finally {
       releaseLock?.();
       if (origin !== undefined && originAcquireLocks.get(origin) === lockPromise) {
@@ -815,6 +812,18 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
     }
   },
 };
+
+/**
+ * Release the lease when its call passed the deadline (#2301). The agent already has its refusal
+ * and never learns this id, so the tab would hold a pool slot until the reaper found it.
+ */
+async function releaseIfAbandoned(pool: BrowserPool, leaseId: string): Promise<void> {
+  if (!callAbandoned()) {
+    return;
+  }
+  await pool.release(leaseId);
+  throw new Error(`lease ${leaseId} was ready after the call's deadline and was released`);
+}
 
 /** `cspWidenedFor` when the lease changed its page CSP: a change to the page is declared (#2016). */
 function cspWidenedOf(pool: BrowserPool, leaseId: string): { cspWidenedFor?: string } {

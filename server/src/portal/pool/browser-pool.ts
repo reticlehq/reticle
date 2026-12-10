@@ -711,7 +711,7 @@ export class BrowserPool {
       }
       let navRes: unknown;
       try {
-        navRes = await page.goto(url, { timeoutMs: this.#navTimeout });
+        navRes = await page.goto(url, { timeoutMs: opts.navTimeoutMs ?? this.#navTimeout });
         checkSeedError?.();
       } finally {
         if (seedHandle !== undefined) {

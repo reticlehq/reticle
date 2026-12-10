@@ -166,6 +166,7 @@ const leaseDeps = (pool: BrowserPool): ToolDeps =>
     sessions: {
       get: () => undefined,
       list: () => [],
+      all: () => [],
       count: () => 0,
       resolve: () => {
         throw new Error('no session');
@@ -205,6 +206,65 @@ describe('reticle_lease_acquire against a server that never answers (#2301)', ()
     await vi.advanceTimersByTimeAsync(0);
 
     expect(released, 'no slot is held until the reaper finds it').toEqual([sessionId]);
+  });
+});
+
+describe('the page load inside a lease call with a deadline (#2301)', () => {
+  it('is bounded by the same deadline, so the tab does not outlive the call', async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const { pool } = stuckPool();
+    const acquire = pool.acquire.bind(pool);
+    pool.acquire = (url, opts = {}) => {
+      seen.push({ ...opts });
+      return acquire(url, opts);
+    };
+    const settled = runTool(LEASE_ACQUIRE_TOOL, leaseDeps(pool), {
+      url: 'http://localhost:5996/',
+      timeout_ms: 2_000,
+    }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(2_000 + CALL_DEADLINE_MARGIN_MS);
+    await settled;
+    expect(seen[0]?.['navTimeoutMs']).toBe(2_000 + CALL_DEADLINE_MARGIN_MS);
+  });
+});
+
+describe('a deadline that passes after the page loaded (#2301)', () => {
+  it('releases the tab when the SDK wait ends after the agent had its refusal', async () => {
+    const released: string[] = [];
+    let readerAnswer: (injected: boolean) => void = () => undefined;
+    const lease: Lease = {
+      sessionId: 'lease-1',
+      url: 'http://localhost:5995/',
+      release: () => Promise.resolve(),
+      // A busy page does not answer the reader for a long time.
+      injectReader: () =>
+        new Promise<boolean>((resolve) => {
+          readerAnswer = resolve;
+        }),
+      isLoading: () => Promise.resolve(false),
+    };
+    const pool = {
+      ...stuckPool().pool,
+      acquire: () => Promise.resolve(lease),
+      release: (sessionId: string) => {
+        released.push(sessionId);
+        return Promise.resolve();
+      },
+      dialFailureUrl: () => undefined,
+    } as unknown as BrowserPool;
+    const settled = runTool(LEASE_ACQUIRE_TOOL, leaseDeps(pool), {
+      url: 'http://localhost:5995/',
+      timeout_ms: 0,
+    }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(CALL_DEADLINE_MARGIN_MS);
+    const error = await settled;
+    expect(error).toBeInstanceOf(CallDeadlineError);
+    expect((error as CallDeadlineError).step).toBe('the Reticle SDK in the page to connect');
+    expect(released, 'the call is still waiting, so nothing is released yet').toEqual([]);
+
+    readerAnswer(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(released, 'nobody will learn this lease id, so its slot is freed').toEqual(['lease-1']);
   });
 });
 

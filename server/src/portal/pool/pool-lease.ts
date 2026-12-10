@@ -43,6 +43,8 @@ export interface AcquireOptions {
   emulate?: LeaseEmulation;
   /** Start JS coverage before the page's first script, so load-time code is counted. */
   jsCoverage?: boolean;
+  /** The bound on the first page load for this lease. The pool's own bound when not given. */
+  navTimeoutMs?: number;
 }
 
 /** A leased context+page for one flow. `release` frees the slot and closes the context. */
