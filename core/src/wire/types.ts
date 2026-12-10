@@ -35,7 +35,7 @@ export const AttrNamesSchema = z.array(
       `\`attrs\` takes attribute NAMES only, not \`name=value\` — got ${JSON.stringify(issue.input)}. ` +
       'It PROJECTS each attribute onto the match, it does not filter on it. Drop the `=value` ' +
       "half and read the returned `attrs` map, or assert a form control's value with " +
-      '`query.value` (e.g. `{"kind":"element","query":{"role":"textbox","value":"..."}}`).',
+      '`query.value` (e.g. `{"kind":"element","query":{"role":"textbox","name":"...","value":"..."}}`).',
   }),
 );
 

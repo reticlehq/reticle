@@ -43,6 +43,9 @@ describe('ElementQuery.attrs', () => {
     const suggested: unknown = JSON.parse(rawExample);
     const predicateResult = PredicateSchema.safeParse(suggested);
     expect(predicateResult.success).toBe(true);
+    // A role alone matches every textbox on the page. The example must name the control.
+    const name: unknown = (suggested as { query?: { name?: unknown } }).query?.name;
+    expect(typeof name).toBe('string');
   });
 
   it('keeps a bare attribute name — the supported spelling — working', () => {
