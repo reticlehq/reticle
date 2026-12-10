@@ -52,6 +52,7 @@ const IN_FLIGHT_AT_BUDGET_END =
   'so nothing here says the app failed. Raise the step timeout, or look at the endpoint';
 import { isDocumentGoneError } from '@/portal/session/facts/session-replaced.js';
 import { actOnResolvedRef } from './flow-step-runners.js';
+import { refuseDestructiveUpFront } from './steps/destructive-up-front.js';
 import { isPageStep, runPageStep, type OpenPage, type SendRequest } from './steps/page-steps.js';
 
 /**
@@ -682,6 +683,10 @@ export async function replayFlow(
   options: ReplayFromOptions = {},
 ): Promise<FlowStepResult[]> {
   const results: FlowStepResult[] = [];
+  const refused = await refuseDestructiveUpFront(flow, confirmDangerous, options);
+  if (refused !== undefined) {
+    return refused;
+  }
   // Steps before this index are setup. `from` was validated by the caller; an unresolvable one
   // resumes nowhere rather than everywhere, so it cannot silently widen into a full replay.
   const from = resumeIndex(options.from, flow.steps) ?? flow.steps.length;
