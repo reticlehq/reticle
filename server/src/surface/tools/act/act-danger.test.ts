@@ -225,6 +225,26 @@ describe('a dialog the person asked the Harness to accept', () => {
     ).toMatchObject({ [DIALOG_CONSENT_ARG]: true });
   });
 
+  /*
+   * Seen on a held-out long task: 'Click "Click for JS Confirm", accept it, and check ...'. "it" is
+   * the confirm the sentence names, but no yes was given, and the Harness pressed it 120 times.
+   */
+  it('reads "accept it" as a yes when the same sentence names the confirm', async () => {
+    const accept = 'Click "Click for JS Confirm", accept it, and check that the page says "Ok"';
+    expect(await inDrive(accept, { confirmDangerous: true })).toMatchObject({
+      [DIALOG_CONSENT_ARG]: true,
+    });
+    for (const asked of [
+      'Open the invite and accept it',
+      'Delete the draft. Then accept it',
+      'Click "Click for JS Confirm", do not accept it',
+    ]) {
+      expect(await inDrive(asked, { confirmDangerous: true }), asked).toEqual({
+        confirmDangerous: true,
+      });
+    }
+  });
+
   it('gets no yes when the person did not say so, or the step has no flag', async () => {
     expect(await inDrive('Delete the draft', { confirmDangerous: true })).toEqual({
       confirmDangerous: true,

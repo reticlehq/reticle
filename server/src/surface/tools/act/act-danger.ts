@@ -174,9 +174,27 @@ const NEGATED = /(?:\bnot|\bnever|n't|\bwithout)\s+(?:\w+\s+){0,2}$/i;
 /** A clause that says the dialog appears or shows something is a check, not a yes. */
 const DESCRIBES = /\b(?:appears?|shows?|shown|opens|displays?|displayed|pops up|is visible)\b/i;
 
+/** "accept it": a yes only when its own sentence, before it, names the dialog it means. */
+const ACCEPT_IT = /\baccept\s+(?:it|that|this)\b/i;
+const NAMES_DIALOG = /\b(?:confirm|alert|dialog|prompt|pop-?up)\b/i;
+
+/** The match of `ACCEPT_IT` whose sentence names a dialog before it, or null. */
+function acceptsNamedDialog(asked: string): RegExpExecArray | null {
+  const match = ACCEPT_IT.exec(asked);
+  if (null === match) {
+    return null;
+  }
+  const sentence =
+    asked
+      .slice(0, match.index)
+      .split(/[.;!?]/)
+      .at(-1) ?? '';
+  return NAMES_DIALOG.test(sentence) ? match : null;
+}
+
 /** Whether the person's words ask the Harness to say yes to a dialog, and do not negate it. */
 export function asksToAcceptDialog(asked: string): boolean {
-  const match = ACCEPT_DIALOG.exec(asked);
+  const match = ACCEPT_DIALOG.exec(asked) ?? acceptsNamedDialog(asked);
   if (null === match || NEGATED.test(asked.slice(0, match.index))) {
     return false;
   }
