@@ -23,6 +23,7 @@ import {
   type CommandResult,
 } from '@reticlehq/core';
 import { ReticleTool, invokedFlowMissing } from '@reticlehq/core';
+import { firstDestructiveProgramStep } from './steps/destructive-up-front.js';
 import { formatStepAddress } from 'open-verification';
 import { refFor } from './flow-anchor.js';
 import { navigablePath, routeOfUrl } from '@reticlehq/engine/question/predicate/predicate-route.js';
@@ -751,6 +752,17 @@ export async function replayProgram(
   via: readonly { flow: string; step: number }[] = [],
 ): Promise<ReplayStepResult[]> {
   const results: ReplayStepResult[] = [];
+  const refused =
+    confirmDangerous || via.length > 0 ? undefined : firstDestructiveProgramStep(program, resolve);
+  if (refused !== undefined) {
+    return [
+      {
+        tool: program.steps[refused.step]?.tool ?? ReticleTool.ACT,
+        ok: false,
+        error: refused.error,
+      },
+    ];
+  }
   let index = -1;
   for (const step of program.steps) {
     index += 1;
