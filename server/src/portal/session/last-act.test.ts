@@ -81,4 +81,23 @@ describe('the verdict floor', () => {
     last.markNavigated(250);
     expect(last.effect()).toEqual({ action: 'click', mutatedWithin: 3 });
   });
+
+  it('keeps one action start for a single act, and every step start for a sequence (#2273)', () => {
+    const last = new LastAct();
+    expect(last.actionStarts(), 'nothing acted yet').toBeUndefined();
+    last.markActed(100, 'click', 1);
+    expect(last.actionStarts()).toEqual([100]);
+    last.markActionStarts([200, 260, 300]);
+    expect(last.actionStarts()).toEqual([200, 260, 300]);
+    last.markActed(400, 'click', 1);
+    expect(last.actionStarts(), 'a new act replaces the sequence starts').toEqual([400]);
+  });
+
+  it('drops the action starts when a navigation follows the act', () => {
+    const last = new LastAct();
+    last.markActed(100, undefined, undefined);
+    last.markActionStarts([100, 150]);
+    last.markNavigated(250);
+    expect(last.actionStarts()).toBeUndefined();
+  });
 });
