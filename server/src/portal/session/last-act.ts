@@ -40,6 +40,7 @@ export class LastAct {
   #effect: ActEffect | undefined;
   /** A navigate that answered `confirmed: false`, until a later act or navigate. See below. */
   #pendingNavigation: PendingNavigation | undefined;
+  #actionStarts: readonly number[] | undefined;
 
   /**
    * Record an action that ACTUALLY DISPATCHED — cursor and effect together, never one without the
@@ -63,6 +64,7 @@ export class LastAct {
   ): void {
     this.#cursor = cursor;
     this.#effect = { action, mutatedWithin, ...(ref === undefined ? {} : { ref }) };
+    this.#actionStarts = [cursor];
     this.#pendingNavigation = undefined;
   }
 
@@ -83,6 +85,31 @@ export class LastAct {
    * check reads an action with no measured mutation, and a reload written there would be accused of
    * being a dead click.
    */
+  /**
+   * When each action of the last act started (#2273). A sequence records one start for each step
+   * that ran, so `duplicate-request` can tell two clicks that each saved once from one click sent
+   * twice. A single act keeps the one start that `markActed` recorded.
+   */
+  markActionStarts(starts: readonly number[]): void {
+    if (starts.length > 0) {
+      this.#actionStarts = [...starts];
+    }
+  }
+
+  /**
+   * The action starts of the last act, or undefined when a navigation came after it: the window
+   * then starts at the navigation, and the act's steps no longer describe it.
+   */
+  actionStarts(): readonly number[] | undefined {
+    if (this.#cursor === undefined) {
+      return undefined;
+    }
+    if (this.#navigated !== undefined && this.#navigated > this.#cursor) {
+      return undefined;
+    }
+    return this.#actionStarts;
+  }
+
   markNavigated(cursor: number): void {
     this.#navigated = cursor;
     this.#pendingNavigation = undefined;

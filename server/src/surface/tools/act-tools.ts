@@ -746,6 +746,7 @@ export const ACT_TOOLS: ToolDef[] = [
           // not evidence the destination rendered or the route moved — `alreadyTrue` decides that, once.
           ...provedConsequences(declared, verdict.pass && !alreadyTrue),
           ...session.lastAct.effect(),
+          actionStarts: [since],
           ...sdkView(session).signals,
           ...namedReactions(declared),
           currentDocumentId: session.currentDocumentId,

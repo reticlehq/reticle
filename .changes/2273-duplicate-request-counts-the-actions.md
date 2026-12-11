@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/engine`, `@reticlehq/server` — `duplicate-request` counts the actions of a sequence (#2273).** One click that the app sent twice and two clicks that each saved once leave the same writes. With `net { count: 2 }`, both came back `yes`, so a real double submit was not reported. Now `reticle_act_sequence` records when each step started, and the rule attributes each write to the step that sent it. A step that landed two writes of one identity is reported, and two steps that saved once each are not. A single act counts as one action. The time of a write is the time it was sent, so a save that comes back during the next step still belongs to the step that sent it.
