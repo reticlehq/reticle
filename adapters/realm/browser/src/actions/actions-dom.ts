@@ -450,6 +450,18 @@ function lerp(a: Point, b: Point, t: number): Point {
 }
 
 /**
+ * The element an HTML5 drag from `from` starts on: the `draggable="true"` element at or above what
+ * is under the pointer inside `source`, as a browser picks it. When the point does not land inside
+ * `source`, the search starts at `source` itself. With nothing draggable, `source` is kept.
+ */
+function html5DragSource(source: ActionTarget, from: Point): Element {
+  const root = source.getRootNode() as Partial<Document>;
+  const hit = root.elementFromPoint?.(from.x, from.y) ?? null;
+  const start = hit !== null && source.contains(hit) ? hit : source;
+  return start.closest('[draggable="true"]') ?? source;
+}
+
+/**
  * Pointer-based drag (dnd-kit / react-beautiful-dnd) + best-effort HTML5 DnD. Async: yields a
  * frame between phases so React commits state between steps (fixes stale-closure handlers).
  *
@@ -474,6 +486,8 @@ export async function dragElement(
   const destRect = target !== null ? dest.getBoundingClientRect() : null;
   const crosses = (rect: DOMRect, p: Point): boolean =>
     p.x >= rect.left && p.x <= rect.right && p.y >= rect.top && p.y <= rect.bottom;
+  // Read before any event is sent: the app may re-render under the pointer once the drag begins.
+  const dragSource = html5DragSource(source, from);
 
   fireAt(source, 'pointerdown', from, BUTTON_HELD, undefined, 0, input);
   fireAt(source, 'mousedown', from, BUTTON_HELD, undefined, 0, input);
@@ -528,13 +542,13 @@ export async function dragElement(
     if (dataTransfer !== null) {
       init.dataTransfer = dataTransfer;
     }
-    source.dispatchEvent(new DragEvent('dragstart', init));
+    dragSource.dispatchEvent(new DragEvent('dragstart', init));
     await nativeFrame();
     dest.dispatchEvent(new DragEvent('dragenter', init));
     dest.dispatchEvent(new DragEvent('dragover', init));
     await nativeFrame();
     dropPrevented = !dest.dispatchEvent(new DragEvent('drop', init));
-    source.dispatchEvent(new DragEvent('dragend', init));
+    dragSource.dispatchEvent(new DragEvent('dragend', init));
   }
   return dropPrevented;
 }
