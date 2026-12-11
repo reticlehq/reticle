@@ -699,6 +699,21 @@ describe('the values a drive typed', () => {
       ]),
     ).toEqual(['Nina release 2', 'hello', 'Fixed it']);
   });
+
+  /*
+   * Seen on a long TodoMVC task: the session paused before "call mom" was typed, the refused fill
+   * still counted as typed, so "call mom" left the goals and "2 items left" alone passed the run.
+   */
+  it('leave out an act that was refused, paused or failed: it typed nothing', () => {
+    const fill = (value: string) => ({ ref: 'e7', action: 'fill', args: { value } });
+    expect(
+      typedValues([
+        call('reticle_act_and_wait', fill('pay bills'), { verified: 'no-fault' }),
+        call('reticle_act_and_wait', fill('call mom'), { paused: true, verified: 'unknown' }),
+        { ...call('reticle_act', fill('walk dog'), {}), isError: true },
+      ]),
+    ).toEqual(['pay bills']);
+  });
 });
 
 /*

@@ -433,6 +433,24 @@ describe('the goals a drive is graded on', () => {
       endGoalsOf([{ text: 'payments', absent: true }, { text: 'Passed' }], ['payments']),
     ).toEqual([{ text: 'payments', absent: true }, { text: 'Passed' }]);
   });
+
+  /*
+   * Seen on a long TodoMVC task: "call mom" was typed but never sent, so it was never added, and
+   * the run passed on "2 items left" alone. What a task says to add is its outcome, typed or not.
+   */
+  it('keeps a value the task says to add: the item must show, not only be typed', () => {
+    const goals = parseGoals(
+      'Add the todos "buy milk", "pay bills" and "call mom". Check the page says "2 items left"',
+    );
+    expect(endGoalsOf(goals, ['buy milk', 'pay bills', 'call mom']).map((g) => g.text)).toEqual([
+      'buy milk',
+      'pay bills',
+      'call mom',
+      '2 items left',
+    ]);
+    const search = parseGoals('Search for "milk" and check the page says "3 results"');
+    expect(endGoalsOf(search, ['milk']).map((g) => g.text)).toEqual(['3 results']);
+  });
 });
 
 // Driven over MCP: the drive ended on "Generating…" with the POST that writes the end still open.

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { HumanControlKind } from '@reticlehq/core';
+import { HumanControlKind, RETICLE_INPUT_HELD_KEY } from '@reticlehq/core';
 import { asSyntheticInput } from '@/actions/synthetic/synthetic-input.js';
 import { TipTone } from './pointer-tip.js';
 import {
@@ -76,6 +76,26 @@ describe('TakeoverCard: the person uses the page while the agent drives (design:
     driving = true;
     asSyntheticInput(() => press(page));
     expect(shown()).toBeNull();
+  });
+
+  /*
+   * Seen on a long TodoMVC drive: real input (CDP) is trusted, so the agent's own Enter presses
+   * opened the card and then paused the run as a takeover, with nobody at the machine.
+   */
+  it("never mistakes the agent's real input (driver keys and pointer) for the person", () => {
+    const sent = setup();
+    driving = true;
+    const held = window as unknown as Record<string, unknown>;
+    held[RETICLE_INPUT_HELD_KEY] = [];
+    try {
+      press(page);
+      clock = TAKEOVER_TIMING.SOFT_HOLD_MS + 1;
+      press(page);
+    } finally {
+      delete held[RETICLE_INPUT_HELD_KEY];
+    }
+    expect(shown()).toBeNull();
+    expect(sent).toEqual([]);
   });
 
   it('ignores a click on the HUD itself', () => {

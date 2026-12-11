@@ -143,7 +143,10 @@ export {
 } from './wire/constants/navigate-history.js';
 export { DEFAULT_PASTE_TYPE, PasteArg, PasteRefusal } from './wire/constants/paste.js';
 export { ResponseBodyReason } from './wire/constants/response-body-reason.js';
-export { RETICLE_OVERLAY_SELECTOR } from './wire/constants/reticle-chrome.js';
+export {
+  RETICLE_INPUT_HELD_KEY,
+  RETICLE_OVERLAY_SELECTOR,
+} from './wire/constants/reticle-chrome.js';
 export {
   HealthReason,
   HUMAN_DONE,

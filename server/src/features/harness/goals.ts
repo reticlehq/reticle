@@ -82,7 +82,12 @@ export interface Goal {
    * number also counts inside a name that holds one of them ("Cart, 1 items").
    */
   near?: string[];
+  /** The task says to add it (`Add the todos "a" and "b"`): the item must show, even when typed. */
+  added?: true;
 }
+
+/** An add or create clause before a quote: what it quotes is the outcome, not only an input. */
+const ADDED_BEFORE = /\b(?:add|create)\b[^.;:!?]{0,80}$/i;
 
 /** `the field holds`, `the search box shows`: a value in a field, which no text check can read. */
 const FIELD_BEFORE =
@@ -373,13 +378,10 @@ const onlyLooks = (clause: string): boolean =>
 
 /**
  * Whether the task only looks: every clause goes to a page, reads it or checks it, and one checks.
- * For such a task a goal the opening page shows is the answer, so it is proved there. Seen in
- * Reticle Desktop: "Open https://example.com and check that the page says documentation
- * examples" ended "Not proved: on the page when it opened", for words the page plainly showed.
- *
- * An allow list, never a list of actions: a side agent's review found that "rename the file, then
- * check it says X" read as only checking against a list of actions, and would have passed on text
- * that was there all along. A clause that begins with anything else means the task acts.
+ * Then a goal the opening page shows is the answer. Seen in Reticle Desktop: "Open
+ * https://example.com and check that the page says documentation examples" was "Not proved".
+ * An allow list, never a list of actions: "rename the file, then check it says X" read as only
+ * checking against an action list. A clause that begins with anything else means the task acts.
  */
 export function asksOnlyToCheck(persona: string | undefined): boolean {
   if (persona === undefined) {
@@ -446,6 +448,7 @@ export function parseGoals(persona: string | undefined): Goal[] {
             text,
             ...(position === undefined ? {} : { position }),
             ...(0 < near.length ? { near } : {}),
+            ...(ADDED_BEFORE.test(before) ? { added: true as const } : {}),
           },
     );
     if (CONTROL_BEFORE.test(before)) {
@@ -603,15 +606,11 @@ export async function checkCounts(
 }
 
 /**
- * Check each goal on the page the drive ended on, recording ONE assert for the drive.
- *
- * Each quote used to be its own assert, and every assert is a check in the drive's run, so a goal
- * that quotes where it starts ("from "Count is 0" to "Count is 1"") recorded a "no" for the start
- * text a working app had rightly replaced, and the run synced as a failing flow. The page is let
- * settle, read once, and each goal is scrolled to by its text — one below the fold read `unknown`
- * on a drive that never scrolled. The one recorded assert covers the goals found. A goal not found
- * is undecided, not failed: nothing here knows the drive reached the page that would show it. A
- * check that cannot run is `unknown`, never skipped.
+ * Check each goal on the page the drive ended on, recording ONE assert for the drive. An assert
+ * per quote recorded "no" for the start text of "from "Count is 0" to "Count is 1"", which a working
+ * app had replaced. The page settles, is read once, and each goal is scrolled to by its text. A goal
+ * not found is undecided, not failed: the drive may not have reached its page. A check that cannot
+ * run is `unknown`, never skipped.
  */
 export async function checkGoals(
   invoke: (name: string, args: Record<string, unknown>) => Promise<unknown>,
@@ -977,7 +976,9 @@ export function unprovedGoals(checks: readonly GoalCheck[]): string | undefined 
 export function endGoalsOf(goals: readonly Goal[], typed: readonly string[]): Goal[] {
   const end = goals.filter((g) => true !== g.absent).at(-1);
   const inputs = new Set(typed.map((t) => t.trim()));
-  return goals.filter((g) => true === g.absent || g === end || !inputs.has(g.text.trim()));
+  return goals.filter(
+    (g) => true === g.absent || true === g.added || g === end || !inputs.has(g.text.trim()),
+  );
 }
 
 /** A line of a dropdown's option in a page read: `- option "Option 2" (ref=e11)`. */

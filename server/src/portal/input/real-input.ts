@@ -271,7 +271,7 @@ export async function performGesture(
   // placeholder box its caller passes would otherwise be turned into a (0,0) that reads like a real
   // location. The result reports NO `center` for the same reason.
   if (action === ActionType.PRESS) {
-    const heldMs = await pressViaKeyboard(page, args, sleep, now);
+    const heldMs = await withInputMarked(page, () => pressViaKeyboard(page, args, sleep, now));
     return {
       performed: true,
       inputMode: InputMode.REAL,
@@ -300,6 +300,27 @@ export async function withChromePassThrough<T>(
   } finally {
     // A click that navigated takes the old page and its held values with it.
     await page.evaluate(RETICLE_CHROME_RESTORE_POINTER_SCRIPT).catch(() => undefined);
+  }
+}
+
+/**
+ * Run a driver key with the page told it is Reticle's input (the same mark a pointer gesture sets).
+ * A driver key is trusted, so the takeover card read the agent's own Enter as a person and paused
+ * the run. Best effort: a page that cannot be marked still gets the key.
+ */
+async function withInputMarked<T>(page: Page, key: () => Promise<T>): Promise<T> {
+  const run = async (script: string): Promise<void> => {
+    try {
+      await page.evaluate(script);
+    } catch {
+      /* the page is gone or cannot run a script: the key still goes */
+    }
+  };
+  await run(RETICLE_CHROME_PASS_THROUGH_SCRIPT);
+  try {
+    return await key();
+  } finally {
+    await run(RETICLE_CHROME_RESTORE_POINTER_SCRIPT);
   }
 }
 

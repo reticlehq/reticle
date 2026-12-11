@@ -451,6 +451,10 @@ export function typedValues(toolCalls: readonly ToolOutcome[]): string[] {
       out.push(value);
   };
   for (const call of toolCalls) {
+    // A refused act (paused, or an error) typed nothing: counting it dropped a goal never typed.
+    if (call.isError || true === asRecord(call.result)['paused']) {
+      continue;
+    }
     const steps = call.args['steps'];
     if (Array.isArray(steps)) for (const step of steps) read(asRecord(step));
     else read(call.args);

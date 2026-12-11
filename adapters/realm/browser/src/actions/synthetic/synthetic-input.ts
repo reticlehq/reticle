@@ -1,3 +1,5 @@
+import { RETICLE_INPUT_HELD_KEY } from '@reticlehq/core';
+
 /**
  * Is the input event currently being dispatched one that RETICLE made?
  *
@@ -20,9 +22,12 @@
  */
 let depth = 0;
 
-/** True while a Reticle-dispatched input event is being delivered. */
+/**
+ * True while a Reticle-dispatched input event is being delivered: one this page dispatched, or a
+ * driver's real (trusted) key or pointer, which the server marks on the window while it runs.
+ */
 export function isSyntheticInput(): boolean {
-  return depth > 0;
+  return depth > 0 || (globalThis as Record<string, unknown>)[RETICLE_INPUT_HELD_KEY] !== undefined;
 }
 
 /**
