@@ -1,0 +1,88 @@
+/**
+ * Which landed writes of one identity are a double submit, given the actions that ran (#2273).
+ *
+ * Two clicks that each save once and one click that the app sends twice leave the same writes:
+ * two landed requests of one shape. Only the action starts tell them apart. When they are known,
+ * a write is attributed to the last action that started at or before it, and a double submit is
+ * an action that landed two writes or more. A declared `net { count: N }` still reports a total
+ * past N.
+ *
+ * When the starts are not known, the window is one action and the declared count is the only
+ * thing that can excuse a repeat: up to N landed writes are the declared consequence.
+ */
+import { EventType, type ReticleEvent } from '@reticlehq/core';
+
+/** The largest number of landed writes that followed one action. */
+export function mostWritesInOneAction(
+  landedTimes: readonly number[],
+  actionStarts: readonly number[],
+): number {
+  const perAction = new Map<number, number>();
+  for (const t of landedTimes) {
+    let slot = 0;
+    for (let i = 0; i < actionStarts.length; i++) {
+      const start = actionStarts[i];
+      if (start !== undefined && start <= t) {
+        slot = i;
+      }
+    }
+    perAction.set(slot, (perAction.get(slot) ?? 0) + 1);
+  }
+  return Math.max(0, ...perAction.values());
+}
+
+/**
+ * True when the landed writes of one identity are a double submit.
+ *
+ * `declaredCount` is 0 when the assertion declared no count for the endpoint.
+ */
+export function isDoubleSubmit(
+  landedTimes: readonly number[],
+  declaredCount: number,
+  actionStarts: readonly number[] | undefined,
+): boolean {
+  const landed = landedTimes.length;
+  if (landed < 2) {
+    return false;
+  }
+  if (actionStarts === undefined || 0 === actionStarts.length) {
+    return landed > declaredCount;
+  }
+  if (declaredCount > 0 && landed > declaredCount) {
+    return true;
+  }
+  return mostWritesInOneAction(landedTimes, actionStarts) >= 2;
+}
+
+/** The claim a double submit contradicts, worded for the number of actions that ran. */
+export function doubleSubmitClaim(actionStarts: readonly number[] | undefined): string {
+  const actions = actionStarts?.length ?? 1;
+  if (actions > 1) {
+    return `each of ${String(actions)} user actions was performed once`;
+  }
+  return 'one user action was performed';
+}
+
+/**
+ * When each request was sent, by request id, from its `net.pending` event.
+ *
+ * A `net.request` is stamped when it COMPLETED. A save that the first click sent and that came back
+ * after the second click started would be attributed to the second click, and two clicks that each
+ * saved once would read as one click that saved twice. The send time does not move.
+ */
+export function sendTimes(events: readonly ReticleEvent[]): Map<string, number> {
+  const sent = new Map<string, number>();
+  for (const event of events) {
+    const id = event.data['id'];
+    if (event.type === EventType.NET_PENDING && 'string' === typeof id && !sent.has(id)) {
+      sent.set(id, event.t);
+    }
+  }
+  return sent;
+}
+
+/** When a completed request was sent: its `net.pending` time, else its own time. */
+export function sentAt(event: ReticleEvent, sent: ReadonlyMap<string, number>): number {
+  const id = event.data['id'];
+  return ('string' === typeof id ? sent.get(id) : undefined) ?? event.t;
+}
