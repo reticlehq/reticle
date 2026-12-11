@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — an assert with a timeout gave up on text that was still loading.** Some pages hold the text they will show in the page from the start, hidden, and show it after a load. `reticle_assert` with `timeout_ms` matched the hidden node at once and answered `unknown` (`hidden_match`), so a task such as "click Start and check that the page says Hello World!" could never pass. Now a match on hidden nodes only gets the rest of the caller's timeout to show. An assert with no `timeout_ms` does not wait, as before, and a node that stays hidden still answers `hidden_match`.

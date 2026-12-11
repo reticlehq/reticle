@@ -74,6 +74,9 @@ const SHOWN_GRACE_MS = 1000;
 /** Poll cadence — the same as the reaction grace. */
 const SHOWN_POLL_MS = 50;
 
+/** The most page reads one wait for a hidden match to show may take. */
+const SHOWN_MAX_READS = 60;
+
 /**
  * A green that rests only on hidden matches, read again until a match shows, for at most
  * SHOWN_GRACE_MS. Returns the reading that shows one, or `verdict` unchanged. Nothing is predicted:
@@ -86,14 +89,19 @@ export async function awaitShownMatch(
   baselines: Parameters<typeof evaluatePredicate>[4],
   verdict: EvalResult,
   remaining: () => number,
+  /** At most this long. An assert passes its whole timeout: its text can show after a long load. */
+  graceMs: number = SHOWN_GRACE_MS,
 ): Promise<EvalResult> {
   if (!verdict.pass || hiddenMatchNote(until, verdict.evidence) === undefined) {
     return verdict;
   }
   // Counted in reads, not read off the session clock, so a clock that does not move still ends it.
-  const reads = Math.floor(Math.min(SHOWN_GRACE_MS, remaining()) / SHOWN_POLL_MS);
+  // A long wait reads less often: at most SHOWN_MAX_READS page reads, each a DOM scan.
+  const wait = Math.min(graceMs, remaining());
+  const poll = Math.max(SHOWN_POLL_MS, Math.ceil(wait / SHOWN_MAX_READS));
+  const reads = Math.floor(wait / poll);
   for (let read = 0; read < reads; read += 1) {
-    await new Promise<void>((resolve) => setTimeout(resolve, SHOWN_POLL_MS));
+    await new Promise<void>((resolve) => setTimeout(resolve, poll));
     const now = await evaluatePredicate(session, until, since, true, baselines);
     if (!now.pass) {
       return verdict;
