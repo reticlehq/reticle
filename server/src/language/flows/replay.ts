@@ -27,7 +27,9 @@ import { firstDestructiveProgramStep } from './steps/destructive-up-front.js';
 import { formatStepAddress } from 'open-verification';
 import { refFor } from './flow-anchor.js';
 import { navigablePath, routeOfUrl } from '@reticlehq/engine/question/predicate/predicate-route.js';
-import type { RecordedStep, CompiledProgram } from './recording/tape/recordings.js';
+import type { RecordedStep, CompiledProgram, RecordingStore } from './recording/tape/recordings.js';
+import { driveFlowsFrom } from '@/memory/journal/drive-flow.js';
+import { JOURNEY_RECORDING, journeyOvertaken } from '@/surface/tools/act/sequence-grade.js';
 import type { Session } from '@/portal/session/session.js';
 import { asRecord, asString } from '@reticlehq/core';
 
@@ -938,4 +940,33 @@ function buildResult(
     base.note = notes.join('; ');
   }
   return base;
+}
+
+/**
+ * Capture an act_and_wait once its verdict is known, and retire an older `last-journey`.
+ *
+ * `last-journey` is the last reticle_act { steps }. When an act_and_wait proved something after
+ * it, a save of that name kept the older journey as if it were the action just proved (#2637). The
+ * save now refuses and names the flow that session end saves the act_and_wait as.
+ */
+export function captureProvedAct(
+  recordings: RecordingStore,
+  args: Record<string, unknown>,
+  res: unknown,
+  route: string | undefined,
+  held: boolean,
+  session?: string,
+  wrote?: WriteOutcome,
+): void {
+  const before = recordings.peekAmbient(session)?.steps.length ?? 0;
+  captureVerdictedAct(recordings, args, res, route, held, session, wrote);
+  const tape = recordings.peekAmbient(session);
+  if (!held || tape === undefined || tape.steps.length <= before) {
+    return;
+  }
+  // The tape as it is now. The drive flow name is compiled from it only when a save refuses.
+  const now = { ...tape, steps: tape.steps.slice() };
+  recordings.discardCompiled(JOURNEY_RECORDING, () =>
+    journeyOvertaken(driveFlowsFrom(now).programs.at(-1)?.name),
+  );
 }

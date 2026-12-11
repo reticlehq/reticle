@@ -13,7 +13,7 @@ import { aliasParam } from './args/alias-args.js';
 import { resolveSessionWithin } from '@/portal/session/timing/resolve-within.js';
 import { WALL_CLOCK } from '@/portal/session/timing/wall-clock.js';
 import { timeoutMsSchema } from './args/numeric-bounds.js';
-import { captureAct, captureVerdictedAct, pageOf, wroteSince } from '@/language/flows/replay.js';
+import { captureAct, captureProvedAct, pageOf, wroteSince } from '@/language/flows/replay.js';
 import { durableArg, durableOutput, reloadAndRecheck, withDurability } from './act/durable.js';
 
 import {
@@ -975,7 +975,7 @@ export const ACT_TOOLS: ToolDef[] = [
         });
       } finally {
         if (dispatched !== undefined) {
-          captureVerdictedAct(
+          captureProvedAct(
             deps.recordings,
             args,
             dispatched.result,
