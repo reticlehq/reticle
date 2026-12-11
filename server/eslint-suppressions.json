@@ -2639,11 +2639,6 @@
       "count": 1
     }
   },
-  "src/surface/tools/act-hidden-match.test.ts": {
-    "curly": {
-      "count": 2
-    }
-  },
   "src/surface/tools/act-journal-reason.test.ts": {
     "curly": {
       "count": 1

@@ -66,7 +66,9 @@ function page(
         result: { matched: ps.length > 0, count: ps.length, elements: described(ps) },
       });
     }
-    if (ReticleCommand.ACT === name) acted = true;
+    if (ReticleCommand.ACT === name) {
+      acted = true;
+    }
     return Promise.resolve({
       kind: 'command_result',
       id: 'c',
@@ -131,7 +133,9 @@ const SUBMITTED = {
 
 async function actAndWait(deps: ToolDeps, until: unknown): Promise<Record<string, unknown>> {
   const found = TOOLS.find((t) => t.name === ReticleTool.ACT_AND_WAIT);
-  if (found === undefined) throw new Error('act_and_wait is not on the surface');
+  if (found === undefined) {
+    throw new Error('act_and_wait is not on the surface');
+  }
   return (await found.handler(deps, { ref: 'e1', action: 'click', until })) as Record<
     string,
     unknown
@@ -185,4 +189,32 @@ describe('a match hidden only for its first frame', () => {
     expect(r['verifiedReason']).not.toBe(VerifiedReason.HIDDEN_MATCH);
     expect(r['verified']).toBe(Verified.YES);
   });
+});
+
+/*
+ * Seen on a long task ("Click Start and check that the page says Hello World!"): the text is in
+ * the page from the start, hidden, and shows after about five seconds of loading. reticle_assert
+ * with timeout_ms 15000 matched the hidden node at once and answered hidden_match, so the task
+ * could never pass. A hidden-only match waits for the caller's own timeout to show.
+ */
+describe('an assert whose text shows only after a long load', () => {
+  it('waits within its timeout for the hidden match to show', async () => {
+    let reads = 0;
+    const loading = (): Paragraph[] => {
+      reads += 1;
+      return [{ visible: reads > 30 }];
+    };
+    const deps = page([], loading);
+    await actAndWait(deps, { kind: 'settled' });
+    const assert = TOOLS.find((t) => t.name === ReticleTool.ASSERT);
+    if (assert === undefined) {
+      throw new Error('assert is not on the surface');
+    }
+    const r = (await assert.handler(deps, { predicate: TEXT, timeout_ms: 5000 })) as Record<
+      string,
+      unknown
+    >;
+    expect(r['verifiedReason']).not.toBe(VerifiedReason.HIDDEN_MATCH);
+    expect(r['verified']).toBe(Verified.YES);
+  }, 20_000);
 });
