@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ActionType, InputModeReason, MAX_HOLD_MS } from '@reticlehq/core';
+import {
+  ActionType,
+  InputModeReason,
+  MAX_HOLD_MS,
+  RETICLE_CHROME_PASS_THROUGH_SCRIPT,
+} from '@reticlehq/core';
 import type { Page } from 'playwright';
 import {
   isPointerAction,
@@ -84,6 +89,32 @@ describe('isRealInputAction', () => {
     ]) {
       expect(isRealInputAction(action)).toBe(false);
     }
+  });
+});
+
+/*
+ * Seen on a long TodoMVC drive: a driver key is trusted, so the page's takeover card read the
+ * agent's Enter presses as a person and paused the run. The press is marked as Reticle's input.
+ */
+describe('a press through the driver is marked as Reticle input', () => {
+  it('marks the page before the key and clears the mark after', async () => {
+    const { page, pressed } = keyboardPage();
+    const order: string[] = [];
+    const marked = Object.assign(page, {
+      evaluate: (script: string) => {
+        order.push(script === RETICLE_CHROME_PASS_THROUGH_SCRIPT ? 'mark' : 'clear');
+        return Promise.resolve();
+      },
+    });
+    const keyboard = page.keyboard as unknown as { press: (key: string) => Promise<void> };
+    const real = keyboard.press;
+    keyboard.press = (key: string) => {
+      order.push('key');
+      return real(key);
+    };
+    await performGesture(marked, ActionType.PRESS, NO_BOX, { key: 'Enter' }, noSleep);
+    expect(pressed).toEqual(['Enter']);
+    expect(order).toEqual(['mark', 'key', 'clear']);
   });
 });
 
