@@ -152,6 +152,18 @@ export interface ChromiumTargetDeps {
   browserFacts?: () => Promise<BrowserFacts>;
 }
 
+/** A headed window asked of macOS where only an installed Chrome or Edge could open it (#2333). */
+export class HeadedChannelRefusedError extends Error {
+  constructor(channel: ChromiumChannel) {
+    // Keeps "Chromium is not installed", which error recovery routes to the install fix. It must not
+    // read as `chromiumLaunchHint`'s input, or the launch sites replace it and drop the reason.
+    super(
+      `Chromium is not installed for Playwright, and Reticle does not open a headed window in the installed ${CHANNEL_LABEL[channel]} on macOS, because it aborts. Run: ${chromiumInstallCommand(bundledPlaywrightVersion())}. Or run headless.`,
+    );
+    this.name = 'HeadedChannelRefusedError';
+  }
+}
+
 /**
  * Which browser to launch: the bundled build (no channel), an installed channel, the executable
  * RETICLE_CHROMIUM_PATH names, or none at all. `unusableConfigured` is a named executable that
@@ -202,10 +214,16 @@ async function factsOf(deps: ChromiumTargetDeps): Promise<BrowserFacts | undefin
  * now (never a copy of a running browser, never Dia or Arc) → bundled build on disk → installed
  * Chrome → installed Edge → install, then bundled. See `machine/browser-preference.ts`.
  *
+ * A headed launch on macOS never takes the installed Chrome or Edge: it throws
+ * {@link HeadedChannelRefusedError} instead.
+ *
  * A named executable ends the search either way. It is set on a machine where the usual places are
  * empty or unusable, so falling back from a typo to a download would only hide the typo.
  */
-export async function resolveChromiumTarget(deps: ChromiumTargetDeps): Promise<ChromiumTarget> {
+export async function resolveChromiumTarget(
+  deps: ChromiumTargetDeps,
+  headless = true,
+): Promise<ChromiumTarget> {
   const configured = configuredChromiumPath(deps.env);
   if (configured !== undefined) {
     const problem = deps.pathProblem(configured);
@@ -244,6 +262,9 @@ export async function resolveChromiumTarget(deps: ChromiumTargetDeps): Promise<C
       ? undefined
       : found;
   if (undefined !== installed) {
+    if (!headless && 'darwin' === deps.platform) {
+      throw new HeadedChannelRefusedError(installed.channel);
+    }
     deps.announce(usingChannelLine(installed.channel));
     return undefined === installed.executablePath
       ? { found: true, channel: installed.channel }
@@ -358,7 +379,7 @@ export async function launchChromium<B>(
   headless: boolean,
   deps: ChromiumTargetDeps = defaultDeps(chromium),
 ): Promise<B> {
-  const target = await resolveChromiumTarget(deps);
+  const target = await resolveChromiumTarget(deps, headless);
   // Refused here rather than launched: Playwright's error for a missing executable is the one
   // `chromiumLaunchHint` answers with the install command, which cannot fix a wrong path.
   if (!target.found && target.unusableConfigured !== undefined) {

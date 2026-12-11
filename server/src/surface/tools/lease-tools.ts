@@ -62,6 +62,7 @@ import { type BrowserPool, PoolAtCapacityError } from '@/portal/pool/browser-poo
 import { NARRATION_ELSEWHERE, asNumber, asString } from '@reticlehq/core';
 import { timeoutMsSchema } from './args/numeric-bounds.js';
 import { chromiumPreflightRefusal } from '@/command/cli/doctor/browser/chromium-hint.js';
+import { HeadedChannelRefusedError } from '@/launch-chromium.js';
 import {
   LEASE_PERMISSIONS_ARG,
   hintOf,
@@ -653,7 +654,8 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           ...(jsCoverage ? { jsCoverage } : {}),
         });
       } catch (err) {
-        if (err instanceof PoolAtCapacityError) {
+        // Neither is a navigation failure, so neither asks whether the app is running.
+        if (err instanceof PoolAtCapacityError || err instanceof HeadedChannelRefusedError) {
           throw err;
         }
         const refusal = permissionRefusal(err);

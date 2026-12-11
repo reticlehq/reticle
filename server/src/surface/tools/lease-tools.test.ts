@@ -40,6 +40,7 @@ import type { ToolDeps } from './tool-kit.js';
 import { claimedArtifactRoot } from '@/memory/project/root-claims.js';
 import { PoolAtCapacityError, type BrowserPool, type Lease } from '@/portal/pool/browser-pool.js';
 import { NotHtmlDocumentError } from '@/portal/pool/zero-install.js';
+import { ChromiumChannel, HeadedChannelRefusedError } from '@/launch-chromium.js';
 
 function tool(name: string): (deps: ToolDeps, args: Record<string, unknown>) => Promise<unknown> {
   const def = LEASE_TOOLS.find((t) => t.name === name);
@@ -230,6 +231,26 @@ describe('a lease the platform opens for a drive', () => {
     expect(headed.reused).toBeUndefined();
     expect(acquired.map((a) => a.headed)).toEqual([undefined, true]);
     expect(new URL(acquired[1]?.url ?? '').searchParams.get(RETICLE_URL_PARAM.HUD)).toBe('removed');
+  });
+});
+
+describe('a headed lease the launcher refuses (#2333)', () => {
+  it('answers with the refusal, not with a question about whether the app is running', async () => {
+    const { pool } = fakePool();
+    const refusal = new HeadedChannelRefusedError(ChromiumChannel.CHROME);
+    pool.acquire = () => Promise.reject(refusal);
+    await expect(
+      tool(ReticleTool.LEASE_ACQUIRE)(
+        { ...baseDeps, pool },
+        { url: 'http://localhost:3000/', headed: true },
+      ),
+    ).rejects.toThrow(refusal.message);
+    await expect(
+      tool(ReticleTool.LEASE_ACQUIRE)(
+        { ...baseDeps, pool },
+        { url: 'http://localhost:3000/', headed: true },
+      ),
+    ).rejects.not.toThrow(/could not open/);
   });
 });
 
