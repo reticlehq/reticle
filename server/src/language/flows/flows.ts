@@ -589,8 +589,7 @@ export class FlowStore {
       createdAt: this.#clock.now(),
       steps,
       /*
-       * The route the journey started on, when the recording captured one.
-       *
+       * The route the journey started on, and its page language (#2278), when the recording has them.
        * The in-page recorder has always written this; the agent's recording had nowhere to put it,
        * so a flow an agent recorded replayed from wherever the tab happened to be. A first step
        * whose whole consequence is "this navigation fetches" fetches nothing when replay already
@@ -598,6 +597,7 @@ export class FlowStore {
        * the app. Observed doing exactly that.
        */
       ...(program.startPath === undefined ? {} : { startPath: program.startPath }),
+      ...(program.startLang === undefined ? {} : { startLang: program.startLang }),
     };
     const intent = program.steps.find((step) => step.intent !== undefined)?.intent;
     const annotated = withAnnotations(base, annotations);
