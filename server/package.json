@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/server",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "mcpName": "io.github.reticlehq/reticle",
   "description": "Reticle CLI, bridge and MCP server: a coding agent drives your running web app from the inside and gets a verdict with evidence, for change verification, access control, accessibility, performance and SEO checks.",
   "type": "module",
@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "4.2 grades more of what a task asks, and grades it honestly. An element check can now count (count: 2), so a task like \"exactly two Delete buttons are left\" is proved by a count, not by a word on the page. The Harness checks a position (\"the first row is Bach\") in its list, a value in a field as the field's value, and a title shown only on a picture. It no longer reads a dropdown's hidden options or hidden text as shown, and \"mark all of them as complete\" now asks for \"Mark all as complete\". A terminal prompt with no newline now shows, and the engine no longer opens a second copy of a browser that is running.",
+    "changelog": "4.3 keeps long tasks on course. A drive that presses a key no longer pauses itself: the page read the agent's own keys as a person and stopped the run. A task passes only when every item it says to add shows on the page, and an action refused while paused types nothing. A new paste action sends clipboard data, an HTML5 drag starts from the element that is draggable, a replay waits for a control that mounts later and refuses a destructive step before it starts, and a crashed headless browser is replaced. The engine can also run a task that the platform plans in the apps of this computer.",
     "breakingChanges": []
   },
   "publishConfig": {
