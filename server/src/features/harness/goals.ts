@@ -56,7 +56,7 @@ const UNQUOTED_CHECK =
  * proved. A quote the task opens (`open the tag "love"`) names a thing to open, not an end, too.
  */
 const CONTROL_BEFORE =
-  /\b(?:(?:click|press|tap|hit|push|select|choose)(?:\s+(?:on|the|a))*|(?:open|go to|visit)(?:\s+(?:the|a|an))?(?:\s+[a-z]+){0,2}?)\s*$/i;
+  /\b(?:(?:click|press|tap|hit|push|select|choose)(?:\s+(?:on|the|a))*|(?:open|go to|visit)(?:\s+(?:the|a|an))?(?:\s+[a-z]+){0,2}?|sort(?:\s+[a-z]+){0,4}?\s+by)\s*$/i;
 
 /**
  * A quote that names a kind of control: `two "Delete" buttons`. With a count before it, the persona
