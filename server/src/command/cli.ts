@@ -94,6 +94,7 @@ import {
   readProjectId,
   workspacePortConflict,
   projectDirOf,
+  expoPortIn,
 } from './cli/ports/resolve/cli-port.js';
 import {
   helpRunsAt,
@@ -683,7 +684,7 @@ export function main(): void {
   const projectPort = readProjectPort(process.cwd());
   // Say so rather than letting the daemon fight the dev server for the port and fail with an
   // EADDRINUSE that mentions neither file nor cause.
-  if (projectPort !== undefined && isLikelyDevServerPort(projectPort)) {
+  if (projectPort !== undefined && isLikelyDevServerPort(projectPort, expoPortIn(process.cwd()))) {
     process.stderr.write(`${devServerPortWarning(projectPort)}\n`);
   }
   // A monorepo root whose wired apps disagree on a port: nothing is picked, and without this line the
