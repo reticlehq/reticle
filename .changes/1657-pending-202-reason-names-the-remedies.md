@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/engine` — the `outcome_pending` reason did not say how to get past a 202.** One `202 Accepted` kept later `reticle_assert` calls at `unknown`, and the reason only said to re-check once the call reconciled. It now says that the window from the last act still holds the 202, that `reticle_assert` needs a `since` greater than the `t` of that response, and that endpoints the app calls on its own go in `.reticle.json` `background` (path without method, applied from the next session), and says when the predicate itself passed. Refs [#1657](https://github.com/reticlehq/reticle/issues/1657).
