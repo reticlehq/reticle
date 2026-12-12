@@ -455,10 +455,19 @@ function lerp(a: Point, b: Point, t: number): Point {
  * `source`, the search starts at `source` itself. With nothing draggable, `source` is kept.
  */
 function html5DragSource(source: ActionTarget, from: Point): Element {
-  const root = source.getRootNode() as Partial<Document>;
-  const hit = root.elementFromPoint?.(from.x, from.y) ?? null;
-  const start = hit !== null && source.contains(hit) ? hit : source;
-  return start.closest('[draggable="true"]') ?? source;
+  return hitWithin(source, from).closest('[draggable="true"]') ?? source;
+}
+
+/**
+ * What a person's pointer at `at` lands on inside `target`: the element under it when that is
+ * `target` or inside it, else `target`. An event sent there still bubbles to `target`'s own
+ * listeners, and also reaches a listener on the child (TodoMVC edits on its label's dblclick).
+ */
+export function hitWithin(target: ActionTarget, at: Point): ActionTarget {
+  const root = target.getRootNode() as Partial<Document>;
+  const hit = root.elementFromPoint?.(at.x, at.y) ?? null;
+  const inside = hit !== null && target.contains(hit);
+  return inside && (hit instanceof HTMLElement || hit instanceof SVGElement) ? hit : target;
 }
 
 /**
