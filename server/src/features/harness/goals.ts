@@ -522,8 +522,9 @@ const COUNT_WORDS: Readonly<Record<string, number>> = {
  * count the page showed before the drive can be told apart.
  */
 const STATE_COUNT =
-  /\b(both|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:of\s+the\s+)?((?:checkbox(?:es)?|buttons?|links?|tabs?|options?|items?|rows?|fields?))\s+(?:are|is|stay|remain)\s+(?:still\s+)?(checked|disabled|expanded|pressed)\b/gi;
+  /\b(both|no|none|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:of\s+the\s+)?((?:checkbox(?:es)?|buttons?|links?|tabs?|options?|items?|rows?|fields?))\s+(?:are|is|stay|remain)\s+(?:still\s+)?(checked|disabled|expanded|pressed)\b/gi;
 const NUMBER_WORD = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi;
+const STATE_WORDS: Readonly<Record<string, number>> = { both: 2, no: 0, none: 0 };
 /** The role a person's word for a control names. */
 const CONTROL_ROLES: readonly (readonly [RegExp, string])[] = [
   [/^\s*buttons?\b/i, 'button'],
@@ -556,17 +557,14 @@ export function countGoalsIn(persona: string | undefined): CountGoal[] {
     const role = CONTROL_ROLES.find(([noun]) => noun.test(m[2] ?? ''))?.[1];
     const state = (m[3] ?? '').toLowerCase();
     if (role !== undefined) {
-      const count = 'both' === word ? 2 : (COUNT_WORDS[word] ?? Number(word));
+      const count = STATE_WORDS[word] ?? COUNT_WORDS[word] ?? Number(word);
       out.push({ role, count, state });
     }
   }
   return out.slice(0, MAX_GOALS);
 }
 
-/**
- * Grade each count with an element check that counts the controls a person can see. A count the
- * page already showed before the drive proves nothing, the same as a text goal.
- */
+/** Grade each count with an element check (visible controls); one shown before the drive proves nothing. */
 export async function checkCounts(
   invoke: (name: string, args: Record<string, unknown>) => Promise<unknown>,
   counts: readonly CountGoal[],
@@ -578,11 +576,14 @@ export async function checkCounts(
     const text = `${String(c.count)}${named} ${c.role}(s)${c.state === undefined ? '' : ` ${c.state}`}`;
     const line = `- ${c.role}${named}`;
     const inState = (l: string): boolean =>
-      c.state === undefined || true === /\[([^\]]*)\]/.exec(l)?.[1]?.split(',').includes(c.state);
+      c.state === undefined ||
+      [...l.matchAll(/\[([^\]]*)\]/g)].some(
+        (b) => true === b[1]?.split(',').includes(c.state ?? ''),
+      );
     const shown = (opening ?? '')
       .split('\n')
       .filter((l) => l.trim().startsWith(line) && inState(l)).length;
-    if (opening !== undefined && shown === c.count) {
+    if (opening !== undefined && 0 < c.count && shown === c.count) {
       out.push({ text, verified: Verified.UNKNOWN, reason: ALREADY_SHOWN });
       continue;
     }
