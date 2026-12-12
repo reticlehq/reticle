@@ -25,7 +25,7 @@ import {
   detectDevCommandInProject,
   initCommandIn,
 } from './dev-server/dev-command.js';
-import { envFilePorts, expoPortIn } from './dev-server/project-ports.js';
+import { envFilePorts } from './dev-server/project-ports.js';
 import { nextActionFor, portOfUrl, renderNextAction } from './no-session-next-action.js';
 import type { NoSessionNextAction } from './no-session-next-action.js';
 import {
@@ -34,6 +34,7 @@ import {
   readProjectId,
   readProjectIsDesktop,
   readProjectPort,
+  expoPortIn,
 } from '@/command/cli/ports/resolve/cli-port.js';
 import { discoverProjectConfigs } from '@/command/cli/config/config-discovery.js';
 import {

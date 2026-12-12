@@ -17,10 +17,9 @@
  */
 import { existsSync, realpathSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { DEV_SERVER_PORTS } from '@/command/cli/ports/resolve/cli-port.js';
+import { DEV_SERVER_PORTS, expoPortIn } from '@/command/cli/ports/resolve/cli-port.js';
 import { callingClientDirectory } from '@/hooks/client-directory.js';
 import { detectDevCommandInProject, initCommandIn } from './dev-server/dev-command.js';
-import { expoPortIn } from './dev-server/project-ports.js';
 import { probeDevServerStates } from './dev-server/dev-server-probe.js';
 import { NextStepOffered } from '@reticlehq/core';
 import { readProjectId } from '@/command/cli/ports/resolve/cli-port.js';

@@ -51,7 +51,6 @@ import { startDaemon } from '@/index.js';
 import { cmdLink, connectInstalls, isCloudCommand, runCloudCommand } from './cli/cloud-cli.js';
 import { SERVER_VERSION } from './version/identity/server-version.js';
 import { log } from '@/log.js';
-import { expoPortIn } from '@/portal/session/dev-server/project-ports.js';
 import { isAlive, removePid, discoverDaemonPort, writeDaemonRegistry } from './daemon/daemon.js';
 import { probePresence, presenceIsUsable } from './daemon/binding/port-presence.js';
 import { probeDaemon } from '@/surface/mcp/mcp-proxy.js';
@@ -95,6 +94,7 @@ import {
   readProjectId,
   workspacePortConflict,
   projectDirOf,
+  expoPortIn,
 } from './cli/ports/resolve/cli-port.js';
 import {
   helpRunsAt,
