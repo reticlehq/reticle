@@ -193,7 +193,9 @@ export async function assertVerdict(
     namedNetUrls: declared.netUrls,
     repeatableNetUrls: declared.repeatableNetUrls,
     ...provedConsequences(declared, pass),
-    ...(actCursor !== undefined && actCursor >= since ? { actionSince: actCursor } : {}),
+    ...(actCursor !== undefined && actCursor >= since
+      ? { actionSince: actCursor, actionStarts: session.lastAct.actionStarts() }
+      : {}),
   });
   // Only a spot that IMPEACHES the capture downgrades a general verdict. Structural boundaries are
   // reported as coverage; the narrower absence exception is computed separately above.

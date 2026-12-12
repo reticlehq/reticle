@@ -338,6 +338,7 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
           ? DeviationMode.CONTINUE
           : DeviationMode.HALT;
       let stalledAt: number | undefined;
+      const stepStarts: number[] = [];
       let stoppedAt: number | undefined;
 
       // DIVERGENCE: live sends N individual ACT commands (for per-step timeout + progress);
@@ -346,6 +347,7 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
       for (let i = 0; i < inputSteps.length; i++) {
         const step = asRecord(inputSteps[i]);
         const stepSince = session.elapsed();
+        stepStarts.push(stepSince);
         try {
           // One retry when the ref went stale under a re-render — see act-sequence-retry.ts.
           // Resolve `target` with the same helper reticle_act uses, then dispatch by ref. Passing
@@ -609,6 +611,7 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
       const completed = halted === undefined ? (stalledAt ?? inputSteps.length) : halted + 1;
       if (completed > 0) {
         session.lastAct.markActed(since, undefined, undefined);
+        session.lastAct.markActionStarts(stepStarts.slice(0, completed));
       }
       // Same as captureAct: no `active()` gate, so a sequence driven with nothing open still lands
       // in the ambient tape. A stalled plan keeps only the prefix whose steps actually ran.
