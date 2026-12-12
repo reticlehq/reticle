@@ -20,10 +20,7 @@
 
 import type { Session } from '@/portal/session/session.js';
 import type { SessionManager } from '@/portal/session/session-manager.js';
-import {
-  awaitDocumentSuccessor,
-  claimedSessionOf,
-} from '../../../../portal/session/session-successor.js';
+import { awaitDocumentSuccessor, claimOf } from '../../../../portal/session/session-successor.js';
 
 import type { NavigateArrival } from './navigate-result.js';
 
@@ -196,7 +193,7 @@ function findArrival(
 
     // A session that claims another identity (a lease) is another tab, not the new document of
     // the navigated one, even when it reconnects at the target during the wait.
-    if (claimedSessionOf(s.url) !== claimedSessionOf(scope.navigatedFrom)) {
+    if (claimOf(s) !== claimOf({ id: scope.navigatedSession.id, url: scope.navigatedFrom })) {
       continue;
     }
 

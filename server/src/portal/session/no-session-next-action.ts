@@ -22,7 +22,7 @@ import {
 } from '@reticlehq/core';
 import { detectNonJsEcosystem, noPackageJsonMessage } from '@reticlehq/init';
 import type { DevCommand } from './dev-server/dev-command.js';
-import { claimedSessionOf, LEASE_ID_PREFIX } from './session-successor.js';
+import { claimOf, LEASE_ID_PREFIX } from './session-successor.js';
 
 /** The executable half of the no-session payload. */
 export interface NoSessionNextAction {
@@ -686,7 +686,7 @@ export function unknownSessionMessage(facts: UnknownSessionFacts): string {
   }
   // A leased tab belongs to whoever holds the lease: naming it, and the page it is on, told one
   // agent what every other agent on this daemon was doing. Only the app's own tabs are offered.
-  const own = live.filter((s) => claimedSessionOf(s.url) === undefined);
+  const own = live.filter((s) => claimOf(s) === undefined);
   const ended = sessionId.startsWith(LEASE_ID_PREFIX) ? ` ${leaseEndedReason(sessionId)}` : '';
   if (0 === own.length) {
     return (
