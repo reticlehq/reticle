@@ -836,3 +836,18 @@ describe('a thing a task opens "the page of"', () => {
     expect(parseGoals(task).map((g) => g.text)).toEqual(['Born: March 14, 1879']);
   });
 });
+
+/*
+ * Seen on a held-out long task: 'Add a todo "buy bread", change it to "buy rice"'. "buy bread" was
+ * kept as an item that must show, but the task itself renames it, so a done task could not pass.
+ */
+describe('an added item the task later changes or deletes', () => {
+  it('is not an item that must show at the end', () => {
+    const renamed = parseGoals(
+      'Add a todo "buy bread", change it to "buy rice", and check "buy rice"',
+    );
+    expect(endGoalsOf(renamed, ['buy bread', 'buy rice']).map((g) => g.text)).toEqual(['buy rice']);
+    const deleted = parseGoals('Add the todos "a1" and "b2", delete "a1", and check "1 item left"');
+    expect(endGoalsOf(deleted, ['a1', 'b2']).map((g) => g.text)).toEqual(['b2', '1 item left']);
+  });
+});
