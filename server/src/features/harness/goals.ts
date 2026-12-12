@@ -1,10 +1,7 @@
 /**
- * The goals a drive was asked to prove, and whether it did.
- *
- * A drive asked to "check that "Ada Lovelace" and "Grace Hopper" are listed" replayed old journeys,
- * dismissed a reminder and reported `finished` without looking for either name (#1316). The driver's
- * word for it is not evidence, so after every drive the harness checks each goal itself, with the
- * same assert any agent would make, and reports one verdict per goal.
+ * The goals a drive was asked to prove, and whether it did. The driver's word is not evidence: a
+ * drive reported `finished` without looking for either name it was asked for (#1316). After every
+ * drive the harness checks each goal with the same assert any agent would make.
  */
 import {
   ElementState,
@@ -21,12 +18,9 @@ const MAX_GOALS = 10;
 const MAX_GOAL_LENGTH = 200;
 
 /**
- * A string the persona quoted: "straight" or “curly”. Single quotes are apostrophes too often.
- *
- * A straight quote opens only after a space, a bracket or the start, and closes only before one or
- * before sentence punctuation, so a goal that quotes text with quotes in it — the issue title
- * `"Check failed: an element matching {"testid":"pay"}"` — stays one goal. Matching any `"` split
- * that title into `{`, `:` and `}`, and graded the fragments.
+ * A string the persona quoted: "straight" or “curly” (single quotes are apostrophes too often). A
+ * straight quote opens after a space, a bracket or the start, and closes before one or before
+ * punctuation, so a title with quotes inside (`{"testid":"pay"}`) stays one goal.
  */
 // Mixed pairs too: macOS makes the first `"` typed in a WebKit text area a curly one.
 const QUOTED =
@@ -88,6 +82,20 @@ export interface Goal {
 
 /** An add or create clause before a quote: what it quotes is the outcome, not only an input. */
 const ADDED_BEFORE = /\b(?:add|create)\b[^.;:!?]{0,80}$/i;
+const CHANGE_VERB = '(?:change|rename|edit|delete|remove)';
+
+/** The task changes or deletes the item later: by name, or as "it" before any other quote. */
+function changedLater(text: string, after: string): boolean {
+  const next = after.search(/["\u201c]/);
+  const gap = after.slice(0, next < 0 ? after.length : next);
+  const name = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return (
+    new RegExp(`\\b${CHANGE_VERB}\\s+(?:it|that|this)\\b`, 'i').test(gap) ||
+    new RegExp(`\\b${CHANGE_VERB}\\s+(?:the\\s+\\w+\\s+)?["\u201c]${name}["\u201d]`, 'i').test(
+      after,
+    )
+  );
+}
 
 /** `the field holds`, `the search box shows`: a value in a field, which no text check can read. */
 const FIELD_BEFORE =
@@ -121,11 +129,9 @@ const nameOf = (line: string): string => /"([^"]*)"/.exec(line)?.[1] ?? '';
 const leadOf = (line: string): string => nameOf(line).split(/\s+/).slice(0, 2).join(' ');
 
 /**
- * The first (or last) item of the list that holds `text` in a page read: from the text's own line up,
- * the nearest line that has same-role siblings under one parent. Where two or more siblings share the
- * first words of its name ("View details for ..."), only those are the list, so a flat product list
- * is not mixed with its "Add to cart" buttons. A table's header row is in its own row group.
- * Undefined when no list holds the text.
+ * The first (or last) item of the list that holds `text`: from its line up, the nearest line with
+ * same-role siblings under one parent. Siblings that share first words ("View details for ...") are
+ * the list alone, not mixed with "Add to cart". Undefined when no list holds the text.
  */
 export function positionItem(
   tree: string,
@@ -448,7 +454,7 @@ export function parseGoals(persona: string | undefined): Goal[] {
             text,
             ...(position === undefined ? {} : { position }),
             ...(0 < near.length ? { near } : {}),
-            ...(ADDED_BEFORE.test(before) ? { added: true as const } : {}),
+            ...(ADDED_BEFORE.test(before) && !changedLater(text, after) ? { added: true } : {}),
           },
     );
     if (CONTROL_BEFORE.test(before)) {
@@ -908,12 +914,9 @@ function allOf(goals: readonly Goal[]): Record<string, unknown> {
 }
 
 /**
- * The end state the caller declared, checked like any assert.
- *
- * Quoted text only proves some words are on the last page, which is how a drive that never used the
- * app could pass: from the field, "it only checks that I have certain titles on my page". An `expect`
- * names an OUTCOME — a route reached, a request made, state changed — in the same predicate grammar
- * as reticle_assert, and is graded the same way. A check that cannot run is `unknown`.
+ * The end state the caller declared, checked like any assert. Quoted text proves only that words are
+ * on the last page; an `expect` names an OUTCOME (a route, a request, state) in reticle_assert's
+ * grammar, graded the same way. A check that cannot run is `unknown`.
  */
 export async function checkExpect(
   invoke: (name: string, args: Record<string, unknown>) => Promise<unknown>,
@@ -937,11 +940,9 @@ export function goalsMet(checks: readonly GoalCheck[]): boolean | undefined {
 }
 
 /**
- * Whether the drive met its goal, as the answer and the run report it. The driver's own `goalMet`
- * is its word, never evidence: a run answered `goalMet: true` after zero actions on a tab that
- * already showed the end state, and another with both its goals `unknown`. With goals, met exactly
- * when every one was proved; with none, the driver's word stands, and only after an action ran.
- * Undefined when nothing judged it.
+ * Whether the drive met its goal. The driver's `goalMet` is its word, never evidence (one said true
+ * after zero actions). With goals, met when every one was proved; with none, the driver's word
+ * stands, and only after an action ran. Undefined when nothing judged it.
  */
 export function goalOfDrive(
   claimed: boolean | undefined,
