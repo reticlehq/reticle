@@ -138,7 +138,13 @@ export function nextStepBesideLiveSessions(
   if (projectId !== undefined && sessions.some((session) => session.projectId === projectId)) {
     return undefined;
   }
-  return nextStepFor(deps, () => dir, deps.sessions.noSessionNextAction());
+  const next = deps.sessions.noSessionNextAction();
+  // A worktree whose project is already wired never needs a wiring/init offer (`run_init` or
+  // `open_app`) beside live sessions, while non-wiring hints like `start_dev_server` remain intact.
+  if (projectId !== undefined && next !== undefined && LEASABLE_ACTIONS.has(next.action)) {
+    return undefined;
+  }
+  return nextStepFor(deps, () => dir, next);
 }
 
 /** The departed tab for this call: the caller's own project when it named one, else the daemon's newest. */

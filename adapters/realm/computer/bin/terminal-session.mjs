@@ -41,6 +41,7 @@ export async function serveTerminal(argv, read) {
     ...(plan.token === undefined ? {} : { token: plan.token }),
     sessionId,
     projectId: plan.projectId ?? sessionId,
+    root: asked.cwd ?? process.cwd(),
     driver,
     runtime: TERMINAL_RUNTIME,
     now: () => Date.now(),

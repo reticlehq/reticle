@@ -1,4 +1,4 @@
-import { asRecord, asString, isPeerHello } from '@reticlehq/core';
+import { asRecord, asString, isPeerHello, isPeerRealm } from '@reticlehq/core';
 import type { ToolDeps } from './tool-kit.js';
 /** Small pure helpers shared by the MCP tool handlers. */
 
@@ -120,5 +120,6 @@ export function sessionIsPeer(deps: ToolDeps, sessionId: string | undefined): bo
   if (sessionId === undefined || 'function' !== typeof deps.sessions?.get) {
     return false;
   }
-  return isPeerHello(deps.sessions.get(sessionId)?.adapters);
+  const session = deps.sessions.get(sessionId);
+  return isPeerHello(session?.adapters) || isPeerRealm(session?.runtime);
 }
