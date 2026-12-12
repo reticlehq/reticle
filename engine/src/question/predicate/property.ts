@@ -6,11 +6,66 @@ import { type Delta, type PropertyAssertion } from '@reticlehq/core';
  *
  * A saved flow carries a `satisfies` now, so core has to be able to parse one. What stays is the
  * half that DECIDES: `satisfiesProperty`, the baseline it compares against, and the two helpers
- * (`show`, `numberIn`) that exist so a failure can quote what it saw. Core is the contract, this is
+ * (`show`, `numberOf`) that exist so a failure can quote what it saw. Core is the contract, this is
  * the reasoning, and the split is the same one `predicate-schema.ts` next door makes.
  */
 export { propertyAssertionSchema } from '@reticlehq/core';
 export type { Delta, PropertyAssertion } from '@reticlehq/core';
+
+/**
+ * One number out of a displayed or recorded value, or the reason there is not exactly one.
+ *
+ * The `compare` predicate and the relative properties (`increased`, `decreased`) both read numbers
+ * from text. They share this reader so that a reading means the same number in both. A value with
+ * several numbers ("2 of 5") is refused, not joined into 25.
+ */
+
+/**
+ * A thousands-grouped number or a plain one, optionally preceded by a minus sign and/or a currency
+ * symbol (`-$100`, `-₹1,187.01`). A comma counts as a separator only in groups of three, so `11,87`
+ * (a decimal comma) reads as two numbers, not as 1187 — and two numbers are refused.
+ */
+const NUMBER_TOKEN = /(?:-(?:[\p{Sc}]\s*)?|[\p{Sc}]\s*-?)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/gu;
+
+/** The value as a short quoted string for a message, from the bounded slice when there is one. */
+function quotedOf(reading: { value: unknown; shown?: unknown }): unknown {
+  return reading.shown ?? reading.value;
+}
+
+/** One number out of a reading, or why there is not exactly one. */
+export function numberOf(reading: {
+  value: unknown;
+  shown?: unknown;
+}): { n: number } | { why: string } {
+  const { value } = reading;
+  if ('number' === typeof value) {
+    return Number.isFinite(value) ? { n: value } : { why: 'is not finite' };
+  }
+  if ('string' !== typeof value) {
+    return { why: `is ${JSON.stringify(value)}, not a number` };
+  }
+  // U+2212 MINUS SIGN: Intl.NumberFormat writes it in sv, nb, fi, hr, sl and eu ("−5"), as does
+  // typeset text ("−$11.87").
+  const tokens = value.replace(/−/g, '-').match(NUMBER_TOKEN) ?? [];
+  const [only] = tokens;
+  if (0 === tokens.length) {
+    return { why: `holds no number in ${JSON.stringify(quotedOf(reading))}` };
+  }
+  if (1 !== tokens.length || only === undefined) {
+    return {
+      why: `holds ${String(tokens.length)} numbers in ${JSON.stringify(quotedOf(reading))}, so which one was meant is a guess — narrow the scope to one value`,
+    };
+  }
+  const isNegative = only.includes('-');
+  const cleaned = only.replace(/,/g, '');
+  const digits = cleaned.match(/(?:\d+(?:\.\d+)?)/);
+  if (null === digits) {
+    return { why: `could not parse a number from ${JSON.stringify(value)}` };
+  }
+  const parsed = Number(digits[0]);
+  const n = isNegative && 0 !== parsed ? -parsed : parsed;
+  return { n };
+}
 
 /**
  * Assert a PROPERTY of an observed value rather than its exact bytes.
@@ -59,24 +114,6 @@ export interface PropertyResult {
 /** The relative properties: the ones that mean nothing without a before-reading. */
 const RELATIVE: ReadonlySet<string> = new Set(['changed', 'unchanged', 'increased', 'decreased']);
 
-/**
- * A number out of a reading, or undefined.
- *
- * A displayed total arrives as text — `"$1,234.50"` is a number to every reader of the page, and
- * refusing it would make the one assertion this feature exists for unwritable against the DOM. The
- * strip is deliberately narrow: currency symbols, thousands separators and surrounding space. A
- * reading with no digits in it ("sold out", "—", an empty box) is NOT zero, and coercing it to zero
- * is how "the balance went to nothing" reads as a pass.
- */
-function numberIn(value: unknown): number | undefined {
-  if ('number' === typeof value) return Number.isFinite(value) ? value : undefined;
-  if ('string' !== typeof value) return undefined;
-  const stripped = value.replace(/[^0-9eE+.-]/g, '');
-  if (!/[0-9]/.test(stripped)) return undefined;
-  const parsed = Number(stripped);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
 /** Structural equality, so two readings of the same object are the same reading. */
 function sameReading(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -119,17 +156,18 @@ function movedBy(
   direction: 'increased' | 'decreased',
   by: Delta | undefined,
 ): PropertyResult {
-  const now = numberIn(value);
-  const then = numberIn(previous);
-  if (now === undefined || then === undefined) {
-    const which = now === undefined ? show(value) : show(previous);
+  const now = numberOf({ value });
+  const then = numberOf({ value: previous });
+  if ('why' in now || 'why' in then) {
+    const [which, why] =
+      'why' in now ? [value, now.why] : [previous, 'why' in then ? then.why : ''];
     return {
       ok: false,
-      because: `${which} is not a number, so nothing was subtracted — assert the value that carries the total, not the label around it`,
+      because: `${show(which)} is not a number that can be read (it ${why}), so nothing was subtracted — assert the value that carries the total, not the label around it`,
       unevaluated: true,
     };
   }
-  const moved = 'increased' === direction ? now - then : then - now;
+  const moved = 'increased' === direction ? now.n - then.n : then.n - now.n;
   const movement = `${show(previous)} → ${show(value)} (${'increased' === direction ? '+' : '-'}${String(Math.abs(moved))})`;
   if (moved <= 0) {
     return { ok: false, because: `expected it to have ${direction}: ${movement}` };
