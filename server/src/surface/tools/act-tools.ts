@@ -105,7 +105,7 @@ import { type ToolDef, intentArg, sessionIdShape, whyShape } from './tool-kit.js
 import { actCommand, tryRealInput } from './act-command.js';
 import { verdictIntentGap } from '@reticlehq/engine/evidence/verdict-intent-gap.js';
 import { asActionType, gradeOf } from './act/act-helpers.js';
-import { resolveActTarget } from './act/act-target.js';
+import { resolveActTargetFollowing } from './act/act-target.js';
 import { hiddenTargetField } from './act/resolve-target.js';
 import { screenRequestFindings, withAdvisories } from './act/screen-request.js';
 import { gradeOfPredicate } from './assert/assert-grade.js';
@@ -185,7 +185,7 @@ export const ACT_TOOLS: ToolDef[] = [
           `unknown action '${String(args['action'])}' — expected one of: ${Object.values(ActionType).join(', ')}`,
         );
       }
-      const session = deps.sessions.resolve(asString(args['sessionId']));
+      let session = deps.sessions.resolve(asString(args['sessionId']));
       // Live-control: refuse to drive the page while the human has paused us (before any work).
       const paused = pausedShortCircuit(session);
       if (paused !== undefined) {
@@ -201,7 +201,8 @@ export const ACT_TOOLS: ToolDef[] = [
       const routeBefore = pageOf(session.url);
       // Resolve `target` to a ref BEFORE the action window opens, so the lookup is not attributed to
       // the act and cannot be mistaken for something the action caused.
-      const targetRef = await resolveActTarget(session, args);
+      const targetRef = await resolveActTargetFollowing(deps.sessions, session, args);
+      session = targetRef.session;
       if ('error' === targetRef.kind) {
         throw new Error(targetRef.message);
       }
@@ -506,7 +507,8 @@ export const ACT_TOOLS: ToolDef[] = [
       preflightAct(asRecord(args['args']), until);
       // Resolve `target` to a ref BEFORE the action window opens, so the lookup is not attributed to
       // the act and cannot be mistaken for something the action caused.
-      const resolved = await resolveActTarget(session, args);
+      const resolved = await resolveActTargetFollowing(deps.sessions, session, args);
+      session = resolved.session;
       if ('error' === resolved.kind) {
         throw new Error(resolved.message);
       }

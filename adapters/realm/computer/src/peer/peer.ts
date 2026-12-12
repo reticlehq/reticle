@@ -79,6 +79,8 @@ export interface PeerInput {
   now: () => number;
   /** The runtime the peer reports: the computer (the default), or a terminal. */
   runtime?: string;
+  /** The working directory this peer runs in, so worktree scoping can place it (#2641). */
+  root?: string;
   /**
    * Called once when the peer stops for good because a newer connection took its id, with the
    * bridge's reason. The process then has nothing to do: a dial would take the id back.
@@ -152,6 +154,7 @@ export function connectPeer(input: PeerInput): Peer {
       title: `${app} (${String(pid)})`,
       adapters: [PEER_ADAPTER],
       projectId: input.projectId,
+      ...(input.root === undefined ? {} : { root: input.root }),
       ...(input.token === undefined ? {} : { token: input.token }),
       platform: PlatformProfile.NATIVE,
       hasCapabilities: false,

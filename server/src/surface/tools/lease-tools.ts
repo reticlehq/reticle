@@ -16,6 +16,7 @@ import {
   keptLeaseAnswer,
   notLoadedCause,
   leaseNotConnectedHint,
+  leaseNotConnectedReason,
   leaseReaderFailedHint,
   leaseStillLoadingHint,
   type LeaseEvidence,
@@ -127,10 +128,22 @@ async function observedCspBlock(
 /** The CSP directive that governs the socket the SDK dials. */
 const CONNECT_SRC = 'connect-src';
 
-async function leaseEvidence(deps: ToolDeps, port: number, url: string): Promise<LeaseEvidence> {
+async function leaseEvidence(
+  deps: ToolDeps,
+  port: number,
+  url: string,
+  since: number,
+): Promise<LeaseEvidence> {
   const cwd = process.cwd();
   const projectId = readProjectId(cwd);
-  const refusal = deps.sessions.lastClosure()?.reason;
+  // Only a refusal from this call counts. The daemon remembers closes of any page, from hours ago.
+  const closure = deps.sessions.lastClosure();
+  const refusal =
+    closure !== undefined &&
+    closure.at >= since &&
+    true !== deps.sessions.connectedSinceLastClosure?.()
+      ? closure.reason
+      : undefined;
   const framework = readProjectFramework(cwd);
   const sdkMarker = await probeSdkMarker(url);
   const cspBlock = await observedCspBlock(url, port);
@@ -383,6 +396,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
     notReadyReason: z
       .enum([
         LeaseNotReadyReason.SDK_NEVER_DIALLED,
+        LeaseNotReadyReason.SDK_DIAL_REFUSED,
         LeaseNotReadyReason.SDK_STOPPED_ANSWERING,
         LeaseNotReadyReason.TAB_HIDDEN,
         LeaseNotReadyReason.NOT_HTML_DOCUMENT,
@@ -390,7 +404,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       ])
       .optional()
       .describe(
-        'Present only when ready is false. sdk_never_dialled ⇒ nothing connected within the wait, so check the install (the app may not embed @reticlehq/core), unless the hint says the page was still loading, in which case it is a slow first compile and checking reticle_session { action: "list" } shortly is the next step. sdk_stopped_answering ⇒ an SDK did connect and has stopped replying, so the tab is wedged and needs recovering, not reinstalling. tab_hidden ⇒ the SDK answers but its tab is hidden, so timers and animations are throttled and nothing on it verifies; bring the tab to the front, or release and re-acquire. not_html_document ⇒ the URL is not an HTML page (an `.svg`, for example), so acquire an HTML page of the app instead. reader_failed ⇒ the zero-install reader failed, for example because the tab closed during setup; the hint gives the cause. For both, the lease is already released.',
+        'Present only when ready is false. sdk_never_dialled ⇒ nothing connected within the wait, so check the install (the app may not embed @reticlehq/core), unless the hint says the page was still loading, in which case it is a slow first compile and checking reticle_session { action: "list" } shortly is the next step. sdk_dial_refused ⇒ a page dialled and the bridge refused it; the hint gives the cause, so fix that and do not reinstall. sdk_stopped_answering ⇒ an SDK did connect and has stopped replying, so the tab is wedged and needs recovering, not reinstalling. tab_hidden ⇒ the SDK answers but its tab is hidden, so timers and animations are throttled and nothing on it verifies; bring the tab to the front, or release and re-acquire. not_html_document ⇒ the URL is not an HTML page (an `.svg`, for example), so acquire an HTML page of the app instead. reader_failed ⇒ the zero-install reader failed, for example because the tab closed during setup; the hint gives the cause. For both, the lease is already released.',
       ),
     expiresInMs: z
       .number()
@@ -433,6 +447,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
     if (pool === undefined) {
       throw new Error(POOL_UNAVAILABLE);
     }
+    const callStartedAt = deps.now();
     const given = asString(args['url']);
     // The app in the folder the caller named, when it named one (see projectAppUrlFinder).
     const url =
@@ -620,10 +635,20 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           };
         }
         if (reload === HeldLeaseReload.RELOADED || reload === HeldLeaseReload.NOT_LOADED) {
-          const cause =
-            reload === HeldLeaseReload.RELOADED
-              ? await notConnectedHint(deps, url, pool.dialFailureUrl?.(existing))
-              : await notLoadedCause(url, deps.portAccepts);
+          if (reload === HeldLeaseReload.RELOADED) {
+            const answer = await notConnectedAnswer(
+              deps,
+              url,
+              pool.dialFailureUrl?.(existing),
+              callStartedAt,
+            );
+            return keptLeaseAnswer(
+              { sessionId: existing, origin, url, reload, notReadyReason: answer.reason },
+              pool,
+              answer.hint,
+            );
+          }
+          const cause = await notLoadedCause(url, deps.portAccepts);
           return keptLeaseAnswer({ sessionId: existing, origin, url, reload }, pool, cause);
         }
         // The tab is gone: its page or its context was closed. Free the slot and mint, rather than
@@ -727,11 +752,8 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       }
       // ready means the SDK answers — not that contracts match. Carry the skew warning on acquire
       // so the agent does not learn it only after a CDP tool invents a closed page (#688).
-      const mintReason =
-        readerFailure?.reason ?? (connected ? answerReason : LeaseNotReadyReason.SDK_NEVER_DIALLED);
-      const versionSkew =
-        registeredId === undefined ? undefined : deps.sessions.get(registeredId)?.versionSkew;
       let notReadyHint: string | undefined;
+      let notDialledReason: LeaseNotReadyReason = LeaseNotReadyReason.SDK_NEVER_DIALLED;
       if (!connected) {
         if (readerFailure !== undefined) {
           notReadyHint = leaseReaderFailedHint(url, readerFailure);
@@ -740,9 +762,19 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         } else if (activated !== undefined) {
           notReadyHint = production.notActivatedHint(url);
         } else {
-          notReadyHint = await notConnectedHint(deps, url, pool.dialFailureUrl?.(lease.sessionId));
+          const answer = await notConnectedAnswer(
+            deps,
+            url,
+            pool.dialFailureUrl?.(lease.sessionId),
+            callStartedAt,
+          );
+          notReadyHint = answer.hint;
+          notDialledReason = answer.reason;
         }
       }
+      const mintReason = readerFailure?.reason ?? (connected ? answerReason : notDialledReason);
+      const versionSkew =
+        registeredId === undefined ? undefined : deps.sessions.get(registeredId)?.versionSkew;
       return {
         sessionId: registeredId ?? lease.sessionId,
         url,
@@ -796,17 +828,21 @@ function cspWidenedOf(pool: BrowserPool, leaseId: string): { cspWidenedFor?: str
 }
 
 /** The whole not-connected diagnosis, gathered and worded. Split out so the acquire path stays flat. */
-async function notConnectedHint(
+async function notConnectedAnswer(
   deps: ToolDeps,
   url: string,
   dialledUrl: string | undefined,
-): Promise<string> {
+  since: number,
+): Promise<{ hint: string; reason: LeaseNotReadyReason }> {
   const bridgePort = deps.bridgePort ?? RETICLE_DEFAULT_PORT;
-  const evidence = await leaseEvidence(deps, bridgePort, url);
-  return leaseNotConnectedHint(url, bridgePort, {
-    ...evidence,
+  const evidence = {
+    ...(await leaseEvidence(deps, bridgePort, url, since)),
     ...(dialledUrl === undefined ? {} : { dialledUrl }),
-  });
+  };
+  return {
+    hint: leaseNotConnectedHint(url, bridgePort, evidence),
+    reason: leaseNotConnectedReason(url, bridgePort, evidence),
+  };
 }
 
 /** What a recording of this lease needs: its cast, a way to ask its page to blur, and where to write. */

@@ -946,6 +946,33 @@ describe('reticle_lease_acquire', () => {
     expect(second.hint).toContain('seedStorage');
   });
 
+  it('names a refused dial on a held lease that loads again (#1842)', async () => {
+    const fake = fakePool();
+    const first = (await tool(ReticleTool.LEASE_ACQUIRE)(
+      { ...baseDeps, pool: fake.pool },
+      { url: 'http://localhost:3000/' },
+    )) as { sessionId: string };
+    const pool = {
+      ...fake.pool,
+      gotoLease: () => Promise.resolve(true),
+    } as unknown as BrowserPool;
+    const cause = 'the pairing token does not match';
+    const sessions = {
+      get: (id: string) => (id === first.sessionId ? undefined : { id }),
+      all: () => [],
+      lastClosure: () => ({ at: fakeTime + 60_000, reason: cause }),
+      connectedSinceLastClosure: () => false,
+    };
+
+    const second = (await tool(ReticleTool.LEASE_ACQUIRE)(
+      { ...baseDeps, pool, sessions } as unknown as ToolDeps,
+      { url: 'http://localhost:3000/', timeout_ms: 0 },
+    )) as { notReadyReason?: string; hint?: string };
+
+    expect(second.notReadyReason).toBe(LeaseNotReadyReason.SDK_DIAL_REFUSED);
+    expect(second.hint).toContain(cause);
+  });
+
   // A dev server that restarts during the retry refuses the navigation, but the tab and its
   // context are still open. Releasing it then threw the sign-in away, and the mint failed too.
   it('keeps a held lease whose page is open but did not load, and says the app did not answer', async () => {
@@ -1213,6 +1240,47 @@ describe('reticle_lease_acquire', () => {
     });
 
     expect(probes).toEqual([ReticleCommand.CAPABILITIES]);
+  });
+
+  describe('a refused dial (#1842)', () => {
+    const cause = 'the pairing token does not match';
+    const acquire = async (
+      closure: { at: number; reason: string } | undefined,
+      connectedSinceLastClosure = false,
+    ) => {
+      const { pool } = fakePool();
+      const sessions = {
+        get: () => undefined,
+        all: () => [],
+        lastClosure: () => closure,
+        connectedSinceLastClosure: () => connectedSinceLastClosure,
+      };
+      return (await tool(ReticleTool.LEASE_ACQUIRE)(
+        { ...baseDeps, pool, sessions } as unknown as ToolDeps,
+        { url: 'http://localhost:3000/', timeout_ms: 0 },
+      )) as { ready: boolean; notReadyReason?: string; hint?: string };
+    };
+
+    it('is named, and the hint carries the cause', async () => {
+      const result = await acquire({ at: fakeTime + 60_000, reason: cause });
+
+      expect(result.ready).toBe(false);
+      expect(result.notReadyReason).toBe(LeaseNotReadyReason.SDK_DIAL_REFUSED);
+      expect(result.hint).toContain(cause);
+    }, 20_000);
+
+    it('is not named for a refusal from before this call', async () => {
+      const result = await acquire({ at: 1, reason: cause });
+
+      expect(result.notReadyReason).toBe(LeaseNotReadyReason.SDK_NEVER_DIALLED);
+      expect(result.hint).not.toContain(cause);
+    }, 20_000);
+
+    it('is not named when a page connected after the refusal', async () => {
+      const result = await acquire({ at: fakeTime + 60_000, reason: cause }, true);
+
+      expect(result.notReadyReason).toBe(LeaseNotReadyReason.SDK_NEVER_DIALLED);
+    }, 20_000);
   });
 
   it('names the other reason when no SDK ever dialled in', async () => {
