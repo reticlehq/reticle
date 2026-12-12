@@ -240,7 +240,7 @@
   },
   "src/question/predicate/property.ts": {
     "curly": {
-      "count": 16
+      "count": 13
     }
   },
   "src/question/predicate/split-text-miss.ts": {
