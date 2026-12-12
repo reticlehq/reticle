@@ -69,23 +69,6 @@ export class LastAct {
   }
 
   /**
-   * A navigation — by URL or by reload — moves the floor without being an act.
-   *
-   * Reported from the field: an agent reloaded the page, restarted its API, then asserted four
-   * strings that were on the screen. Every clause passed and the verdict came back `contradicted`,
-   * citing hundreds of failed requests, every one against a resource that no longer existed. The
-   * failures were real once; they belonged to the document the reload destroyed.
-   *
-   * The floor was set only by act, act_sequence and act_and_wait, so navigating left it where it was
-   * — or unset, which the caller reads as "judge the whole session". `queryEvents` is journal-backed,
-   * so the whole session is durable history that outlives the page. A navigation has to move this or
-   * every rule reading the window inherits evidence from a page that is gone.
-   *
-   * Deliberately NOT `markActed`: a navigation records no act effect. The "this click did nothing"
-   * check reads an action with no measured mutation, and a reload written there would be accused of
-   * being a dead click.
-   */
-  /**
    * When each action of the last act started (#2273). A sequence records one start for each step
    * that ran, so `duplicate-request` can tell two clicks that each saved once from one click sent
    * twice. A single act keeps the one start that `markActed` recorded.
@@ -110,6 +93,23 @@ export class LastAct {
     return this.#actionStarts;
   }
 
+  /**
+   * A navigation — by URL or by reload — moves the floor without being an act.
+   *
+   * Reported from the field: an agent reloaded the page, restarted its API, then asserted four
+   * strings that were on the screen. Every clause passed and the verdict came back `contradicted`,
+   * citing hundreds of failed requests, every one against a resource that no longer existed. The
+   * failures were real once; they belonged to the document the reload destroyed.
+   *
+   * The floor was set only by act, act_sequence and act_and_wait, so navigating left it where it was
+   * — or unset, which the caller reads as "judge the whole session". `queryEvents` is journal-backed,
+   * so the whole session is durable history that outlives the page. A navigation has to move this or
+   * every rule reading the window inherits evidence from a page that is gone.
+   *
+   * Deliberately NOT `markActed`: a navigation records no act effect. The "this click did nothing"
+   * check reads an action with no measured mutation, and a reload written there would be accused of
+   * being a dead click.
+   */
   markNavigated(cursor: number): void {
     this.#navigated = cursor;
     this.#pendingNavigation = undefined;

@@ -1,9 +1,10 @@
 /**
  * `reticle_assert` reads the actions of the last act sequence (#2273).
  *
- * Driven through a real bridge and the real tool. Two saves of one shape, asserted with
+ * Driven through a real bridge and the real tools. Two saves of one shape, asserted with
  * `net { count: 2 }`: after two actions that each saved once the verdict is `yes`, and after one
- * action that the app sent twice it is `duplicate-request`.
+ * action that the app sent twice it is `duplicate-request`. The last pair runs a real
+ * `reticle_act_sequence`, so the step starts come from the tool and not from the test.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
@@ -145,6 +146,121 @@ describe('two saves of one shape, asserted with count: 2', () => {
 
   it('are a duplicate-request after one action that the app sent twice', async () => {
     const out = await assertNet(await savedTwice(false), { count: 2 });
+    expect(kinds(out)).toContain(ContradictionKind.DUPLICATE_REQUEST);
+    expect(out.verified).not.toBe('yes');
+  });
+});
+
+/**
+ * A tab whose fake browser answers `reticle_act_sequence` for real: each `act` on testid `a`,
+ * `b`, ... sends `savesPerStep[i]` saves of one shape and a DOM change, then reports the act done.
+ * The step starts come from the tool itself, not from the test.
+ */
+async function sequenceThatSaves(savesPerStep: readonly number[]): Promise<Bridge> {
+  const bridge = new Bridge({ port: 0 });
+  bridges.push(bridge);
+  const port = await bridge.ready;
+  const socket = await new Promise<WebSocket>((resolve, reject) => {
+    const s = new WebSocket(`ws://127.0.0.1:${String(port)}${RETICLE_WS_PATH}`, {
+      origin: 'http://localhost',
+    });
+    sockets.push(s);
+    s.once('open', () => resolve(s));
+    s.once('error', reject);
+  });
+  const send = (message: Record<string, unknown>): void => socket.send(JSON.stringify(message));
+  const testids = savesPerStep.map((_, i) => String.fromCharCode(97 + i));
+  let saved = 0;
+  socket.on('message', (raw: Buffer) => {
+    const message = JSON.parse(raw.toString()) as {
+      id?: string;
+      name?: string;
+      args?: { value?: string; ref?: string };
+    };
+    if (message.id === undefined) {
+      return;
+    }
+    if ('query' === message.name) {
+      const value = message.args?.value ?? '';
+      send({
+        kind: MessageKind.COMMAND_RESULT,
+        id: message.id,
+        ok: true,
+        result: { elements: [{ ref: `r-${value}`, testid: value, role: 'button', name: value }] },
+      });
+      return;
+    }
+    if ('act' === message.name) {
+      const step = testids.indexOf((message.args?.ref ?? '').replace(/^r-/, ''));
+      for (let i = 0; i < (savesPerStep[step] ?? 0); i += 1) {
+        saved += 1;
+        send({
+          kind: MessageKind.EVENT,
+          event: {
+            t: 0,
+            type: 'net.request',
+            sessionId: 'saves',
+            data: {
+              id: `s${String(saved)}`,
+              method: 'POST',
+              url: 'http://localhost:3000/api/profile/notification-preferences',
+              status: 200,
+              ok: true,
+              [REQUEST_SHAPE_FIELD]: 'q1q2q3q4',
+            },
+          },
+        });
+      }
+      send({
+        kind: MessageKind.EVENT,
+        event: { t: 0, type: 'dom.added', sessionId: 'saves', data: { path: 'main > ul' } },
+      });
+    }
+    send({
+      kind: MessageKind.COMMAND_RESULT,
+      id: message.id,
+      ok: true,
+      result: { ok: true, dispatched: true, settled: true },
+    });
+  });
+  send({
+    kind: MessageKind.HELLO,
+    protocolVersion: 1,
+    sessionId: 'saves',
+    url: 'http://localhost:3000/',
+    title: 'saves',
+    adapters: [],
+    hasCapabilities: false,
+  });
+  for (let i = 0; i < 100 && 0 === bridge.sessions.count(); i += 1) {
+    await sleep(10);
+  }
+  const deps = {
+    sessions: bridge.sessions,
+    recordings: new RecordingStore(),
+    now: () => 0,
+  } as unknown as ToolDeps;
+  const tool = TOOLS.find((t) => t.name === ReticleTool.ACT_SEQUENCE);
+  if (tool === undefined) {
+    throw new Error('no act_sequence tool');
+  }
+  const out = (await tool.handler(deps, {
+    sessionId: 'saves',
+    steps: testids.map((testid) => ({ target: { testid }, action: 'click' })),
+  })) as { completed?: number };
+  expect(out.completed).toBe(savesPerStep.length);
+  return bridge;
+}
+
+describe('a real two-step reticle_act_sequence, then reticle_assert with count: 2', () => {
+  it('is yes when each step saved once (the two checkboxes of #2273)', async () => {
+    const out = await assertNet(await sequenceThatSaves([1, 1]), { count: 2 });
+    expect(kinds(out)).not.toContain(ContradictionKind.DUPLICATE_REQUEST);
+    expect(out.verified).toBe('yes');
+  });
+
+  it('is a duplicate-request when the first step saved twice and the second not at all', async () => {
+    const out = await assertNet(await sequenceThatSaves([2, 0]), { count: 2 });
     expect(kinds(out)).toContain(ContradictionKind.DUPLICATE_REQUEST);
     expect(out.verified).not.toBe('yes');
   });
