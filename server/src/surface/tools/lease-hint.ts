@@ -147,6 +147,25 @@ function dialledPort(url: string | undefined): number | undefined {
   }
 }
 
+/**
+ * The reason that goes with {@link leaseNotConnectedHint}. It is a refused dial only when the hint
+ * names the refusal, so the two cannot disagree: the checks here must match the checks before the
+ * refusal branch there.
+ */
+export function leaseNotConnectedReason(
+  url: string,
+  port: number,
+  evidence: LeaseEvidence = {},
+): LeaseNotReadyReason {
+  const dialled = dialledPort(evidence.dialledUrl);
+  const refused =
+    evidence.refusal !== undefined &&
+    (dialled === undefined || dialled === port) &&
+    evidence.cspBlock === undefined &&
+    insecureRemoteUrl(url) === undefined;
+  return refused ? LeaseNotReadyReason.SDK_DIAL_REFUSED : LeaseNotReadyReason.SDK_NEVER_DIALLED;
+}
+
 export function leaseNotConnectedHint(
   url: string,
   port: number,
@@ -204,7 +223,7 @@ export function leaseNotConnectedHint(
 
   // 1. A recorded refusal. The only cause with proof behind it, so nothing outranks it.
   if (evidence.refusal !== undefined) {
-    return `${opening} A dial DID arrive and was refused: ${evidence.refusal}${marker} ${RELEASE}`;
+    return `the leased tab loaded ${url}. A dial DID arrive and was refused: ${evidence.refusal}${marker} ${RELEASE}`;
   }
 
   // 2. Nuxt, whose most likely cause differs from every other framework's and which `init` warns
@@ -300,7 +319,13 @@ export interface KeptLeaseAnswer {
  * whether its page loaded again; `cause` is why it did not connect, or why it did not load.
  */
 export function keptLeaseAnswer(
-  lease: { sessionId: string; origin: string; url: string; reload: HeldLeaseReload },
+  lease: {
+    sessionId: string;
+    origin: string;
+    url: string;
+    reload: HeldLeaseReload;
+    notReadyReason?: LeaseNotReadyReason;
+  },
   pool: { leaseTtlMs(): number; activeCount(): number; queuedCount(): number },
   cause: string,
 ): KeptLeaseAnswer {
@@ -312,7 +337,7 @@ export function keptLeaseAnswer(
     sessionId: lease.sessionId,
     url: lease.url,
     ready: false,
-    notReadyReason: LeaseNotReadyReason.SDK_NEVER_DIALLED,
+    notReadyReason: lease.notReadyReason ?? LeaseNotReadyReason.SDK_NEVER_DIALLED,
     reused: true,
     expiresInMs: pool.leaseTtlMs(),
     leased: pool.activeCount(),

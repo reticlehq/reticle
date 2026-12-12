@@ -24,6 +24,7 @@ import { LeaseNotReadyReason } from '@reticlehq/core';
 import {
   LEASE_KEPT_SENTENCE,
   leaseNotConnectedHint,
+  leaseNotConnectedReason,
   leaseReaderFailedHint,
   notLoadedCause,
 } from './lease-hint.js';
@@ -279,5 +280,40 @@ describe('notLoadedCause', () => {
       Promise.reject(new Error('x')),
     );
     expect(cause).toContain('nothing accepts connections on port 3000');
+  });
+});
+
+describe('leaseNotConnectedReason', () => {
+  const url = 'http://localhost:5173/';
+  const refusal = 'the pairing token does not match';
+  const cases = [
+    { name: 'a refusal alone', evidence: { refusal }, refused: true },
+    { name: 'no evidence', evidence: {}, refused: false },
+    {
+      name: 'a refusal and a page that dialled another port',
+      evidence: { refusal, dialledUrl: 'ws://localhost:4500' },
+      refused: false,
+    },
+    {
+      name: 'a refusal and a CSP block',
+      evidence: { refusal, cspBlock: { problem: 'p', fix: 'f' } },
+      refused: false,
+    },
+    {
+      name: 'a refusal and a plain-http page on another host',
+      evidence: { refusal },
+      url: 'http://example.com/',
+      refused: false,
+    },
+  ];
+
+  it.each(cases)('says a refused dial only when the hint does: $name', (c) => {
+    const target = c.url ?? url;
+    const reason = leaseNotConnectedReason(target, 4400, c.evidence);
+    const hint = leaseNotConnectedHint(target, 4400, c.evidence);
+    expect(reason).toBe(
+      c.refused ? LeaseNotReadyReason.SDK_DIAL_REFUSED : LeaseNotReadyReason.SDK_NEVER_DIALLED,
+    );
+    expect(hint.includes('A dial DID arrive')).toBe(c.refused);
   });
 });
