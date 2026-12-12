@@ -28,7 +28,7 @@ import type { Predicate } from './predicate-schema.js';
 import type { PredicateSession } from './predicate-session.js';
 import { evalElement, wholeTextOf } from './predicate-element.js';
 import { evalState } from './predicate-state.js';
-import { numberOf } from './number-reading.js';
+import { numberOf } from './property.js';
 import { skippedBodyRemedy } from './predicate-eval.js';
 import { REMEDY_BODY_CAPTURE, requestBodySkipRemedy } from './predicate-request-body.js';
 
