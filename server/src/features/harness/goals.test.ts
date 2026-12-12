@@ -773,3 +773,16 @@ describe('a value the persona says a field holds', () => {
     expect(check?.verified).toBe('unknown');
   });
 });
+
+/*
+ * Seen on a held-out long task: 'Sort the first table by "Last Name" and check that the first row is
+ * "Bach"'. "Last Name" was read as the end, the header was on the page from the start, and the
+ * journey stopped as already there before it sorted anything.
+ */
+describe('a column a task sorts by', () => {
+  it('is a control to click, not a text to find', () => {
+    const task = 'Sort the first table by "Last Name" and check that the first row is "Bach"';
+    expect(parseGoals(task).map((g) => g.text)).toEqual(['Bach']);
+    expect(endOf(task)).toBeUndefined();
+  });
+});
