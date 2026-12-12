@@ -1,4 +1,5 @@
 import { MeasureOp } from 'open-verification';
+import { numberOf } from './number-reading.js';
 import { type Delta, type PropertyAssertion } from '@reticlehq/core';
 
 /*
@@ -59,24 +60,6 @@ export interface PropertyResult {
 /** The relative properties: the ones that mean nothing without a before-reading. */
 const RELATIVE: ReadonlySet<string> = new Set(['changed', 'unchanged', 'increased', 'decreased']);
 
-/**
- * A number out of a reading, or undefined.
- *
- * A displayed total arrives as text — `"$1,234.50"` is a number to every reader of the page, and
- * refusing it would make the one assertion this feature exists for unwritable against the DOM. The
- * strip is deliberately narrow: currency symbols, thousands separators and surrounding space. A
- * reading with no digits in it ("sold out", "—", an empty box) is NOT zero, and coercing it to zero
- * is how "the balance went to nothing" reads as a pass.
- */
-function numberIn(value: unknown): number | undefined {
-  if ('number' === typeof value) return Number.isFinite(value) ? value : undefined;
-  if ('string' !== typeof value) return undefined;
-  const stripped = value.replace(/[^0-9eE+.-]/g, '');
-  if (!/[0-9]/.test(stripped)) return undefined;
-  const parsed = Number(stripped);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
 /** Structural equality, so two readings of the same object are the same reading. */
 function sameReading(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -119,17 +102,18 @@ function movedBy(
   direction: 'increased' | 'decreased',
   by: Delta | undefined,
 ): PropertyResult {
-  const now = numberIn(value);
-  const then = numberIn(previous);
-  if (now === undefined || then === undefined) {
-    const which = now === undefined ? show(value) : show(previous);
+  const now = numberOf({ value });
+  const then = numberOf({ value: previous });
+  if ('why' in now || 'why' in then) {
+    const [which, why] =
+      'why' in now ? [value, now.why] : [previous, 'why' in then ? then.why : ''];
     return {
       ok: false,
-      because: `${which} is not a number, so nothing was subtracted — assert the value that carries the total, not the label around it`,
+      because: `${show(which)} is not a number that can be read (it ${why}), so nothing was subtracted — assert the value that carries the total, not the label around it`,
       unevaluated: true,
     };
   }
-  const moved = 'increased' === direction ? now - then : then - now;
+  const moved = 'increased' === direction ? now.n - then.n : then.n - now.n;
   const movement = `${show(previous)} → ${show(value)} (${'increased' === direction ? '+' : '-'}${String(Math.abs(moved))})`;
   if (moved <= 0) {
     return { ok: false, because: `expected it to have ${direction}: ${movement}` };
