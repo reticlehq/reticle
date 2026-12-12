@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { textPredicateQuery } from './predicate-element.js';
+import { textPredicateQuery } from './text-predicate.js';
 
 /**
  * `contains: "Saved Priya@studio.dev"` passed against a page reading "Saved priya@studio.dev": the

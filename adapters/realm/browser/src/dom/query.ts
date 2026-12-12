@@ -456,6 +456,7 @@ export function matchQuery(
     ...(outside ? { outsideVirtualized: true as const } : {}),
     ...(scopeMissing ? { scopeMissing: true } : {}),
     ...(found.scopeMatches > 1 ? { scopeMatches: found.scopeMatches } : {}),
+    ...(owner === undefined ? {} : { splitOwner: true as const }),
     ...(covered === undefined ? {} : { coveredBy: covered }),
     ...(unreadable === undefined ? {} : { unreadable }),
     // On a MISS, carry the same diagnosis `runQuery` has always returned. MATCH is the command every
