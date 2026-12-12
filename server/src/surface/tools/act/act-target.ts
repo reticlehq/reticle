@@ -14,6 +14,14 @@ import {
   unissuedRefRefusal,
 } from '@reticlehq/core';
 import type { Session } from '@/portal/session/session.js';
+import { SessionReplacedError } from '@/portal/session/page-commands/pending-commands.js';
+import { isDocumentGoneError } from '@/portal/session/facts/session-replaced.js';
+import {
+  awaitDocumentSuccessor,
+  type SuccessorClock,
+  type SuccessorRegistry,
+} from '@/portal/session/session-successor.js';
+import { NAVIGATION_FOLLOW_GRACE_MS } from './act-observation.js';
 import {
   emptyQueryRefusal,
   normalizeQueryArgs,
@@ -144,5 +152,53 @@ export async function resolveActTarget(
       return resolveTargetRef(found, asRecord(out.result)['hint']);
     }
     await new Promise((resolve) => setTimeout(resolve, decision.waitMs));
+  }
+}
+
+/** A target resolution, and the session it was answered on. */
+export type FollowedTarget = TargetResolution & { session: Session };
+
+/**
+ * `resolveActTarget`, following the page when its document is replaced mid-lookup.
+ *
+ * The lookup is a QUERY, a read, so unlike the act it precedes it is safe to ask again on the
+ * session that took over. The act dispatch already follows a replaced session (`dispatchAct`); the
+ * lookup did not, and a reconnect landing in that window (seen right after `reticle_navigate` on
+ * Next + Turbopack) reached the agent as a bare "session disconnected" (#1245).
+ *
+ * The ref that comes back belongs to the session that answered, so callers must act on the
+ * returned session, never the one they passed in. When no successor can be named within the grace,
+ * the original transport error is rethrown: refusing to guess is what `awaitDocumentSuccessor`
+ * exists for.
+ */
+export async function resolveActTargetFollowing(
+  sessions: SuccessorRegistry,
+  session: Session,
+  args: Record<string, unknown>,
+  appearanceMs?: number,
+  graceMs: number = NAVIGATION_FOLLOW_GRACE_MS,
+  clock?: SuccessorClock,
+): Promise<FollowedTarget> {
+  const now = (): number => (clock ?? { now: () => Date.now() }).now();
+  const deadline = now() + graceMs;
+  let current = session;
+  for (;;) {
+    try {
+      return { ...(await resolveActTarget(current, args, appearanceMs)), session: current };
+    } catch (error: unknown) {
+      if (!(error instanceof SessionReplacedError) && !isDocumentGoneError(error)) {
+        throw error;
+      }
+      const next = await awaitDocumentSuccessor(
+        sessions,
+        current,
+        Math.max(0, deadline - now()),
+        clock,
+      );
+      if (null === next) {
+        throw error;
+      }
+      current = next;
+    }
   }
 }
