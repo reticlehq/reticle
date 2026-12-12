@@ -16,7 +16,7 @@
  * teaches the agent to route around the block, and the routing-around generalises to the controls
  * that do matter.
  */
-import { describe, expect, it, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, beforeEach } from 'vitest';
 import { executeAction } from './actions.js';
 import { setOutwardPolicy, submitControlFor } from './danger-context.js';
 import { refs } from '@/dom/addressing/refs.js';
@@ -488,5 +488,133 @@ describe('a button is classified by the text a person can see', () => {
   ])('still blocks %s', async (_what, html) => {
     document.body.innerHTML = html;
     await expect(executeAction(refTo('#b'), 'click')).rejects.toThrow(/confirmDangerous/);
+  });
+});
+
+/**
+ * A "Delete" label that fades in as the click lands sits at opacity 0 for that moment. Read as not
+ * painted, it passed the guard on a button whose `aria-label` keeps it out of the accessible name.
+ * Text that a running fade holds at opacity 0 is the control's own text; at rest it is still hidden.
+ */
+describe('text that is fading in still counts as the control text', () => {
+  interface StubAnimation {
+    readonly playState: string;
+    readonly pending: boolean;
+    readonly effect: {
+      readonly getKeyframes: () => Record<string, string>[];
+      readonly getTiming?: () => Record<string, unknown>;
+      readonly pseudoElement?: string | null;
+    };
+  }
+  const animation = (
+    property: string,
+    playState = 'running',
+    from = '0',
+    to = '1',
+    timing: Record<string, unknown> = {},
+  ): StubAnimation => ({
+    playState,
+    pending: false,
+    effect: {
+      getKeyframes: () => [{ [property]: from }, { [property]: to }],
+      getTiming: () => ({ fill: 'none', iterations: 1, direction: 'normal', ...timing }),
+    },
+  });
+  const onPseudo = (pseudoElement: string): StubAnimation => {
+    const anim = animation('opacity');
+    return { ...anim, effect: { ...anim.effect, pseudoElement } };
+  };
+  const fadeOut = (timing: Record<string, unknown>): StubAnimation =>
+    animation('opacity', 'running', '1', '0', timing);
+  const animate = (selector: string, animations: readonly StubAnimation[]): void => {
+    const el = document.querySelector(selector);
+    if (null === el) {
+      throw new Error(`no element for ${selector}`);
+    }
+    (el as unknown as { getAnimations: () => readonly StubAnimation[] }).getAnimations = () =>
+      animations;
+  };
+
+  // jsdom reports `document.hidden === true`, so `stalledFade` would read every opacity 0 under a
+  // running animation as shown. Pin a visible tab so these cases test the fade walk itself.
+  const hide = (hidden: boolean): void => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  };
+
+  beforeEach(() => {
+    hide(false);
+    document.body.innerHTML = '';
+  });
+  afterEach(() => {
+    hide(false);
+  });
+
+  it.each([
+    ['at opacity 0', '<span id="f" style="opacity:0">Delete</span>', '#f'],
+    ['at a faint opacity', '<span id="f" style="opacity:0.01">Delete</span>', '#f'],
+    ['inside a fading wrapper', '<span id="f" style="opacity:0"><b>Delete</b> chat</span>', '#f'],
+    [
+      'inside a visibility:hidden wrapper it overrides',
+      '<span style="visibility:hidden"><span id="f" style="visibility:visible;opacity:0">Delete</span></span>',
+      '#f',
+    ],
+  ])('blocks a button whose "Delete" is fading in %s', async (_how, label, fading) => {
+    document.body.innerHTML = `<button id="b" aria-label="Ask the agent">${label}</button>`;
+    animate(fading, [animation('opacity')]);
+    await expect(executeAction(refTo('#b'), 'click')).rejects.toThrow(/confirmDangerous/);
+  });
+
+  it.each([
+    ['a blink that repeats', fadeOut({ fill: 'forwards', iterations: Infinity })],
+    ['an alternating fade', fadeOut({ fill: 'forwards', direction: 'alternate', iterations: 2 })],
+    ['a fade-out that snaps back to the static style', fadeOut({ fill: 'none' })],
+  ])('blocks a button whose "Delete" is at opacity 0 in %s', async (_how, anim) => {
+    document.body.innerHTML =
+      '<button id="b" aria-label="Ask the agent"><span id="f" style="opacity:0">Delete</span></button>';
+    animate('#f', [anim]);
+    await expect(executeAction(refTo('#b'), 'click')).rejects.toThrow(/confirmDangerous/);
+  });
+
+  it.each([
+    ['no animation', '<span id="f" style="opacity:0">Delete</span>', []],
+    [
+      'an animation that does not change opacity',
+      '<span id="f" style="opacity:0">Delete</span>',
+      [animation('transform')],
+    ],
+    [
+      'a fade that has finished',
+      '<span id="f" style="opacity:0">Delete</span>',
+      [animation('opacity', 'finished')],
+    ],
+    [
+      'a fade that runs out to opacity 0',
+      '<span id="f" style="opacity:0">Delete</span>',
+      [fadeOut({ fill: 'forwards' })],
+    ],
+    [
+      'a fade on text that is itself visibility:hidden',
+      '<span id="f" style="opacity:0;visibility:hidden">Delete</span>',
+      [animation('opacity')],
+    ],
+    [
+      'a fade inside display:none',
+      '<span style="display:none"><span id="f" style="opacity:0">Delete</span></span>',
+      [animation('opacity')],
+    ],
+    [
+      'a fade on its ::after pseudo-element',
+      '<span id="f" style="opacity:0">Delete</span>',
+      [onPseudo('::after')],
+    ],
+    [
+      'a fade around text that is itself at opacity 0',
+      '<span id="f" style="opacity:0"><b style="opacity:0">Delete</b></span>',
+      [animation('opacity')],
+    ],
+  ])('does not block a button for "Delete" at opacity 0 with %s', async (_how, label, anims) => {
+    document.body.innerHTML = `<button id="b" aria-label="Ask the agent">Ask ${label}</button>`;
+    animate('#f', anims);
+    await expect(executeAction(refTo('#b'), 'click')).resolves.toBeDefined();
   });
 });
