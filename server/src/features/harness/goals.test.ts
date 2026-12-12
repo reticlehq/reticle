@@ -773,3 +773,56 @@ describe('a value the persona says a field holds', () => {
     expect(check?.verified).toBe('unknown');
   });
 });
+
+/*
+ * Seen on a held-out long task: 'Sort the first table by "Last Name" and check that the first row is
+ * "Bach"'. "Last Name" was read as the end, the header was on the page from the start, and the
+ * journey stopped as already there before it sorted anything.
+ */
+describe('a column a task sorts by', () => {
+  it('is a control to click, not a text to find', () => {
+    const task = 'Sort the first table by "Last Name" and check that the first row is "Bach"';
+    expect(parseGoals(task).map((g) => g.text)).toEqual(['Bach']);
+    expect(endOf(task)).toBeUndefined();
+  });
+});
+
+/*
+ * Seen on a held-out long task: "Uncheck the second checkbox, and check that no checkbox is
+ * checked". No goal could be read from it, so nothing proved the end.
+ */
+describe('a state that no control is in', () => {
+  it('is a count of zero in that state', () => {
+    expect(
+      countGoalsIn('Uncheck the second checkbox, and check that no checkbox is checked'),
+    ).toEqual([{ role: 'checkbox', count: 0, state: 'checked' }]);
+    expect(countGoalsIn('check that none of the buttons are disabled')).toEqual([
+      { role: 'button', count: 0, state: 'disabled' },
+    ]);
+  });
+
+  // A page read need not print a box's checked state: none shown there is not none on the page.
+  it('is never already true on an opening read that shows none', async () => {
+    const invoke = (): Promise<unknown> => Promise.resolve({ verified: 'yes' });
+    const opening = '- checkbox (ref=e1)\n- checkbox (ref=e2)';
+    const [check] = await checkCounts(
+      invoke,
+      countGoalsIn('check that no checkbox is checked'),
+      opening,
+    );
+    expect(check?.verified).toBe('yes');
+  });
+
+  // The state is in a later bracket than the value: `[value="on"] [checked]`.
+  it('reads a state after other brackets on the line', async () => {
+    const invoke = (): Promise<unknown> => Promise.resolve({ verified: 'yes' });
+    const opening =
+      '- checkbox [value="on"] [checked] (ref=e1)\n- checkbox [value="on"] [checked] (ref=e2)';
+    const [check] = await checkCounts(
+      invoke,
+      countGoalsIn('check that both checkboxes are checked'),
+      opening,
+    );
+    expect(check?.verified).toBe('unknown');
+  });
+});

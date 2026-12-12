@@ -274,6 +274,7 @@ import {
   coordsAt,
   coordsIn,
   pointOf,
+  hitWithin,
 } from './actions-dom.js';
 import { scrollFrom } from './scroll.js';
 import { clickHitsNoControl } from './click-target.js';
@@ -399,11 +400,13 @@ async function dispatchOther(
     case ActionType.DBLCLICK: {
       const input = clickInputOf(args);
       const point = boxFractionFromArgs(args, ACT_POINT_ARG);
-      await fireClickSequence(el, undefined, 1, input, point);
-      await fireClickSequence(el, undefined, 2, input, point);
+      // To what is under the pointer, as a person's double-click: see hitWithin.
+      const at = hitWithin(el, pointOf(el, point));
+      await fireClickSequence(at, undefined, 1, input, point);
+      await fireClickSequence(at, undefined, 2, input, point);
       return !asSyntheticInput(() =>
-        el.dispatchEvent(
-          mouseEventFor(el, 'dblclick', {
+        at.dispatchEvent(
+          mouseEventFor(at, 'dblclick', {
             bubbles: true,
             cancelable: true,
             detail: 2,
