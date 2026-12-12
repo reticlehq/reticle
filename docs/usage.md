@@ -368,10 +368,12 @@ A **predicate** declares what should be true. `reticle_assert` / `reticle_assert
 // inViewport asserts the element is in the viewport NOW (not just in the DOM), so a scrollIntoView is gradeable
 // add "absent": true to assert it is NOT there (regression / removal)
 
-// Visible text: page-wide, or `scope` it to a subtree (CSS selector or ref) so a match
-// in a background tab can't satisfy an assertion about the dialog that just opened
+// Visible text: page-wide, or `scope` it to a subtree (CSS selector, ref, or an element query
+// like `element.query` takes) so a match in a background tab can't satisfy an assertion about
+// the dialog that just opened. An element query must match exactly one element.
 { "kind": "text", "contains": "Saved successfully", "visible": true }
 { "kind": "text", "contains": "Floor 3", "scope": "[role=dialog]" }
+{ "kind": "text", "contains": "Cannot be undone", "scope": { "role": "dialog", "name": "Delete account" } }
 
 // A network call happened
 { "kind": "net", "method": "POST", "urlContains": "/api/order", "status": 200, "since": 1820 }
