@@ -124,6 +124,8 @@ const PINNED: readonly PublicSurface[] = [
       'question/predicate/property.ts',
       'question/predicate/split-text-miss.ts',
       'question/predicate/testid-near-miss.ts',
+      // Split from predicate-element.ts at its line cap: the text query builder and the text count.
+      'question/predicate/text-predicate.ts',
       'question/predicate/truncated-body-advice.ts',
       'question/reaction.ts',
       'window/adversary.ts',

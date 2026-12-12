@@ -19,7 +19,8 @@ import type { ExpectedLink } from '@reticlehq/core';
 import { isAmbient, ambientKeyOf } from '@/window/ambient.js';
 import { evalRoute } from './predicate-route.js';
 import { describeSuperseded } from './observed-in-window.js';
-import { evalElement, textPredicateQuery, withTextProperty } from './predicate-element.js';
+import { evalElement, withTextProperty } from './predicate-element.js';
+import { countsPageCopies, textPredicateQuery } from './text-predicate.js';
 import { evalState } from './predicate-state.js';
 import { evalCompare } from './predicate-compare.js';
 import {
@@ -678,17 +679,6 @@ function assertsExactCount(predicate: Predicate): boolean {
   );
 }
 
-/** A text `count` of one or more anywhere in the predicate: a number of copies that can go down. */
-function countsPageCopies(predicate: Predicate): boolean {
-  if (PredicateKind.ALL_OF === predicate.kind || PredicateKind.ANY_OF === predicate.kind) {
-    return predicate.predicates.some(countsPageCopies);
-  }
-  if (PredicateKind.NOT === predicate.kind) {
-    return countsPageCopies(predicate.predicate);
-  }
-  return PredicateKind.TEXT === predicate.kind && (predicate.count ?? 0) > 0;
-}
-
 /**
  * Does this predicate claim that something did NOT happen: an `absent` check, a `count: 0`, or a `not`?
  *
@@ -841,9 +831,8 @@ export function waitForPredicate(
           const confirm = (): void => {
             void evaluatePredicate(reader, predicate, since, true, baselines)
               .then((c) => {
-                // Copies on a page come and go, so a text count read once off by one (a re-render
-                // between two states) goes back to polling. A window of events only grows, which is
-                // why a failing confirm on `net` or `signal` is an over-count and already decided.
+                // Copies on a page come and go, so a text count off by one mid re-render polls on.
+                // Events only add up, so a failing `net`/`signal` confirm is already decided.
                 if (!c.pass && true !== c.decided && countsPageCopies(predicate)) {
                   confirming = false;
                   return;
