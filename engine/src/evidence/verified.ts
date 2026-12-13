@@ -426,10 +426,11 @@ export function decideVerified(inputs: VerifiedInputs): VerifiedVerdict {
         `a write returned 202 Accepted (${outcomePending.join('; ')}), so the server has not finished ` +
         'processing it — this window cannot contain the outcome; ' +
         (true === pass ? 'the predicate passed, but the pending write holds the verdict; ' : '') +
-        're-check that call once it reconciles. A window from your last act still holds the 202: ' +
+        're-check that call once it reconciles. The window you asked about still holds the 202: ' +
         'call reticle_assert with `since` greater than the `t` of that response (reticle_observe ' +
         'lists it). If the app sends that endpoint on its own (analytics, ingest), add its path, ' +
-        'without the method, to `background` in .reticle.json; it applies from the next session',
+        'without the method, to `background` in .reticle.json (matched as a substring, so keep it ' +
+        'to the full endpoint path); it applies from the next session',
     };
   }
 

@@ -86,12 +86,13 @@ describe('the reason says how to get out from under a 202 (#1657)', () => {
     }).because;
 
   it('says which cursor gets an assert past the 202', () => {
-    expect(pending(true)).toContain('from your last act still holds the 202');
+    expect(pending(true)).toContain('The window you asked about still holds the 202');
     expect(pending(true)).toContain('`since` greater than the `t` of that response');
   });
 
   it('says what to put in `background` and when it applies', () => {
     expect(pending(true)).toContain('path, without the method, to `background` in .reticle.json');
+    expect(pending(true)).toContain('matched as a substring');
     expect(pending(true)).toContain('from the next session');
   });
 
