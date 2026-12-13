@@ -3,7 +3,7 @@
   "name": "io.github.reticlehq/reticle",
   "title": "Reticle",
   "description": "Verify any app on this computer from the inside over MCP: web, desktop, terminal. No screenshots.",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "websiteUrl": "https://www.reticle.sh",
   "repository": {
     "url": "https://github.com/reticlehq/reticle",
@@ -14,7 +14,7 @@
     {
       "registryType": "npm",
       "identifier": "@reticlehq/server",
-      "version": "4.2.0",
+      "version": "4.3.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
