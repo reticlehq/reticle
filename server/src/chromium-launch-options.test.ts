@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHROMIUM_ANTI_THROTTLING_ARGS,
+  LOOPBACK_DIAL_ARGS,
   HEADED_WINDOW_ARGS,
   HEADLESS_VIEWPORT,
   chromiumLaunchOptions,
@@ -13,6 +14,17 @@ describe('chromiumLaunchOptions', () => {
     expect(opts.headless).toBe(true);
     for (const flag of CHROMIUM_ANTI_THROTTLING_ARGS) {
       expect(opts.args).toContain(flag);
+    }
+  });
+
+  // A Harness task on quotes.toscrape clicked a link that redirected https to plain http. The page
+  // is then not a secure context, Chromium refused its dial to the bridge on loopback
+  // (ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS, even with the grant), and the lease lost its session.
+  it('lets a plain-http page reach the bridge on loopback, headless and headed', () => {
+    for (const headless of [true, false]) {
+      for (const flag of LOOPBACK_DIAL_ARGS) {
+        expect(chromiumLaunchOptions(headless).args).toContain(flag);
+      }
     }
   });
 
