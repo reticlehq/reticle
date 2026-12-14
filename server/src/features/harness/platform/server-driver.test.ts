@@ -3,6 +3,7 @@ import { DriveStoppedError, runHarness, type HarnessToolset } from '../harness.j
 import {
   DRIVE_HEADER,
   platformHeaders,
+  ServerHarnessError,
   serverDriver,
   serverOptionsFromEnv,
 } from './server-driver.js';
@@ -363,5 +364,52 @@ describe('a word to a running drive', () => {
     const turns = asked.filter((a) => a.path.endsWith('/turn')).map((a) => a.body);
     expect(turns[0]?.['say']).toEqual(['open the refund page']);
     expect(turns[1] !== undefined && 'say' in turns[1]).toBe(false);
+  });
+});
+
+// A drive broke with "fetch failed" when the platform restarted during it (a deploy). The one retry
+// came at once, while the platform was still down, so the restart ended a drive that could go on.
+describe('a platform that is down for a moment', () => {
+  it('asks again after a wait, and the drive goes on', async () => {
+    let down = 3;
+    const waits: number[] = [];
+    const driver = serverDriver({
+      url: 'https://p.test',
+      apiKey: 'k',
+      sleep: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+      fetch: (url) => {
+        if (new URL(url).pathname.endsWith('/turn') && 0 < down) {
+          down -= 1;
+          return Promise.reject(new TypeError('fetch failed'));
+        }
+        const body = url.endsWith('/turn')
+          ? { turn: 0, calls: [], text: 'ok', done: false }
+          : { runId: 'hr_1' };
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+      },
+    });
+    const reply = await driver.turn({ system: '', tools: [], history: [] });
+    expect(reply.text).toBe('ok');
+    expect(waits.length).toBe(3);
+  });
+
+  it('does not ask again after a refusal', async () => {
+    let asked = 0;
+    const driver = serverDriver({
+      url: 'https://p.test',
+      apiKey: 'k',
+      sleep: () => Promise.resolve(),
+      fetch: () => {
+        asked += 1;
+        return Promise.resolve(new Response('{}', { status: 500 }));
+      },
+    });
+    await expect(driver.turn({ system: '', tools: [], history: [] })).rejects.toBeInstanceOf(
+      ServerHarnessError,
+    );
+    expect(asked).toBe(1);
   });
 });
