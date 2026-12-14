@@ -12,6 +12,13 @@ const SETTLE_MS = 1500;
 const SCROLL_STEP = 0.1;
 /** Said in the answer of a scroll that was done with a key, because there was no scroll bar. */
 const SCROLL_BY_KEY = 'key';
+/**
+ * The next step when a key scrolled nothing: the key went to the window, not to the box that
+ * scrolls (a box of a web view, as the settings of Reticle Desktop). The real wheel over an element
+ * in the box scrolls it.
+ */
+const KEY_SCROLLED_NOTHING =
+  'The key moved nothing: the content may scroll in a box that does not take the key. Scroll with the real wheel: the same call with args.foreground: true and a ref of an element in that box. It uses the pointer of the person.';
 /** Said in the answer of a scroll that was done with the real wheel. */
 const SCROLL_BY_WHEEL = 'wheel';
 /** Lines of the wheel for a place (the end or the start), and for one move. */
@@ -150,7 +157,13 @@ export async function scrollBy(
     });
     // Declared: the caller asked for a place or for pixels, and got one key. The place of the
     // content after the key is not known, so no `fraction` and no `atEnd` are given.
-    return { scrolled: keyed.changes.length > 0, by: SCROLL_BY_KEY, key: scrollKey };
+    const scrolled = keyed.changes.length > 0;
+    return {
+      scrolled,
+      by: SCROLL_BY_KEY,
+      key: scrollKey,
+      ...(scrolled ? {} : { next: KEY_SCROLLED_NOTHING }),
+    };
   }
   const now = Number(bar.node.value ?? '0');
   let to = now;
