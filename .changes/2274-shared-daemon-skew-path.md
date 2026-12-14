@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — an older shared daemon left an agent with no path to a verdict.** A newer CLI attached to an older daemon, and every verdict was `unknown` with `version_skew`. The only advice was `reticle stop`. An agent that must not stop a daemon that other agents use stopped with no verdict. The advice now says to stop the daemon only when no other agent uses it. Otherwise it tells the agent to start a daemon of its own version on a free port, set that port in `.reticle.json`, and point the page and the CLI at it. Closes [#2274](https://github.com/reticlehq/reticle/issues/2274).
