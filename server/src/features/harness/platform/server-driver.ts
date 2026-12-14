@@ -28,7 +28,12 @@ const RUNS_PATH = '/v1/harness/runs';
 const TURN_TIMEOUT_MS = 110_000;
 /** How long the run's spend is waited for once the drive ended. Its absence costs one number. */
 const SPENT_TIMEOUT_MS = 5_000;
-const RETRIES = 1;
+/**
+ * The waits before each new ask after a network failure. A platform that restarts (a deploy) is down
+ * for some seconds: one ask at once found it still down, and the drive broke with "fetch failed".
+ * A refusal is an answer and is not asked again. The turn number lets the platform see a repeat.
+ */
+const RETRY_WAITS_MS = [1_000, 3_000, 8_000] as const;
 /** The platform's code for a run whose project had autonomous driving switched off. */
 const FINISH = 'finish';
 /** The platform's status for a run it ended without finishing: the app could not be driven. */
@@ -58,6 +63,8 @@ export interface ServerDriverOptions {
   /** The free drive this run is billed to, sent as `DRIVE_HEADER` on every turn. */
   driveId?: string;
   fetch?: FetchLike;
+  /** Wait between asks after a network failure. Injected so a test does not wait. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 interface TurnReply {
@@ -119,13 +126,22 @@ export class ServerHarnessError extends Error {
 
 export function serverDriver(options: ServerDriverOptions): ModelDriver {
   const doFetch: FetchLike = options.fetch ?? ((url, init) => fetch(url, init));
+  const sleep =
+    options.sleep ??
+    ((ms: number) =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, ms);
+      }));
   let runId: string | undefined;
   let turn = 0;
   let seen = 0;
 
   const call = async (path: string, body: unknown): Promise<unknown> => {
     let last: unknown;
-    for (let attempt = 0; attempt <= RETRIES; attempt += 1) {
+    for (let attempt = 0; attempt <= RETRY_WAITS_MS.length; attempt += 1) {
+      if (0 < attempt) {
+        await sleep(RETRY_WAITS_MS[attempt - 1] ?? 0);
+      }
       try {
         const res = await doFetch(`${options.url}${path}`, {
           method: 'POST',
