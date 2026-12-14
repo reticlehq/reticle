@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — a leased tab lost its session when a site sent it to a plain `http://` page.** On quotes.toscrape, the author link redirects from https to http. Chromium allows a page to reach the Reticle bridge on loopback only from a secure context, so the reader on the http page could not connect, even with the Local Network Access grant. The agent was told the page "can be data or a file, not a web page", and the Harness task could not go on. The leased browser now starts with Local Network Access checks off, so the reader connects on any page. A request of the app itself from a public page to loopback is then not blocked in a lease, where a person's browser would block it.
