@@ -1,4 +1,9 @@
-import { DEFAULT_ASSERT_TIMEOUT_MS, ReticleTool, asString as asText } from '@reticlehq/core';
+import {
+  DEFAULT_ASSERT_TIMEOUT_MS,
+  ReticleTool,
+  asString as asText,
+  type SeedStorage,
+} from '@reticlehq/core';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { decideOpen } from '@/command/cli/launch/cli-launch.js';
 import {
@@ -10,6 +15,7 @@ import {
   verdictOf,
   type ToolCaller,
 } from './daemon-link/daemon-client.js';
+import { signedInLease } from './verify-storage-state.js';
 
 // Re-exported so every existing importer of the daemon link through this file is unaffected.
 export {
@@ -88,6 +94,10 @@ interface AdhocVerdictOptions {
    * predicate named was usually still in flight (#1533).
    */
   timeoutMs?: number;
+  /** Always lease a new tab with this seed, never reuse an open one (#1714). */
+  freshLease?: { seedStorage?: SeedStorage };
+  /** Playwright storage state file from `--storage-state`. */
+  storageState?: string;
 }
 
 /**
@@ -294,6 +304,10 @@ const PROVED = 'yes';
  * this whole product exists to prevent.
  */
 export async function runAdhocVerdict(options: AdhocVerdictOptions): Promise<AdhocVerdict> {
+  const signedIn = await signedInLease(options.storageState, options.url ?? '');
+  if ('refused' in signedIn) {
+    return { code: 1, lines: ['verified: unknown', signedIn.refused] };
+  }
   const connect = options.connect ?? connectOverSse;
   let caller: ToolCaller;
   try {
@@ -324,7 +338,18 @@ export async function runAdhocVerdict(options: AdhocVerdictOptions): Promise<Adh
     if (url !== undefined && options.sessionId !== undefined && options.sessions !== undefined) {
       alreadyAt = await pinnedTabIsAt(options.sessions, options.sessionId, url);
     }
-    if (url !== undefined && options.sessionId === undefined && options.sessions !== undefined) {
+    const fresh = options.freshLease ?? signedIn.freshLease;
+    if (url !== undefined && options.sessionId === undefined && fresh !== undefined) {
+      const opened = await acquireLease(caller, url, false, options.root, fresh.seedStorage);
+      if ('failed' in opened) {
+        return { code: 1, lines: ['verified: unknown', ...opened.failed] };
+      }
+      leased = opened.leased;
+    } else if (
+      url !== undefined &&
+      options.sessionId === undefined &&
+      options.sessions !== undefined
+    ) {
       const opened = await leaseIfNoTab(caller, url, options.sessions, options.root);
       if ('failed' in opened) {
         return { code: 1, lines: ['verified: unknown', ...opened.failed] };
