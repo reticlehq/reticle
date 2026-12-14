@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/computer` — a real-wheel scroll on a tall element was refused when its middle was off the screen.** On the settings page of Reticle Desktop, the group "Apps and commands" was scrolled half out of the window. Its middle was above the screen, the hit test there failed, and every `scroll { foreground: true }` on it answered "could not tell if a person can reach" it. The middle of each quarter of the element is now tried when the test at the middle fails, as it already was when the middle was covered. A quarter counts only when the hit test there names the element itself.
