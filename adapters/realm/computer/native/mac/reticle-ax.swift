@@ -1802,9 +1802,16 @@ func run(_ args: [String]) throws {
     }
   }
   // A part of the element can be under another view (a handle of a table lies on the middle of a
-  // cell). A person clicks the part they can see: try the middle of each quarter.
+  // cell). A person clicks the part they can see: try the middle of each quarter. The same when the
+  // hit test at the middle failed: a tall group of a page scrolled half out of its window has its
+  // middle above the screen, and a scroll over it was refused (-25200) though its lower half shows.
   var visiblePoint: CGPoint?
-  if foreground, case .no = reached, let rect = frame(now[7], now[8]) {
+  var tryQuarters = false
+  switch reached {
+  case .no, .unknown: tryQuarters = true
+  default: break
+  }
+  if foreground, tryQuarters, let rect = frame(now[7], now[8]) {
     for (fx, fy) in [(0.25, 0.5), (0.75, 0.5), (0.5, 0.25), (0.5, 0.75)] {
       let point = CGPoint(x: rect.minX + rect.width * fx, y: rect.minY + rect.height * fy)
       if case .yes = reach(target, CGRect(origin: point, size: .zero)) {
