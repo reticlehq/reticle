@@ -826,3 +826,13 @@ describe('a state that no control is in', () => {
     expect(check?.verified).toBe('unknown');
   });
 });
+
+// A held-out long task: 'Open the author page of "Albert Einstein" and check that the page says
+// "Born: March 14, 1879"'. The name was on the start page, so it read "already true" as a goal.
+describe('a thing a task opens "the page of"', () => {
+  it('is a thing to open, not a goal', () => {
+    const task =
+      'Open the author page of "Albert Einstein" and check that the page says "Born: March 14, 1879"';
+    expect(parseGoals(task).map((g) => g.text)).toEqual(['Born: March 14, 1879']);
+  });
+});
