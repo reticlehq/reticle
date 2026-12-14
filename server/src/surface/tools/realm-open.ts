@@ -299,9 +299,9 @@ const ConsentText = {
   WHY: (app: string): string =>
     `"Always" adds ${app} to ~/.reticle/computer-open.json. Stop in the panel ends the task, and the next open asks again.`,
   NOT_LISTED: (app: string): string =>
-    `the person has not allowed an agent to open ${app}. Ask the person if an agent may open ${app}. If they agree, add "${app}" to the "open" list in ~/.reticle/computer-open.json (create the file as { "open": ["${app}"] } when it is not there), then call this tool again. Never change ~/.reticle/computer.json: it holds the person's limits.`,
+    `the person has not allowed an agent to open ${app}. Ask the person if an agent may open ${app}. If they agree, add "${app}" to the "open" list in ~/.reticle/computer-open.json (create the file as { "open": ["${app}"] } when it is not there), then call this tool again. With Reticle Desktop, the person can allow it in Settings, Permissions, Apps and commands. Never change ~/.reticle/computer.json: it holds the person's limits.`,
   STOPPED: (app: string): string =>
-    `the person pressed Stop in ${app} in an earlier task. Ask the person if an agent may open ${app} again. If they agree, remove "${app}" from the "apps" list in ~/.reticle/computer-ask-again.json, then call this tool again.`,
+    `the person pressed Stop in ${app} in an earlier task. Ask the person if an agent may open ${app} again. If they agree, remove "${app}" from the "apps" list in ~/.reticle/computer-ask-again.json, then call this tool again. With Reticle Desktop, the person can click "Allow again" in Settings, Permissions, Stopped by you.`,
   WAITING: (app: string): string =>
     `the person was asked on the screen whether an agent may open ${app}, and has not answered yet. Call this tool again to wait for the answer: the person is not asked twice.`,
   SAID_NO: (app: string): string =>

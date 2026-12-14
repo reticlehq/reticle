@@ -754,6 +754,31 @@ describe('the person is asked to allow an app', () => {
     expect(shown).toHaveLength(0);
   });
 
+  // An agent was refused Reticle Desktop, which the person had stopped, and told only to edit
+  // ~/.reticle/computer-ask-again.json. Reticle Desktop has a button for it: the answer names it.
+  it('names the Reticle Desktop setting when it cannot ask about a stopped or unlisted app', async () => {
+    const stopped = {
+      ...consentIo('{"open":["Notes"]}', [], []),
+      panelOpen: () => false,
+      askAgain: { read: () => '{"apps":["Notes"]}', write: () => undefined },
+    };
+    const refused = await openRealm(
+      fakeDeps('agent-consent-8', []),
+      { realm: 'computer', app: 'Notes' },
+      stopped,
+    );
+    expect(refused).toMatchObject({ ok: false });
+    expect(String(refused['error'])).toContain('Reticle Desktop');
+    expect(String(refused['error'])).toContain('Stopped by you');
+    const unlisted = { ...consentIo(null, [], []), panelOpen: () => false };
+    const notListed = await openRealm(
+      fakeDeps('agent-consent-9', []),
+      { realm: 'computer', app: 'Notes' },
+      unlisted,
+    );
+    expect(String(notListed['error'])).toContain('Apps and commands');
+  });
+
   // The person pressed Stop in a listed app. Stop ends the task, and the next open asks once more.
   it('asks again for a listed app after the person pressed Stop in it, and clears the mark', async () => {
     const marks: string[] = ['{"apps":["Notes"]}'];
