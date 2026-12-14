@@ -556,6 +556,39 @@ describe('PeerCommands', () => {
     ]);
   });
 
+  // Reticle Desktop's settings scroll inside a box of its web view: no scroll bar in the tree, and
+  // the key went to the window, not the box. The answer said only scrolled: false, and an agent
+  // did not know the real wheel scrolls it.
+  it('names the real wheel when a key scrolled nothing', async () => {
+    const page: UiRead = {
+      root: node(UiRole.WINDOW, 'Settings', {
+        frame: [0, 0, 400, 300],
+        children: [node(UiRole.DOCUMENT, 'Settings', { frame: [0, 0, 400, 300] })],
+      }),
+      unread: 0,
+      unmapped: [],
+    };
+    const commands = new PeerCommands({
+      driver: {
+        subject: () => ({ app: 'Reticle', pid: 7 }),
+        read: () => Promise.resolve(page),
+        reach: () => Promise.resolve(reachAnswer),
+        act: () =>
+          Promise.resolve({
+            delivered: true,
+            reachable: false,
+            settled: true,
+            before: page,
+            after: page,
+          }),
+      },
+      emit: () => undefined,
+    });
+    const answer = await commands.answer(ReticleCommand.SCROLL, { dy: 300 });
+    expect(answer).toMatchObject({ scrolled: false, by: 'key', key: 'PageDown' });
+    expect(String((answer as Record<string, unknown>)['next'])).toContain('foreground: true');
+  });
+
   it('scrolls by a move of the scroll bar, and says when it took a step and not pixels', async () => {
     const list = (bar: string): UiRead => ({
       root: node(UiRole.WINDOW, 'Notes', {
