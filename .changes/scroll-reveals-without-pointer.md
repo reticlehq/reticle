@@ -1,0 +1,3 @@
+### Added
+
+- **`@reticlehq/computer` — a scroll reaches a box of a web view without the pointer.** In an app whose content scrolls in a box of its web view (the settings of Reticle Desktop), the tree has no scroll bar and the box takes no key from the window. A scroll answered `scrolled: false`, and only the real wheel (`foreground: true`, the person's pointer) moved it. Now such a scroll brings the first element below the window into view (the last one above it, for a scroll up) with the accessibility action that scrolls to an element. No pointer and no key are used, and the answer says `by: "reveal"`. When nothing is out of view that way, the scroll falls back to a key as before.

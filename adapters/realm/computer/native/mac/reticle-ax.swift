@@ -1936,6 +1936,10 @@ func run(_ args: [String]) throws {
         : pressed
     }
     result = done ?? .failure
+  case "reveal":
+    // The view that holds the element scrolls until it shows: no pointer, no key. A box of a web
+    // view (the settings of Reticle Desktop) takes no key from its window and has no scroll bar.
+    result = AXUIElementPerformAction(target, "AXScrollToVisible" as CFString)
   case "set":
     // An element whose value is a number (a slider, a scroll bar) takes a number, not its text.
     let number = now[4] is NSNumber ? Double(value).map { NSNumber(value: $0) } : nil

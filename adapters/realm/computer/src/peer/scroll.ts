@@ -2,7 +2,8 @@
  * `scroll`: the content of a scroll area is moved, by its scroll bar or by a key.
  */
 import { ActKind, Delivery } from '../driver.js';
-import { UiRole } from '../ui-node.js';
+import { place, UiRole } from '../ui-node.js';
+import type { UiNode } from '../ui-node.js';
 import { see } from './seen.js';
 import type { SelectContext } from './select.js';
 
@@ -19,6 +20,52 @@ const SCROLL_BY_KEY = 'key';
  */
 const KEY_SCROLLED_NOTHING =
   'The key moved nothing: the content may scroll in a box that does not take the key. Scroll with the real wheel: the same call with args.foreground: true and a ref of an element in that box. It uses the pointer of the person.';
+/** Said in the answer of a scroll that brought an element below or above the window into view. */
+const SCROLL_BY_REVEAL = 'reveal';
+
+/**
+ * The element of the page to bring into view for a scroll: the first one below the window for a
+ * move down, the last one above it for a move up, and the last or the first for an end. Undefined
+ * when the page holds none out of view that way.
+ */
+function outOfView(
+  root: UiNode,
+  down: boolean,
+  toEnd: boolean,
+):
+  | {
+      key: string;
+      path: readonly number[];
+      node: UiNode;
+      depth: number;
+      parentKey: string | undefined;
+    }
+  | undefined {
+  const all = place(root);
+  const page = all.find((p) => p.node.role === UiRole.DOCUMENT);
+  const win = all.find((p) => p.node.role === UiRole.WINDOW)?.node.frame ?? page?.node.frame;
+  if (page === undefined || win === undefined) {
+    return undefined;
+  }
+  const inPage = all.filter(
+    (p) =>
+      p.key.startsWith(`${page.key}/`) &&
+      p.node.frame !== undefined &&
+      p.node.frame[2] > 1 &&
+      p.node.frame[3] > 1,
+  );
+  const bottom = win[1] + win[3];
+  const below = inPage.filter((p) => (p.node.frame?.[1] ?? 0) >= bottom);
+  const above = inPage.filter((p) => {
+    const f = p.node.frame;
+    return f !== undefined && f[1] + f[3] <= win[1];
+  });
+  if (down) {
+    return toEnd ? below.at(-1) : below[0];
+  }
+  return toEnd ? above[0] : above.at(-1);
+}
+
 /** Said in the answer of a scroll that was done with the real wheel. */
 const SCROLL_BY_WHEEL = 'wheel';
 /** Lines of the wheel for a place (the end or the start), and for one move. */
@@ -148,6 +195,29 @@ export async function scrollBy(
       seen.find((s) => s.node.role === UiRole.DOCUMENT) ??
       seen[0];
     const scrollKey = scrollKeyFor(fraction, dy);
+    // An element of the page out of view that way is brought into view: no pointer, no key. A box of
+    // a web view takes no key from the window, and its tree has no bar.
+    const down = 'number' === typeof fraction ? fraction >= 0.5 : 'number' === typeof dy && dy > 0;
+    const reveal =
+      scrollKey === undefined
+        ? undefined
+        : outOfView(read.root, down, 'number' === typeof fraction);
+    if (reveal !== undefined) {
+      const shown = { ...reveal, visible: false, dialog: '' };
+      const revealed = await ctx.drive(
+        shown,
+        ctx.refs.refFor(reveal.key, reveal.node),
+        ActKind.REVEAL,
+        undefined,
+        {
+          delivery: Delivery.DIRECT,
+          budgetMs: SETTLE_MS,
+        },
+      );
+      if (revealed.changes.length > 0) {
+        return { scrolled: true, by: SCROLL_BY_REVEAL };
+      }
+    }
     if (target === undefined || scrollKey === undefined) {
       throw new Error('there is no scroll bar to move for this element');
     }

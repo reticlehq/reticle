@@ -589,6 +589,50 @@ describe('PeerCommands', () => {
     expect(String((answer as Record<string, unknown>)['next'])).toContain('foreground: true');
   });
 
+  // Reticle Desktop's settings scroll in a box of its web view: no scroll bar, and a key went to the
+  // window. AXScrollToVisible on an element below the window scrolls the box, with no pointer.
+  it('reveals the first element below the window when there is no scroll bar', async () => {
+    const page = (heading: number): UiRead => ({
+      root: node(UiRole.WINDOW, 'Settings', {
+        frame: [0, 0, 400, 300],
+        children: [
+          node(UiRole.DOCUMENT, 'Settings', {
+            frame: [0, 0, 400, 300],
+            children: [
+              node(UiRole.TEXT, 'On screen', { frame: [0, 10, 100, 20] }),
+              node(UiRole.HEADING, 'Stopped by you', { frame: [0, heading, 100, 20] }),
+              node(UiRole.TEXT, 'Further down', { frame: [0, heading + 200, 100, 20] }),
+            ],
+          }),
+        ],
+      }),
+      unread: 0,
+      unmapped: [],
+    });
+    const asked: ActRequest[] = [];
+    const commands = new PeerCommands({
+      driver: {
+        subject: () => ({ app: 'Reticle', pid: 7 }),
+        read: () => Promise.resolve(page(700)),
+        reach: () => Promise.resolve(reachAnswer),
+        act: (request) => {
+          asked.push(request);
+          return Promise.resolve({
+            delivered: true,
+            reachable: false,
+            settled: true,
+            before: page(700),
+            after: page(100),
+          });
+        },
+      },
+      emit: () => undefined,
+    });
+    const answer = await commands.answer(ReticleCommand.SCROLL, { dy: 300 });
+    expect(answer).toMatchObject({ by: 'reveal' });
+    expect(asked.map((a) => [a.kind, a.target.path.join('.')])).toEqual([['reveal', '0.1']]);
+  });
+
   it('scrolls by a move of the scroll bar, and says when it took a step and not pixels', async () => {
     const list = (bar: string): UiRead => ({
       root: node(UiRole.WINDOW, 'Notes', {
