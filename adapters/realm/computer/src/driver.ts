@@ -27,6 +27,11 @@ export const ActKind = {
   DRAG: 'drag',
   /** The real wheel over the element: `value` is lines, more than 0 down. */
   WHEEL: 'wheel',
+  /**
+   * Scrolls the view that holds the element until the element shows (AXScrollToVisible). No pointer
+   * and no key: a box of a web view that takes neither a key nor a bar scrolls this way.
+   */
+  REVEAL: 'reveal',
   /** Arranges the window of the element: `value` is a `WindowArrangement`, or "frame:x,y,w,h". */
   WINDOW: 'window',
 } as const;
