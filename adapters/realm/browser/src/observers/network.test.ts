@@ -1001,6 +1001,37 @@ describe('document-initiated subresources (PerformanceObserver)', () => {
     }
   });
 
+  // A beacon also gets a resource entry, with initiatorType 'beacon'. The patch did not record its
+  // URL, so the entry reported the same beacon a second time. Two records of one write can read as
+  // a double submit (#2287).
+  it('gives a patched beacon one record when its resource entry arrives', () => {
+    const navProto = Object.getPrototypeOf(navigator) as Navigator;
+    const hadBeacon = Object.getOwnPropertyDescriptor(navProto, 'sendBeacon');
+    Object.defineProperty(navProto, 'sendBeacon', {
+      value: () => true,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const { emit, events } = collect();
+      teardown = installNetwork(emit);
+      navigator.sendBeacon('http://localhost:5791/collect', 'event=view');
+      FakePO.instances.at(0)?.callback({
+        getEntries: () => [fakeEntry('beacon', 'http://localhost:5791/collect')],
+      });
+      const net = events.filter((e) => e.type === EventType.NET_REQUEST);
+      expect(net.map((e) => e.data['initiator'])).toEqual(['beacon']);
+    } finally {
+      teardown?.();
+      teardown = undefined;
+      if (hadBeacon !== undefined) {
+        Object.defineProperty(navProto, 'sendBeacon', hadBeacon);
+      } else {
+        Reflect.deleteProperty(navProto, 'sendBeacon');
+      }
+    }
+  });
+
   it('disconnects the observer on teardown', () => {
     const { emit } = collect();
     teardown = installNetwork(emit);
