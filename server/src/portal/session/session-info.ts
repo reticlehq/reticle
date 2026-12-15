@@ -72,7 +72,7 @@ export interface SessionInfo {
   unresponsive?: true;
   /** present with `unresponsive` — the in-protocol way out of a wedged tab. */
   unresponsive_suggestion?: string;
-  /** present only when the human has flagged bugs on this tab — count of pending review marks. */
+  /** present only when the human has flagged bugs — count of pending review marks. */
   pendingMarks?: number;
   /** present with pendingMarks — nudges the agent to drain them with reticle_review. */
   review_suggestion?: string;
@@ -186,7 +186,7 @@ export function buildSessionInfo(session: SessionView): SessionInfo {
   if (marks > 0) {
     base.pendingMarks = marks;
     const s = 1 === marks ? '' : 's';
-    base.review_suggestion = `The human flagged ${String(marks)} issue${s} on this tab — call reticle_session{action:"review"} to see and fix ${1 === marks ? 'it' : 'them'}.`;
+    base.review_suggestion = `The human flagged ${String(marks)} issue${s} — call reticle_session{action:"review"} to see and fix ${1 === marks ? 'it' : 'them'}.`;
   }
   return base;
 }

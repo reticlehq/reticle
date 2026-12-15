@@ -172,15 +172,11 @@ function resumeDepartedNote(requested: string): string {
   );
 }
 
-/**
- * A review on a named session that has departed. Marks belong to one tab, so a listing from another
- * tab answers a question the caller did not ask.
- */
+/** Do not substitute a different tab for a named session that has departed (#1774). */
 function reviewDepartedError(requested: string): string {
   return (
-    `session '${requested}' had already disconnected, so its marks are gone. ` +
-    'No other session was read: a named session is matched exactly, never substituted. ' +
-    'List the live sessions with reticle_session{action:"list"}.'
+    `session '${requested}' had already disconnected. No other session was read. ` +
+    'Use reticle_session{action:"list"} to find a live session in the same project.'
   );
 }
 
@@ -690,7 +686,9 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       resolve: z
         .string()
         .optional()
-        .describe('A mark id (e.g. "m1") to retire once fixed. Omit to just list.'),
+        .describe(
+          'The id returned by review for the mark to retire once fixed. Omit to just list.',
+        ),
       all: z.boolean().optional().describe('Include resolved marks (default: pending only).'),
       ...sessionIdShape,
     },
@@ -702,7 +700,7 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
         .string()
         .optional()
         .describe(
-          'The note on the mark that was actually retired. CHECK IT against the mark you meant to resolve: a bare `resolved:true` cannot tell you it closed the right one, and ids are only meaningful while the session that issued them lives.',
+          'Check this note against the mark you meant to resolve. A project mark keeps its id across reloads.',
         ),
     },
     handler: (deps, args) => {
@@ -726,8 +724,8 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
           // agent hit exactly that — it closed a mark the human had recorded minutes later while
           // the two it had actually fixed vanished with no record.
           resolvedNote = mark.note;
-          // The human watching the panel sees their flagged bug get marked fixed (fire-and-forget).
-          session.pushNarration(`✓ fixed: ${mark.note}`);
+          // A mirrored viewer can belong to another checkout. Keep the note on this panel.
+          session.pushNarration(`✓ fixed: ${mark.note}`, false);
         }
       }
       const source = true === args['all'] ? session.allMarks() : session.pendingMarks();

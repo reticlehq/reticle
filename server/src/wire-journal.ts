@@ -14,7 +14,8 @@ import { originOf } from './portal/session/session-manager.js';
 import { Bridge } from './portal/bridge/bridge.js';
 import type { Session } from './portal/session/session.js';
 import { FlowStore } from './language/flows/flows.js';
-import type { FlowFile } from '@reticlehq/core';
+import { SAFE_SEGMENT_PATTERN, type FlowFile } from '@reticlehq/core';
+import { ArtifactRootReason } from './memory/project/artifact-root.js';
 import type { FileSystemPort } from './memory/project/fs/fs-port.js';
 import { makeJournalAttach } from './memory/journal/attach-journal.js';
 import { setEpisodeLogEnabled } from './memory/journal/episode-log.js';
@@ -79,18 +80,27 @@ export function attachJournal(
     // distinguishing fact left, and without it every such app shares one bucket.
     // A lease opened by `try`, a chat drive or `verify` carries the root of whoever opened it; the
     // resolver would send a page with no project id to `unmatched/`, which nothing syncs.
-    session.artifactRoot =
-      claimedArtifactRoot(session.id, session.url) ??
-      resolveArtifactRoot(session.projectId, originOf(session.url)).root;
+    const claimed = claimedArtifactRoot(session.id, session.url);
+    const target =
+      claimed === undefined
+        ? resolveArtifactRoot(session.projectId, originOf(session.url))
+        : { root: claimed, reason: ArtifactRootReason.MATCHED_PROJECT };
+    // Without a project id, unrelated apps can share the daemon's fallback folder.
+    // A named unmatched bucket belongs to one project. An ambiguous checkout does not.
+    const shareReviews =
+      target.reason === ArtifactRootReason.MATCHED_PROJECT ||
+      (target.reason === ArtifactRootReason.NO_MATCH &&
+        SAFE_SEGMENT_PATTERN.test(session.projectId ?? ''));
+    session.stampArtifactRoot(target.root, { shareReviews });
     // The project's config sits beside its `.reticle/`, so the declaration is read from the tab's
     // own project rather than from wherever the daemon was started.
-    session.background = readBackgroundTraffic(findProjectConfig(dirname(session.artifactRoot)));
+    session.background = readBackgroundTraffic(findProjectConfig(dirname(target.root)));
     // Here rather than on the start path, which was neither the moment we were about to write into a
     // repository nor the root we were about to write into: it created `.reticle/` — holding nothing
     // but the ignore file — wherever the daemon was launched, coming back every boot after the user
     // deleted it, while the journals this ignore protects landed in another tree, uncovered.
     if (deps.enabled) {
-      void ensureWorkspaceGitignore(deps.fs, session.artifactRoot);
+      void ensureWorkspaceGitignore(deps.fs, target.root);
     }
     journalAttach(session);
   };
