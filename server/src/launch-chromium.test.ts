@@ -203,6 +203,33 @@ describe('launchChromium', () => {
     expect(calls[0]).toMatchObject({ headless: true, channel: ChromiumChannel.CHROME });
   });
 
+  // With the screen locked, an installed Chrome took 17 minutes to launch and then loaded no page,
+  // while Playwright's own Chromium launched in 0.2 s. A lease hung for 15 minutes and failed.
+  it("takes Playwright's own Chromium when an installed browser does not launch in time", async () => {
+    const m = machine([MAC_CHROME]);
+    const closed: string[] = [];
+    let late: ((b: { close(): void }) => void) | undefined;
+    const browser = await launchChromium(
+      {
+        executablePath: () => BUNDLED,
+        launch: (opts: ChromiumLaunchOptions) =>
+          opts.channel === undefined
+            ? Promise.resolve({ name: 'bundled', close: () => undefined })
+            : new Promise((resolve) => {
+                late = resolve;
+              }),
+      },
+      true,
+      { ...m.deps, launchTimeoutMs: 10 },
+    );
+    expect(browser).toMatchObject({ name: 'bundled' });
+    expect(m.announced.join('\n')).toMatch(/did not start/);
+    // The stuck launch that ends later is closed, not left running.
+    late?.({ close: () => closed.push('chrome') });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(closed).toEqual(['chrome']);
+  });
+
   it('launches with no channel when nothing could be found, so Playwright reports the real error', async () => {
     const m = machine([], { installSucceeds: false });
     const calls: ChromiumLaunchOptions[] = [];

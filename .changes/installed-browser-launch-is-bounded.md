@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — a lease waited up to 17 minutes for an installed Chrome that did not start.** With the Mac's screen locked, the installed Google Chrome took about 17 minutes to start for automation and then loaded no page. Playwright's own Chromium started in 0.2 s on the same machine. A lease waited the whole time and then failed, so a task given to Reticle before the person locked the Mac did not run. An installed browser now has 30 seconds to start. After that, Reticle uses Playwright's own Chromium (it installs it first when it is not there), says so on stderr, and closes the installed browser if it starts later.

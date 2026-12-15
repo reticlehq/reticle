@@ -150,6 +150,36 @@ export interface ChromiumTargetDeps {
    * search starts at Playwright's own build.
    */
   browserFacts?: () => Promise<BrowserFacts>;
+  /** How long an installed browser may take to start. Injected so a test does not wait. */
+  launchTimeoutMs?: number;
+}
+
+/**
+ * How long an installed browser may take to start before Playwright's own Chromium is used. With
+ * the screen locked, an installed Chrome took 17 minutes to start and then loaded no page, while
+ * Playwright's own build started in 0.2 s. A start well within this is normal.
+ */
+export const INSTALLED_BROWSER_LAUNCH_MS = 30_000;
+
+/** Said when an installed browser did not start in time. */
+const slowLaunchLine = (label: string): string =>
+  `[reticle] ${label} did not start in ${String(INSTALLED_BROWSER_LAUNCH_MS / 1000)} s; using Playwright's Chromium instead.\n`;
+
+/** The launch, or undefined when it did not finish in `ms`. A launch that finishes later is closed. */
+async function launchWithin<B>(launching: Promise<B>, ms: number): Promise<B | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+  });
+  const first = await Promise.race([launching, late]);
+  clearTimeout(timer);
+  if (first === undefined) {
+    void launching.then(
+      (browser) => (browser as { close?: () => unknown }).close?.(),
+      () => undefined,
+    );
+  }
+  return first;
 }
 
 /**
@@ -369,9 +399,20 @@ export async function launchChromium<B>(
     return chromium.launch(chromiumLaunchOptions(headless));
   }
   try {
-    return await chromium.launch(
-      chromiumLaunchOptions(headless, target.channel, target.executablePath),
+    const started = await launchWithin(
+      chromium.launch(chromiumLaunchOptions(headless, target.channel, target.executablePath)),
+      deps.launchTimeoutMs ?? INSTALLED_BROWSER_LAUNCH_MS,
     );
+    if (started !== undefined) {
+      return started;
+    }
+    // Playwright's own build, installed first when it is not there: searching again would find
+    // the same installed browser.
+    deps.announce(slowLaunchLine(target.label ?? target.channel ?? 'The installed browser'));
+    if (!deps.exists(deps.executablePath())) {
+      await deps.install();
+    }
+    return await chromium.launch(chromiumLaunchOptions(headless));
   } catch (error) {
     // A browser the person uses can refuse automation (an old build, a policy). It was only a
     // preference, so Playwright's own path takes over. A Playwright-path failure stays as it is.
