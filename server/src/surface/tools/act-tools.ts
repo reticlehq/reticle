@@ -732,8 +732,7 @@ export const ACT_TOOLS: ToolDef[] = [
         // `windowEvents`, exactly as on the assert path. It is read above, before coverage, because the
         // canvas-paint spot (#1525) learns the last canvas digest from it too.
         //
-        // `actionSince` is the window's own floor here, which is the tightest attribution there is —
-        // and it is what lets `duplicate-request` claim "one user action was performed" and mean it.
+        // `actionSince` and one `actionStarts` entry make this window exactly one user action.
         // What the caller DECLARED before acting, handed to the detector that would otherwise judge
         // the window as if nobody had said what they expected. See events/declared.ts.
         const declared = declaredExpectations(until);
