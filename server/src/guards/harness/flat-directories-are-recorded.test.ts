@@ -205,6 +205,10 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // 16 with `page-entry.ts`, the `./page` subpath the SDK loads instead of the barrel, and
   // `browser-brand.ts`, a constant split from `telemetry-feedback.ts`: a module that builds zod schemas put most of zod on every page's first load (#2369).
   'core/src': 16,
+  // 12 with `write-identity.ts` and `indistinguishable-writes.ts`: the identity of a write
+  // and the pairs it cannot decide, split out of `contradiction-evidence.ts` and
+  // `contradictions.ts` at their line caps when the salted body fingerprint landed (#1521).
+  'engine/src/disagreement': 12,
   // 19 with `state-bookkeeping.ts`: telling a query cache's own bookkeeping from a state change.
   // 20 with `superseded-checks.ts`: the one rule every fold of a run's checks applies.
   'engine/src/evidence': 20,

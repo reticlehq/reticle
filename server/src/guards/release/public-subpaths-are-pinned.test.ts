@@ -58,10 +58,16 @@ const PINNED: readonly PublicSurface[] = [
       'disagreement/contradiction-types.ts',
       'disagreement/contradictions.ts',
       'disagreement/echo-mismatch.ts',
+      // New public entry point: the pairs that share a body shape and differ in body, which
+      // the salted fingerprint cannot decide (#1521).
+      'disagreement/indistinguishable-writes.ts',
       'disagreement/reconcile.ts',
       'disagreement/stale-response.ts',
       'disagreement/unit-mismatch.ts',
       'disagreement/witness-disagreement.ts',
+      // New public entry point: the identity of a write, what the record can use to tell
+      // two requests apart (#1521).
+      'disagreement/write-identity.ts',
       'evidence/accepted-write.ts',
       'evidence/already-true.ts',
       // New public entry point: the pre-action reading a relative property compares against. Public
