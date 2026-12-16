@@ -581,6 +581,29 @@ it('fails a textClipped: false ask with the overflow amounts', async () => {
   expect(result.failureReason).toContain('24');
 });
 
+it('is inconclusive when the page left textClipped unmeasured at the walk limit', async () => {
+  // The browser stops its descendant walk at a fixed limit (#1539). When it stops before
+  // ruling clipping out, the descriptor carries no textClipped fact. Grading that as a
+  // pass or a fail would be a guess, so the ask is inconclusive.
+  const unmeasured = {
+    box: FULL_BOX.box,
+    viewport: FULL_BOX.viewport,
+    fullyInViewport: true,
+  };
+  const result = await evalElement(
+    withGeometry(unmeasured),
+    { testid: 'card' },
+    undefined,
+    false,
+    true,
+    false,
+    undefined,
+    { textClipped: false },
+  );
+  expect(result.pass).toBe(false);
+  expect(result.inconclusive).toBeDefined();
+});
+
 it('grades overlaps from the reported boxes', async () => {
   const apart = await evalElement(
     withGeometry({

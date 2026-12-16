@@ -220,6 +220,63 @@ describe('matchQuery geometry evidence', () => {
     expect(match.elements[0]?.geometry?.textClipped).toBe(false);
   });
 
+  it('leaves textClipped unmeasured when the descendant walk reaches its limit', () => {
+    // Review case on #1635 (2026-11-25): the descendant walk read the computed style of
+    // every descendant on every poll, with no limit. The walk now stops at a fixed limit.
+    // A clipping box past the limit is never read, so the measurement must not claim the
+    // text fits: no textClipped fact is stamped, and the engine grades the ask
+    // inconclusive instead of passing it.
+    const fillers = Array.from({ length: 205 }, (_, i) => `<span>filler ${String(i)}</span>`).join(
+      '',
+    );
+    document.body.innerHTML =
+      `<div data-testid="wrap">${fillers}` +
+      '<span data-testid="label" style="display: block; overflow-x: hidden">A very long label</span></div>';
+    const label = byTestid('label');
+    Object.defineProperty(label, 'scrollWidth', { value: 220, configurable: true });
+    Object.defineProperty(label, 'clientWidth', { value: 100, configurable: true });
+    const match = matchQuery(
+      { testid: 'wrap' },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      {},
+    );
+    const geometry = match.elements[0]?.geometry;
+    expect(geometry?.textClipped).toBeUndefined();
+    expect(geometry?.clippedX).toBeUndefined();
+    expect(geometry?.clippedY).toBeUndefined();
+  });
+
+  it('still reports a clipping descendant the walk reaches before its limit', () => {
+    // A clip measured before the limit settles textClipped even when the walk stops
+    // early: the amounts can only grow past the limit, never shrink back to no clip.
+    const fillers = Array.from({ length: 205 }, (_, i) => `<span>filler ${String(i)}</span>`).join(
+      '',
+    );
+    document.body.innerHTML =
+      '<div data-testid="wrap">' +
+      '<span data-testid="label" style="display: block; overflow-x: hidden">A very long label</span>' +
+      `${fillers}</div>`;
+    const label = byTestid('label');
+    Object.defineProperty(label, 'scrollWidth', { value: 220, configurable: true });
+    Object.defineProperty(label, 'clientWidth', { value: 100, configurable: true });
+    const match = matchQuery(
+      { testid: 'wrap' },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      {},
+    );
+    const geometry = match.elements[0]?.geometry;
+    expect(geometry?.textClipped).toBe(true);
+    expect(geometry?.clippedX).toBe(120);
+  });
+
   it('skips an inline box when finding the nearest clipping box', () => {
     // Review case on #1635: a Tailwind `truncate` span carries `overflow: hidden` in its
     // computed style, but overflow does not apply to an inline box, so the span's own widths

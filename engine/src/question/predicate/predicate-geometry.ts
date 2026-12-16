@@ -67,6 +67,23 @@ export function checkGeometry(
     return undefined;
   }
 
+  if (asks.textClipped !== undefined) {
+    const unmeasured = measured.some((element) => undefined === element.geometry?.textClipped);
+    if (unmeasured) {
+      // The page stopped its descendant walk at the limit before it could rule clipping
+      // out, so this element carries no textClipped fact. A failure here would be a
+      // guess, and under `not` a pass: inconclusive instead (#1539).
+      const reason = `the page did not finish measuring text clipping for the element matching ${subject} (the descendant walk reached its limit), so the check cannot be graded`;
+      return {
+        pass: false,
+        failureReason: reason,
+        inconclusive: reason,
+        assertion: 'element.textClipped',
+        evidence: measured,
+      };
+    }
+  }
+
   const first = measured[0];
   const geometry = first?.geometry;
   if (first === undefined || geometry === undefined) {
