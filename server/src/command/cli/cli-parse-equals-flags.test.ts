@@ -16,6 +16,14 @@ describe('flags written --name=value', () => {
     });
   });
 
+  // `affected` is the older name for `gate --list` and shares its parser.
+  it('affected --since=<ref> lists against that ref', () => {
+    expect(parseCliArgs(['affected', '--since=main'], PORT)).toMatchObject({
+      kind: 'affected',
+      since: 'main',
+    });
+  });
+
   it('gate refuses --since with no ref', () => {
     expect(parseCliArgs(['gate', '--since'], PORT).kind).toBe('error');
     expect(parseCliArgs(['gate', '--since='], PORT).kind).toBe('error');
