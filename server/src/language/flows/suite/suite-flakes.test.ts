@@ -10,7 +10,8 @@ import { removeTempDir } from '@/machine/temp-dir.js';
  * extracted now: the part worth pinning is separable from the part that needs a browser.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ReplayStatus } from '@reticlehq/core';
@@ -137,6 +138,31 @@ describe('recordSuiteFlakes', () => {
         flaky = await recordSuiteFlakes(fs, root, round({ wobbly: s }));
       }
       expect(flaky).toContain('wobbly');
+    },
+    SUITE_LEDGER_TIMEOUT_MS,
+  );
+
+  it(
+    'does not call a flow flaky when it starts failing after the code changed',
+    async () => {
+      const repo = join(root, '..');
+      const git = (...args: string[]): void => {
+        const identity = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
+        execFileSync('git', [...identity, ...args], { cwd: repo, stdio: 'pipe' });
+      };
+      const source = join(repo, 'checkout.ts');
+      await writeFile(source, 'export const pay = () => charge();\n');
+      git('init', '-q');
+      git('add', 'checkout.ts');
+      git('commit', '-qm', 'base');
+
+      for (let i = 0; i < 4; i += 1) {
+        await recordSuiteFlakes(fs, root, round({ checkout: ReplayStatus.OK }));
+      }
+      await writeFile(source, 'export const pay = () => undefined;\n');
+      const flaky = await recordSuiteFlakes(fs, root, round({ checkout: ReplayStatus.DRIFT }));
+
+      expect(flaky, 'a new failure on new code is a regression, not a flake').toEqual([]);
     },
     SUITE_LEDGER_TIMEOUT_MS,
   );
