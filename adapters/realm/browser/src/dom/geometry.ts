@@ -4,6 +4,15 @@ import { isVisible, visibleBounds, visibilityInfoMemo } from './visibility.js';
 type Box = ElementGeometry['box'];
 
 /**
+ * The most descendant boxes one `textClipped` measurement reads (#1539). The walk reads a
+ * computed style per descendant on every poll, so a check on a large container could do
+ * thousands of style reads per poll. At this limit the walk stops, and the measurement
+ * reports no `textClipped` fact unless a clip was already measured: the engine grades a
+ * `textClipped` ask on an unmeasured element inconclusive, never a guessed verdict.
+ */
+const MAX_DESCENDANT_CLIP_READS = 200;
+
+/**
  * Measure geometry for the described elements (#1539), on when a predicate asserts on it.
  * `overlaps` carries the other element's query when the predicate names one.
  */
@@ -141,14 +150,22 @@ function measureGeometry(el: Element, memo?: Map<Element, boolean>): ElementGeom
   const descendant = descendantClipAmounts(el, view);
   const clippedX = Math.max(own.x, descendant.x);
   const clippedY = Math.max(own.y, descendant.y);
-  return {
+  const geometry: ElementGeometry = {
     box,
     viewport,
     fullyInViewport,
-    textClipped: clippedX > 0 || clippedY > 0,
-    clippedX,
-    clippedY,
   };
+  // A clip the walk measured settles `textClipped` even when the walk stopped at its
+  // limit: the amounts can only grow past the limit, never shrink back to no clip. No
+  // clip measured and a walk that stopped early settles nothing, so the three fields
+  // stay off the descriptor and the engine grades a `textClipped` ask inconclusive
+  // instead of reading an unmeasured false (#1539).
+  if (descendant.complete || clippedX > 0 || clippedY > 0) {
+    geometry.textClipped = clippedX > 0 || clippedY > 0;
+    geometry.clippedX = clippedX;
+    geometry.clippedY = clippedY;
+  }
+  return geometry;
 }
 
 /**
@@ -176,14 +193,28 @@ function clipAmounts(box: Element, style: CSSStyleDeclaration): { x: number; y: 
  * element's text clipped, so a box counts only when its text content is not empty. Inline
  * and `display: contents` descendants have no box of their own and are skipped, as in
  * `nearestClippingBox`.
+ *
+ * The walk reads at most `MAX_DESCENDANT_CLIP_READS` descendants and then stops.
+ * `complete` is false when it stopped with descendants left unread, so the caller can
+ * tell a measured "no clip" from a walk that never reached the box that clips.
  */
-function descendantClipAmounts(el: Element, view: Window | null): { x: number; y: number } {
+function descendantClipAmounts(
+  el: Element,
+  view: Window | null,
+): { x: number; y: number; complete: boolean } {
   let x = 0;
   let y = 0;
   if (null === view) {
-    return { x, y };
+    return { x, y, complete: true };
   }
+  let complete = true;
+  let read = 0;
   for (const descendant of el.querySelectorAll('*')) {
+    if (read >= MAX_DESCENDANT_CLIP_READS) {
+      complete = false;
+      break;
+    }
+    read += 1;
     const style = view.getComputedStyle(descendant);
     if ('inline' === style.display || 'contents' === style.display) {
       continue;
@@ -198,7 +229,7 @@ function descendantClipAmounts(el: Element, view: Window | null): { x: number; y
     x = Math.max(x, amounts.x);
     y = Math.max(y, amounts.y);
   }
-  return { x, y };
+  return { x, y, complete };
 }
 
 /** Whether a box's own overflow clips its content on either axis (#1539). */

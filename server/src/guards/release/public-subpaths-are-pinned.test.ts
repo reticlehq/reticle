@@ -122,6 +122,10 @@ const PINNED: readonly PublicSurface[] = [
       // Not a new promise, a moved one: the state evaluator left `predicate.ts` when that file
       // crossed the line cap, with the same symbols on the same code path.
       'question/predicate/predicate-state.ts',
+      // The text cluster for element predicates, split from predicate-element.ts at its line cap
+      // when the merge with main took that file past 1000 lines; its exports stay on
+      // predicate-element.ts by re-export.
+      'question/predicate/predicate-text.ts',
       'question/predicate/predicate-to-links.ts',
       'question/predicate/predicate.ts',
       'question/predicate/property.ts',

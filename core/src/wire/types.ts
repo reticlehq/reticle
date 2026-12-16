@@ -111,11 +111,16 @@ export interface ElementGeometry {
   viewport: { width: number; height: number };
   /** The whole box is inside the viewport, and no clipping ancestor cuts any part of it. */
   fullyInViewport: boolean;
-  /** Content overflows a clipping box, so part of the element's text is not readable in place. */
-  textClipped: boolean;
+  /**
+   * Content overflows a clipping box, so part of the element's text is not readable in place.
+   * Absent, with the two amounts, when the page stopped its descendant walk at its limit
+   * before it could rule clipping out: an unmeasured fact, not a false one. The engine
+   * grades a `textClipped` ask on such an element inconclusive.
+   */
+  textClipped?: boolean;
   /** Pixels of content beyond the client box on each axis, when `textClipped`. */
-  clippedX: number;
-  clippedY: number;
+  clippedX?: number;
+  clippedY?: number;
   /**
    * Present when the match was also asked about another element: whether the two boxes
    * intersect, and the other element's box. Absent when that query matched nothing, which is a
