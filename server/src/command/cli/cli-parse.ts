@@ -366,7 +366,11 @@ const unknownCommand = (command: string): ParseError => ({
 function parsePortFlag(args: string[], defaultPort: number): number | ParseError {
   const idx = args.indexOf(PORT_FLAG);
   if (-1 === idx) {
-    return defaultPort;
+    // `--port=5000` must not fall back to the default: `stop` would stop another daemon.
+    const joined = args.find((arg) => arg.startsWith(`${PORT_FLAG}=`));
+    return joined === undefined
+      ? defaultPort
+      : parseWholeNumber(PORT_FLAG, joined.slice(PORT_FLAG.length + 1));
   }
   const n = args[idx + 1];
   if (n === undefined) {
@@ -589,19 +593,31 @@ function implicitSince(files: readonly string[]): string | undefined {
   return 0 === files.length ? WORKING_TREE_REF : undefined;
 }
 
-function parseTargetArgs(rest: string[]): { files: string[]; since?: string } {
+function parseTargetArgs(rest: string[]): { files: string[]; since?: string } | ParseError {
   const files: string[] = [];
   let since: string | undefined;
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
-    if (arg === SINCE_FLAG) {
-      since = rest[i + 1];
-      i += 1;
+    if (arg === undefined) {
       continue;
     }
-    if (arg !== undefined && !arg.startsWith('-')) {
-      files.push(arg);
+    if (arg === SINCE_FLAG || arg.startsWith(`${SINCE_FLAG}=`)) {
+      if (arg === SINCE_FLAG) {
+        i += 1;
+        since = rest[i];
+      } else {
+        since = arg.slice(SINCE_FLAG.length + 1);
+      }
+      if (since === undefined || '' === since) {
+        return missingValue(SINCE_FLAG);
+      }
+      continue;
     }
+    // A flag nobody reads would leave the gate checking something other than what was asked.
+    if (arg.startsWith('-')) {
+      return unknownArgument(arg);
+    }
+    files.push(arg);
   }
   return since === undefined ? { files } : { files, since };
 }
@@ -885,6 +901,9 @@ export function parseCliArgs(
     }
     case AFFECTED_COMMAND: {
       const t = parseTargetArgs(rest);
+      if ('kind' in t) {
+        return t;
+      }
       const since = t.since ?? implicitSince(t.files);
       return { kind: 'affected', files: t.files, ...(since === undefined ? {} : { since }) };
     }
@@ -895,6 +914,9 @@ export function parseCliArgs(
       const t = parseTargetArgs(
         rest.filter((a) => a !== HOOK_FLAG && a !== ACCEPT_COVERAGE_FLAG && a !== LIST_FLAG),
       );
+      if ('kind' in t) {
+        return t;
+      }
       const since = t.since ?? implicitSince(t.files);
       if (rest.includes(LIST_FLAG)) {
         return { kind: 'affected', files: t.files, ...(since === undefined ? {} : { since }) };
