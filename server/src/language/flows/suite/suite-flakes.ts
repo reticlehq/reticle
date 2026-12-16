@@ -15,7 +15,11 @@
  * Best-effort on both halves, deliberately: a flake ledger is memory, not a gate. A full disk must
  * never turn a working verification into an error.
  */
-import { ReplayStatus } from '@reticlehq/core';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { dirname } from 'node:path';
+import { promisify } from 'node:util';
+import { ReplayStatus, ReticleDir } from '@reticlehq/core';
 import { FlakeStore } from '@/language/flows/stores/flake-store.js';
 import type { FileSystemPort } from '@/memory/project/fs/fs-port.js';
 
@@ -23,6 +27,33 @@ import type { FileSystemPort } from '@/memory/project/fs/fs-port.js';
 interface FlakeOutcome {
   readonly name: string;
   readonly status: ReplayStatus;
+}
+
+const run = promisify(execFile);
+const APP_CODE = ['--', ':/', `:(top,exclude,glob)**/${ReticleDir.ROOT}/**`];
+
+/** A hash of the commit and the uncommitted changes, or undefined when git cannot say. */
+async function codeState(cwd: string): Promise<string | undefined> {
+  const git = async (args: string[]): Promise<string> =>
+    (await run('git', args, { cwd, maxBuffer: 64 * 1024 * 1024 })).stdout;
+  try {
+    const untracked = (
+      await git(['ls-files', '--others', '--exclude-standard', '-z', '--full-name', ...APP_CODE])
+    )
+      .split('\0')
+      .filter((file) => file.length > 0);
+    const top = (await git(['rev-parse', '--show-toplevel'])).trim();
+    const added =
+      0 === untracked.length ? '' : await git(['-C', top, 'hash-object', '--', ...untracked]);
+    return createHash('sha256')
+      .update(await git(['rev-parse', 'HEAD']))
+      .update(await git(['diff', 'HEAD', ...APP_CODE]))
+      .update(untracked.join('\n'))
+      .update(added)
+      .digest('hex');
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -37,9 +68,12 @@ export async function recordSuiteFlakes(
   runs: readonly { readonly replay: FlakeOutcome }[],
 ): Promise<readonly string[]> {
   const flakes = new FlakeStore(fs, reticleRoot);
+  const code = await codeState(dirname(reticleRoot));
   for (const { replay } of runs) {
     if (replay.status === ReplayStatus.UNVERIFIABLE) continue;
-    await flakes.record(replay.name, ReplayStatus.OK === replay.status).catch(() => undefined);
+    await flakes
+      .record(replay.name, ReplayStatus.OK === replay.status, code)
+      .catch(() => undefined);
   }
   return flakes.flakyFlows().catch(() => []);
 }
