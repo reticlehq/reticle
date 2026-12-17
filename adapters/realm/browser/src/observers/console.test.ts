@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { EventType } from '@reticlehq/core';
 import { installConsole } from './console.js';
 import type { Emit, Teardown } from './types.js';
@@ -117,6 +117,26 @@ describe('installConsole', () => {
     console.log(42, '%s', 'x');
 
     expect(events.map((e) => e.data['message'])).toEqual(['100% 5', 'missing %s', '42 %s x']);
+  });
+
+  it('prints NaN for a numeric specifier whose argument cannot convert, and still emits', () => {
+    // Node's own console throws on these values; the page's console is what DevTools formats.
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { emit, events } = collect();
+    teardown = installConsole(emit);
+
+    console.error('bad %d', Object.create(null));
+    console.error('sym %i', Symbol('s'));
+    console.error('thrower %f', {
+      valueOf: () => {
+        throw new Error('boom');
+      },
+    });
+
+    expect(events.map((e) => e.data['message'])).toEqual(['bad NaN', 'sym NaN', 'thrower NaN']);
+    teardown();
+    teardown = undefined;
+    quiet.mockRestore();
   });
 
   it('keeps the stack of a failed console.assert whose detail is an Error', () => {

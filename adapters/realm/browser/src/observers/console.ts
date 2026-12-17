@@ -55,6 +55,25 @@ function argText(a: unknown): string {
 /** The printf-style specifiers DevTools applies when the first argument is a string. */
 const FORMAT_SPECIFIER = /%[sdifoOc%]/g;
 
+const SPEC_PERCENT = '%%';
+const SPEC_STRING = '%s';
+const SPEC_DECIMAL = '%d';
+const SPEC_INTEGER = '%i';
+const SPEC_FLOAT = '%f';
+const SPEC_STYLE = '%c';
+
+/**
+ * `Number(arg)` as DevTools prints it for `%d`/`%i`/`%f`: a value that cannot convert (a null-prototype
+ * object, a Symbol, a throwing `valueOf`) is `NaN`, not an exception that would drop the whole event.
+ */
+function numberOf(arg: unknown): number {
+  try {
+    return Number(arg);
+  } catch {
+    return Number.NaN;
+  }
+}
+
 /**
  * The message as DevTools shows it: a string first argument is a format string, so
  * `console.error('Failed %s', url)` is "Failed <url>" and a `%c` style is consumed, not printed.
@@ -67,7 +86,7 @@ function stringifyArgs(args: unknown[]): string {
   }
   let used = 0;
   const message = first.replace(FORMAT_SPECIFIER, (spec) => {
-    if ('%%' === spec) {
+    if (SPEC_PERCENT === spec) {
       return '%';
     }
     if (used >= rest.length) {
@@ -76,14 +95,14 @@ function stringifyArgs(args: unknown[]): string {
     const arg = rest[used];
     used += 1;
     switch (spec) {
-      case '%s':
+      case SPEC_STRING:
         return argText(arg);
-      case '%d':
-      case '%i':
-        return String(Math.trunc(Number(arg)));
-      case '%f':
-        return String(Number(arg));
-      case '%c':
+      case SPEC_DECIMAL:
+      case SPEC_INTEGER:
+        return String(Math.trunc(numberOf(arg)));
+      case SPEC_FLOAT:
+        return String(numberOf(arg));
+      case SPEC_STYLE:
         return '';
       default:
         return safeStringify(arg);
