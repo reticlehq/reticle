@@ -1,4 +1,5 @@
 import { MeasureOp } from 'open-verification';
+import { quoted } from './predicate-compare.js';
 import { type Delta, type PropertyAssertion } from '@reticlehq/core';
 
 /*
@@ -13,26 +14,19 @@ export { propertyAssertionSchema } from '@reticlehq/core';
 export type { Delta, PropertyAssertion } from '@reticlehq/core';
 
 /**
- * One number out of a displayed or recorded value, or the reason there is not exactly one.
- *
- * The `compare` predicate and the relative properties (`increased`, `decreased`) both read numbers
- * from text. They share this reader so that a reading means the same number in both. A value with
- * several numbers ("2 of 5") is refused, not joined into 25.
- */
-
-/**
  * A thousands-grouped number or a plain one, optionally preceded by a minus sign and/or a currency
  * symbol (`-$100`, `-₹1,187.01`). A comma counts as a separator only in groups of three, so `11,87`
  * (a decimal comma) reads as two numbers, not as 1187 — and two numbers are refused.
  */
 const NUMBER_TOKEN = /(?:-(?:[\p{Sc}]\s*)?|[\p{Sc}]\s*-?)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/gu;
 
-/** The value as a short quoted string for a message, from the bounded slice when there is one. */
-function quotedOf(reading: { value: unknown; shown?: unknown }): unknown {
-  return reading.shown ?? reading.value;
-}
-
-/** One number out of a reading, or why there is not exactly one. */
+/**
+ * One number out of a reading, or why there is not exactly one.
+ *
+ * The `compare` predicate and the relative properties (`increased`, `decreased`) both read numbers
+ * from text. They share this reader so that a reading means the same number in both. A value with
+ * several numbers ("2 of 5") is refused, not joined into 25.
+ */
 export function numberOf(reading: {
   value: unknown;
   shown?: unknown;
@@ -49,11 +43,11 @@ export function numberOf(reading: {
   const tokens = value.replace(/−/g, '-').match(NUMBER_TOKEN) ?? [];
   const [only] = tokens;
   if (0 === tokens.length) {
-    return { why: `holds no number in ${JSON.stringify(quotedOf(reading))}` };
+    return { why: `holds no number in ${JSON.stringify(quoted(reading))}` };
   }
   if (1 !== tokens.length || only === undefined) {
     return {
-      why: `holds ${String(tokens.length)} numbers in ${JSON.stringify(quotedOf(reading))}, so which one was meant is a guess — narrow the scope to one value`,
+      why: `holds ${String(tokens.length)} numbers in ${JSON.stringify(quoted(reading))}, so which one was meant is a guess — narrow the scope to one value`,
     };
   }
   const isNegative = only.includes('-');
@@ -159,8 +153,14 @@ function movedBy(
   const now = numberOf({ value });
   const then = numberOf({ value: previous });
   if ('why' in now || 'why' in then) {
-    const [which, why] =
-      'why' in now ? [value, now.why] : [previous, 'why' in then ? then.why : ''];
+    let which = previous;
+    let why = '';
+    if ('why' in now) {
+      which = value;
+      why = now.why;
+    } else if ('why' in then) {
+      why = then.why;
+    }
     return {
       ok: false,
       because: `${show(which)} is not a number that can be read (it ${why}), so nothing was subtracted — assert the value that carries the total, not the label around it`,
