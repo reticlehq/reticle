@@ -66,9 +66,9 @@ Do not say them after `no` or `unknown`, in a later session, or twice. The user 
 
 ## The rules, every call
 
-1. Only `verified: "yes"` passes. `"unknown"` (could not tell) and `"no-fault"` (nothing was declared) are not proved, never "failed" and never "working". `"no"` names what it found instead.
+1. Only `verified: "yes"` passes. `"unknown"` (could not tell) and `"no-fault"` (nothing was declared) are not proved, never "failed" and never "working". `"no"` names what it found.
 2. Name the consequence BEFORE acting: `reticle_act_and_wait { target, action, until }`. `durable: true` re-checks it after a reload.
-3. Verdicts come only from `reticle_act_and_wait`, `reticle_assert`, `reticle_act { steps }` with an `expect`, and `reticle_verify` (`change`/`flows`). `look`, `navigate`, `observe` and a bare `act` prove nothing.
+3. Verdicts come only from `reticle_act_and_wait`, `reticle_assert`, `reticle_act { steps }` with an `expect`, and `reticle_verify` (`change`/`flows`).
 4. **Never weaken a check to make it pass.** On a `no`, read `expected` / `observed` / the nearest candidates, then fix the app or the target.
 5. Target by `{ testid }`, `{ role, name }`, `{ label }` or `{ text }`; an ambiguous target is refused, a missing one says what is there.
 6. Diagnosing a bug? Read the source first. Reticle proves what the app does, not why; drive to confirm a fix.
@@ -110,7 +110,7 @@ Every `until`, `predicate` and `expect` is `{ kind, ...fields }`; unknown fields
 | --- | --- |
 | `element` | `query: { testid \| role+name \| text \| label \| placeholder \| alt \| component, scope? }`, `state?`: `visible` `hidden` `enabled` `disabled` `checked` `expanded` `pressed` `focused` `present` `inViewport` `receivesPointer` `painted`, `absent?` |
 | `text` | `contains`, `scope?`, `visible?`, `absent?`, `ignoreCase?`, `satisfies?` |
-| `net` | `method`, `urlContains`, `status`, `ok`, `count` (exact; omit = ≥1; 0 = never), `bodyContains`, `bodyMatches`, `requestBodyMatches`, `repeatable` |
+| `net` | `method`, `urlContains`, `status`, `ok`, `count` (exact; omit = ≥1; 0 = never; 2 same-shape writes in 1 action = `duplicate-request`), `bodyContains`, `bodyMatches`, `requestBodyMatches`, `repeatable` (allows them) |
 | `route` | `pathname` or `contains` |
 | `signal` | `name`, `dataMatches?`, `count?` (as `net`) |
 | `state` | `store`, `path`, `equals` or `satisfies` |
