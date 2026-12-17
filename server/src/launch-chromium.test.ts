@@ -14,6 +14,7 @@ import {
   probeChromiumWithFallback,
   probeLaunchableChromium,
   resolveChromiumTarget,
+  type BrowserFacts,
   type ChromiumTargetDeps,
 } from './launch-chromium.js';
 
@@ -245,6 +246,175 @@ describe('launchChromium', () => {
       m.deps,
     );
     expect(calls[0]).not.toHaveProperty('channel');
+  });
+});
+
+/*
+ * A headed window in the installed Chrome aborted on macOS and showed crash dialogs to the person
+ * at the machine (#2333). The default-browser step returned Chrome before any other check ran, also
+ * when Playwright's Chromium was on disk. A headed launch on macOS now skips the installed Chrome and
+ * Edge, and takes Playwright's Chromium, installed first when it is not there.
+ */
+describe('a headed launch on macOS and the installed Chrome or Edge (#2333)', () => {
+  const HOME = '/Users/a';
+  const MAC_BRAVE = '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser';
+  const LINUX_CHROME = '/opt/google/chrome/chrome';
+  const NO_DEFAULT: BrowserFacts = { running: [], defaultId: undefined };
+  const defaultIs = (defaultId: string): BrowserFacts => ({ running: [], defaultId });
+
+  async function launchOn(
+    present: string[],
+    opts: {
+      headless: boolean;
+      facts: BrowserFacts;
+      platform?: NodeJS.Platform;
+      env?: NodeJS.ProcessEnv;
+    },
+  ) {
+    const m = machine(present, { env: opts.env ?? { HOME } });
+    const launched: ChromiumLaunchOptions[] = [];
+    await launchChromium(
+      {
+        executablePath: () => BUNDLED,
+        launch: (o: ChromiumLaunchOptions) => {
+          launched.push(o);
+          return Promise.resolve('browser');
+        },
+      },
+      opts.headless,
+      {
+        ...m.deps,
+        platform: opts.platform ?? 'darwin',
+        browserFacts: () => Promise.resolve(opts.facts),
+      },
+    );
+    return { launched, installs: m.installs(), announced: m.announced.join('') };
+  }
+
+  it.each([
+    ['Google Chrome', MAC_CHROME, 'com.google.Chrome'],
+    ['Microsoft Edge', MAC_EDGE, 'com.microsoft.edgemac'],
+  ])(
+    'skips %s as the default browser and installs Playwright’s Chromium',
+    async (label, path, defaultId) => {
+      const { launched, installs, announced } = await launchOn([path], {
+        headless: false,
+        facts: defaultIs(defaultId),
+      });
+      expect(launched).toHaveLength(1);
+      expect(launched[0]).toMatchObject({ headless: false });
+      expect(launched[0]).not.toHaveProperty('channel');
+      expect(launched[0]).not.toHaveProperty('executablePath');
+      expect(installs).toBe(1);
+      expect(announced).toContain(label);
+      expect(announced).not.toMatch(/No Chromium, Chrome or Edge found/);
+    },
+  );
+
+  it('names a skipped Chrome once when it is the default and the installed browser', async () => {
+    const { announced } = await launchOn([MAC_CHROME], {
+      headless: false,
+      facts: defaultIs('com.google.Chrome'),
+    });
+    expect(announced.split('does not open a headed window')).toHaveLength(2);
+  });
+
+  it('names a skipped Chrome that runs now, not “none found”', async () => {
+    const { launched, installs, announced } = await launchOn([MAC_CHROME], {
+      headless: false,
+      facts: { running: [MAC_CHROME], defaultId: undefined },
+    });
+    expect(launched).toHaveLength(1);
+    expect(launched[0]).not.toHaveProperty('channel');
+    expect(launched[0]).not.toHaveProperty('executablePath');
+    expect(installs).toBe(1);
+    expect(announced).toContain('Google Chrome');
+    expect(announced).not.toMatch(/No Chromium, Chrome or Edge found/);
+  });
+
+  it('skips a default Chrome also when Playwright’s Chromium is on disk', async () => {
+    const { launched, installs } = await launchOn([BUNDLED, MAC_CHROME], {
+      headless: false,
+      facts: defaultIs('com.google.Chrome'),
+    });
+    expect(launched).toHaveLength(1);
+    expect(launched[0]).toMatchObject({ headless: false });
+    expect(launched[0]).not.toHaveProperty('channel');
+    expect(launched[0]).not.toHaveProperty('executablePath');
+    expect(installs).toBe(0);
+  });
+
+  it.each([
+    ['Google Chrome', MAC_CHROME],
+    ['Microsoft Edge', MAC_EDGE],
+    ['Google Chrome', `${HOME}${MAC_CHROME}`],
+  ])('skips the installed %s at %s when there is no default browser', async (label, path) => {
+    const { launched, installs, announced } = await launchOn([path], {
+      headless: false,
+      facts: NO_DEFAULT,
+    });
+    expect(launched).toHaveLength(1);
+    expect(launched[0]).not.toHaveProperty('channel');
+    expect(launched[0]).not.toHaveProperty('executablePath');
+    expect(installs).toBe(1);
+    expect(announced).toContain(label);
+  });
+
+  it('still uses the default Chrome and the installed Chrome for a headless launch', async () => {
+    const byDefault = await launchOn([MAC_CHROME], {
+      headless: true,
+      facts: defaultIs('com.google.Chrome'),
+    });
+    expect(byDefault.launched[0]).toMatchObject({ headless: true, executablePath: MAC_CHROME });
+
+    const byChannel = await launchOn([MAC_CHROME], { headless: true, facts: NO_DEFAULT });
+    expect(byChannel.launched[0]).toMatchObject({
+      headless: true,
+      channel: ChromiumChannel.CHROME,
+    });
+    expect(byDefault.installs + byChannel.installs).toBe(0);
+  });
+
+  it('still uses the default Chrome and the installed Chrome for a headed launch on Linux', async () => {
+    const env = {};
+    const byDefault = await launchOn([LINUX_CHROME], {
+      headless: false,
+      facts: defaultIs('google-chrome.desktop'),
+      platform: 'linux',
+      env,
+    });
+    expect(byDefault.launched[0]).toMatchObject({ headless: false, executablePath: LINUX_CHROME });
+
+    const byChannel = await launchOn([LINUX_CHROME], {
+      headless: false,
+      facts: NO_DEFAULT,
+      platform: 'linux',
+      env,
+    });
+    expect(byChannel.launched[0]).toMatchObject({
+      headless: false,
+      channel: ChromiumChannel.CHROME,
+    });
+    expect(byDefault.installs + byChannel.installs).toBe(0);
+  });
+
+  it('still uses a default browser that is not Chrome or Edge, such as Brave', async () => {
+    const { launched, installs } = await launchOn([MAC_BRAVE], {
+      headless: false,
+      facts: defaultIs('com.brave.Browser'),
+    });
+    expect(launched[0]).toMatchObject({ headless: false, executablePath: MAC_BRAVE });
+    expect(installs).toBe(0);
+  });
+
+  it(`still opens the Chrome that ${ReticleEnv.CHROMIUM_PATH} names, which is the person’s own choice`, async () => {
+    const { launched, installs } = await launchOn([MAC_CHROME], {
+      headless: false,
+      facts: defaultIs('com.google.Chrome'),
+      env: { HOME, [ReticleEnv.CHROMIUM_PATH]: MAC_CHROME },
+    });
+    expect(launched[0]).toMatchObject({ headless: false, executablePath: MAC_CHROME });
+    expect(installs).toBe(0);
   });
 });
 
