@@ -351,6 +351,19 @@ function mcpServerIsOld(agentVersion: string, pageVersion: string): string {
   );
 }
 
+// Older daemon that may be shared (#2274). The page follows the .reticle.json port, so a second
+// daemon on its own port works without stopping this one.
+function sharedDaemonIsOld(agentVersion: string): string {
+  return (
+    'A daemon outlives the agents attached to it, so it keeps serving its OWN code until it ' +
+    'restarts. Run `reticle stop` and retry only when no other agent uses this daemon. ' +
+    'If other agents use it, do not stop it. Start a daemon of your version on a free port for ' +
+    `this project: set "port": <port> in .reticle.json, run \`npx @reticlehq/server@${agentVersion} ` +
+    'serve --port <port>`, restart the dev server so that the page dials <port>, and run the CLI ' +
+    'with RETICLE_PORT=<port>.'
+  );
+}
+
 /**
  * The fix line for another Reticle process that disagrees with the daemon it attached to.
  *
@@ -364,7 +377,7 @@ function mcpServerIsOld(agentVersion: string, pageVersion: string): string {
  * It also branches on the connected pages' SDK versions (#1709). When the daemon is the older half
  * and every connected page runs that same version, a restart replaces one mismatch with a wider
  * one: the new daemon and every page. Name the SDK update instead. No pages, or pages already on
- * the agent's version, still restart the daemon.
+ * the agent's version, still restart the daemon, unless it is shared (#2274).
  *
  * Both versions are named by ROLE, not by which side is calling: this is read from both ends — a
  * CLI judging the daemon it attached to, and the daemon judging an agent that announced itself —
@@ -399,6 +412,9 @@ export function daemonFix(
     pagesMatchDaemon(pageSdkVersions, daemonVersion)
   ) {
     return sdkUpdateConverges(daemonVersion, agentVersion);
+  }
+  if (order !== undefined && order < 0 && agentVersion !== undefined) {
+    return sharedDaemonIsOld(agentVersion);
   }
   return (
     'A daemon outlives the agents attached to it, so it keeps serving its OWN code until it restarts ' +

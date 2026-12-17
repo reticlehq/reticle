@@ -82,6 +82,36 @@ describe('daemon advice looks at the connected pages before it says to restart (
   });
 });
 
+// #2274: other agents may share the old daemon, so stopping it is not always an option.
+describe('an older shared daemon gets a path that does not stop it (#2274)', () => {
+  it('pages on the agent version: name a daemon of the agent version on its own port', () => {
+    const fix = daemonFix('2.3.0', '2.4.1', ['2.4.1']);
+    expect(fix).toContain('do not stop it');
+    expect(fix).toContain('@reticlehq/server@2.4.1 serve --port');
+    expect(fix).toContain('"port"');
+    expect(fix).toContain('.reticle.json');
+    expect(fix).toContain('RETICLE_PORT');
+  });
+
+  it('says that `reticle stop` is only for a daemon no other agent uses', () => {
+    const fix = daemonFix('2.3.0', '2.4.1', ['2.4.1']);
+    expect(fix).toMatch(/Run `reticle stop` and retry only when no other agent uses this daemon/);
+  });
+
+  it('no pages: also name the path that does not stop the daemon', () => {
+    expect(daemonFix('2.3.0', '2.4.1')).toContain('@reticlehq/server@2.4.1 serve --port');
+  });
+
+  it('versions that cannot be compared: keep only the restart advice', () => {
+    expect(daemonFix(undefined, '2.4.1')).not.toContain('serve --port');
+    expect(daemonFix('2.4.1', '2.4.1')).not.toContain('serve --port');
+  });
+
+  it('pages on the daemon version: keep the SDK update, not a second daemon', () => {
+    expect(daemonFix('2.3.0', '2.4.1', ['2.3.0'])).not.toContain('serve --port');
+  });
+});
+
 describe('the SDK remedy does not name a package the project must not have', () => {
   it('names the framework-neutral sensor, not the React kit', () => {
     // The remedy has no project context, so it must name the package that is never actively
