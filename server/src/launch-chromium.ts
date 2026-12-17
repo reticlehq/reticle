@@ -206,6 +206,24 @@ const installingLine = (command: string): string =>
 
 const INSTALL_FAILED_LINE = '[reticle] The Chromium install did not complete.\n';
 
+/**
+ * The installed browsers a headed launch on macOS does not open. A headed window in the installed
+ * Google Chrome aborted under automation and showed crash dialogs to the person at the machine
+ * (#2333). Edge is the same fallback into the person's own browser, so it is skipped too.
+ */
+const NOT_HEADED_ON_DARWIN: ReadonlySet<string> = new Set(Object.values(CHANNEL_LABEL));
+
+/** True when a headed launch on macOS must not open the installed browser named `label`. */
+function skipsHeaded(label: string, headless: boolean, platform: NodeJS.Platform): boolean {
+  return !headless && 'darwin' === platform && NOT_HEADED_ON_DARWIN.has(label);
+}
+
+const headedSkipLine = (label: string): string =>
+  `[reticle] Reticle does not open a headed window in the installed ${label} on macOS; using Playwright's Chromium instead.\n`;
+
+const installingInsteadLine = (command: string): string =>
+  `[reticle] Installing Playwright's Chromium (${command}), a one-time download…\n`;
+
 const PREFERRED_LINE: Record<BrowserSource, (label: string) => string> = {
   [BrowserSource.DEFAULT]: (label) =>
     `[reticle] Using ${label}, the default browser, as a separate instance with its own profile.\n`,
@@ -232,10 +250,16 @@ async function factsOf(deps: ChromiumTargetDeps): Promise<BrowserFacts | undefin
  * now (never a copy of a running browser, never Dia or Arc) → bundled build on disk → installed
  * Chrome → installed Edge → install, then bundled. See `machine/browser-preference.ts`.
  *
+ * A headed launch on macOS skips the installed Chrome and Edge in both steps, also when one is the
+ * default browser (#2333). `headless` is true for a caller that does not launch, such as a probe.
+ *
  * A named executable ends the search either way. It is set on a machine where the usual places are
  * empty or unusable, so falling back from a typo to a download would only hide the typo.
  */
-export async function resolveChromiumTarget(deps: ChromiumTargetDeps): Promise<ChromiumTarget> {
+export async function resolveChromiumTarget(
+  deps: ChromiumTargetDeps,
+  headless = true,
+): Promise<ChromiumTarget> {
   const configured = configuredChromiumPath(deps.env);
   if (configured !== undefined) {
     const problem = deps.pathProblem(configured);
@@ -245,7 +269,17 @@ export async function resolveChromiumTarget(deps: ChromiumTargetDeps): Promise<C
   }
   const facts = await factsOf(deps);
   const preferred = facts === undefined ? undefined : preferredBrowser(facts, deps);
-  if (preferred !== undefined) {
+  // Each skipped browser is named once, also when both steps below meet the same one.
+  const skipped = new Set<string>();
+  const skip = (label: string): void => {
+    if (!skipped.has(label)) {
+      skipped.add(label);
+      deps.announce(headedSkipLine(label));
+    }
+  };
+  if (preferred !== undefined && skipsHeaded(preferred.label, headless, deps.platform)) {
+    skip(preferred.label);
+  } else if (preferred !== undefined) {
     deps.announce(PREFERRED_LINE[preferred.source](preferred.label));
     return {
       found: true,
@@ -268,18 +302,27 @@ export async function resolveChromiumTarget(deps: ChromiumTargetDeps): Promise<C
   }
   // An installed Chrome or Edge that runs now is not launched again: a copy with its own profile
   // would open next to the person's. Playwright's own Chromium is installed instead.
+  // The headed skip is checked first, so a skipped browser that also runs is still named.
   const found = findInstalledBrowser(deps);
-  const installed =
-    found !== undefined && facts !== undefined && runsNow(CHANNEL_LABEL[found.channel], facts, deps)
-      ? undefined
-      : found;
+  let installed = found;
+  if (found !== undefined && skipsHeaded(CHANNEL_LABEL[found.channel], headless, deps.platform)) {
+    skip(CHANNEL_LABEL[found.channel]);
+    installed = undefined;
+  } else if (
+    found !== undefined &&
+    facts !== undefined &&
+    runsNow(CHANNEL_LABEL[found.channel], facts, deps)
+  ) {
+    installed = undefined;
+  }
   if (undefined !== installed) {
     deps.announce(usingChannelLine(installed.channel));
     return undefined === installed.executablePath
       ? { found: true, channel: installed.channel }
       : { found: true, executablePath: installed.executablePath };
   }
-  deps.announce(installingLine(chromiumInstallCommand(bundledPlaywrightVersion())));
+  const command = chromiumInstallCommand(bundledPlaywrightVersion());
+  deps.announce(0 < skipped.size ? installingInsteadLine(command) : installingLine(command));
   const ok = await deps.install();
   if (ok && deps.exists(bundled)) {
     return { found: true };
@@ -388,7 +431,7 @@ export async function launchChromium<B>(
   headless: boolean,
   deps: ChromiumTargetDeps = defaultDeps(chromium),
 ): Promise<B> {
-  const target = await resolveChromiumTarget(deps);
+  const target = await resolveChromiumTarget(deps, headless);
   // Refused here rather than launched: Playwright's error for a missing executable is the one
   // `chromiumLaunchHint` answers with the install command, which cannot fix a wrong path.
   if (!target.found && target.unusableConfigured !== undefined) {
