@@ -204,6 +204,27 @@ describe('a dead sessionId names the live ones instead of sending the agent away
     expect(message).not.toContain('/settings');
   });
 
+  it("still hides another agent's leased tab when __reticle_session was stripped from its URL (#2629)", async () => {
+    await connect({ sessionId: 'mine', url: 'http://localhost:3000/', projectId: 'p' });
+    await connect({
+      sessionId: 'lease-theirs',
+      url: 'http://localhost:3000/settings',
+      projectId: 'p',
+    });
+    await waitForSessions(2);
+
+    let message = '';
+    try {
+      bridge.sessions.resolve('lease-gone');
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+    expect(message).toContain("Lease 'lease-gone' has ended");
+    expect(message).toContain('mine');
+    expect(message).not.toContain('lease-theirs');
+    expect(message).not.toContain('/settings');
+  });
+
   it('when nothing is connected at all, it says so rather than implying a retry would help', () => {
     let message = '';
     try {

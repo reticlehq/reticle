@@ -291,6 +291,14 @@ describe('awaitHistoryArrival', () => {
     ).resolves.toBeNull();
   });
 
+  it('does not name a lease whose URL marker was stripped (#2629)', async () => {
+    const driven = session({ id: 's1', url: CART, documentId: 'd1' });
+    const { sessions } = registry(driven, [[{ id: 'lease-1', url: ORDERS, documentId: 'd9' }]]);
+    await expect(
+      awaitHistoryArrival(sessions, scopeFor(driven), 300, fakeClock(100)),
+    ).resolves.toBeNull();
+  });
+
   it('does not read a socket reopened on the same page as a move', async () => {
     // The SDK reopens its socket in place and replaces the Session object. Same URL, and no
     // document id on either side: nothing shows the tab moved, so this is not an arrival.
