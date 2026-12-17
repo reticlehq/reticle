@@ -716,7 +716,7 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       let resolvedNote: string | undefined;
       if (resolveId !== undefined) {
         // Grab the note BEFORE retiring it so we can close the loop visually for the human.
-        const mark = session.allMarks().find((m) => m.id === resolveId);
+        const mark = session.findMark(resolveId);
         resolved = session.resolveMark(resolveId);
         if (resolved && mark !== undefined) {
           // Echoed back to the CALLER too, not only to the panel. A bare `resolved:true` is equally

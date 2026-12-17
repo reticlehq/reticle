@@ -36,6 +36,11 @@ export function noteKey(mark: NoteIdentity): string {
   return legacyKey(mark);
 }
 
+/** Store fallback notes for dashboard sync without restoring them into a project review. */
+function unassignedNoteKey(mark: NoteIdentity): string {
+  return digest(JSON.stringify(['unassigned', noteKey(mark)]));
+}
+
 const LedgerSchema = z.object({ notes: z.record(z.string(), z.unknown()) });
 
 /** Only a missing file means an empty ledger. Do not overwrite one we could not read. */
@@ -47,7 +52,9 @@ function read(path: string): NotesFile | undefined {
       const parsed = StoredNoteSchema.safeParse(row);
       if (parsed.success) {
         const canonical = noteKey(parsed.data);
-        if (canonical === key || legacyKey(parsed.data) === key) {
+        if (unassignedNoteKey(parsed.data) === key) {
+          valid.notes[key] = parsed.data;
+        } else if (canonical === key || legacyKey(parsed.data) === key) {
           valid.notes[canonical] = parsed.data;
         }
       }
@@ -74,7 +81,9 @@ export function openProjectReviews(directory: string): ReviewStore {
       .slice(0, 20);
   const held = read(join(root, ReticleDir.NOTES_FILE))?.notes ?? {};
   // A restored mark predates this session, so it has no session-relative time.
-  const marks = Object.values(held).map((note) => reviewMark(note, idFor(note), 0, note.status));
+  const marks = Object.entries(held)
+    .filter(([key, note]) => key === noteKey(note))
+    .map(([, note]) => reviewMark(note, idFor(note), 0, note.status));
   // Retry failed changes on the next edit. Do not overwrite unrelated notes on disk.
   let unsaved: ReviewMark[] = [];
   const save = (changes: ReviewMark[]): void => {
@@ -114,6 +123,7 @@ export function projectReviews(directory: string): ReviewStore {
 export function recordNotes(
   reticleRoot: string | undefined,
   marks: readonly ReviewMark[],
+  scope: 'project' | 'unassigned' = 'project',
 ): boolean {
   if (reticleRoot === undefined || 0 === marks.length) {
     return false;
@@ -125,7 +135,7 @@ export function recordNotes(
       return false;
     }
     for (const { id: _id, at: _at, ...note } of marks) {
-      const key = noteKey(note);
+      const key = 'unassigned' === scope ? unassignedNoteKey(note) : noteKey(note);
       // Pinning a note again makes it new. Resolving it keeps its place in review history.
       if (note.status === MarkStatus.PENDING) {
         delete held[key];

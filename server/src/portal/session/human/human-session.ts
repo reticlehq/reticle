@@ -2,7 +2,7 @@ import { type HumanControlData, type PresenterTone, type SessionState } from '@r
 import { LiveControl, type InboxMessage } from './live-control.js';
 import { inboxEntryFor } from './human-input.js';
 import { ReviewStore, type ReviewMark } from './review-store.js';
-import { projectReviews } from './notes-ledger.js';
+import { projectReviews, recordNotes } from './notes-ledger.js';
 
 /** The inbox and controls belong to one tab. Review marks belong to its project. */
 export abstract class HumanSession {
@@ -10,8 +10,17 @@ export abstract class HumanSession {
   abstract pushPresenter(state: SessionState, text?: string, tone?: PresenterTone): void;
 
   readonly #live = new LiveControl();
-  #review = new ReviewStore();
   #root: string | undefined;
+  #fallbackNotesRoot: string | undefined;
+  #sharedReviews = false;
+  #review = this.#tabReviews();
+  readonly #adoptedIds = new Map<string, string>();
+
+  #tabReviews(): ReviewStore {
+    return new ReviewStore((marks) => {
+      recordNotes(this.#fallbackNotesRoot, marks, 'unassigned');
+    });
+  }
 
   protected get live(): LiveControl {
     return this.#live;
@@ -31,12 +40,28 @@ export abstract class HumanSession {
   }
 
   /** A fallback for other artifacts does not grant access to the human's notes. */
-  stampArtifactRoot(root: string | undefined, options: { shareReviews: boolean }): void {
+  stampArtifactRoot(
+    root: string | undefined,
+    options: { shareReviews: boolean; persistUnassigned?: boolean },
+  ): void {
     this.#root = root;
+    this.#fallbackNotesRoot = true === options.persistUnassigned ? root : undefined;
     if (options.shareReviews && root !== undefined && root.length > 0) {
-      this.#review = projectReviews(root);
-    } else {
-      this.#review = new ReviewStore();
+      const next = projectReviews(root);
+      if (next !== this.#review) {
+        this.#adoptedIds.clear();
+        if (!this.#sharedReviews) {
+          for (const mark of this.#review.all()) {
+            this.#adoptedIds.set(mark.id, next.adopt(mark));
+          }
+        }
+        this.#review = next;
+      }
+      this.#sharedReviews = true;
+    } else if (this.#sharedReviews) {
+      this.#adoptedIds.clear();
+      this.#review = this.#tabReviews();
+      this.#sharedReviews = false;
     }
   }
 
@@ -86,6 +111,12 @@ export abstract class HumanSession {
     return this.#review.all();
   }
 
+  /** Match a mark by its current id or the id returned before project adoption. */
+  findMark(id: string): ReviewMark | undefined {
+    const currentId = this.#adoptedIds.get(id) ?? id;
+    return this.#review.all().find((mark) => mark.id === currentId);
+  }
+
   /** Count of pending marks — surfaced as the panel badge / a session-health hint. */
   pendingMarkCount(): number {
     return this.#review.pendingCount();
@@ -93,7 +124,7 @@ export abstract class HumanSession {
 
   /** Retire a mark the agent fixed. True on a real pending → resolved transition; false otherwise. */
   resolveMark(id: string): boolean {
-    return this.#review.resolve(id);
+    return this.#review.resolve(this.#adoptedIds.get(id) ?? id);
   }
 
   /**

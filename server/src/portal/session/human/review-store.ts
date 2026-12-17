@@ -88,6 +88,15 @@ export class ReviewStore {
 
   /** Store a new mark (status pending) stamped with the caller-supplied session-relative time. */
   add(data: HumanMarkData, at: number): ReviewMark {
+    return this.#store(data, at, MarkStatus.PENDING);
+  }
+
+  /** Keep the status of a mark when its tab adopts a project. */
+  adopt(mark: ReviewMark): string {
+    return this.#store(mark, mark.at, mark.status).id;
+  }
+
+  #store(data: HumanMarkData, at: number, status: MarkStatus): ReviewMark {
     const id = this.#project?.idFor(data) ?? MARK_ID_PREFIX + String(++nextMarkId);
     if (this.#project !== undefined) {
       // The ledger keeps one copy of each note. Pinning it again reopens it.
@@ -98,7 +107,7 @@ export class ReviewStore {
         this.#marks.shift();
       }
     }
-    const mark = reviewMark(data, id, at, MarkStatus.PENDING);
+    const mark = reviewMark(data, id, at, status);
     this.#marks.push(mark);
     this.#onChange?.([mark]);
     return mark;

@@ -39,9 +39,9 @@ You don't have to describe a bug in prose. **Point at it.** The note captures th
 3. **The agent** opens the file, fixes it, and calls `reticle_session({ action: "review", resolve: "<id>" })`. Use the id from the review result. Use `all: true` to include resolved notes.
 4. **You** see **"✓ fixed: \<your note\>"** land in the panel. Note → fix → confirmation.
 
-Reticle keeps the latest 500 notes in the project's `.reticle/notes.json`. A linked project syncs them to the dashboard. If Reticle cannot identify the project, the note stays in that tab.
+Reticle keeps the latest 500 notes in the project's `.reticle/notes.json`. A linked project syncs them to the dashboard. Until a tab names its project, only that tab can review its marks. Reticle writes them to the fallback notes file for dashboard sync. When the tab names its project, Reticle carries its marks and their status into the project.
 
-After a reload or daemon restart, use a live session in the same project directory to resolve the original id. Pinning the same text to the same anchor and route reopens the note.
+After a reload or daemon restart, use a live session in the same project directory to resolve a mark by its project id. A mark made before the tab names its project gets a project id when it moves. Its first id still works in the original tab. Pinning the same text to the same anchor and route reopens the note.
 
 See [`reticle_session { action: "review" }` in the usage guide](/usage) for the tool shape. Suppress the button with `annotate: false` if you don't want it.
 

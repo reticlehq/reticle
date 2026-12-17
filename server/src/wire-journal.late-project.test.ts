@@ -3,13 +3,14 @@
  * plugin's `connect({ projectId })` comes after. The session then kept the `.reticle` it was stamped
  * with at create, the origin bucket under `unmatched/`, for its whole life. A later id re-stamps it.
  */
-import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { EventType, MarkAnchorStrategy } from '@reticlehq/core';
+import { EventType, MarkAnchorStrategy, MarkStatus, ReticleDir } from '@reticlehq/core';
 import { removeTempDirSync } from './machine/temp-dir.test-helpers.js';
 import { claimArtifactRoot, dropArtifactRootClaim } from './memory/project/root-claims.js';
+import { openProjectReviews, type NotesFile } from './portal/session/human/notes-ledger.js';
 import { Bridge } from './portal/bridge/bridge.js';
 import { FakeBrowser, waitUntil } from './portal/bridge/bridge.test-harness.js';
 import { attachJournal } from './wire-journal.js';
@@ -48,29 +49,75 @@ describe('a project id that arrives after the first hello', () => {
     });
     await waitUntil(() => 1 === bridge?.sessions.get('first-lease')?.pendingMarkCount());
     const id = bridge.sessions.get('first-lease')?.pendingMarks()[0]?.id ?? '';
-    await connect('guest', false);
+    const guest = await connect('guest', false);
     expect(bridge.sessions.get('guest')?.allMarks()).toEqual([]);
     expect(bridge.sessions.get('guest')?.resolveMark(id)).toBe(false);
+    guest.emit(EventType.HUMAN_MARK, {
+      note: 'guest note',
+      anchor: 'pay',
+      strategy: MarkAnchorStrategy.TESTID,
+    });
+    await waitUntil(() => 1 === bridge?.sessions.get('guest')?.pendingMarkCount());
+    const notes = JSON.parse(
+      readFileSync(join(reticleRoot, ReticleDir.NOTES_FILE), 'utf8'),
+    ) as NotesFile;
+    expect(Object.values(notes.notes)).toContainEqual(
+      expect.objectContaining({ note: 'guest note', status: MarkStatus.PENDING }),
+    );
+    expect(openProjectReviews(reticleRoot).all()).toEqual([
+      expect.objectContaining({ note: 'check price' }),
+    ]);
     await connect('second-lease', true);
     expect(bridge.sessions.get('second-lease')?.resolveMark(id)).toBe(true);
     expect(bridge.sessions.get('first-lease')?.pendingMarkCount()).toBe(0);
   });
 
-  it("moves the session's artifact root to the named project", async () => {
+  it('carries marks to a project named after the first hello', async () => {
     bridge = new Bridge({ port: 0 });
-    const reticleRoot = join(mkdtempSync(join(tmpdir(), 'late-project-')), '.reticle');
+    const dir = mkdtempSync(join(tmpdir(), 'late-project-'));
+    vi.stubEnv('HOME', dir);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      removeTempDirSync(dir);
+    });
+    const reticleRoot = join(dir, '.reticle');
     attachJournal(bridge, { fs: createNodeFileSystem(), reticleRoot, enabled: false });
     const port = await bridge.ready;
     const browser = new FakeBrowser(port, 'late-root', false);
+    onTestFinished(() => browser.close());
     await browser.open();
     await waitUntil(() => undefined !== bridge?.sessions.get('late-root')?.artifactRoot);
     const before = bridge.sessions.get('late-root')?.artifactRoot ?? '';
     expect(before).toContain(`${sep}origin-`);
 
+    for (const note of ['keep this pending', 'already resolved']) {
+      browser.emit(EventType.HUMAN_MARK, {
+        note,
+        anchor: 'pay',
+        strategy: MarkAnchorStrategy.TESTID,
+      });
+    }
+    await waitUntil(() => 2 === bridge?.sessions.get('late-root')?.pendingMarkCount());
+    const session = bridge.sessions.get('late-root');
+    const oldId = session?.pendingMarks()[0]?.id ?? '';
+    expect(session?.resolveMark(session.pendingMarks()[1]?.id ?? '')).toBe(true);
+
     browser.reannounce({ projectId: 'shop' });
     await waitUntil(() => before !== bridge?.sessions.get('late-root')?.artifactRoot);
 
     expect(bridge.sessions.get('late-root')?.artifactRoot).toMatch(/shop$/);
-    browser.close();
+    expect(session?.allMarks()).toEqual([
+      expect.objectContaining({ note: 'keep this pending', status: MarkStatus.PENDING }),
+      expect.objectContaining({ note: 'already resolved', status: MarkStatus.RESOLVED }),
+    ]);
+    const projectRoot = session?.artifactRoot ?? '';
+    expect(openProjectReviews(projectRoot).all()).toEqual(
+      session?.allMarks().map((mark) => ({
+        ...mark,
+        at: 0,
+      })),
+    );
+    expect(session?.findMark(oldId)?.note).toBe('keep this pending');
+    expect(session?.resolveMark(oldId)).toBe(true);
   });
 });

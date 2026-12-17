@@ -91,7 +91,10 @@ export function attachJournal(
       target.reason === ArtifactRootReason.MATCHED_PROJECT ||
       (target.reason === ArtifactRootReason.NO_MATCH &&
         SAFE_SEGMENT_PATTERN.test(session.projectId ?? ''));
-    session.stampArtifactRoot(target.root, { shareReviews });
+    session.stampArtifactRoot(target.root, {
+      shareReviews,
+      persistUnassigned: !shareReviews && !session.projectId,
+    });
     // The project's config sits beside its `.reticle/`, so the declaration is read from the tab's
     // own project rather than from wherever the daemon was started.
     session.background = readBackgroundTraffic(findProjectConfig(dirname(target.root)));
