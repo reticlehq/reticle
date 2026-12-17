@@ -7,9 +7,10 @@ import type { HandshakeFacts } from './facts/handshake-facts.js';
 import { sdkBehindNote } from '@/command/version/version-skew.js';
 import { refusedResult } from './page-commands/undeclared-command.js';
 import type { ProductionDrive } from '@/portal/production/production-drive.js';
-import { impactSnapshot, recordImpact } from '@/memory/impact/impact-recorder.js';
+import type { InboxMessage } from './human/live-control.js';
 import { callingAgent } from '@/hooks/coding-agents.js';
-import { recordNotes } from './human/notes-ledger.js';
+import { impactSnapshot, recordImpact } from '@/memory/impact/impact-recorder.js';
+import { HumanSession } from './human/human-session.js';
 import { commandPayload } from './command-payload.js';
 import { LastAct } from './last-act.js';
 import { GapLedger } from '@reticlehq/engine/evidence/gap-ledger.js';
@@ -42,7 +43,6 @@ import {
   type JournalAction,
   type JournalWriteLoss,
   type HelloMessage,
-  type HumanControlData,
   type ReticleEvent,
 } from '@reticlehq/core';
 import { RingBuffer } from '@reticlehq/engine/window/ring-buffer.js';
@@ -58,10 +58,7 @@ import { ObservedState, controlLabelsOf } from './facts/observed-state.js';
 import { DepartureNote } from './facts/departure-note.js';
 import { recordBrowserLatency, recordSdkFailure } from '@/telemetry/session-metrics.js';
 import { noteHudTabClosed, noteHudTabHidden, reportHudUse } from '@/telemetry/hud-events.js';
-import { LiveControl, type InboxMessage } from './human/live-control.js';
-import { inboxEntryFor } from './human/human-input.js';
 export type { InboxMessage } from './human/live-control.js'; // moved; still part of Session's surface
-import { ReviewStore, type ReviewMark } from './human/review-store.js';
 import { buildSessionRecommendation } from './presence/session-recommendation.js';
 import { buildPresenterArgs } from './human/presenter-args.js';
 import { buildSessionLease, type SessionLease } from './presence/session-lease.js';
@@ -95,7 +92,7 @@ const WS_OPEN = 1;
  * One connected browser tab. Owns its socket, a ring buffer of observations, and the
  * in-flight command map. `clock` is injected so elapsed-time logic stays testable.
  */
-export class Session implements HandshakeFacts {
+export class Session extends HumanSession implements HandshakeFacts {
   readonly id: string;
   /**
    * Stable build-stamped project identity; undefined for SDKs old enough to omit it.
@@ -110,16 +107,12 @@ export class Session implements HandshakeFacts {
   projectRoot: string | undefined;
   /** Take a later HELLO's project id when the first carried none. A set project is kept. */
   adoptProject(projectId: string): boolean {
-    if (this.projectId !== undefined) return false;
+    if (this.projectId !== undefined) {
+      return false;
+    }
     this.projectId = asProjectId(projectId);
     return true;
   }
-  /**
-   * The `.reticle` directory this session's evidence belongs in — impact counters AND capsules.
-   * Stamped once, from the project it declared in HELLO, so every counter agrees where it goes.
-   * Undefined when nothing could name a project: callers fall back to the daemon's own root.
-   */
-  artifactRoot: string | undefined;
   /** Same-origin `background` endpoints of this session's project, stamped with `artifactRoot`. */
   background: readonly string[] = [];
   url: string;
@@ -162,9 +155,6 @@ export class Session implements HandshakeFacts {
   #idleEndMs: number = SESSION_LIFECYCLE.IDLE_END_MS;
   /** True when the reaper/disconnect ended this session — such an end is revivable; explicit ends are not. */
   #autoEnded = false;
-  readonly #live = new LiveControl();
-  /** Human review marks: mistakes the human pinned to elements, for the agent to drain and fix. */
-  readonly #review = new ReviewStore((marks) => recordNotes(this.artifactRoot, marks));
   #firstCommandDone = false; // whether the session_lease has been returned (fire-once)
   /** The newest journal action: a verdict's screenshot names it, so the run pairs it with its check. */
   lastActionId: string | undefined;
@@ -192,6 +182,7 @@ export class Session implements HandshakeFacts {
   production: ProductionDrive | undefined;
 
   constructor(hello: HelloMessage, socket: WebSocket, clock: Clock) {
+    super();
     this.id = hello.sessionId;
     this.projectId = hello.projectId === undefined ? undefined : asProjectId(hello.projectId);
     this.projectRoot = hello.root;
@@ -248,8 +239,12 @@ export class Session implements HandshakeFacts {
     if (isRealmName(runtime)) {
       this.#runtime = runtime;
     }
-    if (engine !== undefined) this.#engine = engine;
-    if (brand !== undefined) this.#brand = brand;
+    if (engine !== undefined) {
+      this.#engine = engine;
+    }
+    if (brand !== undefined) {
+      this.#brand = brand;
+    }
   }
 
   /** The shell (web/electron/tauri) and rendering engine the SDK reported. Undefined on an older SDK. */
@@ -309,7 +304,7 @@ export class Session implements HandshakeFacts {
       page: this.page,
       health: () => this.health(),
       staleMs: () => this.staleMs(),
-      pendingMarkCount: () => this.#review.pendingCount(),
+      pendingMarkCount: () => this.pendingMarkCount(),
       unresponsive: () => this.unresponsive(),
     });
   }
@@ -362,17 +357,25 @@ export class Session implements HandshakeFacts {
     // verdict, settle window or agent read can ever see a person's clicks on Reticle's own panel.
     if (event.type === EventType.HUD_USED) {
       const use = HudUseDataSchema.safeParse(event.data);
-      if (use.success) reportHudUse(use.data, this.id);
+      if (use.success) {
+        reportHudUse(use.data, this.id);
+      }
       return;
     }
-    if (event.documentId !== undefined) this.#documentId = event.documentId;
+    if (event.documentId !== undefined) {
+      this.#documentId = event.documentId;
+    }
     notePageLoaded(this.id, event, this.#clock());
-    if (event.editEpoch !== undefined) this.#editEpoch = event.editEpoch;
+    if (event.editEpoch !== undefined) {
+      this.#editEpoch = event.editEpoch;
+    }
     if (event.type === EventType.PAGE_HEALTH) {
       const r = readHealthEvent(event.data);
       Object.assign(this.page, r.page);
       // A hidden tab's HUD is not being looked at: its time stops until the tab is in front again.
-      if (r.hidden !== undefined) noteHudTabHidden(this.id, r.hidden);
+      if (r.hidden !== undefined) {
+        noteHudTabHidden(this.id, r.hidden);
+      }
       this.applyHealth(
         r.hidden ?? this.#hidden,
         r.focused ?? this.#focused,
@@ -385,18 +388,22 @@ export class Session implements HandshakeFacts {
     // (fingerprinted, variables stripped) so a broken observer is as visible as a broken tool.
     if (event.type === EventType.SDK_FAILED) {
       const sdk = parseEventPayload(EventType.SDK_FAILED, event.data);
-      if (sdk.success) recordSdkFailure(sdk.data as { site: string; message: string });
+      if (sdk.success) {
+        recordSdkFailure(sdk.data as { site: string; message: string });
+      }
     }
     if (event.type === EventType.HUMAN_CONTROL) {
       // Narrow unknown at the boundary; an invalid/unknown control is ignored (never thrown).
       const parsed = HumanControlDataSchema.safeParse(event.data);
-      if (parsed.success) this.applyHumanControl(parsed.data);
+      if (parsed.success) {
+        this.applyHumanControl(parsed.data);
+      }
     }
     if (event.type === EventType.HUMAN_MARK) {
       // A human pinned a mistake to an element. Narrow at the boundary; an invalid mark is ignored.
       const parsed = HumanMarkDataSchema.safeParse(event.data);
       if (parsed.success) {
-        this.#review.add(parsed.data, this.elapsed());
+        this.review.add(parsed.data, this.elapsed());
         // Without this the report shows a permanent zero next to a page covered in pins.
         recordImpact({ marks: 1 }, {}, this.artifactRoot);
       }
@@ -406,7 +413,9 @@ export class Session implements HandshakeFacts {
       // pushState/replaceState/popstate; without this the URL stays frozen at the hello value, and
       // URL-based CDP correlation (real input) silently breaks after the first client-side nav.
       const to = event.data['to'];
-      if ('string' === typeof to && to.length > 0) this.url = to;
+      if ('string' === typeof to && to.length > 0) {
+        this.url = to;
+      }
     }
     this.#departureNote.observe(event, this.elapsed());
     const t = this.elapsed();
@@ -451,13 +460,19 @@ export class Session implements HandshakeFacts {
    * against the same control after a re-render gave it a different ref.
    */
   private recordActedLabelFrom(result: CommandResult): void {
-    for (const label of controlLabelsOf(result.result)) this.#observed.recordActedLabel(label);
-    if (result.ok) tellDesktops(this, this.#viewers?.() ?? [], result.result);
+    for (const label of controlLabelsOf(result.result)) {
+      this.#observed.recordActedLabel(label);
+    }
+    if (result.ok) {
+      tellDesktops(this, this.#viewers?.() ?? [], result.result);
+    }
   }
 
   /** A control whose action PROVED its declared consequence — the coverage ledger's `proved`. */
   recordProvedFrom(actPayload: unknown): void {
-    for (const label of controlLabelsOf(actPayload)) this.#observed.recordProvedLabel(label);
+    for (const label of controlLabelsOf(actPayload)) {
+      this.#observed.recordProvedLabel(label);
+    }
   }
 
   provedLabels(): ReadonlySet<string> {
@@ -600,7 +615,7 @@ export class Session implements HandshakeFacts {
    */
   markAgentActivity(): void {
     this.#lastAgentActivityAt = this.#clock();
-    if (this.#live.isEnded() && this.#autoEnded) {
+    if (this.isEnded() && this.#autoEnded) {
       this.#autoEnded = false;
       this.setState(SessionState.ACTIVE);
     }
@@ -627,7 +642,9 @@ export class Session implements HandshakeFacts {
    * already ended.
    */
   autoEnd(text?: string, tone: PresenterTone = PresenterTone.WARN): void {
-    if (this.#live.isEnded()) return;
+    if (this.isEnded()) {
+      return;
+    }
     this.#autoEnded = true;
     this.setState(SessionState.ENDED, text, tone);
   }
@@ -671,7 +688,9 @@ export class Session implements HandshakeFacts {
     timeoutMs: number = DEFAULT_COMMAND_TIMEOUT_MS,
   ): Promise<CommandResult> {
     // The production policy decides here, where every driven action passes, and never in the page.
-    if (this.production === undefined) return this.#dispatch(name, args, timeoutMs);
+    if (this.production === undefined) {
+      return this.#dispatch(name, args, timeoutMs);
+    }
     return this.production.gate(name, args, (n, a) => this.#dispatch(n, a, timeoutMs));
   }
 
@@ -679,17 +698,25 @@ export class Session implements HandshakeFacts {
     // Recorded here, where every driven action passes (act_sequence and flow replay too). A reload
     // sent from here is ours, so the page coming back is not a person reloading mid-drive.
     const ref = args['ref'];
-    if (name === ReticleCommand.ACT && 'string' === typeof ref) this.recordActedRef(ref);
-    if (name === ReticleCommand.REFRESH) noteOwnReload(this.id, this.#clock());
+    if (name === ReticleCommand.ACT && 'string' === typeof ref) {
+      this.recordActedRef(ref);
+    }
+    if (name === ReticleCommand.REFRESH) {
+      noteOwnReload(this.id, this.#clock());
+    }
     // Refused before it is sent when the page did not declare it. See `undeclared-command.ts`.
     const behind = sdkBehindNote(this.sdkVersion);
     const refused = refusedResult(name, this.commands, `${COMMAND_ID_PREFIX}refused`, behind);
-    if (refused !== undefined) return Promise.resolve(refused);
+    if (refused !== undefined) {
+      return Promise.resolve(refused);
+    }
     // The page already re-dialled under this same id. Nothing has been sent yet, so handing the
     // command to the live connection cannot perform anything twice — it is the call the agent would
     // have made itself after a `reticle_sessions` round trip, minus the round trip.
     const successor = this.#liveSuccessor();
-    if (successor !== undefined) return successor.command(name, args, ms);
+    if (successor !== undefined) {
+      return successor.command(name, args, ms);
+    }
     const id = this.#pending.nextId(COMMAND_ID_PREFIX);
     const payload = commandPayload(id, this.id, name, args);
     // The timeout message is built LAZILY: health can change while a command is in flight, and the
@@ -712,7 +739,9 @@ export class Session implements HandshakeFacts {
         this.#unansweredCommands = 0;
         // The label is only knowable from the REPLY — the request carries a ref, and a ref dies with
         // the next re-render. Recorded here so coverage survives frameworks that replace nodes.
-        if (name === ReticleCommand.ACT) this.recordActedLabelFrom(notedAct(this, result));
+        if (name === ReticleCommand.ACT) {
+          this.recordActedLabelFrom(notedAct(this, result));
+        }
         return result;
       })
       .finally(() => recordBrowserLatency(Date.now() - sentAt))
@@ -724,15 +753,21 @@ export class Session implements HandshakeFacts {
         // simply not been answered in budget was read as "you were replaced, ask again" — and
         // against a page re-dialling in a loop that turned one read into hundreds of commands on the
         // wire, minutes of wall clock, and an answer still quoting the budget it had blown.
-        if (error instanceof CommandTimeoutError) this.#unansweredCommands += 1;
+        if (error instanceof CommandTimeoutError) {
+          this.#unansweredCommands += 1;
+        }
         const next = error instanceof CommandTimeoutError ? undefined : this.#liveSuccessor();
-        if (next === undefined || !REBINDABLE_COMMANDS.has(name)) throw error;
+        if (next === undefined || !REBINDABLE_COMMANDS.has(name)) {
+          throw error;
+        }
         // What is LEFT of the caller's budget, not a fresh copy of it. Re-issuing with the original
         // timeout means a caller who granted 8s can wait 16, and across a chain of replacements the
         // total is unbounded — a wait nobody asked for, on the path that exists to save a round trip.
         // A budget already spent means there is nothing left to retry into, so the error stands.
         const remaining = ms - (Date.now() - sentAt);
-        if (remaining <= 0) throw error;
+        if (remaining <= 0) {
+          throw error;
+        }
         return next.command(name, args, remaining);
       });
   }
@@ -748,7 +783,9 @@ export class Session implements HandshakeFacts {
   rejectAll(reason: string, replaced = false): void {
     this.#pending.rejectAll(reason, replaced);
     noteHudTabClosed(this.id);
-    for (const listener of this.#disconnectListeners) listener();
+    for (const listener of this.#disconnectListeners) {
+      listener();
+    }
     this.#disconnectListeners.clear();
   }
 
@@ -766,7 +803,9 @@ export class Session implements HandshakeFacts {
   succeededBy(next: Session): void {
     // A session is never its own replacement; guarding here keeps `command` from recursing forever
     // if a registry ever re-adds the same object.
-    if (next !== this) this.#successor = next;
+    if (next !== this) {
+      this.#successor = next;
+    }
   }
 
   /**
@@ -784,7 +823,9 @@ export class Session implements HandshakeFacts {
     // unbounded walk over one is a hang — which is worse than the error it was trying to avoid.
     let next = this.#successor;
     for (let hops = 0; next !== undefined && hops < MAX_SUCCESSOR_HOPS; hops += 1) {
-      if (next.#socket.readyState === WS_OPEN) return next;
+      if (next.#socket.readyState === WS_OPEN) {
+        return next;
+      }
       next = next.#successor;
     }
     return undefined;
@@ -803,90 +844,23 @@ export class Session implements HandshakeFacts {
     }
   }
 
-  // ── Live-control: state machine + human→agent inbox (server-owned) ───────────────
-
-  getState(): SessionState {
-    return this.#live.state();
-  }
-
-  isPaused(): boolean {
-    return this.#live.isPaused();
-  }
-
-  isEnded(): boolean {
-    return this.#live.isEnded();
-  }
-
-  /**
-   * Set the lifecycle state and echo it to the panel in ONE PRESENTER push. The SOLE pusher of
-   * PRESENTER for a transition. Optional `text` rides the same push (e.g. an end-of-session
-   * summary) so a transition never emits two PRESENTER commands.
-   */
-  setState(next: SessionState, text?: string, tone?: PresenterTone): void {
-    this.#live.setState(next);
-    this.pushPresenter(next, text, tone);
-  }
-
   /** Push a human note onto the inbox (see LiveControl); the HUD shows it as sent. */
   pushMessage(text: string, extra?: Pick<InboxMessage, 'answer' | 'changes'>): void {
-    this.#live.push(text, this.elapsed(), extra);
+    this.live.push(text, this.elapsed(), extra);
     this.#repaintNotes();
   }
 
   /** Queued human notes, cleared as they are read (delivered-once); the HUD shows them as seen. */
   drainInbox(): InboxMessage[] {
-    const taken = this.#live.drain(callingAgent());
-    if (0 < taken.length) this.#repaintNotes();
+    const taken = this.live.drain(callingAgent());
+    if (0 < taken.length) {
+      this.#repaintNotes();
+    }
     return taken;
   }
 
   #repaintNotes(): void {
     this.pushImpact(() => impactSnapshot(this.artifactRoot), true);
-  }
-
-  /** Diagnostic read of the inbox depth (does not clear). */
-  inboxSize(): number {
-    return this.#live.size();
-  }
-
-  /** Everything the human has said this session, delivered or not. Never clears. */
-  inboxHistory(): readonly InboxMessage[] {
-    return this.#live.history();
-  }
-
-  // ── Human review marks: the "annotate the bug where you see it" inbox (server-owned) ──────────
-
-  /** Human marks still awaiting a fix (oldest first). Reading does not consume — resolveMark does. */
-  pendingMarks(): ReviewMark[] {
-    return this.#review.pending();
-  }
-
-  /** Full mark history (pending + resolved), oldest first. */
-  allMarks(): ReviewMark[] {
-    return this.#review.all();
-  }
-
-  /** Count of pending marks — surfaced as the panel badge / a session-health hint. */
-  pendingMarkCount(): number {
-    return this.#review.pendingCount();
-  }
-
-  /** Retire a mark the agent fixed. True on a real pending → resolved transition; false otherwise. */
-  resolveMark(id: string): boolean {
-    return this.#review.resolve(id);
-  }
-
-  /**
-   * Apply a narrowed human control. LiveControl decides the transition; this applies it, so a real
-   * change pushes exactly one PRESENTER command and a no-op pushes none.
-   */
-  applyHumanControl(data: HumanControlData): void {
-    const next = this.#live.nextStateFor(data);
-    if (next !== undefined) this.setState(next);
-    const entry = inboxEntryFor(data); // a message, an answer, a takeover or a handback
-    if (entry !== undefined) {
-      this.pushMessage(entry.text, entry);
-    }
   }
 
   /**
@@ -896,15 +870,21 @@ export class Session implements HandshakeFacts {
   pushImpact(read: () => ImpactSnapshot | undefined, immediate = false): void {
     const send = (): void => {
       const snapshot = read();
-      if (snapshot === undefined) return; // each push carries this tab's own coverage
+      if (snapshot === undefined) {
+        return;
+      } // each push carries this tab's own coverage
       const post = (): void =>
         this.#post(ReticleCommand.IMPACT, { snapshot: withInstrumentation(this, snapshot) });
       post();
       void probeMarkers([this]).then((learned) => learned && post()); // what the page carries
     };
     // A new tab's first record goes out at once: debounced, it reads "nothing recorded" over history.
-    if (immediate) return send();
-    if (this.#impactTimer !== undefined) return;
+    if (immediate) {
+      return send();
+    }
+    if (this.#impactTimer !== undefined) {
+      return;
+    }
     this.#impactTimer = setTimeout(() => {
       this.#impactTimer = undefined;
       send();
@@ -921,8 +901,11 @@ export class Session implements HandshakeFacts {
   /** `mirror: false` for a notice about THIS page (its SDK is behind), which every tab says itself. */
   pushNarration(text: string, mirror = true, by?: NarrationBy, level?: string): void {
     const args = narrationArgs(text, by, level);
-    if (mirror) this.#post(ReticleCommand.NARRATE, args);
-    else this.#send(ReticleCommand.NARRATE, args);
+    if (mirror) {
+      this.#post(ReticleCommand.NARRATE, args);
+    } else {
+      this.#send(ReticleCommand.NARRATE, args);
+    }
   }
 
   /** A HUD replay's progress, or the Harness's drive plan: pictures the HUD redraws as they change. */
@@ -932,7 +915,9 @@ export class Session implements HandshakeFacts {
 
   /** The one-time lease block on the first agent command, then undefined forever after. */
   takeSessionLease(): SessionLease | undefined {
-    if (this.#firstCommandDone) return undefined;
+    if (this.#firstCommandDone) {
+      return undefined;
+    }
     this.#firstCommandDone = true;
     return buildSessionLease(this.id, this.#startedAt);
   }
@@ -965,16 +950,22 @@ export class Session implements HandshakeFacts {
    */
   #post(name: string, args: Record<string, unknown>): void {
     this.#send(name, args);
-    if (!MIRRORED_COMMANDS.has(name)) return;
+    if (!MIRRORED_COMMANDS.has(name)) {
+      return;
+    }
     for (const viewer of this.#viewers?.() ?? []) {
-      if (viewer === this) continue;
+      if (viewer === this) {
+        continue;
+      }
       // Straight to the raw send, so a mirrored row is never mirrored again.
       viewer.#send(name, name === ReticleCommand.NARRATE ? mirroredArgs(this.id, args) : args);
     }
   }
 
   #send(name: string, args: Record<string, unknown>): void {
-    if (this.#socket.readyState !== WS_OPEN) return;
+    if (this.#socket.readyState !== WS_OPEN) {
+      return;
+    }
     // Shares the same counter as tracked commands, so a fire-and-forget id can never collide with
     // one that IS awaiting a reply.
     // Recorded HERE rather than at the tool call sites: this is the one place every driven action
@@ -983,7 +974,9 @@ export class Session implements HandshakeFacts {
     // still wrong, and it made the number depend on which tool the agent happened to use.
     if (name === ReticleCommand.ACT) {
       const ref = args['ref'];
-      if ('string' === typeof ref) this.recordActedRef(ref);
+      if ('string' === typeof ref) {
+        this.recordActedRef(ref);
+      }
     }
     const id = this.#pending.nextId(COMMAND_ID_PREFIX);
     const payload = commandPayload(id, this.id, name, args);

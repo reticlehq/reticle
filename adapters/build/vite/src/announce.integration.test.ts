@@ -115,9 +115,9 @@ describe('a running Vite dev server announces itself', () => {
         expect(parsed.data.pid).toBe(process.pid);
         // Read off the server, not composed: this is the URL Vite itself prints.
         expect(parsed.data.url).toBe(server.resolvedUrls?.local[0]);
-        // realpath both sides: Vite normalises its root, and macOS's tmpdir is a symlink into
-        // /private. The claim is "the directory this server serves", not a particular spelling of it.
-        expect(realpathSync(parsed.data.root)).toBe(realpathSync(root));
+        // Vite can expand a Windows temp path such as RUNNER~1. The native resolver expands
+        // that short name on both sides and follows the macOS symlink into /private.
+        expect(realpathSync.native(parsed.data.root)).toBe(realpathSync.native(root));
       }
     },
     SERVER_BOOT_BUDGET_MS,

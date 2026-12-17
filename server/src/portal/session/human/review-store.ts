@@ -20,22 +20,37 @@ export interface ReviewMark {
   status: MarkStatus;
 }
 
+/** Normalize optional fields the same way for a live mark and a note from disk. */
+export function reviewMark(
+  data: HumanMarkData,
+  id: string,
+  at: number,
+  status: MarkStatus,
+): ReviewMark {
+  const mark: ReviewMark = {
+    id,
+    note: data.note,
+    anchor: data.anchor,
+    strategy: data.strategy,
+    at,
+    status,
+  };
+  if (data.label !== undefined) {
+    mark.label = data.label;
+  }
+  if (data.source !== undefined) {
+    mark.source = data.source;
+  }
+  if (data.route !== undefined) {
+    mark.route = data.route;
+  }
+  return mark;
+}
+
 /** Prefix on review-mark ids (m1, m2, …) — distinguishes them from command ids. */
 const MARK_ID_PREFIX = 'm';
 
-/**
- * Shared by every store in the process, so an id is never reissued.
- *
- * The sequence used to live on the instance, which looked right and was not: a store is created per
- * Session, and a Session is recreated on every page reload and socket reattach. Each new store began
- * again at `m1`, so an id an agent was still holding silently came to denote a DIFFERENT mark — and
- * `resolve` retired that one instead, reporting success. Reported from the field by an agent that
- * closed a bug nobody had fixed while the two it had fixed vanished unrecorded.
- *
- * Process-wide is deliberately not "forever": a daemon restart resets it, but a restart also
- * destroys every session, so any id from before it resolves to nothing and `resolve` correctly
- * returns false. The identity echo below covers what remains.
- */
+/** Only unbound sessions use process-local ids. A reload must not reuse another tab's id. */
 let nextMarkId = 0;
 
 /** Tests only — assertions on `m1` must not depend on which test ran first. */
@@ -51,49 +66,50 @@ interface ResolveOutcome {
   note?: string;
 }
 
-/**
- * Per-session store of human review marks (the "annotate the bug where you see it" inbox). A mark is
- * added when a HUMAN_MARK event arrives, listed by the agent via reticle_review, and retired with
- * resolve when the agent claims the fix — distinct from the live-control inbox, which is drained
- * (delivered-once) on read. Marks persist (read does not consume) so the agent can list, fix, and
- * THEN resolve, and a fix can be verified against the same mark.
- *
- * No IO of its own and no clock: `onChange` is how a caller keeps it on disk (see notes-ledger.ts).
- * The id is a monotonic counter (m1, m2, …) so it is deterministic and never depends on
- * Math.random/Date.now; the timestamp is passed in by the caller.
- */
+/** A project identifies a note by its content and keeps a bounded history across sessions. */
+interface ProjectHistory {
+  marks: ReviewMark[];
+  idFor: (data: HumanMarkData) => string;
+  limit: number;
+}
+
+/** Reading does not consume a mark. Only an explicit resolution retires it. */
 export class ReviewStore {
-  readonly #marks: ReviewMark[] = [];
+  readonly #marks: ReviewMark[];
 
-  /** Told the full history after every add and resolve, so a caller can keep it on disk. */
   readonly #onChange: ((marks: ReviewMark[]) => void) | undefined;
+  readonly #project: ProjectHistory | undefined;
 
-  constructor(onChange?: (marks: ReviewMark[]) => void) {
+  constructor(onChange?: (marks: ReviewMark[]) => void, project?: ProjectHistory) {
     this.#onChange = onChange;
+    this.#project = project;
+    this.#marks = project?.marks ?? [];
   }
 
   /** Store a new mark (status pending) stamped with the caller-supplied session-relative time. */
   add(data: HumanMarkData, at: number): ReviewMark {
-    nextMarkId += 1;
-    const mark: ReviewMark = {
-      id: `${MARK_ID_PREFIX}${String(nextMarkId)}`,
-      note: data.note,
-      anchor: data.anchor,
-      strategy: data.strategy,
-      at,
-      status: MarkStatus.PENDING,
-    };
-    if (data.label !== undefined) {
-      mark.label = data.label;
+    return this.#store(data, at, MarkStatus.PENDING);
+  }
+
+  /** Keep the status of a mark when its tab adopts a project. */
+  adopt(mark: ReviewMark): string {
+    return this.#store(mark, mark.at, mark.status).id;
+  }
+
+  #store(data: HumanMarkData, at: number, status: MarkStatus): ReviewMark {
+    const id = this.#project?.idFor(data) ?? MARK_ID_PREFIX + String(++nextMarkId);
+    if (this.#project !== undefined) {
+      // The ledger keeps one copy of each note. Pinning it again reopens it.
+      const previous = this.#marks.findIndex((mark) => mark.id === id);
+      if (previous >= 0) {
+        this.#marks.splice(previous, 1);
+      } else if (this.#marks.length >= this.#project.limit) {
+        this.#marks.shift();
+      }
     }
-    if (data.source !== undefined) {
-      mark.source = data.source;
-    }
-    if (data.route !== undefined) {
-      mark.route = data.route;
-    }
+    const mark = reviewMark(data, id, at, status);
     this.#marks.push(mark);
-    this.#onChange?.(this.all());
+    this.#onChange?.([mark]);
     return mark;
   }
 
@@ -135,7 +151,7 @@ export class ReviewStore {
       return { resolved: false, id };
     }
     mark.status = MarkStatus.RESOLVED;
-    this.#onChange?.(this.all());
+    this.#onChange?.([mark]);
     return { resolved: true, id, note: mark.note };
   }
 }

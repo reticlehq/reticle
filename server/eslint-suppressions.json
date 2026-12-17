@@ -2441,11 +2441,6 @@
       "count": 1
     }
   },
-  "src/portal/session/session.ts": {
-    "curly": {
-      "count": 38
-    }
-  },
   "src/portal/session/stall-clock.ts": {
     "curly": {
       "count": 2
@@ -2459,11 +2454,6 @@
   "src/portal/session/timing/command-timeout.ts": {
     "curly": {
       "count": 3
-    }
-  },
-  "src/portal/session/tools.review.test.ts": {
-    "curly": {
-      "count": 1
     }
   },
   "src/portal/session/tools.session-health.test.ts": {

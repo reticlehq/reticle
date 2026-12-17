@@ -1,15 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { WebSocket } from 'ws';
 import {
   EventType,
   RETICLE_PROTOCOL_VERSION,
   MarkAnchorStrategy,
+  MarkStatus,
+  ReticleDir,
   MessageKind,
   type HelloMessage,
   type HumanMarkData,
   type ReticleEvent,
 } from '@reticlehq/core';
+import { removeTempDirSync } from '@/machine/temp-dir.test-helpers.js';
 import { Session } from './session.js';
+import { noteKey } from './human/notes-ledger.js';
 import { type SessionManager } from './session-manager.js';
 import { LIVE_CONTROL_TOOLS } from './live-control-tools.js';
 import { ReticleTool } from '@reticlehq/core';
@@ -47,7 +54,9 @@ function depsFor(session: Session): ToolDeps {
 
 function reviewTool() {
   const t = LIVE_CONTROL_TOOLS.find((x) => x.name === ReticleTool.REVIEW);
-  if (t === undefined) throw new Error('no reticle_review tool');
+  if (t === undefined) {
+    throw new Error('no reticle_review tool');
+  }
   return t;
 }
 
@@ -56,6 +65,118 @@ interface ReviewShape {
   pendingCount: number;
   resolved?: boolean;
 }
+
+function projectRoot(): string {
+  const root = mkdtempSync(join(tmpdir(), 'reticle-review-'));
+  onTestFinished(() => removeTempDirSync(root));
+  return root;
+}
+
+function tab(root: string, sessionId: string): Session {
+  const session = new Session({ ...HELLO, sessionId }, fakeSocket, () => 0);
+  session.artifactRoot = root;
+  return session;
+}
+
+describe('project review marks (#1246)', () => {
+  it('lists a mark after reload and resolves the original id, even after another mark arrives', async () => {
+    const root = projectRoot();
+    const first = tab(root, 'first');
+    first.pushEvent(markEvent());
+    const original = first.pendingMarks()[0];
+    const next = tab(root, 'next');
+    const review = (args: Record<string, unknown>) => reviewTool().handler(depsFor(next), args);
+    expect(await review({ all: true })).toMatchObject({
+      marks: [{ id: original?.id, note: original?.note, source: original?.source }],
+      pendingCount: 1,
+    });
+    expect(next.info().pendingMarks).toBe(1);
+    next.pushEvent(markEvent({ note: 'another problem' }));
+    expect(await review({ resolve: original?.id })).toMatchObject({
+      resolved: true,
+      resolvedNote: original?.note,
+      marks: [{ note: 'another problem' }],
+      pendingCount: 1,
+    });
+    expect(await review({ resolve: original?.id })).toMatchObject({ resolved: false });
+    first.pushEvent(markEvent({ note: 'from a still open tab' }));
+    const later = tab(root, 'later');
+    expect(later.pendingMarks().map((m) => m.note)).toEqual([
+      'another problem',
+      'from a still open tab',
+    ]);
+    expect(later.allMarks()).toContainEqual(
+      expect.objectContaining({
+        id: original?.id,
+        status: MarkStatus.RESOLVED,
+      }),
+    );
+  });
+
+  it('shares live resolutions when one lease root has a trailing separator', () => {
+    const root = projectRoot();
+    const first = tab(root + sep, 'first');
+    first.pushEvent(markEvent());
+    const second = tab(root, 'second');
+    expect(second.resolveMark(first.pendingMarks()[0]?.id ?? '')).toBe(true);
+    expect(first.pendingMarks()).toEqual([]);
+  });
+
+  it('does not mirror the text of a resolved note to viewers outside the project', async () => {
+    const received: string[] = [];
+    const socket = { readyState: 1, send: (p: string) => received.push(p) } as unknown as WebSocket;
+    const viewer = new Session({ ...HELLO, sessionId: 'viewer' }, socket, () => 0);
+    const session = tab(projectRoot(), 'owner');
+    session.setViewers(() => [viewer]);
+    session.pushEvent(markEvent({ note: 'Private review text' }));
+    await reviewTool().handler(depsFor(session), { resolve: session.pendingMarks()[0]?.id });
+    expect(session.pendingMarkCount()).toBe(0);
+    expect(received.join('')).not.toContain('Private review text');
+  });
+
+  it('isolates projects even for identical notes and when a tab adopts another root', () => {
+    const first = tab(projectRoot(), 'first');
+    first.pushEvent(markEvent());
+    const other = tab(projectRoot(), 'other');
+    expect(other.allMarks()).toEqual([]);
+    other.pushEvent(markEvent());
+    expect(other.resolveMark(first.pendingMarks()[0]?.id ?? '')).toBe(false);
+    other.artifactRoot = projectRoot();
+    expect(other.pendingMarkCount()).toBe(0);
+  });
+
+  it('keeps unbound tabs private and lets a read-only tab review its own marks', () => {
+    const first = new Session(HELLO, fakeSocket, () => 0);
+    first.pushEvent(markEvent());
+    expect(new Session(HELLO, fakeSocket, () => 0).allMarks()).toEqual([]);
+    const blocked = join(projectRoot(), 'not-a-folder');
+    writeFileSync(blocked, '');
+    const local = tab(blocked, 'local');
+    local.pushEvent(markEvent());
+    expect(local.pendingMarkCount()).toBe(1);
+    expect(local.resolveMark(local.pendingMarks()[0]?.id ?? '')).toBe(true);
+  });
+
+  it('reads the existing ledger without session ids and ignores malformed rows', () => {
+    const root = projectRoot();
+    const old = {
+      note: 'old note',
+      anchor: 'testid:cta',
+      strategy: MarkAnchorStrategy.TESTID,
+      status: MarkStatus.PENDING,
+    };
+    writeFileSync(
+      join(root, ReticleDir.NOTES_FILE),
+      JSON.stringify({
+        notes: { [noteKey(old)]: old, invalid: null, broken: { ...old, status: 'bad' } },
+      }),
+    );
+    const restored = tab(root, 'restored');
+    expect(restored.pendingMarks().map((m) => m.note)).toEqual([old.note]);
+    expect(restored.resolveMark(restored.pendingMarks()[0]?.id ?? '')).toBe(true);
+    expect(tab(root, 'later').pendingMarkCount()).toBe(0);
+  });
+});
 
 describe('reticle_review tool — human marks ingested from HUMAN_MARK events', () => {
   it('lists a pinned mark with a source-aware fix hint, then resolves it', async () => {
