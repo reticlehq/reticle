@@ -19,7 +19,7 @@
  */
 
 import { PortPresence, probePresence } from '@/command/daemon/binding/port-presence.js';
-import { isAlive, readPid, removePid } from '@/command/daemon/daemon.js';
+import { isAlive, isReticleDaemonPid, readPid, removePid } from '@/command/daemon/daemon.js';
 import { probeDaemon } from '@/surface/mcp/mcp-proxy.js';
 import { log } from '@/log.js';
 import { fetchStatus } from '@/command/daemon/binding/daemon-status-probe.js';
@@ -258,7 +258,7 @@ export async function runKill(port: number, force: boolean): Promise<boolean> {
   const recorded = readPid(port);
   const plan = planKill({
     listener: identifyPortHolder(port, captureLookup),
-    recordedPid: null !== recorded && isAlive(recorded) ? recorded : null,
+    recordedPid: null !== recorded && isReticleDaemonPid(recorded) ? recorded : null,
     answersStatus: presence === PortPresence.DAEMON,
     force,
   });
