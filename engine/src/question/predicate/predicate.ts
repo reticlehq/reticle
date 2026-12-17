@@ -19,7 +19,8 @@ import type { ExpectedLink } from '@reticlehq/core';
 import { isAmbient, ambientKeyOf } from '@/window/ambient.js';
 import { evalRoute } from './predicate-route.js';
 import { describeSuperseded } from './observed-in-window.js';
-import { evalElement, textPredicateQuery, withTextProperty } from './predicate-element.js';
+import { evalElement, withTextProperty } from './predicate-element.js';
+import { countsPageCopies, textPredicateQuery } from './text-predicate.js';
 import { evalState } from './predicate-state.js';
 import { evalCompare } from './predicate-compare.js';
 import {
@@ -451,16 +452,19 @@ async function evaluatePredicateRaw(
       // `scope` passes straight through: the text predicate has always been an element query with
       // only `text` filled in, so scoping it needs the field, not a second code path.
       const query = textPredicateQuery(predicate, session.sdkVersion);
+      // `count: 0` is the absence, and takes the absence path with everything it already handles.
+      const none = 0 === predicate.count;
       const found = await evalElement(
         session,
         query,
         true === predicate.visible ? ElementState.VISIBLE : undefined,
-        predicate.absent ?? false,
+        (predicate.absent ?? false) || none,
         diagnose,
         // A property is judged on the whole text, for an absence too: there only a match that
         // satisfies it fails the check, and the matches come back re-bounded.
         undefined !== predicate.satisfies,
         true === predicate.absent ? predicate.satisfies : undefined,
+        none ? undefined : predicate.count,
       );
       // An absence judged its property above, on each match.
       if (undefined === predicate.satisfies || true === predicate.absent) {
@@ -665,8 +669,12 @@ function assertsExactCount(predicate: Predicate): boolean {
   // leaves the store in the right shape and a presence check green on both. Reading `net` alone
   // meant a signal count resolved on its first match, so `count: 1` silently meant "at least 1" on
   // the one channel able to see the bug. `evalSignal` counts correctly; the wait stopped early.
+  // `text` too (#2291): a second copy of a heading can land a commit after the first, and `count: 1`
+  // read once would mean "at least 1" there as well.
   return (
-    (PredicateKind.NET === predicate.kind || PredicateKind.SIGNAL === predicate.kind) &&
+    (PredicateKind.NET === predicate.kind ||
+      PredicateKind.SIGNAL === predicate.kind ||
+      PredicateKind.TEXT === predicate.kind) &&
     predicate.count !== undefined
   );
 }
@@ -822,7 +830,15 @@ export function waitForPredicate(
           confirming = true;
           const confirm = (): void => {
             void evaluatePredicate(reader, predicate, since, true, baselines)
-              .then(finish)
+              .then((c) => {
+                // Copies on a page come and go, so a text count off by one mid re-render polls on.
+                // Events only add up, so a failing `net`/`signal` confirm is already decided.
+                if (!c.pass && true !== c.decided && countsPageCopies(predicate)) {
+                  confirming = false;
+                  return;
+                }
+                finish(c);
+              })
               .catch((error: unknown) => {
                 finish(unansweredRead(error));
               });
