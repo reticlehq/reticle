@@ -38,7 +38,7 @@
     "@tanstack/query-core": "^5.105.2",
     "esbuild": "^0.28.2",
     "jotai": "^3.0.1",
-    "jsdom": "^30.0.1",
+    "jsdom": "^31.0.1",
     "mobx": "^7.1.4",
     "pinia": "^4.1.0",
     "react": "^19.3.1",
