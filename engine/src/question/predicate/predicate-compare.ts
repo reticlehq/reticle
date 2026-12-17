@@ -44,7 +44,7 @@ type Scalar = string | number | boolean | null;
 type Reading = { value: Scalar; label: string; shown?: Scalar } | { result: EvalResult };
 
 /** What a verdict quotes of a reading: the slice when there is one, the value as it is otherwise. */
-function quoted(reading: { value: Scalar; shown?: Scalar }): Scalar {
+export function quoted<T>(reading: { value: T; shown?: T }): T {
   return reading.shown ?? reading.value;
 }
 
