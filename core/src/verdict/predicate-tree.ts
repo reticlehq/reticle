@@ -205,7 +205,11 @@ export function sessionBoundField(predicate: Predicate): string | undefined {
     case PredicateKind.NOT:
       return sessionBoundField(predicate.predicate);
     case PredicateKind.TEXT:
-      return ref('text.scope', predicate.scope);
+      // A scope that is an element query is found again in every session. Only a ref inside it
+      // (its own `scope`) is bound to the session that minted it.
+      return 'object' === typeof predicate.scope
+        ? ref('text.scope.scope', predicate.scope.scope)
+        : ref('text.scope', predicate.scope);
     case PredicateKind.ELEMENT:
       return ref('element.query.scope', predicate.query.scope);
     case PredicateKind.ANIMATION:

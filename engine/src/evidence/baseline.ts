@@ -19,6 +19,7 @@ import type { Baseline } from '@/question/predicate/property.js';
 export type { Baselines } from '@/question/predicate/predicate.js';
 import type { PredicateSession } from '@/question/predicate/predicate-session.js';
 import { matchOnce, textPredicateQuery } from '@/question/predicate/predicate-element.js';
+import { checkInTextScope } from '@/question/predicate/text-scope.js';
 
 /** The properties that mean nothing without a before-reading. Mirrors `RELATIVE` in property.ts. */
 const NEEDS_BASELINE: ReadonlySet<string> = new Set([
@@ -94,14 +95,32 @@ async function readText(
   session: PredicateSession,
   predicate: Extract<Predicate, { kind: typeof PredicateKind.TEXT }>,
 ): Promise<Baseline | undefined> {
-  const query = textPredicateQuery(predicate, session.sdkVersion);
   // Read the way the property will read it after the action: a before-reading of the display form
   // against an after-reading of the whole text would call every long text "changed".
   // Through the verdict's own round-trip, so a page whose SDK refuses `matchCase` is asked again
   // without it and gets a baseline too. A reply that cannot be read gives no baseline.
+  // The same scope the verdict will use. A scope that cannot name one element gives no baseline,
+  // and nor does one that was replaced during each reading: "" there would call any text "changed".
   let match;
   try {
-    match = await matchOnce(session, query, undefined, undefined, true);
+    const scoped = await checkInTextScope(
+      session,
+      predicate.scope,
+      false,
+      (scope) =>
+        matchOnce(
+          session,
+          textPredicateQuery({ ...predicate, scope }, session.sdkVersion),
+          undefined,
+          undefined,
+          true,
+        ),
+      (reading) => true === reading.scopeMissing,
+    );
+    if (!scoped.resolved) {
+      return undefined;
+    }
+    match = scoped.value;
   } catch {
     return undefined;
   }
