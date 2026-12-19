@@ -28,7 +28,7 @@ import type { Predicate } from './predicate-schema.js';
 import type { PredicateSession } from './predicate-session.js';
 import { evalElement, wholeTextOf } from './predicate-element.js';
 import { evalState } from './predicate-state.js';
-import { numberOf } from './property.js';
+import { numberOf, quoted } from './property.js';
 import { skippedBodyRemedy } from './predicate-eval.js';
 import { REMEDY_BODY_CAPTURE, requestBodySkipRemedy } from './predicate-request-body.js';
 
@@ -42,11 +42,6 @@ type Scalar = string | number | boolean | null;
  * slice that is quoted in its place; or the result that ends the comparison.
  */
 type Reading = { value: Scalar; label: string; shown?: Scalar } | { result: EvalResult };
-
-/** What a verdict quotes of a reading: the slice when there is one, the value as it is otherwise. */
-export function quoted<T>(reading: { value: T; shown?: T }): T {
-  return reading.shown ?? reading.value;
-}
 
 function unknown(reason: string): { result: EvalResult } {
   return { result: { pass: false, failureReason: reason, inconclusive: reason } };

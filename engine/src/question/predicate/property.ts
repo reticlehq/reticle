@@ -1,5 +1,4 @@
 import { MeasureOp } from 'open-verification';
-import { quoted } from './predicate-compare.js';
 import { type Delta, type PropertyAssertion } from '@reticlehq/core';
 
 /*
@@ -19,6 +18,11 @@ export type { Delta, PropertyAssertion } from '@reticlehq/core';
  * (a decimal comma) reads as two numbers, not as 1187 — and two numbers are refused.
  */
 const NUMBER_TOKEN = /(?:-(?:[\p{Sc}]\s*)?|[\p{Sc}]\s*-?)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/gu;
+
+/** What a verdict quotes of a reading: the slice when there is one, the value as it is otherwise. */
+export function quoted<T>(reading: { value: T; shown?: T }): T {
+  return reading.shown ?? reading.value;
+}
 
 /**
  * One number out of a reading, or why there is not exactly one.
