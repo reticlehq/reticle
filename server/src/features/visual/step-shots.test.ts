@@ -146,6 +146,9 @@ const rendered = (bytes: Uint8Array) => () => ({
   chunks: [Buffer.from(bytes).toString('base64')],
 });
 
+const limitations =
+  'Rendered screenshots omit cross-origin images, canvas pixels and shadow roots. Images that are not ready or exceed the size limit can also be missing.';
+
 describe('takeStepShot', () => {
   it('names the path at once, then lands the file and its record under the drive run', async () => {
     const image = fakeJpeg(8, 6);
@@ -156,6 +159,7 @@ describe('takeStepShot', () => {
     expect(shot).toEqual({
       path: join(root, 'visual', 'runs', driveRunId(sessionId), '0001-act.jpg'),
       source: ScreenshotSource.RENDERED,
+      limitations,
     });
     await shotsLanded(root, driveRunId(sessionId));
     expect(new Uint8Array(await readFile('path' in shot ? shot.path : ''))).toEqual(image);
@@ -165,6 +169,7 @@ describe('takeStepShot', () => {
         file: '0001-act.jpg',
         tool: 'reticle_act',
         source: ScreenshotSource.RENDERED,
+        limitations,
         width: 8,
         height: 6,
         sha256: createHash('sha256').update(image).digest('hex'),
@@ -371,6 +376,7 @@ describe('takeStepShot', () => {
     // Second capture: prediction kicks in (fast path), so the result returns before the file lands.
     const second = await takeStepShot(deps, sessionId, 'reticle_act');
     expect('path' in second && second.pending).toBe(true);
+    expect(second).toMatchObject({ limitations });
   });
 
   it('files a replay step under the run being verified, with the step it belongs to', async () => {
