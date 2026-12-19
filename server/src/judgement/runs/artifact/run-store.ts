@@ -448,10 +448,17 @@ export async function readStepShots(
   }
 }
 
-/** The four facts a step records about its picture, out of the run-wide entry. */
+/** The facts a step records about its picture, out of the run-wide entry. */
 function stepShotOf(shot: RunScreenshot): StepScreenshot {
   const { file, source, width, height, sha256 } = shot;
-  return { file, source, width, height, sha256 };
+  return {
+    file,
+    source,
+    width,
+    height,
+    sha256,
+    ...(shot.limitations === undefined ? {} : { limitations: shot.limitations }),
+  };
 }
 
 /** An id that occurs once in the list; a repeated one (a reload restarts the count) pairs nothing. */

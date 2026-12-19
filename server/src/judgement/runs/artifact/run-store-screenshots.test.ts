@@ -40,12 +40,19 @@ describe('withScreenshots', () => {
       shot(1, { tool: 'reticle_navigate' }),
       shot(2, { verdict: true }),
       shot(3, { verdict: true }),
-      shot(4, { step: 'checkout#0' }),
+      shot(4, {
+        step: 'checkout#0',
+        source: ScreenshotSource.RENDERED,
+        limitations: 'May omit canvas pixels.',
+      }),
     ]);
 
     expect(out.screenshots?.map((s) => s.checkId)).toEqual([undefined, 'c1', 'c2', undefined]);
     expect(out.checks.map((c) => c.screenshot?.file)).toEqual(['0002-x.jpg', '0003-x.jpg']);
     expect(out.flows[0]?.stepResults?.[0]?.screenshot?.file).toBe('0004-x.jpg');
+    expect(out.flows[0]?.stepResults?.[0]?.screenshot).toMatchObject({
+      limitations: 'May omit canvas pixels.',
+    });
   });
 
   it('pairs nothing when the counts disagree, rather than pin a picture to the wrong check', () => {
