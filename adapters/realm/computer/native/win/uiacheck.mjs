@@ -7,7 +7,9 @@
 //   - an element that is not there any more is refused as stale, never acted on;
 //   - a drag on a canvas (ink.ps1) draws a line that no element shows: the realm reports the
 //     pixels that changed, and a bar that moves by itself is not counted as an effect;
-//   - the window takes a frame, and the answer is its new frame, read again after the move.
+//   - the window takes a frame, and the answer is its new frame, read again after the move;
+//   - allowOccluded on a button that another process covers: a normal window is refused even
+//     with the flag, a topmost tool window is refused without it and passed with it.
 //
 //   node native/win/uiacheck.mjs
 //
@@ -123,9 +125,133 @@ try {
   const { x, y, width, height } = placed.window ?? {};
   assert.deepEqual({ x, y, width, height }, { x: 200, y: 150, width: 640, height: 420 });
   await checkInk();
-  process.stdout.write('computer uiacheck: 8 of 8 cases held\n');
 } finally {
   notepad.kill();
+}
+// After Notepad is closed: its window must not be the one over the target.
+await checkOccluded();
+process.stdout.write('computer uiacheck: 9 of 9 cases held\n');
+
+/**
+ * A form for the occluded check, started in its own PowerShell. It loads only assemblies that are
+ * installed, as ink.ps1 does: no C# is compiled, so the window shows fast on a loaded runner.
+ */
+function startForm(mode, x, y, w, h, title) {
+  const script = [
+    'Add-Type -AssemblyName System.Windows.Forms, System.Drawing',
+    '$form = New-Object System.Windows.Forms.Form',
+    `$form.Text = '${title}'`,
+    "$form.StartPosition = 'Manual'",
+    `$form.Location = New-Object System.Drawing.Point(${x}, ${y})`,
+    `$form.Size = New-Object System.Drawing.Size(${w}, ${h})`,
+    '$form.ShowInTaskbar = $false',
+    mode === 'target'
+      ? "$b = New-Object System.Windows.Forms.Button; $b.Text = 'TargetButton'; $b.Location = New-Object System.Drawing.Point(40, 40); $b.Size = New-Object System.Drawing.Size(160, 60); $b.Add_Click({ $b.Text = 'Clicked' }); $form.Controls.Add($b)"
+      : '',
+    mode === 'tool' ? "$form.FormBorderStyle = 'FixedToolWindow'; $form.TopMost = $true" : '',
+    // A normal window over the target: it takes the front once, as a person who opens it.
+    mode === 'normal' ? '$form.Add_Shown({ $form.Activate() })' : '',
+    '[System.Windows.Forms.Application]::Run($form)',
+  ].join('\n');
+  const stderr = [];
+  const proc = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+    { stdio: ['ignore', 'ignore', 'pipe'] },
+  );
+  proc.stderr.setEncoding('utf8');
+  proc.stderr.on('data', (chunk) => stderr.push(chunk));
+  proc.why = () => `exit ${String(proc.exitCode)}; stderr: ${stderr.join('').trim() || '(none)'}`;
+  return proc;
+}
+
+/** The path and role of the first element with this title, as the helper's `act` takes them. */
+function findTitle(node, title, prefix = '') {
+  if (node.title === title) return { path: prefix, role: node.role };
+  const kids = node.children ?? [];
+  for (let i = 0; i < kids.length; i += 1) {
+    const found = findTitle(kids[i], title, '' === prefix ? String(i) : `${prefix}.${String(i)}`);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
+ * allowOccluded through the helper's own `act`, with real windows of other processes over the
+ * target. A press (user-path) runs the same reach and normal-window check as a click, and moves
+ * no pointer, so the person-active check of the foreground cannot decide the result.
+ */
+async function checkOccluded() {
+  const run = servingHelper(launch.prefix);
+  const ask = async (...words) => JSON.parse(await run(launch.file, words));
+  /** Ceilings for a window to show on a loaded runner: generous, never a duration under test. */
+  const SHOW_TRIES = 120;
+  const TRY_MS = 250;
+  const target = startForm('target', 200, 200, 320, 220, 'TargetWin');
+  const others = [];
+  try {
+    let button;
+    let tree;
+    for (let i = 0; i < SHOW_TRIES && button === undefined; i += 1) {
+      tree = (await ask('tree', String(target.pid))).tree;
+      button = tree === undefined ? undefined : findTitle(tree, 'TargetButton');
+      if (button === undefined) await sleep(TRY_MS);
+    }
+    assert.ok(
+      button,
+      `TargetButton did not show (${target.why()}). Last tree: ${JSON.stringify(tree)}`,
+    );
+    const press = (how) =>
+      ask(
+        'act',
+        String(target.pid),
+        button.path,
+        button.role,
+        'TargetButton',
+        'press',
+        '',
+        '1500',
+        how,
+      );
+    const waitCovered = async (cover) => {
+      let seen;
+      for (let i = 0; i < SHOW_TRIES; i += 1) {
+        seen = await ask('reach', String(target.pid), button.path, button.role, 'TargetButton');
+        if ('no' === seen.reach) return;
+        await sleep(TRY_MS);
+      }
+      assert.fail(`the cover did not cover TargetButton (${cover.why()}): ${JSON.stringify(seen)}`);
+    };
+    const refusal = 'allowOccluded does not click through a normal window of another application';
+
+    const normal = startForm('normal', 180, 180, 380, 280, 'NormalWindow');
+    others.push(normal);
+    await waitCovered(normal);
+    const refusedNormal = await press('user-path:150:occluded');
+    assert.equal(refusedNormal.refused, 'unreachable', JSON.stringify(refusedNormal));
+    assert.ok(refusedNormal.detail?.includes(refusal), JSON.stringify(refusedNormal));
+    normal.kill();
+
+    const tool = startForm('tool', 180, 180, 380, 280, 'ToolOverlay');
+    others.push(tool);
+    await waitCovered(tool);
+    const refusedTool = await press('user-path:150');
+    assert.equal(refusedTool.refused, 'unreachable', JSON.stringify(refusedTool));
+    assert.ok(!refusedTool.detail?.includes(refusal), JSON.stringify(refusedTool));
+    const passed = await press('user-path:150:occluded');
+    assert.equal(passed.refused, undefined, JSON.stringify(passed));
+    assert.equal(passed.delivered, true, JSON.stringify(passed));
+    assert.equal(passed.reachable, false, JSON.stringify(passed));
+    assert.ok(
+      findTitle(passed.after, 'Clicked'),
+      'the press under the tool window did not reach the button',
+    );
+    process.stdout.write(
+      'ok  allowOccluded: a normal window refused, a topmost tool window passed\n',
+    );
+  } finally {
+    for (const proc of [target, ...others]) proc.kill();
+  }
 }
 
 /** A canvas: its effect is only in its pixels, beside a bar that moves by itself. */
