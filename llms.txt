@@ -270,6 +270,8 @@ re-run for this release rather than quoted from an older one):**
   (`multi-agent-throughput`).
 - **Reticle-only capabilities:** UI-vs-store desync, state blast-radius (corruption not even rendered),
   wasted-render storm, deterministic time-travel for time-gated flows.
+- **Rendered step screenshots** can omit cross-origin images, canvas pixels and shadow roots.
+  Read `screenshot.limitations` before you treat a gap as an app defect.
 - **Ties, and what pairs with it:** true pixels (paint/font/GPU) → a screenshot is ground truth;
   driving a site you don't own or other browser engines → Playwright/DevTools. They compose: drive with
   theirs, assert with Reticle.

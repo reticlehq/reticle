@@ -3,9 +3,9 @@
  *
  * A tab nobody launched through CDP has no screenshotter, and every step still owes a picture. So
  * the SDK clones the document, inlines what it can read of the styles, and draws it through an SVG
- * `foreignObject` onto a canvas. It is an approximation and is labelled one: anything the page loads
- * from elsewhere (images, fonts, cross-origin stylesheets) cannot be pulled into the image, and a
- * shadow root or a canvas's own pixels do not survive a clone.
+ * `foreignObject` onto a canvas. It is an approximation and is labelled one: cross-origin images,
+ * fonts and stylesheets can be missing, and a shadow root or a canvas's own pixels do not survive a
+ * clone.
  *
  * Lazy-loaded by the command registry, so a page pays for this only when a capture is asked of it.
  *
@@ -49,13 +49,132 @@ function isSecretField(el: HTMLInputElement | HTMLTextAreaElement): boolean {
   );
 }
 
+/** Read only pixels the page already has. A redirect can still taint the canvas. */
+function imageUrl(img: HTMLImageElement, remaining: number): string | undefined {
+  const { naturalWidth, naturalHeight } = img;
+  const src = img.currentSrc || img.src;
+  if (!img.complete || !naturalWidth || !naturalHeight || !src || remaining <= 0) {
+    return undefined;
+  }
+  try {
+    if (src.startsWith('data:image/')) {
+      return src.length <= remaining ? src : undefined;
+    }
+    const doc = img.ownerDocument;
+    const origin = new URL(src).origin;
+    if ('null' === origin || origin !== doc.location.origin) {
+      return undefined;
+    }
+    const canvas = doc.createElement('canvas');
+    const scale = Math.min(1, STEP_SCREENSHOT.MAX_SIDE_PX / Math.max(naturalWidth, naturalHeight));
+    canvas.width = Math.max(1, Math.round(naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (null === context) {
+      return undefined;
+    }
+    context.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL();
+    return url.startsWith('data:image/') && url.length <= remaining ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Keep the live box even if the image cannot be drawn. Return the number of characters used. */
+function inlineImage(img: HTMLImageElement, copy: HTMLImageElement, remaining: number): number {
+  copy.removeAttribute('srcset');
+  copy.removeAttribute('loading');
+  const url = imageUrl(img, remaining);
+  if (url !== undefined) {
+    copy.src = url;
+    if (Math.max(img.naturalWidth, img.naturalHeight) > STEP_SCREENSHOT.MAX_SIDE_PX) {
+      // The picture was shrunk to fit; keep the box the page laid out.
+      copy.width = img.width;
+      copy.height = img.height;
+    }
+    return url.length;
+  }
+  copy.removeAttribute('src');
+  copy.style.setProperty('visibility', 'hidden', 'important');
+  copy.width = img.width;
+  copy.height = img.height;
+  return 0;
+}
+
+/** The `translate` the page already gives an element, as pixels, or undefined when it is not plain pixels. */
+function liveTranslate(el: Element): [number, number, string] | undefined {
+  const value = el.ownerDocument.defaultView?.getComputedStyle(el).translate ?? '';
+  if ('' === value || 'none' === value) {
+    return [0, 0, ''];
+  }
+  const parts = value.split(/\s+/);
+  if (parts.length > 3 || !parts.every((part) => part.endsWith('px'))) {
+    return undefined;
+  }
+  const [x, y, z] = parts.map((part) => parseFloat(part));
+  return [x ?? 0, y ?? 0, undefined === z ? '' : ` ${String(z)}px`];
+}
+
+/**
+ * Scroll offsets do not survive serialization. Move the contents and keep the clipping box still.
+ * A child keeps the `translate` it already has, and an inline child becomes inline-block because
+ * `translate` does not apply to a plain inline box.
+ */
+function carryScroll(from: Element, to: Element, twins: ReadonlyMap<Element, Element>): void {
+  const { scrollLeft, scrollTop } = from;
+  if (
+    (!scrollLeft && !scrollTop) ||
+    from === from.ownerDocument.scrollingElement ||
+    !(to instanceof HTMLElement) ||
+    to instanceof HTMLTextAreaElement ||
+    to instanceof HTMLInputElement
+  ) {
+    return;
+  }
+  const own = `${String(-scrollLeft)}px ${String(-scrollTop)}px`;
+  const live = new Map<Element, Element>();
+  for (const child of Array.from(from.children)) {
+    const twin = twins.get(child);
+    if (twin?.parentNode === to) {
+      live.set(twin, child);
+    }
+  }
+  for (const node of Array.from(to.childNodes)) {
+    if (node instanceof HTMLElement || node instanceof SVGElement) {
+      const child = live.get(node);
+      const base: [number, number, string] | undefined =
+        child === undefined ? [0, 0, ''] : liveTranslate(child);
+      const offset =
+        base === undefined
+          ? own
+          : `${String(base[0] - scrollLeft)}px ${String(base[1] - scrollTop)}px${base[2]}`;
+      node.style.setProperty('translate', offset, 'important');
+      if (
+        child !== undefined &&
+        node instanceof HTMLElement &&
+        'inline' === child.ownerDocument.defaultView?.getComputedStyle(child).display
+      ) {
+        node.style.setProperty('display', 'inline-block', 'important');
+      }
+    } else if (node instanceof Text && node.data.trim().length > 0) {
+      const span = to.ownerDocument.createElement('span');
+      span.style.display = 'inline-block';
+      span.style.translate = own;
+      node.replaceWith(span);
+      span.append(node);
+    }
+  }
+}
+
 /**
  * Carry the live state a clone loses into attributes the serializer keeps.
  *
  * `cloneNode` copies attributes, not properties: a typed value, a ticked box and a chosen option are
  * all properties, so a clone draws the form as it was first served.
  */
-function carryState(from: Element, to: Element): void {
+function carryState(from: Element, to: Element, twins: ReadonlyMap<Element, Element>): void {
+  carryScroll(from, to, twins);
   if (from instanceof HTMLInputElement || from instanceof HTMLTextAreaElement) {
     const value = isSecretField(from) && from.value.length > 0 ? MASK : from.value;
     if (from instanceof HTMLTextAreaElement) {
@@ -252,7 +371,6 @@ export function cloneForRender(doc: Document): HTMLElement {
     const twin = copied[i];
     if (twin !== undefined) {
       pairs.push([el, twin]);
-      carryState(el, twin);
       const animations = moving.get(el);
       if (animations !== undefined) {
         freezeMotion(el, twin, animations);
@@ -260,7 +378,23 @@ export function cloneForRender(doc: Document): HTMLElement {
     }
   });
   (clone.querySelector('body') ?? clone).append(...liftTopLayer(doc, pairs));
-  const dropped = [RETICLE_OVERLAY, 'script', 'noscript', 'link[rel~="stylesheet"]', 'style'];
+  // Apply offsets and image visibility after the top layer has copied its computed styles.
+  const twins = new Map(pairs);
+  let remaining = BUDGET_CHARS;
+  for (const [el, twin] of pairs) {
+    carryState(el, twin, twins);
+    if (el instanceof HTMLImageElement && twin instanceof HTMLImageElement) {
+      remaining -= inlineImage(el, twin, remaining);
+    }
+  }
+  const dropped = [
+    RETICLE_OVERLAY,
+    'picture > source',
+    'script',
+    'noscript',
+    'link[rel~="stylesheet"]',
+    'style',
+  ];
   clone.querySelectorAll(dropped.join(',')).forEach((el) => el.remove());
   const style = doc.createElement('style');
   style.textContent = readableCss(doc);

@@ -261,8 +261,12 @@ export const ScreenshotSource = {
 } as const;
 export type ScreenshotSource = (typeof ScreenshotSource)[keyof typeof ScreenshotSource];
 
+export const RENDERED_LIMITATIONS =
+  'Rendered screenshots omit cross-origin images, canvas pixels and shadow roots. Images that are not ready or exceed the size limit can also be missing.';
+
 /** One step's screenshot as a run artifact records it. `file` is relative to the run's directory. */
 export const StepScreenshotSchema = z.object({
+  limitations: z.string().optional(),
   file: z.string(),
   source: z.nativeEnum(ScreenshotSource),
   width: z.number(),

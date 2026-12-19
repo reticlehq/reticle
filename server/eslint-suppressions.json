@@ -2769,16 +2769,6 @@
       "count": 1
     }
   },
-  "src/surface/tools/agent/compact-envelope.contract.test.ts": {
-    "curly": {
-      "count": 4
-    }
-  },
-  "src/surface/tools/agent/compact-envelope.ts": {
-    "curly": {
-      "count": 46
-    }
-  },
   "src/surface/tools/agent/for-the-agent.ts": {
     "curly": {
       "count": 3
