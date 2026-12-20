@@ -211,12 +211,31 @@ export function pendingNavigationMs(
     }
   }
   const downloads = downloadedUrls(events, downloaded);
+  // A navigation the browser cancelled leaves the old document connected: later events from that
+  // same document are the proof that it never left. Only a navigation-counted pending is pardoned;
+  // a fetch still in flight is real work whether or not the page keeps emitting events.
+  const lastEventAtByDocument = new Map<string, number>();
+  for (const e of events) {
+    if (e.documentId !== undefined) {
+      lastEventAtByDocument.set(
+        e.documentId,
+        Math.max(lastEventAtByDocument.get(e.documentId) ?? -Infinity, e.t),
+      );
+    }
+  }
   let oldest: number | undefined;
   for (const e of events) {
     if (e.type !== EventType.NET_PENDING || settled.has(e.data['id'])) {
       continue;
     }
     if (becameDownload(e.data, downloads)) {
+      continue;
+    }
+    if (
+      e.data['initiator'] === NetInitiator.NAVIGATION &&
+      e.documentId !== undefined &&
+      (lastEventAtByDocument.get(e.documentId) ?? -Infinity) > e.t
+    ) {
       continue;
     }
     if (oldest === undefined || e.t < oldest) {
