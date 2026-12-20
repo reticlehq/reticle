@@ -1,6 +1,5 @@
 import {
   ACT_POINT_ARG,
-  DRAG_TO_REF_ARG,
   ActionType,
   ActionWarning,
   actPointProblem,
@@ -76,10 +75,6 @@ import {
   type ActionResult,
 } from './action-report.js';
 
-function asString(value: unknown, fallback = ''): string {
-  return 'string' === typeof value ? value : fallback;
-}
-
 function requireElement(ref: string): ActionTarget {
   const el = refs.resolve(ref);
   if (null === el) {
@@ -127,20 +122,6 @@ const CLICK_LIKE = new Set<string>([
  * The form's `action` stays — that is a URL this element submits to, i.e. a property of what this
  * click DOES, not of what happens to be on screen beside it.
  */
-
-/**
- * The drop target a `drag` names, under either spelling.
- *
- * `toRef` is what the source has always read and it appears NOWHERE in the tool description an
- * agent sees — the `args` sentence names `value`, `text`, `native`, `holdMs` and `confirmDangerous`
- * and omits the one argument without which this action cannot do its job. So agents guess, and
- * `target` is the guess they make. Accepting it costs nothing and removes a whole class of
- * silently-target-less drags; the description now documents `toRef` as well.
- */
-function dragTargetRef(args: Record<string, unknown>): string {
-  const named = asString(args[DRAG_TO_REF_ARG]);
-  return '' !== named ? named : asString(args['target']);
-}
 
 /**
  * The keys `upload` actually reads, and the generic ones every action accepts.
@@ -276,6 +257,7 @@ import {
   pointOf,
   hitWithin,
 } from './actions-dom.js';
+import { assertDragArgs, dragTargetRef } from './drag-args.js';
 import { scrollFrom } from './scroll.js';
 import { clickHitsNoControl } from './click-target.js';
 
@@ -703,6 +685,7 @@ async function dispatchOther(
       return deliverUpload(input, args);
     }
     case ActionType.DRAG: {
+      const by = assertDragArgs(args, GENERIC_ACTION_ARG_KEYS);
       const toRef = dragTargetRef(args);
       // asString falls back to '' (never undefined), so the old `!== undefined` was always true and
       // handed '' to refs.resolve. A drag with NO target named is a free drag — resolve nothing.
@@ -710,6 +693,10 @@ async function dispatchOther(
         at: boxFractionFromArgs(args, ACT_POINT_ARG),
         to: boxFractionFromArgs(args, DRAG_TO_POINT_ARG),
       };
+      // An offset is that free drag with a destination, so it does not look up a ref.
+      if (undefined !== by) {
+        return await dragElement(el, null, args['data'], points, clickInputOf(args), by);
+      }
       if ('' === toRef) {
         return await dragElement(el, null, args['data'], points, clickInputOf(args));
       }
