@@ -25,7 +25,7 @@ import {
   type Predicate,
 } from '@reticlehq/core';
 import { ReticleTool, isGlobalPressCall } from '@reticlehq/core';
-import { namelessRefs, replayActionArgs } from './replay.js';
+import { namelessRefs, resolveActionArgs } from './replay.js';
 import {
   burstGap,
   holdGap,
@@ -247,7 +247,7 @@ export async function actOnResolvedRef(
       const r = await session.command(ReticleCommand.ACT, {
         ref: at,
         action: step.action ?? '',
-        args: replayActionArgs(step.args, confirmDangerous, field),
+        args: await resolveActionArgs(session, step.args, confirmDangerous, field),
       });
       return { ok: r.ok, error: r.error, result: r.result };
     } finally {
@@ -703,7 +703,10 @@ export async function runSequenceStep(
         live: {
           ref: '',
           action: sub.action ?? '',
-          args: pacedArgs(replayActionArgs(sub.args, confirmDangerous, undefined), gap),
+          args: pacedArgs(
+            await resolveActionArgs(session, sub.args, confirmDangerous, undefined),
+            gap,
+          ),
         },
       };
     }
@@ -752,7 +755,7 @@ export async function runSequenceStep(
         action: sub.action ?? '',
         // Each sub-step carries its OWN anchor, so each gets its own field name (a login's fill).
         args: pacedArgs(
-          replayActionArgs(sub.args, confirmDangerous, anchorFieldName(sub.anchor)),
+          await resolveActionArgs(session, sub.args, confirmDangerous, anchorFieldName(sub.anchor)),
           gap,
         ),
       },
