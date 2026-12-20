@@ -72,7 +72,8 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // +1: upload-input.ts, the upload resolution split out of actions.ts at the max-lines cap (#1633).
   // +1: paste.ts, the `paste` action's whole path behind a dynamic import, for the same reason as
   // insert-text.ts: a page that never pastes should not download it (#2285).
-  'adapters/realm/browser/src/actions': 14,
+  // +1: drag-args.ts, the argument readers split out of actions.ts at the max-lines cap (#1837).
+  'adapters/realm/browser/src/actions': 15,
   // 21 with trusted-html.ts: Reticle's page UI writes HTML through it, so a page that requires
   // Trusted Types (Slack) still mounts the UI. Beside the other DOM helpers it is a sibling of.
   // +1: screen-redaction.ts, the blur a recorded run puts on private elements; it reads the DOM
