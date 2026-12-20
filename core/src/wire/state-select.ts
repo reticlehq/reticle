@@ -118,6 +118,11 @@ function unpackBracket(current: unknown, segment: string): string[] | undefined 
   if (!segment.includes('[')) {
     return undefined;
   }
+  // A Map key or Set member that happens to contain brackets is an entry by
+  // that name; unpacking would turn it into a path and miss the entry.
+  if ((current instanceof Map || current instanceof Set) && current.has(segment)) {
+    return undefined;
+  }
   if ('object' === typeof current && null !== current && Object.hasOwn(current, segment)) {
     return undefined;
   }

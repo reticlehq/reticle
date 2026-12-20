@@ -93,6 +93,14 @@ describe('bodyMatches reaches a nested field by its dotted path', () => {
     expect((await response(body, { '[0].id': 'b2' })).pass).toBe(false);
   });
 
+  it('reads length on a top-level array body', async () => {
+    const body = JSON.stringify([1, 2]);
+    expect((await response(body, { length: 2 })).pass).toBe(true);
+    const r = await response(body, { length: 3 });
+    expect(r.pass).toBe(false);
+    expect(r.failureReason).toContain('"length" is 2');
+  });
+
   it('applies operators at any depth', async () => {
     expect((await response(WRAPPED, { 'data.total': { $gte: 10 } })).pass).toBe(true);
     expect((await response(WRAPPED, { 'items.length': 2 })).pass).toBe(true);
@@ -133,6 +141,16 @@ describe('bodyMatches reaches a nested field by its dotted path', () => {
     const r = await response(body, { 'secrets.apiKey': '*' });
     expect(r.pass).toBe(false);
     expect(r.inconclusive).toBeDefined();
+  });
+
+  it('sees the same redacted parent right before a bracket index', async () => {
+    const body = JSON.stringify({ secrets: REDACTED_VALUE });
+    const bracket = await response(body, { 'secrets[0].id': 1 });
+    const dotted = await response(body, { 'secrets.0.id': 1 });
+    expect(bracket.pass).toBe(false);
+    expect(dotted.pass).toBe(false);
+    expect(bracket.inconclusive).toBeDefined();
+    expect(dotted.inconclusive).toBeDefined();
   });
 });
 

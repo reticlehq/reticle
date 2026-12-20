@@ -261,11 +261,10 @@ export interface FieldReading {
 /** A JSON object or a JSON array. Both can be walked by a field path. */
 export type JsonFields = Record<string, unknown> | unknown[];
 
-/** An own field. An array is indexed only by a canonical index, which is the only key JSON gives it. */
+/** An own field. An array is read through `selectPath`, so `length` and canonical indices both work. */
 function ownField(actual: JsonFields, key: string): unknown {
   if (Array.isArray(actual)) {
-    const index = Number(key);
-    return String(index) === key ? actual[index] : undefined;
+    return selectPath(actual, key).value;
   }
   return actual[key];
 }
@@ -376,9 +375,12 @@ export function parseJsonObject(body: string): JsonFields | undefined {
  */
 export function redactedOnPath(actual: JsonFields, key: string): boolean {
   if (Object.hasOwn(actual, key)) return REDACTED_VALUE === ownField(actual, key);
-  const segments = key.split('.');
-  for (let i = 1; i <= segments.length; i += 1) {
-    const prefix = selectPath(actual, segments.slice(0, i).join('.'));
+  // Every parent ends right before a `.` or a `[`, or at the end of the key.
+  for (let i = 1; i <= key.length; i += 1) {
+    if (i < key.length && '.' !== key[i] && '[' !== key[i]) {
+      continue;
+    }
+    const prefix = selectPath(actual, key.slice(0, i));
     if (!prefix.found) return false;
     if (REDACTED_VALUE === prefix.value) return true;
   }
