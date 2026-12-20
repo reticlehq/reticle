@@ -5,8 +5,10 @@ import {
   ComponentStateReason,
   HISTORY_DIRECTION_ARG,
   INSPECT_IN_VIEWPORT_FIELD,
+  INSPECT_MEDIA_FIELD,
   INSPECT_REVEAL_ARG,
   MatchArg,
+  MediaStateField,
   ReticleCommand,
   SnapshotMode,
   SESSION_REF,
@@ -108,6 +110,34 @@ function sourceUnavailableReason(doc: Document): string {
   return 'No element in this document carries a source stamp, so the stamping loader is not running: an older adapter, a bundler whose hook never ran, or a build the plugin was dropped from. Add @reticlehq/vite-plugin (or @reticlehq/babel-plugin) to the dev build and restart the dev server to get `file:line` back.';
 }
 
+/**
+ * Playback state of a `<video>` or `<audio>`, or undefined for every other element.
+ *
+ * The DOM exposes it only while the media is loaded; the numbers an agent can see are the ones it
+ * needs to tell "still playing", "paused at the end" and "buffered only this range" apart. A duration
+ * of Infinity/NaN is metadata that has not loaded yet, and is reported as null rather than a value
+ * a caller would read as fact.
+ */
+function mediaStateOf(el: Element): Record<string, unknown> | undefined {
+  if ('video' !== el.localName && 'audio' !== el.localName) {
+    return undefined;
+  }
+  const media = el as HTMLMediaElement;
+  const seekable: Record<string, number>[] = [];
+  for (let i = 0; i < media.seekable.length; i += 1) {
+    seekable.push({
+      [MediaStateField.START]: media.seekable.start(i),
+      [MediaStateField.END]: media.seekable.end(i),
+    });
+  }
+  return {
+    [MediaStateField.CURRENT_TIME]: media.currentTime,
+    [MediaStateField.DURATION]: Number.isFinite(media.duration) ? media.duration : null,
+    [MediaStateField.PAUSED]: media.paused,
+    [MediaStateField.SEEKABLE]: seekable,
+  };
+}
+
 function inspect(ref: string, reveal = false): unknown {
   const el = refs.resolve(ref);
   // THROW, exactly as executeAction does. Returning an error payload made it a SUCCESSFUL command
@@ -188,6 +218,8 @@ function inspect(ref: string, reveal = false): unknown {
    * something an agent can act on; the first is something it has to guess about.
    */
   const paintContext = paintContextOf(el);
+  // Playback state is meaningful only for media; every other element omits the field entirely.
+  const mediaState = mediaStateOf(el);
   return {
     ...describe(el),
     ...(source !== undefined ? { source } : {}),
@@ -207,6 +239,7 @@ function inspect(ref: string, reveal = false): unknown {
     occluded: isOccluded(el, rect),
     styles,
     scroll,
+    ...(mediaState === undefined ? {} : { [INSPECT_MEDIA_FIELD]: mediaState }),
     // Theme compliance vs the app's design tokens (off-theme colors a DOM tool can't judge).
     theme: cs !== null ? themeReport(cs) : null,
     component,

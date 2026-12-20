@@ -12,7 +12,7 @@ import {
 import { TOOL_SURFACE } from '@/surface/tools/tool-surface.js';
 import { TOOLS, type ToolDeps } from '@/surface/tools/tools.js';
 import { SESSION_BOUND_TOOLS } from '@/surface/tools/tool-kit.js';
-import { ReticleTool } from '@reticlehq/core';
+import { INSPECT_MEDIA_FIELD, ReticleTool } from '@reticlehq/core';
 import { getSessionMetrics, resetSessionMetrics } from '@/telemetry/session-metrics.js';
 
 describe('withSessionEnvelope — spliced fields survive structuredContent validation', () => {
@@ -63,6 +63,8 @@ describe('outputSchema declares every field its handler returns (field-drop guar
     [ReticleTool.ACT_SEQUENCE, ['paused', 'guidance', 'hint']],
     [ReticleTool.CAPABILITIES, ['generatedAt', 'governance']],
     [ReticleTool.SESSIONS, ['why', 'next_action', 'lastKnown']],
+    // A video inspect returns this key; an undeclared key is stripped on validating profiles.
+    [ReticleTool.INSPECT, [INSPECT_MEDIA_FIELD]],
   ];
   for (const [name, fields] of REQUIRED_FIELDS) {
     it(`${name} declares ${fields.join(', ')}`, () => {

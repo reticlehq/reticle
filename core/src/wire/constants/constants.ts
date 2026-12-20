@@ -301,6 +301,22 @@ export const INSPECT_REVEAL_ARG = 'reveal';
  * must read that absence as unknown, never as out of view.
  */
 export const INSPECT_IN_VIEWPORT_FIELD = 'inViewport';
+/**
+ * INSPECT result field carrying a media element's playback state. Present only for a `<video>` or
+ * `<audio>`, so an ordinary element costs no bytes. `duration` is null until the media metadata
+ * loads; the seekable ranges are the parts a caller can scrub to.
+ */
+export const INSPECT_MEDIA_FIELD = 'media';
+
+/** The fields inside `INSPECT_MEDIA_FIELD`, named so no producer writes them as free strings. */
+export const MediaStateField = {
+  CURRENT_TIME: 'currentTime',
+  DURATION: 'duration',
+  PAUSED: 'paused',
+  SEEKABLE: 'seekable',
+  START: 'start',
+  END: 'end',
+} as const;
 
 /** Schema version stamped onto compiled replay programs. */
 export const REPLAY_PROGRAM_VERSION = 1;

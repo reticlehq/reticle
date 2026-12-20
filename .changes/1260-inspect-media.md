@@ -1,0 +1,3 @@
+### Added
+
+- **`@reticlehq/browser` — `reticle_inspect` reports a media element's playback state.** Nothing read `HTMLMediaElement` state, so a video could be scrolled to 50% and watched, but not checked: a paused video and one that reached its end looked the same to an agent asked to "continue the video". Inspecting a `<video>` or `<audio>` ref now includes a `media` field with `currentTime`, `duration`, `paused` and the `seekable` ranges (each `{ start, end }`). A duration that is not known yet is `null`; every other element omits the field. Closes [#1260](https://github.com/reticlehq/reticle/issues/1260).
