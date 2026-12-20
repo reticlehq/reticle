@@ -1,0 +1,3 @@
+### Fixed
+
+- **Saved flows in namespace folders were listed under the wrong name, so `reticle verify` could not replay them.** `reticle_verify { action: "affected" }` named `onboarding/signup`, while `change` reported it absent on disk: the unscoped listing read one directory level and treated every folder under `.reticle/flows/` as a project, and the named-flow reader trusted the name inside the file over the name the listing used. The listing now walks namespaces, a project's own namespaces included, and the listed name is the address replay uses. Closes [#1834](https://github.com/reticlehq/reticle/issues/1834).
