@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { SHUTDOWN_PATH } from '@reticlehq/core';
-import { KillAction, planKill, requestShutdown, stopWedgedDaemon } from './cli-kill.js';
+import { KillAction, planKill, requestShutdown, runKill, stopWedgedDaemon } from './cli-kill.js';
 import { PortPresence } from '@/command/daemon/binding/port-presence.js';
 
 const DAEMON_PID = 70244;
@@ -123,6 +123,110 @@ describe('planKill', () => {
       const plan = planKill({ listener: null, recordedPid: null, answersStatus: true, force });
       expect(plan.action).not.toBe(KillAction.KILL);
     }
+  });
+
+  /**
+   * #1243: with no `lsof` (every Windows machine) and no pid file (a daemon started from another
+   * checkout), a daemon can answer /status while no pid names it. NOTHING claimed the port was free
+   * and the command exited 0; say the truth instead — the port is held and nothing can be signalled.
+   */
+  it('does not say NOTHING while a daemon answers with no pid to signal', () => {
+    for (const force of [false, true]) {
+      const plan = planKill({ listener: null, recordedPid: null, answersStatus: true, force });
+      expect(plan.action).toBe(KillAction.REFUSE);
+      expect(plan.reason).toContain('/status');
+    }
+  });
+
+  it('kills the pid the answering daemon reports when no listener was identified', () => {
+    const plan = planKill({
+      listener: null,
+      recordedPid: null,
+      answersStatus: true,
+      force: false,
+      statusPid: STRANGER_PID,
+    });
+    expect(plan.action).toBe(KillAction.KILL);
+    expect(plan.pid).toBe(STRANGER_PID);
+    expect(plan.identifiedListener).toBe(false);
+    expect(plan.forced).toBe(false);
+  });
+
+  it('prefers the answering daemon to a live pid our records hold for another process', () => {
+    const plan = planKill({
+      listener: null,
+      recordedPid: DAEMON_PID,
+      answersStatus: true,
+      force: false,
+      statusPid: STRANGER_PID,
+    });
+    expect(plan.pid).toBe(STRANGER_PID);
+  });
+});
+
+/**
+ * Success is a fact about the PORT, not about the signal.
+ *
+ * #1243: on Windows the answer used to be the signal result alone, so `kill --force` exited 0 while
+ * the daemon still answered /status. The regression drives the whole decision with a faked port.
+ */
+describe('runKill', () => {
+  const STATUS = { running: true, version: '4.3.0', sessions: [], pid: DAEMON_PID };
+
+  const harness = (presences: PortPresence[], status: unknown) => {
+    const calls = { terminated: [] as number[], removed: 0, events: [] as string[] };
+    let index = 0;
+    const deps = {
+      presence: (): Promise<PortPresence> =>
+        Promise.resolve(presences[index++] ?? PortPresence.FREE),
+      status: (): Promise<unknown> => Promise.resolve(status),
+      listener: () => null,
+      recordedPid: () => null,
+      shutdown: () => Promise.resolve(true),
+      terminate: (pid: number): Promise<{ gone: boolean; escalated: boolean }> => {
+        calls.terminated.push(pid);
+        return Promise.resolve({ gone: true, escalated: false });
+      },
+      removePid: (): void => {
+        calls.removed += 1;
+      },
+      log: (event: string): void => {
+        calls.events.push(event);
+      },
+    };
+    return { deps, calls };
+  };
+
+  it('targets the pid /status named when no listener lookup could run', async () => {
+    const h = harness([PortPresence.DAEMON, PortPresence.FREE], STATUS);
+
+    expect(await runKill(4400, false, h.deps)).toBe(true);
+    expect(h.calls.terminated).toEqual([DAEMON_PID]);
+    expect(h.calls.removed).toBe(1);
+    expect(h.calls.events).toContain('reticle_killed');
+  });
+
+  it('does not report the port freed while it still answers /status', async () => {
+    const h = harness([PortPresence.DAEMON, PortPresence.DAEMON], STATUS);
+
+    expect(await runKill(4400, true, h.deps)).toBe(false);
+    expect(h.calls.events).not.toContain('reticle_killed');
+    expect(h.calls.events).toContain('reticle_kill_port_still_held');
+  });
+
+  it('refuses instead of reporting freed when the answering daemon names no pid', async () => {
+    const h = harness([PortPresence.DAEMON], { running: true, version: '3.3.0', sessions: [] });
+
+    expect(await runKill(4400, true, h.deps)).toBe(false);
+    expect(h.calls.terminated).toEqual([]);
+    expect(h.calls.events).toContain('reticle_kill_refused');
+  });
+
+  it('does not report a port with an unidentifiable listener freed', async () => {
+    const h = harness([PortPresence.FOREIGN], undefined);
+
+    expect(await runKill(4400, true, h.deps)).toBe(false);
+    expect(h.calls.events).toContain('reticle_kill_nothing_to_do');
   });
 });
 

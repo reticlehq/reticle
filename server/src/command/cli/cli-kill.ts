@@ -22,7 +22,7 @@ import { PortPresence, probePresence } from '@/command/daemon/binding/port-prese
 import { isAlive, readPid, removePid } from '@/command/daemon/daemon.js';
 import { probeDaemon } from '@/surface/mcp/mcp-proxy.js';
 import { log } from '@/log.js';
-import { fetchStatus } from '@/command/daemon/binding/daemon-status-probe.js';
+import { fetchStatus, daemonPidFromStatus } from '@/command/daemon/binding/daemon-status-probe.js';
 import { captureLookup, type PortHolder } from './ports/port-holder.js';
 import { identifyPortHolder } from '@/command/daemon/port-state.js';
 import * as http from 'node:http';
@@ -43,7 +43,7 @@ interface KillPlan {
   pid?: number;
   /** True when the target was not identifiable as Reticle's and `--force` overrode the refusal. */
   forced: boolean;
-  /** False when the listener lookup could not run, so the pid came from our own records instead. */
+  /** False when the listener lookup could not run, so the pid came from our records or `/status`. */
   identifiedListener: boolean;
   /** Why we will not act, for `refuse`. */
   reason?: string;
@@ -67,15 +67,37 @@ export function planKill(input: {
   /** Whether the port answers `/status`, i.e. whatever holds it is a Reticle daemon. */
   answersStatus: boolean;
   force: boolean;
+  /**
+   * The daemon's own pid from its `/status` body, when it reports one. The only pid source on a
+   * machine with no `lsof` where no pid file names the daemon (#1243).
+   */
+  statusPid?: number | null;
 }): KillPlan {
-  const { listener, recordedPid, answersStatus, force } = input;
+  const { listener, recordedPid, answersStatus, force, statusPid = null } = input;
   if (null === listener) {
     // No listener identified. On Windows and in slim containers that means the lookup could not run
-    // rather than that the port is free, so the recorded pid is the best target we have — and the
-    // report says which of the two it is rather than implying a lookup we never made.
-    if (null === recordedPid)
-      return { action: KillAction.NOTHING, forced: false, identifiedListener: false };
-    return { action: KillAction.KILL, pid: recordedPid, forced: false, identifiedListener: false };
+    // rather than that the port is free. Prefer the pid the answering daemon reports for itself: it
+    // is the process holding the port this call is about, while a live pid in our file can be a
+    // stale sibling. Fall back to the recorded pid for a daemon too old to report its own.
+    const target = answersStatus ? (statusPid ?? recordedPid) : recordedPid;
+    if (null !== target) {
+      return { action: KillAction.KILL, pid: target, forced: false, identifiedListener: false };
+    }
+    if (answersStatus) {
+      // NOTHING would say the port is free while a Reticle daemon is answering on it. With no pid,
+      // there is also nothing that can be signalled safely, so refuse and say why.
+      return {
+        action: KillAction.REFUSE,
+        forced: false,
+        identifiedListener: false,
+        reason:
+          'a Reticle daemon is answering /status on the port, but no pid names it: this daemon is ' +
+          "older than the `pid` field of /status, and no live pid in Reticle's records names it. " +
+          'No process can be signalled safely. Stop it from the project that started it, or find ' +
+          'its process id by hand (Task Manager on Windows, `lsof -sTCP:LISTEN` elsewhere) and end it.',
+      };
+    }
+    return { action: KillAction.NOTHING, forced: false, identifiedListener: false };
   }
   // `reticleDaemon`: its command line says so, though it answers nothing and no pid file names it.
   const ours = answersStatus || listener.pid === recordedPid || true === listener.reticleDaemon;
@@ -252,47 +274,116 @@ export async function stopWedgedDaemon(
   return deps.kill();
 }
 
+/**
+ * The pieces `runKill` reaches for, injectable so the port's answers can be faked in a test.
+ *
+ * Decisions stay in `planKill`; this only records which question was asked of which source, so the
+ * regression for #1243 can prove the status pid was used and the final probe decided the result.
+ */
+interface KillDeps {
+  presence: () => Promise<PortPresence>;
+  /** The daemon's `/status` body, asked only when no listener lookup named a pid. */
+  status: () => Promise<unknown>;
+  listener: () => PortHolder | null;
+  recordedPid: () => number | null;
+  shutdown: (port: number) => Promise<boolean>;
+  terminate: (pid: number, asked: boolean) => Promise<{ gone: boolean; escalated: boolean }>;
+  removePid: (port: number) => void;
+  log: (event: string, fields: Record<string, unknown>) => void;
+}
+
 /** `reticle kill` — free the port. Resolves to whether the port is now free. */
-export async function runKill(port: number, force: boolean): Promise<boolean> {
-  const presence = await probePresence(port, { tcpOpen: probeDaemon, status: fetchStatus });
-  const recorded = readPid(port);
+export async function runKill(
+  port: number,
+  force: boolean,
+  deps: KillDeps = {
+    presence: () => probePresence(port, { tcpOpen: probeDaemon, status: fetchStatus }),
+    status: () => fetchStatus(port),
+    listener: () => identifyPortHolder(port, captureLookup),
+    recordedPid: () => {
+      const recorded = readPid(port);
+      return null !== recorded && isAlive(recorded) ? recorded : null;
+    },
+    shutdown: (target) => requestShutdown(target),
+    terminate: (pid, asked) => terminate(pid, asked),
+    removePid: (target) => removePid(target),
+    log: (event, fields) => log(event, fields),
+  },
+): Promise<boolean> {
+  const presence = await deps.presence();
+  const listener = deps.listener();
+  const recordedPid = deps.recordedPid();
+  // Ask /status for the daemon's own pid when no LISTEN lookup named one. That is the Windows case
+  // (#1243): no `lsof`, and a daemon started from another checkout has no pid file here either.
+  const statusPid =
+    null === listener && PortPresence.DAEMON === presence
+      ? daemonPidFromStatus(await deps.status())
+      : null;
   const plan = planKill({
-    listener: identifyPortHolder(port, captureLookup),
-    recordedPid: null !== recorded && isAlive(recorded) ? recorded : null,
-    answersStatus: presence === PortPresence.DAEMON,
+    listener,
+    recordedPid,
+    answersStatus: PortPresence.DAEMON === presence,
     force,
+    statusPid,
   });
   if (KillAction.NOTHING === plan.action) {
-    removePid(port);
-    log('reticle_kill_nothing_to_do', { port, presence });
-    return true;
+    deps.removePid(port);
+    deps.log('reticle_kill_nothing_to_do', { port, presence });
+    // "Nothing to do" is a claim about the PLAN. Whether the command succeeded is a claim about the
+    // PORT, and a port that accepts connections is not free (#1243).
+    return PortPresence.FREE === presence;
   }
   if (KillAction.REFUSE === plan.action) {
-    log('reticle_kill_refused', { port, reason: plan.reason, holder: plan.holder?.command });
+    deps.log('reticle_kill_refused', {
+      port,
+      reason: plan.reason,
+      holder: plan.holder?.command,
+    });
     return false;
   }
   const pid = plan.pid;
   if (pid === undefined) {
     // Unreachable by construction (planKill never returns KILL without a pid, and a test pins that),
     // but the alternative to this branch is a non-null assertion, which this codebase does not use.
-    log('reticle_kill_nothing_to_do', { port, presence });
-    return true;
+    deps.log('reticle_kill_nothing_to_do', { port, presence });
+    return PortPresence.FREE === presence;
   }
-  const asked = PortPresence.DAEMON === presence && (await requestShutdown(port));
-  const { gone, escalated } = await terminate(pid, asked);
-  if (gone) removePid(port);
-  log(gone ? 'reticle_killed' : 'reticle_kill_survived', {
+  const asked = PortPresence.DAEMON === presence && (await deps.shutdown(port));
+  const { gone, escalated } = await deps.terminate(pid, asked);
+  if (gone) deps.removePid(port);
+  // A dead pid is not a freed port. On Windows the pid came from /status and the old answer was the
+  // signal result alone, so `kill --force` exited 0 while the daemon still served (#1243).
+  const after = gone ? await deps.presence() : presence;
+  const freed = gone && PortPresence.FREE === after;
+  const fields = {
     port,
     pid,
     escalated,
     ...(plan.forced ? { forced: true } : {}),
-    // Say where the pid came from. Without `lsof` this is the pid we recorded, not the pid we
-    // observed listening, and those are different claims.
+    // Say where the pid came from. Without `lsof` this is a pid learned from /status or our own
+    // records, not one observed listening, and those are different claims.
     listenerIdentified: plan.identifiedListener,
-    note: gone
-      ? PROXY_SPARED_NOTE
-      : `pid ${String(pid)} survived SIGKILL, so it is not yours to kill (permissions) or is an ` +
+  };
+  if (freed) {
+    deps.log('reticle_killed', { ...fields, note: PROXY_SPARED_NOTE });
+    return true;
+  }
+  if (!gone) {
+    deps.log('reticle_kill_survived', {
+      ...fields,
+      presence: after,
+      note:
+        `pid ${String(pid)} survived SIGKILL, so it is not yours to kill (permissions) or is an ` +
         `unkillable zombie. The port is still held. ${PROXY_SPARED_NOTE}`,
-  });
-  return gone;
+    });
+    return false;
+  }
+  const note =
+    PortPresence.DAEMON === after
+      ? `pid ${String(pid)} is gone, but a Reticle daemon still answers /status on port ` +
+        `${String(port)} — another process took the port. ${PROXY_SPARED_NOTE}`
+      : `pid ${String(pid)} is gone, but port ${String(port)} is not free: something else is ` +
+        `listening there now. ${PROXY_SPARED_NOTE}`;
+  deps.log('reticle_kill_port_still_held', { ...fields, presence: after, note });
+  return false;
 }

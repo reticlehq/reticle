@@ -121,6 +121,20 @@ export async function fetchStatus(
   return second.failed ? undefined : second.body;
 }
 
+/**
+ * The daemon's own process id from its `/status` body, or null.
+ *
+ * A body that answered the schema is a Reticle daemon, but an older one does not report a pid. Null
+ * then, so `kill` refuses rather than pretending it can signal a process it cannot name (#1243).
+ */
+export function daemonPidFromStatus(status: unknown): number | null {
+  if ('object' !== typeof status || null === status) {
+    return null;
+  }
+  const pid = (status as { pid?: unknown }).pid;
+  return 'number' === typeof pid && Number.isInteger(pid) && 0 < pid ? pid : null;
+}
+
 /** One connected tab as `reticle status` reports it — the at-a-glance health line. */
 interface StatusSession {
   sessionId: string;
