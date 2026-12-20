@@ -73,7 +73,8 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // +1: paste.ts, the `paste` action's whole path behind a dynamic import, for the same reason as
   // insert-text.ts: a page that never pastes should not download it (#2285).
   // +1: drag-args.ts, the argument readers split out of actions.ts at the max-lines cap (#1837).
-  'adapters/realm/browser/src/actions': 15,
+  // +1: drop-anchor.ts, the drag's drop target anchor split out at the max-lines cap (#1838).
+  'adapters/realm/browser/src/actions': 16,
   // 21 with trusted-html.ts: Reticle's page UI writes HTML through it, so a page that requires
   // Trusted Types (Slack) still mounts the UI. Beside the other DOM helpers it is a sibling of.
   // +1: screen-redaction.ts, the blur a recorded run puts on private elements; it reads the DOM
@@ -444,7 +445,8 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // the lease, or the tab that `verify` drives (#2155).
   // +1: flow-invoked.ts, the sub-flows a save reads, split out of flow-tools.ts at the 1000-line cap.
   // +1: flow-listing.ts, the namespaced listing split out at the 1000-line cap (#1834).
-  'server/src/language/flows': 43,
+  // +1: drag-anchor.ts, the drop half of a saved drag split out at the 1000-line cap (#1838).
+  'server/src/language/flows': 44,
   // 12 since `drive-flow.ts`: the rule that turns a session's ambient tape into a flow per journey,
   // and the gate that refuses to save one asserting nothing. It sits beside `session-end.ts` because
   // teardown is the only caller and the tape is data by then — the reach guard already refused the
