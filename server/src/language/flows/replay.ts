@@ -32,6 +32,7 @@ import { driveFlowsFrom } from '@/memory/journal/drive-flow.js';
 import { JOURNEY_RECORDING, journeyOvertaken } from '@/surface/tools/act/sequence-grade.js';
 import type { Session } from '@/portal/session/session.js';
 import { asRecord, asString } from '@reticlehq/core';
+import { anchoredDragTarget, sourceFromResult } from './drag-anchor.js';
 
 /**
  * The note attached when a testid resolves to multiple live elements (the first match is used).
@@ -126,6 +127,38 @@ export function replayActionArgs(
 }
 
 /**
+ * Replay args, with a drag's saved drop anchor turned back into a live `toRef`.
+ *
+ * The anchor was saved because the ref from the recording page does not exist after a reload.
+ */
+export async function resolveActionArgs(
+  session: {
+    command(
+      name: string,
+      args?: Record<string, unknown>,
+      timeoutMs?: number,
+    ): Promise<CommandResult>;
+  },
+  value: unknown,
+  confirmDangerous = false,
+  field?: string,
+): Promise<Record<string, unknown>> {
+  const live = replayActionArgs(value, confirmDangerous, field);
+  const to = live['to'];
+  if (null === to || 'object' !== typeof to || Array.isArray(to)) {
+    return live;
+  }
+  const resolved = await resolveRef(session, asRecord(to));
+  if (0 === resolved.ref.length) {
+    throw new Error('drag target anchor did not resolve to an element');
+  }
+  const next = { ...live };
+  delete next['to'];
+  next['toRef'] = resolved.ref;
+  return next;
+}
+
+/**
  * The field a compiled recording step names — the same mapping `anchorFieldName` uses on a
  * FlowAnchor, read off the `by`/`value`/`name` shape `compileAnchorArgs` emits.
  */
@@ -138,19 +171,6 @@ function recordedFieldName(step: Record<string, unknown>): string | undefined {
     return asString(step['name']);
   }
   return undefined;
-}
-
-/** The element's source location from an action result, when the framework stamped one. */
-function sourceFromResult(res: Record<string, unknown>): Record<string, unknown> | undefined {
-  const source = asRecord(res['source']);
-  if (typeof source['file'] !== 'string' || typeof source['line'] !== 'number') {
-    return undefined;
-  }
-  const out: Record<string, unknown> = { file: source['file'], line: source['line'] };
-  if ('number' === typeof source['column']) {
-    out['column'] = source['column'];
-  }
-  return out;
 }
 
 /**
@@ -434,8 +454,9 @@ function anchorArgs(
   r: Record<string, unknown>,
   ref: string,
   action: string,
-  actArgs: Record<string, unknown>,
+  rawArgs: Record<string, unknown>,
 ): { args: Record<string, unknown>; stable: boolean } {
+  const actArgs = anchoredDragTarget(action, r, rawArgs);
   // A document-key press with no ref ran live against no element (act-target resolves it to the
   // document), so there is nothing to anchor and nothing missing. It used to fall through to the
   // ref-bound branch with an empty ref, which saved as the degraded placeholder and drifted on every
@@ -621,26 +642,21 @@ export function compileSequenceStep(args: Record<string, unknown>, res: unknown)
 class AnchorNotOnPage extends Error {}
 
 async function resolveRef(
-  session: Session,
-  step: {
-    by?: unknown;
-    value?: unknown;
-    ref?: unknown;
-    name?: unknown;
-    component?: unknown;
-    source?: unknown;
-    nth?: unknown;
-    of?: unknown;
-    action?: unknown;
-    args?: unknown;
+  session: {
+    command(
+      name: string,
+      args?: Record<string, unknown>,
+      timeoutMs?: number,
+    ): Promise<CommandResult>;
   },
+  step: Record<string, unknown>,
 ): Promise<{ ref: string; note?: string }> {
   // Dispatched the way it ran live: at the document, with no ref. See compileAnchorArgs.
   if (isDocumentPress(step)) {
     return { ref: '' };
   }
-  const by = asString(step.by);
-  const value = asString(step.value);
+  const by = asString(step['by']);
+  const value = asString(step['value']);
   if (by === QueryBy.TESTID && value !== undefined) {
     const result = await session.command(ReticleCommand.QUERY, { by, value });
     if (!result.ok) {
@@ -656,7 +672,7 @@ async function resolveRef(
   // Role + accessible NAME: the anchor that distinguishes one row's control from another's, which
   // neither a testid-less app nor a shared JSX source location can do.
   if (by === QueryBy.ROLE && value !== undefined) {
-    const name = asString(step.name);
+    const name = asString(step['name']);
     const query: Record<string, unknown> = { by, value, ...(name === undefined ? {} : { name }) };
     const result = await session.command(ReticleCommand.QUERY, query);
     if (!result.ok) {
@@ -675,8 +691,8 @@ async function resolveRef(
     return meant === undefined ? { ref, note: ambiguousRoleNote(value, String(name)) } : { ref };
   }
   if (by === QueryBy.COMPONENT) {
-    const component = asString(step.component);
-    const source = step.source;
+    const component = asString(step['component']);
+    const source = step['source'];
     const query: Record<string, unknown> = {
       by,
       ...(component === undefined ? {} : { component, value: component }),
@@ -701,7 +717,7 @@ async function resolveRef(
         }
       : { ref };
   }
-  const ref = asString(step.ref);
+  const ref = asString(step['ref']);
   if (ref === undefined || 0 === ref.length) {
     throw new Error('step has no resolvable anchor (testid, role+name, component) and no ref');
   }
@@ -835,7 +851,12 @@ export async function replayProgram(
           batch.push({
             ref: found.ref,
             action: asString(sub['action']) ?? '',
-            args: replayActionArgs(sub['args'], confirmDangerous, recordedFieldName(sub)),
+            args: await resolveActionArgs(
+              session,
+              sub['args'],
+              confirmDangerous,
+              recordedFieldName(sub),
+            ),
           });
         }
         if (r === undefined || (r.ok && batch.length > 0)) {
@@ -853,7 +874,8 @@ export async function replayProgram(
           r = await session.command(ReticleCommand.ACT, {
             ref,
             action: asString(step.args['action']) ?? '',
-            args: replayActionArgs(
+            args: await resolveActionArgs(
+              session,
               step.args['args'],
               confirmDangerous,
               recordedFieldName(step.args),
