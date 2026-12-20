@@ -258,18 +258,31 @@ export interface FieldReading {
   availableKeys?: string[];
 }
 
+/** A JSON object or a JSON array. Both can be walked by a field path. */
+export type JsonFields = Record<string, unknown> | unknown[];
+
+/** An own field. An array is indexed only by a canonical index, which is the only key JSON gives it. */
+function ownField(actual: JsonFields, key: string): unknown {
+  if (Array.isArray(actual)) {
+    const index = Number(key);
+    return String(index) === key ? actual[index] : undefined;
+  }
+  return actual[key];
+}
+
 /**
  * Read one pattern key out of a payload.
  *
  * A key the payload holds AS WRITTEN wins, so a literal `"a.b"` key keeps meaning what it always
- * meant. Otherwise a dotted key is a path in the grammar `state.path` already speaks — own keys and
- * canonical array indices, via `selectPath` — because most APIs wrap their answer
- * (`{ data: { status } }`) and a top-level-only match left `bodyContains` as the only reach for a
- * nested field, the substring a key name has already fooled once.
+ * meant. Otherwise a dotted key, or a bracket index (`items[0]`), is a path in the grammar
+ * `state.path` already speaks — own keys and canonical array indices, via `selectPath` — because
+ * most APIs wrap their answer (`{ data: { status } }`) and a top-level-only match left
+ * `bodyContains` as the only reach for a nested field, the substring a key name has already fooled
+ * once.
  */
-export function readField(actual: Record<string, unknown>, key: string): FieldReading {
-  if (Object.hasOwn(actual, key)) return { found: true, value: actual[key] };
-  if (!key.includes('.'))
+export function readField(actual: JsonFields, key: string): FieldReading {
+  if (Object.hasOwn(actual, key)) return { found: true, value: ownField(actual, key) };
+  if (!key.includes('.') && !key.includes('['))
     return { found: false, value: undefined, availableKeys: Object.keys(actual) };
   const selection = selectPath(actual, key);
   return selection.found
@@ -290,10 +303,7 @@ export function readField(actual: Record<string, unknown>, key: string): FieldRe
  * compared whole, as `equals` is: loosening that would quietly turn every existing exact assertion
  * into a partial one, and the dotted path is the field-by-field form.
  */
-export function dataMatches(
-  actual: Record<string, unknown>,
-  pattern: Record<string, unknown>,
-): boolean {
+export function dataMatches(actual: JsonFields, pattern: Record<string, unknown>): boolean {
   for (const [key, want] of Object.entries(pattern)) {
     if (!matchValue(readField(actual, key).value, want)) return false;
   }
@@ -308,7 +318,7 @@ export function dataMatches(
  * dotted path that would have matched the one field, because that is the mistake it almost always is.
  */
 export function describeFieldMiss(
-  actual: Record<string, unknown>,
+  actual: JsonFields,
   pattern: Record<string, unknown>,
 ): string | undefined {
   for (const [key, want] of Object.entries(pattern)) {
@@ -344,14 +354,17 @@ export function describeBodyFieldMiss(
   return actual === undefined ? undefined : describeFieldMiss(actual, pattern);
 }
 
-export function parseJsonObject(body: string): Record<string, unknown> | undefined {
+export function parseJsonObject(body: string): JsonFields | undefined {
   let payload: unknown;
   try {
     payload = JSON.parse(body);
   } catch {
     return undefined;
   }
-  if (null === payload || 'object' !== typeof payload || Array.isArray(payload)) return undefined;
+  if (null === payload || 'object' !== typeof payload) return undefined;
+  if (Array.isArray(payload)) {
+    return payload as unknown[];
+  }
   return payload as Record<string, unknown>;
 }
 
@@ -361,8 +374,8 @@ export function parseJsonObject(body: string): Record<string, unknown> | undefin
  * A parent redacted wholesale (`{ secrets: "[REDACTED]" }`) makes every field under it unreadable,
  * and reporting that as "missing" would blame the server for the observer's own redaction.
  */
-export function redactedOnPath(actual: Record<string, unknown>, key: string): boolean {
-  if (Object.hasOwn(actual, key)) return REDACTED_VALUE === actual[key];
+export function redactedOnPath(actual: JsonFields, key: string): boolean {
+  if (Object.hasOwn(actual, key)) return REDACTED_VALUE === ownField(actual, key);
   const segments = key.split('.');
   for (let i = 1; i <= segments.length; i += 1) {
     const prefix = selectPath(actual, segments.slice(0, i).join('.'));
