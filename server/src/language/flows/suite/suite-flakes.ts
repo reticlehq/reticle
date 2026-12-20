@@ -31,11 +31,12 @@ interface FlakeOutcome {
 
 const run = promisify(execFile);
 const APP_CODE = ['--', ':/', `:(top,exclude,glob)**/${ReticleDir.ROOT}/**`];
+const GIT_OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024;
 
 /** A hash of the commit and the uncommitted changes, or undefined when git cannot say. */
 async function codeState(cwd: string): Promise<string | undefined> {
   const git = async (args: string[]): Promise<string> =>
-    (await run('git', args, { cwd, maxBuffer: 64 * 1024 * 1024 })).stdout;
+    (await run('git', args, { cwd, maxBuffer: GIT_OUTPUT_LIMIT_BYTES })).stdout;
   try {
     const untracked = (
       await git(['ls-files', '--others', '--exclude-standard', '-z', '--full-name', ...APP_CODE])
@@ -47,7 +48,7 @@ async function codeState(cwd: string): Promise<string | undefined> {
       0 === untracked.length ? '' : await git(['-C', top, 'hash-object', '--', ...untracked]);
     return createHash('sha256')
       .update(await git(['rev-parse', 'HEAD']))
-      .update(await git(['diff', 'HEAD', ...APP_CODE]))
+      .update(await git(['diff', '--no-ext-diff', '--no-color', 'HEAD', ...APP_CODE]))
       .update(untracked.join('\n'))
       .update(added)
       .digest('hex');
@@ -70,7 +71,9 @@ export async function recordSuiteFlakes(
   const flakes = new FlakeStore(fs, reticleRoot);
   const code = await codeState(dirname(reticleRoot));
   for (const { replay } of runs) {
-    if (replay.status === ReplayStatus.UNVERIFIABLE) continue;
+    if (replay.status === ReplayStatus.UNVERIFIABLE) {
+      continue;
+    }
     await flakes
       .record(replay.name, ReplayStatus.OK === replay.status, code)
       .catch(() => undefined);

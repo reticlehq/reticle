@@ -1569,11 +1569,6 @@
       "count": 4
     }
   },
-  "src/language/flows/suite/suite-flakes.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/language/flows/sweep-continues-past-consequence.test.ts": {
     "curly": {
       "count": 1

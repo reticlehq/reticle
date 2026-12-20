@@ -10,7 +10,7 @@ import { z } from 'zod';
 const FlakeRecordSchema = z.object({
   runs: z.number().int().min(0),
   fails: z.number().int().min(0),
-  /** The code state these runs ran on. Absent outside a git checkout. */
+  /** The code state these runs ran on. Absent when git could not name the tree. */
   code: z.string().optional(),
 });
 type FlakeRecord = z.infer<typeof FlakeRecordSchema>;
@@ -30,9 +30,9 @@ export function emptyRecord(): FlakeRecord {
   return { runs: 0, fails: 0 };
 }
 
-/** Accrue one replay outcome. Changed code starts the count again: a new fail is not a flake. */
+/** Accrue one replay outcome. Changed code, or an unknown code state, starts the count again. */
 export function recordOutcome(record: FlakeRecord, passed: boolean, code?: string): FlakeRecord {
-  const held = record.code === code ? record : emptyRecord();
+  const held = code !== undefined && record.code === code ? record : emptyRecord();
   return {
     runs: held.runs + 1,
     fails: held.fails + (passed ? 0 : 1),
