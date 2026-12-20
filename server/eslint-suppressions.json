@@ -44,7 +44,7 @@
   },
   "src/command/cli/cli-kill.ts": {
     "curly": {
-      "count": 4
+      "count": 3
     }
   },
   "src/command/cli/cli-parse-grammar.ts": {
