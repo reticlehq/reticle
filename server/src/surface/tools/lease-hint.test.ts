@@ -23,6 +23,7 @@ import { describe, expect, it } from 'vitest';
 import { LeaseNotReadyReason } from '@reticlehq/core';
 import {
   LEASE_KEPT_SENTENCE,
+  leaseConnectModuleFailedHint,
   leaseNotConnectedHint,
   leaseNotConnectedReason,
   leaseReaderFailedHint,
@@ -315,5 +316,70 @@ describe('leaseNotConnectedReason', () => {
       c.refused ? LeaseNotReadyReason.SDK_DIAL_REFUSED : LeaseNotReadyReason.SDK_NEVER_DIALLED,
     );
     expect(hint.includes('A dial DID arrive')).toBe(c.refused);
+  });
+});
+
+// #1241: when the app's Reticle connect module fails to import, name the failed module URL.
+describe('a connect module that failed to load (#1241)', () => {
+  const connectFailure = {
+    url: 'http://localhost:5173/src/reticle-dev.ts',
+    detail:
+      'Failed to load resource: the server responded with a status of 500 (Internal Server Error)',
+  };
+
+  it('names the failed connect module URL and reason on a not-ready lease', () => {
+    const hint = leaseNotConnectedHint('http://localhost:5173/', 4400, {
+      connectFailure,
+      initialized: true,
+    });
+    const reason = leaseNotConnectedReason('http://localhost:5173/', 4400, {
+      connectFailure,
+      initialized: true,
+    });
+    expect(reason).toBe(LeaseNotReadyReason.CONNECT_MODULE_FAILED);
+    expect(hint).toContain("app's Reticle connect module failed to load");
+    expect(hint).toContain(connectFailure.url);
+    expect(hint).toContain('status of 500');
+    expect(hint).not.toContain('dev-mode guard');
+    expect(hint.endsWith(LEASE_KEPT_SENTENCE)).toBe(true);
+  });
+
+  it('yields to higher-precedence proofs like a wrong-port dial, CSP block, or recorded refusal', () => {
+    expect(
+      leaseNotConnectedReason('http://localhost:5173/', 4400, {
+        connectFailure,
+        dialledUrl: 'ws://localhost:4500/reticle',
+      }),
+    ).toBe(LeaseNotReadyReason.SDK_NEVER_DIALLED);
+    expect(
+      leaseNotConnectedReason('http://localhost:5173/', 4400, {
+        connectFailure,
+        cspBlock: { problem: 'p', fix: 'f' },
+      }),
+    ).toBe(LeaseNotReadyReason.SDK_NEVER_DIALLED);
+    const refusal = 'the pairing token does not match';
+    expect(
+      leaseNotConnectedReason('http://localhost:5173/', 4400, {
+        connectFailure,
+        refusal,
+      }),
+    ).toBe(LeaseNotReadyReason.SDK_DIAL_REFUSED);
+    const refusalHint = leaseNotConnectedHint('http://localhost:5173/', 4400, {
+      connectFailure,
+      refusal,
+    });
+    expect(refusalHint).toContain('A dial DID arrive');
+    expect(refusalHint).toContain(refusal);
+  });
+
+  it('explains the zero-install fallback when a ready lease had a failed connect module', () => {
+    const zeroInstallHint = leaseConnectModuleFailedHint(connectFailure, true);
+    expect(zeroInstallHint).toContain("app's Reticle connect module failed to load");
+    expect(zeroInstallHint).toContain(connectFailure.url);
+    expect(zeroInstallHint).toContain('zero-install reader');
+
+    const directHint = leaseConnectModuleFailedHint(connectFailure, false);
+    expect(directHint).toContain(connectFailure.url);
+    expect(directHint).not.toContain('zero-install reader');
   });
 });

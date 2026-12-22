@@ -67,6 +67,82 @@ export const SCREENSHOT_DETERMINISM = {
 /** How long a popup's address is awaited: `window.open` starts at about:blank. */
 const POPUP_URL_WAIT_MS = 2000;
 
+const NON_COMMITTING_NAV_STATUSES = new Set([204, 205, 301, 302, 303, 307, 308]);
+const CONTENT_DISPOSITION_HEADER = 'content-disposition';
+const ATTACHMENT_DISPOSITION = 'attachment';
+
+export interface DocumentNavRequest {
+  isNavigationRequest(): boolean;
+  frame(): unknown;
+  url(): string;
+}
+
+export interface DocumentNavResponse {
+  request(): DocumentNavRequest;
+  status(): number;
+  headers(): Record<string, string>;
+}
+
+export interface DocumentNavDownload {
+  url(): string;
+}
+
+export interface DocumentNavPage {
+  mainFrame(): unknown;
+  on(event: 'response', listener: (response: DocumentNavResponse) => void): unknown;
+  on(event: 'download', listener: (download: DocumentNavDownload) => void): unknown;
+  on(event: 'framenavigated', listener: (frame: unknown) => void): unknown;
+}
+
+/**
+ * Invoke `handler` only when the main frame commits a new document — not on same-document
+ * navigations (`history.replaceState`, `pushState`, hash changes) that also emit `framenavigated`
+ * (#1241). Ignores responses that never commit a document (HTTP 204/205, 301/302/303/307/308
+ * redirects, downloads) and aborted navigations (no response). Guards `request.frame()`, which
+ * Playwright documents may throw when a navigation request is issued before its frame exists.
+ */
+export function watchDocumentNavigations(page: DocumentNavPage, handler: () => void): void {
+  const committing = new Set<DocumentNavRequest>();
+  const isMainFrameNav = (request: DocumentNavRequest): boolean => {
+    if (!request.isNavigationRequest()) {
+      return false;
+    }
+    try {
+      return request.frame() === page.mainFrame();
+    } catch {
+      return false;
+    }
+  };
+  page.on('response', (response) => {
+    const request = response.request();
+    if (!isMainFrameNav(request)) {
+      return;
+    }
+    const disposition = (response.headers()[CONTENT_DISPOSITION_HEADER] ?? '').toLowerCase();
+    if (
+      NON_COMMITTING_NAV_STATUSES.has(response.status()) ||
+      disposition.includes(ATTACHMENT_DISPOSITION)
+    ) {
+      return;
+    }
+    committing.add(request);
+  });
+  page.on('download', (download) => {
+    const url = download.url();
+    for (const request of committing) {
+      if (request.url() === url) {
+        committing.delete(request);
+      }
+    }
+  });
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame() && committing.size > 0) {
+      committing.clear();
+      handler();
+    }
+  });
+}
+
 export function screenshotOptions(opts: ScreenshotOptions): {
   fullPage: boolean;
   style?: string;
@@ -251,7 +327,11 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
             screencast: screencastOf(page),
             bringToFront: () => page.bringToFront(),
             onCrash: (handler) => page.on('crash', handler),
-            onConsole: (handler) => page.on('console', (msg) => handler(msg.text())),
+            onConsole: (handler) =>
+              page.on('console', (msg) => {
+                const locationUrl = msg.location().url;
+                handler(msg.text(), '' === locationUrl ? undefined : locationUrl);
+              }),
             // Playwright's `pageerror` carries the full exception even when the page's own window
             // listener never ran — the import-time throw that lands before any SDK is injected.
             onPageError: (handler) =>
@@ -295,6 +375,9 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
                   handler();
                 }
               }),
+            onDocumentNavigated: (handler) => {
+              watchDocumentNavigations(page, handler);
+            },
             onDialog: (handler) =>
               page.on('dialog', (dialog) =>
                 handler({

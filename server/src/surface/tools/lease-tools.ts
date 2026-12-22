@@ -15,12 +15,14 @@ import { z } from 'zod';
 import {
   keptLeaseAnswer,
   notLoadedCause,
+  leaseConnectModuleFailedHint,
   leaseNotConnectedHint,
   leaseNotConnectedReason,
   leaseReaderFailedHint,
   leaseStillLoadingHint,
   type LeaseEvidence,
 } from './lease-hint.js';
+import { connectFailureOf, type ConnectModuleFailure } from '@/portal/pool/connect-failure.js';
 import {
   LEASE_READY_TIMEOUT_MS,
   awaitLeaseAnswering,
@@ -401,10 +403,11 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         LeaseNotReadyReason.TAB_HIDDEN,
         LeaseNotReadyReason.NOT_HTML_DOCUMENT,
         LeaseNotReadyReason.READER_FAILED,
+        LeaseNotReadyReason.CONNECT_MODULE_FAILED,
       ])
       .optional()
       .describe(
-        'Present only when ready is false. sdk_never_dialled ⇒ nothing connected within the wait, so check the install (the app may not embed @reticlehq/core), unless the hint says the page was still loading, in which case it is a slow first compile and checking reticle_session { action: "list" } shortly is the next step. sdk_dial_refused ⇒ a page dialled and the bridge refused it; the hint gives the cause, so fix that and do not reinstall. sdk_stopped_answering ⇒ an SDK did connect and has stopped replying, so the tab is wedged and needs recovering, not reinstalling. tab_hidden ⇒ the SDK answers but its tab is hidden, so timers and animations are throttled and nothing on it verifies; bring the tab to the front, or release and re-acquire. not_html_document ⇒ the URL is not an HTML page (an `.svg`, for example), so acquire an HTML page of the app instead. reader_failed ⇒ the zero-install reader failed, for example because the tab closed during setup; the hint gives the cause. For both, the lease is already released.',
+        'Present only when ready is false. sdk_never_dialled ⇒ nothing connected within the wait, so check the install (the app may not embed @reticlehq/core), unless the hint says the page was still loading, in which case it is a slow first compile and checking reticle_session { action: "list" } shortly is the next step. sdk_dial_refused ⇒ a page dialled and the bridge refused it; the hint gives the cause, so fix that and do not reinstall. sdk_stopped_answering ⇒ an SDK did connect and has stopped replying, so the tab is wedged and needs recovering, not reinstalling. tab_hidden ⇒ the SDK answers but its tab is hidden, so timers and animations are throttled and nothing on it verifies; bring the tab to the front, or release and re-acquire. not_html_document ⇒ the URL is not an HTML page (an `.svg`, for example), so acquire an HTML page of the app instead. reader_failed ⇒ the zero-install reader failed, for example because the tab closed during setup; the hint gives the cause. For both, the lease is already released. connect_module_failed ⇒ the app\'s Reticle connect module failed to load or threw during import; the hint names the module URL and error.',
       ),
     expiresInMs: z
       .number()
@@ -614,6 +617,11 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
             false === moved?.arrived
               ? LeaseNotReadyReason.SDK_NEVER_DIALLED
               : notReadyReason(await probeLeaseAlive(reusedSession), reusedSession);
+          const reusedConnectFailure = connectFailureOf(existing);
+          const reusedHint =
+            reusedConnectFailure === undefined
+              ? alreadyHeldHint(resolved, origin)
+              : `${alreadyHeldHint(resolved, origin)} ${leaseConnectModuleFailedHint(reusedConnectFailure, false)}`;
           return {
             sessionId: resolved,
             url: moved?.url ?? url,
@@ -624,7 +632,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
             expiresInMs: pool.leaseTtlMs(),
             leased: pool.activeCount(),
             queued: pool.queuedCount(),
-            hint: alreadyHeldHint(resolved, origin),
+            hint: reusedHint,
             // Asked of the pool, not remembered here: the stub was installed when THIS lease was
             // minted, and the caller reusing it now may be seeing it for the first time.
             ...(true === pool.stubInstalled?.(existing) ? { hostStub: HOST_STUB_NOTE } : {}),
@@ -641,6 +649,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
               url,
               pool.dialFailureUrl?.(existing),
               callStartedAt,
+              connectFailureOf(existing),
             );
             return keptLeaseAnswer(
               { sessionId: existing, origin, url, reload, notReadyReason: answer.reason },
@@ -752,6 +761,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       }
       // ready means the SDK answers — not that contracts match. Carry the skew warning on acquire
       // so the agent does not learn it only after a CDP tool invents a closed page (#688).
+      const connectFailure = connectFailureOf(lease.sessionId);
       let notReadyHint: string | undefined;
       let notDialledReason: LeaseNotReadyReason = LeaseNotReadyReason.SDK_NEVER_DIALLED;
       if (!connected) {
@@ -767,10 +777,13 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
             url,
             pool.dialFailureUrl?.(lease.sessionId),
             callStartedAt,
+            connectFailure,
           );
           notReadyHint = answer.hint;
           notDialledReason = answer.reason;
         }
+      } else if (connectFailure !== undefined) {
+        notReadyHint = leaseConnectModuleFailedHint(connectFailure, zeroInstall);
       }
       const mintReason = readerFailure?.reason ?? (connected ? answerReason : notDialledReason);
       const versionSkew =
@@ -833,11 +846,13 @@ async function notConnectedAnswer(
   url: string,
   dialledUrl: string | undefined,
   since: number,
+  connectFailure?: ConnectModuleFailure,
 ): Promise<{ hint: string; reason: LeaseNotReadyReason }> {
   const bridgePort = deps.bridgePort ?? RETICLE_DEFAULT_PORT;
   const evidence = {
     ...(await leaseEvidence(deps, bridgePort, url, since)),
     ...(dialledUrl === undefined ? {} : { dialledUrl }),
+    ...(connectFailure === undefined ? {} : { connectFailure }),
   };
   return {
     hint: leaseNotConnectedHint(url, bridgePort, evidence),

@@ -39,6 +39,11 @@ import { ReticleTool } from '@reticlehq/core';
 import type { ToolDeps } from './tool-kit.js';
 import { claimedArtifactRoot } from '@/memory/project/root-claims.js';
 import { PoolAtCapacityError, type BrowserPool, type Lease } from '@/portal/pool/browser-pool.js';
+import {
+  clearConnectFailure,
+  connectFailureFromConsole,
+  recordConnectFailure,
+} from '@/portal/pool/connect-failure.js';
 import { NotHtmlDocumentError } from '@/portal/pool/zero-install.js';
 
 function tool(name: string): (deps: ToolDeps, args: Record<string, unknown>) => Promise<unknown> {
@@ -2543,5 +2548,136 @@ describe('reticle_lease release with no sessionId', () => {
     expect(result.leased).toBe(1);
     expect(result.note).toMatch(/holds no lease/);
     expect(released).toEqual([]);
+  });
+});
+
+// #1241: a connect module that fails to import must be named on acquire, whether the lease fell
+// back to zero-install or never connected.
+describe('a connect module that failed to load (#1241)', () => {
+  const brokenUrl = 'http://localhost:5173/src/reticle-dev.ts';
+  const detail =
+    'Failed to load resource: the server responded with a status of 500 (Internal Server Error)';
+
+  it('names the failed connect module when acquire falls back to zero-install', async () => {
+    let injectedId: string | undefined;
+    const { pool } = fakePool();
+    const baseAcquire = pool.acquire.bind(pool);
+    pool.acquire = async (url, opts) => {
+      const lease = await baseAcquire(url, opts);
+      recordConnectFailure(lease.sessionId, connectFailureFromConsole(detail, brokenUrl));
+      return {
+        ...lease,
+        injectReader: () => {
+          injectedId = lease.sessionId;
+          return Promise.resolve(true);
+        },
+      };
+    };
+    const sessions = {
+      get: (id: string) =>
+        id === injectedId
+          ? { info: () => ({ hidden: false }), command: () => Promise.resolve({ ok: true }) }
+          : undefined,
+      all: () => (injectedId === undefined ? [] : [{ id: injectedId }]),
+    };
+
+    const result = (await tool(ReticleTool.LEASE_ACQUIRE)(
+      { ...baseDeps, pool, sessions } as unknown as ToolDeps,
+      { url: 'http://localhost:5173/', timeout_ms: 0 },
+    )) as { sessionId: string; ready: boolean; zeroInstall?: boolean; hint?: string };
+    try {
+      expect(result.ready).toBe(true);
+      expect(result.zeroInstall).toBe(true);
+      expect(result.hint).toContain("app's Reticle connect module failed to load");
+      expect(result.hint).toContain(brokenUrl);
+      expect(result.hint).toContain('zero-install reader');
+    } finally {
+      clearConnectFailure(result.sessionId);
+    }
+  });
+
+  it('reports connect_module_failed and names the URL when the lease never connects', async () => {
+    const { pool } = fakePool();
+    const baseAcquire = pool.acquire.bind(pool);
+    pool.acquire = async (url, opts) => {
+      const lease = await baseAcquire(url, opts);
+      recordConnectFailure(lease.sessionId, connectFailureFromConsole(detail, brokenUrl));
+      return lease;
+    };
+    const sessions = { get: () => undefined, all: () => [], lastClosure: () => undefined };
+
+    const result = (await tool(ReticleTool.LEASE_ACQUIRE)(
+      { ...baseDeps, pool, sessions } as unknown as ToolDeps,
+      { url: 'http://localhost:5173/', timeout_ms: 0 },
+    )) as { sessionId: string; ready: boolean; notReadyReason?: string; hint?: string };
+    try {
+      expect(result.ready).toBe(false);
+      expect(result.notReadyReason).toBe(LeaseNotReadyReason.CONNECT_MODULE_FAILED);
+      expect(result.hint).toContain("app's Reticle connect module failed to load");
+      expect(result.hint).toContain(brokenUrl);
+    } finally {
+      clearConnectFailure(result.sessionId);
+    }
+  });
+
+  it('reports connect_module_failed when a reused held lease reloads and fails again', async () => {
+    const fake = fakePool();
+    const baseAcquire = fake.pool.acquire.bind(fake.pool);
+    fake.pool.acquire = async (url, opts) => {
+      const lease = await baseAcquire(url, opts);
+      recordConnectFailure(lease.sessionId, connectFailureFromConsole(detail, brokenUrl));
+      return lease;
+    };
+    const pool = {
+      ...fake.pool,
+      gotoLease: () => Promise.resolve(true),
+    } as unknown as BrowserPool;
+    const sessions = { get: () => undefined, all: () => [], lastClosure: () => undefined };
+    const deps = { ...baseDeps, pool, sessions } as unknown as ToolDeps;
+
+    const first = (await tool(ReticleTool.LEASE_ACQUIRE)(deps, {
+      url: 'http://localhost:5173/',
+      timeout_ms: 0,
+    })) as { sessionId: string };
+    try {
+      const second = (await tool(ReticleTool.LEASE_ACQUIRE)(deps, {
+        url: 'http://localhost:5173/',
+        timeout_ms: 0,
+      })) as { ready: boolean; reused?: boolean; notReadyReason?: string; hint?: string };
+      expect(second.ready).toBe(false);
+      expect(second.reused).toBe(true);
+      expect(second.notReadyReason).toBe(LeaseNotReadyReason.CONNECT_MODULE_FAILED);
+      expect(second.hint).toContain(brokenUrl);
+    } finally {
+      clearConnectFailure(first.sessionId);
+    }
+  });
+
+  it('does not blame the connect module on a connected lease after a clean reload', async () => {
+    let liveId: string | undefined;
+    const { pool } = fakePool();
+    const baseAcquire = pool.acquire.bind(pool);
+    pool.acquire = async (url, opts) => {
+      const lease = await baseAcquire(url, opts);
+      // Initial load failed, then the page reloaded cleanly (clearing the failure) and connected.
+      recordConnectFailure(lease.sessionId, connectFailureFromConsole(detail, brokenUrl));
+      clearConnectFailure(lease.sessionId);
+      liveId = lease.sessionId;
+      return lease;
+    };
+    const sessions = {
+      get: (id: string) =>
+        id === liveId
+          ? { info: () => ({ hidden: false }), command: () => Promise.resolve({ ok: true }) }
+          : undefined,
+      all: () => (liveId === undefined ? [] : [{ id: liveId }]),
+    };
+
+    const result = (await tool(ReticleTool.LEASE_ACQUIRE)(
+      { ...baseDeps, pool, sessions } as unknown as ToolDeps,
+      { url: 'http://localhost:5173/', timeout_ms: 0 },
+    )) as { sessionId: string; ready: boolean; hint?: string };
+    expect(result.ready).toBe(true);
+    expect(result.hint).toBeUndefined();
   });
 });
