@@ -105,6 +105,27 @@ function sameOrigin(a: string, b: string): boolean {
  * is run by a human whose browser this is, and yanking the page they are looking at to somewhere else
  * is a bigger surprise than being told where the tab actually is.
  */
+/** The fields that decide whether a connected tab may be handed to a caller. */
+export interface OpenSessionCandidate {
+  readonly unresponsive?: boolean;
+  readonly hidden?: boolean;
+  readonly lastSeenMs?: number;
+}
+
+/**
+ * The tabs `decideOpen` may reuse. Exported so every "is a tab already there?" check reads the
+ * same list: a check over all tabs counts a hidden or stale record that sits on the requested
+ * url as already-at, while the live tab is somewhere else (#2636).
+ */
+export function openCandidates<T extends OpenSessionCandidate>(all: readonly T[]): T[] {
+  return all.filter(
+    (s) =>
+      true !== s.unresponsive &&
+      true !== s.hidden &&
+      (s.lastSeenMs ?? 0) <= SESSION_HEALTH.STALE_THRESHOLD_MS,
+  );
+}
+
 export function decideOpen(
   all: {
     url: string;
@@ -131,12 +152,7 @@ export function decideOpen(
   // threshold the page is frozen (a discarded tab, a sleeping machine, a wedged main thread). This
   // looked only at the url, and `verify --expect` drove a tab last heard from 105s earlier into
   // "command 'match' timed out after 8000ms" instead of opening the url it had been given.
-  const sessions = all.filter(
-    (s) =>
-      true !== s.unresponsive &&
-      true !== s.hidden &&
-      (s.lastSeenMs ?? 0) <= SESSION_HEALTH.STALE_THRESHOLD_MS,
-  );
+  const sessions = openCandidates(all);
   if (url === undefined) {
     const first = sessions[0];
     if (first !== undefined) return { action: 'reuse', url: first.url };

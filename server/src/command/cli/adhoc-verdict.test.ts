@@ -270,6 +270,25 @@ describe('a url with no connected tab', () => {
     expect(c.calls.map((x) => x.name)).toEqual([ReticleTool.ASSERT]);
   });
 
+  // #2636: a hidden record still sitting on the root url must not count as "already there" when
+  // the live tab is on another path. `decideOpen` filters hidden tabs out; the already-at check
+  // read the unfiltered list, so `verify <origin>/` skipped the navigation and graded /terms.
+  it('navigates to the root when only a hidden tab sits there', async () => {
+    const c = leasing();
+    await runAdhocVerdict({
+      port: 4400,
+      url: 'http://localhost:5190/',
+      predicate: { kind: 'text', contains: 'x' },
+      connect: () => Promise.resolve(c.tool),
+      sessions: () =>
+        Promise.resolve([
+          { url: 'http://localhost:5190/', hidden: true },
+          { url: 'http://localhost:5190/terms' },
+        ]),
+    });
+    expect(c.calls.map((x) => x.name)).toEqual([ReticleTool.NAVIGATE, ReticleTool.ASSERT]);
+  });
+
   // `--session-id` skipped the same-document check entirely, so a pinned tab already on the url was
   // reloaded: page 2 of a list went back to page 1 before the assert read it (#1409).
   describe('with --session-id', () => {
