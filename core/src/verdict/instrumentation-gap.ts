@@ -163,6 +163,14 @@ export function fixForGap(kind: InstrumentationGapKind): string {
 }
 
 /**
+ * The remedy when the site is not the reader's to instrument: a zero-install lease injected the
+ * reader into a site nobody here owns. The gap still stands, so coverage stays partial. The
+ * remedy names no change, because no change to that site can be made from here.
+ */
+export const ZERO_INSTALL_STATE_FIX =
+  'this site is not yours to instrument, so its state cannot be read here. Read the DOM instead of state.';
+
+/**
  * Build a gap, with its remedy attached.
  *
  * `missing` and `cost` are the caller's — only the emit site knows which control, which store, and

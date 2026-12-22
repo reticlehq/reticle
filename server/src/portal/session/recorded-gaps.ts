@@ -395,8 +395,22 @@ interface SdkSession {
   readonly runtime?: string | undefined;
 }
 
+/** The sessions a lease opened with the injected reader, noted at acquire time. */
+const zeroInstallSessions = new Set<string>();
+
+/**
+ * Note that a lease injected its reader into this session's page. The lease knows this at
+ * acquire time; the session itself never does, because the reader's SDK connects like any other.
+ */
+export function noteZeroInstall(sessionId: string): void {
+  zeroInstallSessions.add(sessionId);
+}
+
 export function sdkView(session: SdkSession): {
-  facts: Pick<ActionInstrumentationFacts, 'hasCapabilities' | 'sourceMappingDisabled' | 'noSdk'>;
+  facts: Pick<
+    ActionInstrumentationFacts,
+    'hasCapabilities' | 'sourceMappingDisabled' | 'noSdk' | 'zeroInstall'
+  >;
   signals: { signalsAreObserved?: true };
 } {
   // A realm with no SDK in the application: advice to instrument it does not apply, and the
@@ -413,6 +427,7 @@ export function sdkView(session: SdkSession): {
       // right fix. `false` from the page is the only value that means anything; absent is unknown.
       ...(false === session.sourceMapping ? { sourceMappingDisabled: true } : {}),
       ...(noSdk ? { noSdk: true } : {}),
+      ...(zeroInstallSessions.has(session.id) ? { zeroInstall: true } : {}),
     },
     signals: noSdk ? { signalsAreObserved: true } : {},
   };

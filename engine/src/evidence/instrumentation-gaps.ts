@@ -1,5 +1,6 @@
 import {
   InstrumentationGapKind,
+  ZERO_INSTALL_STATE_FIX,
   dedupeGaps,
   instrumentationGap,
   type InstrumentationGap,
@@ -92,6 +93,12 @@ export interface ActionInstrumentationFacts {
    */
   noSdk?: boolean;
   /**
+   * The session is a zero-install lease: Reticle injected its reader into a site the agent does
+   * not own. Advice to edit that site cannot be followed, so a gap about it carries no remedy
+   * that names a change there. The absence itself is still reported: coverage stays partial.
+   */
+  zeroInstall?: boolean;
+  /**
    * How long the OLDEST open intent has been owed, in ms.
    *
    * A count alone cannot tell "you declared this a minute ago and have not proved it yet" from
@@ -168,17 +175,18 @@ export function gapsForAction(facts: ActionInstrumentationFacts): Instrumentatio
     // in the same response. Nothing here can tell that app from one that registered nothing, or from
     // a React app whose only store is Reticle's own `__reticle_renders` getter, so the sentence says
     // only what is true of all three.
-    gaps.push(
-      instrumentationGap(
-        InstrumentationGapKind.NO_STORE_REGISTERED,
-        declaredNothing
-          ? 'this app declared no capabilities at all, so no state can be read from it'
-          : 'no subscribable store is registered, and this assertion was about state',
-        declaredNothing
-          ? 'every verdict here rests on what the DOM happens to show, and reticle_state will stay empty however many flows are driven'
-          : 'no state change is observed, so state, when it can be read at all, is read only as it stands and never seen changing',
-      ),
+    const storeGap = instrumentationGap(
+      InstrumentationGapKind.NO_STORE_REGISTERED,
+      declaredNothing
+        ? 'this app declared no capabilities at all, so no state can be read from it'
+        : 'no subscribable store is registered, and this assertion was about state',
+      declaredNothing
+        ? 'every verdict here rests on what the DOM happens to show, and reticle_state will stay empty however many flows are driven'
+        : 'no state change is observed, so state, when it can be read at all, is read only as it stands and never seen changing',
     );
+    // A zero-install lease read a site nobody here owns. The gap stands; the remedy does not
+    // prescribe an edit to that site.
+    gaps.push(true === facts.zeroInstall ? { ...storeGap, fix: ZERO_INSTALL_STATE_FIX } : storeGap);
   }
 
   // The app moved and said nothing, and Reticle could not prove the outcome another way.

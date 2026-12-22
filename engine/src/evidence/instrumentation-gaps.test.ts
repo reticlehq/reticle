@@ -182,6 +182,29 @@ describe('gapsForAction', () => {
   });
 
   /**
+   * A zero-install lease put the reader in a site the agent does not own. The missing store is
+   * still a fact, so the gap stays and coverage stays partial. The remedy must not prescribe an
+   * edit to that site: nobody here can make it.
+   */
+  describe('a zero-install lease on a site the reader does not own', () => {
+    const [gap] = gapsForAction({
+      ...clean,
+      stateAsked: true,
+      stateUnwatched: true,
+      zeroInstall: true,
+    });
+
+    it('still reports the missing store', () => {
+      expect(gap?.kind).toBe(InstrumentationGapKind.NO_STORE_REGISTERED);
+    });
+
+    it('does not prescribe a change to that site', () => {
+      expect(gap?.fix).not.toContain('registerStore');
+      expect(gap?.fix).not.toContain('useReticleStore');
+    });
+  });
+
+  /**
    * #1146: `registerStore('app', () => state)` registers a store that `reticle_state` can read, so a
    * `state` assertion passes off it — but a bare getter has no subscribe, so the channel is still
    * unwatched. `stateUnwatched` means "no SUBSCRIBABLE store", and it reads the same whether the app
