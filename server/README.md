@@ -1,5 +1,7 @@
 # @reticlehq/server
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-reticlehq-reticle-ddaf65e5/badge.svg)](https://www.tensorblock.co/mcp/servers/github-reticlehq-reticle-ddaf65e5)
+
 The [Reticle](https://github.com/reticlehq/reticle) bridge + MCP server. It hosts a localhost WebSocket endpoint your app's `@reticlehq/browser` SDK connects to, and exposes MCP tools your coding agent uses to look at, act on, observe, and assert against the live app.
 
 ```bash
