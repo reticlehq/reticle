@@ -182,6 +182,29 @@ describe('gapsForAction', () => {
   });
 
   /**
+   * A zero-install lease put the reader in a site the agent does not own. The missing store is
+   * still a fact, so the gap stays and coverage stays partial. The remedy must not prescribe an
+   * edit to that site: nobody here can make it.
+   */
+  describe('a zero-install lease on a site the reader does not own', () => {
+    const [gap] = gapsForAction({
+      ...clean,
+      stateAsked: true,
+      stateUnwatched: true,
+      zeroInstall: true,
+    });
+
+    it('still reports the missing store', () => {
+      expect(gap?.kind).toBe(InstrumentationGapKind.NO_STORE_REGISTERED);
+    });
+
+    it('does not prescribe a change to that site', () => {
+      expect(gap?.fix).not.toContain('registerStore');
+      expect(gap?.fix).not.toContain('useReticleStore');
+    });
+  });
+
+  /**
    * A deployed site has no folder on this machine and no build here to change. The gaps stand,
    * so coverage stays partial. No remedy may prescribe an edit to that site.
    */

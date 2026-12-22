@@ -2,6 +2,7 @@ import {
   InstrumentationGapKind,
   DEPLOYED_SOURCE_FIX,
   DEPLOYED_STATE_FIX,
+  ZERO_INSTALL_STATE_FIX,
   dedupeGaps,
   instrumentationGap,
   type InstrumentationGap,
@@ -93,6 +94,12 @@ export interface ActionInstrumentationFacts {
    * them is advice nobody can act on. What the run still owes is reported as usual.
    */
   noSdk?: boolean;
+  /**
+   * The session is a zero-install lease: Reticle injected its reader into a site the agent does
+   * not own. Advice to edit that site cannot be followed, so a gap about it carries no remedy
+   * that names a change there. The absence itself is still reported: coverage stays partial.
+   */
+  zeroInstall?: boolean;
   /**
    * The page is a deployed site: a public name that no folder on this machine builds. Advice to
    * instrument it cannot be followed from here. The absences are still reported: coverage stays
@@ -195,9 +202,13 @@ export function gapsForAction(facts: ActionInstrumentationFacts): Instrumentatio
         ? 'every verdict here rests on what the DOM happens to show, and reticle_state will stay empty however many flows are driven'
         : 'no state change is observed, so state, when it can be read at all, is read only as it stands and never seen changing',
     );
-    // A deployed site cannot be edited from here. The gap stands; the remedy does not prescribe
-    // a change there.
-    gaps.push(true === facts.deployedOrigin ? { ...storeGap, fix: DEPLOYED_STATE_FIX } : storeGap);
+    if (true === facts.deployedOrigin) {
+      gaps.push({ ...storeGap, fix: DEPLOYED_STATE_FIX });
+    } else {
+      gaps.push(
+        true === facts.zeroInstall ? { ...storeGap, fix: ZERO_INSTALL_STATE_FIX } : storeGap,
+      );
+    }
   }
 
   // The app moved and said nothing, and Reticle could not prove the outcome another way.
