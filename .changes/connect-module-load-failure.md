@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server`, `@reticlehq/core` — a connect module that fails to import now reports its URL on `reticle_lease` acquire.** When an app's generated Reticle connect module (`/@reticle-connect`, `src/reticle-dev.ts`, or equivalent) failed with HTTP 404/500 or threw during import, the lease fell back to the zero-install reader silently or returned `sdk_never_dialled` without naming the failed script. The pool now records connect-module load failures during page load, clears them when a new document commits, and surfaces the redacted URL and error in the acquire hint (and `notReadyReason: "connect_module_failed"` when the lease does not connect). Closes [#1241](https://github.com/reticlehq/reticle/issues/1241).

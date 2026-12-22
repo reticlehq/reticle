@@ -48,7 +48,7 @@ export interface PooledPage {
    * the pool record nothing, which is the correct degradation — an absent dial address must read as
    * "the page said nothing", never as "the page dialled correctly".
    */
-  onConsole?(handler: (text: string) => void): void;
+  onConsole?(handler: (text: string, locationUrl?: string) => void): void;
   /**
    * Fires for each error the page threw with no handler for it — an import-time module throw
    * included. OPTIONAL like `onConsole`: a fake without it makes the pool hear nothing, which
@@ -68,6 +68,11 @@ export interface PooledPage {
   onDownload?(handler: (download: PooledDownload) => void): void;
   /** Fires when the page itself goes to another address. OPTIONAL, like `onFileChooser`. */
   onNavigated?(handler: () => void): void;
+  /**
+   * Fires when the main frame commits a new document (not a same-document history or hash
+   * change). OPTIONAL, like `onNavigated`.
+   */
+  onDocumentNavigated?(handler: () => void): void;
   /**
    * Capture the page as a PNG, or a JPEG at `jpegQuality` (a live picture, where size matters more). OPTIONAL, like `onConsole`: a fake that does not implement it makes
    * the pool report "no provider", which is the correct degradation — an absent screenshotter must

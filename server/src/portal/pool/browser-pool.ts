@@ -73,6 +73,7 @@ import {
   type Lease,
 } from './pool-lease.js';
 import {
+  clearConnectFailure,
   closeLeaseListeners,
   listenOnLeasePage,
   type LeasePageErrorHooks,
@@ -351,6 +352,7 @@ export class BrowserPool {
    * connected session". False when this is not a lease or the page would not go.
    */
   async gotoLease(sessionId: string, url: string, timeoutMs?: number): Promise<boolean> {
+    clearConnectFailure(this.#leaseIdOf(sessionId));
     return this.#onLeasePage(sessionId, (page) =>
       page.goto(url, timeoutMs === undefined ? {} : { timeoutMs }),
     );

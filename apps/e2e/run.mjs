@@ -140,6 +140,9 @@ const ORDER = [
   // the act budget expires while the navigation is in flight, and the verdict used to read the
   // pre-navigation route as a failure (#2009). Serves its own page, like the specs above.
   'lease-instrumented-navigation-test',
+  // A broken Reticle connect module (`/@reticle-connect`, `/src/reticle-dev.ts`, runtime throw)
+  // named on `reticle_lease` acquire in real Chromium (#1241). Serves its own fixture pages.
+  'lease-connect-module-failure-test',
   // A parallel flow suite whose start page the dev server compiles past the step budget (#2155).
   // Each flow runs on its own lease. Serves its own pages, like the specs above.
   'lease-slow-start-page-replay-test',
@@ -247,7 +250,8 @@ if (specs.length === 0) {
 // 2026-12-02: 65, with ask-card-test (the 4.0 HUD: ask card, pointer tip, takeover, in a real browser).
 // 2026-12-02: 66, with lease-recording-test (a recorded lease: blurred frames, across a reload).
 // 2026-12-03: 67, with paste-grid-test (#2285: a paste into a grid, in a real browser).
-const EXPECTED_SPECS = desktop ? 3 : 67;
+// 2026-12-22: 68, with lease-connect-module-failure-test (#1241: broken connect module on acquire).
+const EXPECTED_SPECS = desktop ? 3 : 68;
 // The WHOLE battery is counted, not this shard's slice of it: a shard is a third of the list by
 // design, and the question here is whether the list itself shrank.
 if (listed.length !== EXPECTED_SPECS) {
