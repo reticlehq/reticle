@@ -80,6 +80,20 @@ describe('buildCoverageStatement', () => {
     expect(statement.note).toContain('component-local React state');
   });
 
+  it('names no remedy on a deployed site, which nobody here can instrument', () => {
+    const statement = buildCoverageStatement(
+      [{ kind: BlindSpotKind.UNWATCHED_STATE, count: 1 }],
+      undefined,
+      {
+        deployedOrigin: true,
+      },
+    );
+
+    expect(statement.coverage).toBe('partial');
+    expect(statement.note).toContain('no subscribable store is registered');
+    expect(statement.note).not.toContain('registerStore');
+  });
+
   it('drops a one-way IPC send row on Tauri — that kind is Electron preload, not invoke', () => {
     const statement = buildCoverageStatement(
       spotsForRuntime([{ kind: BlindSpotKind.VERDICTLESS_SEND, count: 1 }], AppRuntime.TAURI),

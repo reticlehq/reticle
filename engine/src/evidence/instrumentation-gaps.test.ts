@@ -182,6 +182,36 @@ describe('gapsForAction', () => {
   });
 
   /**
+   * A deployed site has no folder on this machine and no build here to change. The gaps stand,
+   * so coverage stays partial. No remedy may prescribe an edit to that site.
+   */
+  describe('a deployed origin', () => {
+    it('does not prescribe registerStore for the missing store', () => {
+      const [gap] = gapsForAction({
+        ...clean,
+        stateAsked: true,
+        stateUnwatched: true,
+        deployedOrigin: true,
+      });
+      expect(gap?.kind).toBe(InstrumentationGapKind.NO_STORE_REGISTERED);
+      expect(gap?.fix).not.toContain('registerStore');
+      expect(gap?.fix).not.toContain('useReticleStore');
+    });
+
+    it('does not prescribe a build plugin for the missing source mapping', () => {
+      const [gap] = gapsForAction({
+        ...clean,
+        pass: false,
+        source: undefined,
+        deployedOrigin: true,
+      });
+      expect(gap?.kind).toBe(InstrumentationGapKind.NO_SOURCE_MAPPING);
+      expect(gap?.fix).not.toContain('vite-plugin');
+      expect(gap?.fix).not.toContain('build plugin');
+    });
+  });
+
+  /**
    * #1146: `registerStore('app', () => state)` registers a store that `reticle_state` can read, so a
    * `state` assertion passes off it — but a bare getter has no subscribe, so the channel is still
    * unwatched. `stateUnwatched` means "no SUBSCRIBABLE store", and it reads the same whether the app

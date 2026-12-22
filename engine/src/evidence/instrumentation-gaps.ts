@@ -1,5 +1,7 @@
 import {
   InstrumentationGapKind,
+  DEPLOYED_SOURCE_FIX,
+  DEPLOYED_STATE_FIX,
   dedupeGaps,
   instrumentationGap,
   type InstrumentationGap,
@@ -92,6 +94,12 @@ export interface ActionInstrumentationFacts {
    */
   noSdk?: boolean;
   /**
+   * The page is a deployed site: a public name that no folder on this machine builds. Advice to
+   * instrument it cannot be followed from here. The absences are still reported: coverage stays
+   * partial. No remedy may prescribe a change to that site.
+   */
+  deployedOrigin?: boolean;
+  /**
    * How long the OLDEST open intent has been owed, in ms.
    *
    * A count alone cannot tell "you declared this a minute ago and have not proved it yet" from
@@ -117,17 +125,22 @@ export function gapsForAction(facts: ActionInstrumentationFacts): Instrumentatio
   // simply has no source mapping at all.
   if (sdk && !facts.pass && facts.source === undefined) {
     const off = true === facts.sourceMappingDisabled;
+    const sourceGap = instrumentationGap(
+      off ? InstrumentationGapKind.SOURCE_MAPPING_OFF : InstrumentationGapKind.NO_SOURCE_MAPPING,
+      off
+        ? 'source mapping is turned off for this build, so no element carries data-reticle-source'
+        : facts.ref === undefined
+          ? 'nothing this verdict located carries a source mapping'
+          : 'the control that was driven carries no source mapping',
+      'this verdict can name the control but not the file and line that render it, so finding the code is a separate search',
+      { ...(facts.ref === undefined ? {} : { ref: facts.ref }) },
+    );
+    // A deployed site has no build here to add the plugin to. The gap stands; the remedy does
+    // not prescribe that edit.
     gaps.push(
-      instrumentationGap(
-        off ? InstrumentationGapKind.SOURCE_MAPPING_OFF : InstrumentationGapKind.NO_SOURCE_MAPPING,
-        off
-          ? 'source mapping is turned off for this build, so no element carries data-reticle-source'
-          : facts.ref === undefined
-            ? 'nothing this verdict located carries a source mapping'
-            : 'the control that was driven carries no source mapping',
-        'this verdict can name the control but not the file and line that render it, so finding the code is a separate search',
-        { ...(facts.ref === undefined ? {} : { ref: facts.ref }) },
-      ),
+      true === facts.deployedOrigin && InstrumentationGapKind.NO_SOURCE_MAPPING === sourceGap.kind
+        ? { ...sourceGap, fix: DEPLOYED_SOURCE_FIX }
+        : sourceGap,
     );
   }
 
@@ -168,17 +181,18 @@ export function gapsForAction(facts: ActionInstrumentationFacts): Instrumentatio
     // in the same response. Nothing here can tell that app from one that registered nothing, or from
     // a React app whose only store is Reticle's own `__reticle_renders` getter, so the sentence says
     // only what is true of all three.
-    gaps.push(
-      instrumentationGap(
-        InstrumentationGapKind.NO_STORE_REGISTERED,
-        declaredNothing
-          ? 'this app declared no capabilities at all, so no state can be read from it'
-          : 'no subscribable store is registered, and this assertion was about state',
-        declaredNothing
-          ? 'every verdict here rests on what the DOM happens to show, and reticle_state will stay empty however many flows are driven'
-          : 'no state change is observed, so state, when it can be read at all, is read only as it stands and never seen changing',
-      ),
+    const storeGap = instrumentationGap(
+      InstrumentationGapKind.NO_STORE_REGISTERED,
+      declaredNothing
+        ? 'this app declared no capabilities at all, so no state can be read from it'
+        : 'no subscribable store is registered, and this assertion was about state',
+      declaredNothing
+        ? 'every verdict here rests on what the DOM happens to show, and reticle_state will stay empty however many flows are driven'
+        : 'no state change is observed, so state, when it can be read at all, is read only as it stands and never seen changing',
     );
+    // A deployed site cannot be edited from here. The gap stands; the remedy does not prescribe
+    // a change there.
+    gaps.push(true === facts.deployedOrigin ? { ...storeGap, fix: DEPLOYED_STATE_FIX } : storeGap);
   }
 
   // The app moved and said nothing, and Reticle could not prove the outcome another way.

@@ -25,6 +25,7 @@ import {
   ENGINE_BLIND_SPOTS_FIELD,
   computesComparison,
   engineBlindSpots,
+  isDeployedHostname,
   type EngineBlindSpot,
   type Predicate,
 } from '@reticlehq/core';
@@ -391,12 +392,28 @@ export function noteNewPage(sessionId: string, origin: string | undefined): void
 interface SdkSession {
   readonly id: string;
   readonly hasCapabilities: boolean;
+  readonly url?: string;
   readonly sourceMapping?: boolean | undefined;
   readonly runtime?: string | undefined;
 }
 
+/** True when the session's page is a deployed site, which no folder here builds. */
+function deployedHostnameOf(url: string | undefined): boolean {
+  if (url === undefined || 0 === url.length) {
+    return false;
+  }
+  try {
+    return isDeployedHostname(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function sdkView(session: SdkSession): {
-  facts: Pick<ActionInstrumentationFacts, 'hasCapabilities' | 'sourceMappingDisabled' | 'noSdk'>;
+  facts: Pick<
+    ActionInstrumentationFacts,
+    'hasCapabilities' | 'sourceMappingDisabled' | 'noSdk' | 'deployedOrigin'
+  >;
   signals: { signalsAreObserved?: true };
 } {
   // A realm with no SDK in the application: advice to instrument it does not apply, and the
@@ -413,6 +430,7 @@ export function sdkView(session: SdkSession): {
       // right fix. `false` from the page is the only value that means anything; absent is unknown.
       ...(false === session.sourceMapping ? { sourceMappingDisabled: true } : {}),
       ...(noSdk ? { noSdk: true } : {}),
+      ...(deployedHostnameOf(session.url) ? { deployedOrigin: true } : {}),
     },
     signals: noSdk ? { signalsAreObserved: true } : {},
   };
