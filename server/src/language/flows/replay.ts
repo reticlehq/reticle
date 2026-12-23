@@ -31,7 +31,7 @@ import type { RecordedStep, CompiledProgram, RecordingStore } from './recording/
 import { driveFlowsFrom } from '@/memory/journal/drive-flow.js';
 import { JOURNEY_RECORDING, journeyOvertaken } from '@/surface/tools/act/sequence-grade.js';
 import type { Session } from '@/portal/session/session.js';
-import { asRecord, asString } from '@reticlehq/core';
+import { DRAG_ANCHOR_ARG, DRAG_TO_REF_ARG, asRecord, asString } from '@reticlehq/core';
 import { anchoredDragTarget, sourceFromResult } from './drag-anchor.js';
 
 /**
@@ -129,7 +129,8 @@ export function replayActionArgs(
 /**
  * Replay args, with a drag's saved drop anchor turned back into a live `toRef`.
  *
- * The anchor was saved because the ref from the recording page does not exist after a reload.
+ * The anchor was saved because the ref from the recording page does not exist after a reload. Only
+ * a drag carries `toAnchor`; a recorded `to` point stays a point and is never read as an anchor.
  */
 export async function resolveActionArgs(
   session: {
@@ -144,17 +145,17 @@ export async function resolveActionArgs(
   field?: string,
 ): Promise<Record<string, unknown>> {
   const live = replayActionArgs(value, confirmDangerous, field);
-  const to = live['to'];
-  if (null === to || 'object' !== typeof to || Array.isArray(to)) {
+  const anchor = live[DRAG_ANCHOR_ARG];
+  if (null === anchor || 'object' !== typeof anchor || Array.isArray(anchor)) {
     return live;
   }
-  const resolved = await resolveRef(session, asRecord(to));
+  const resolved = await resolveRef(session, asRecord(anchor));
   if (0 === resolved.ref.length) {
     throw new Error('drag target anchor did not resolve to an element');
   }
   const next = { ...live };
-  delete next['to'];
-  next['toRef'] = resolved.ref;
+  delete next[DRAG_ANCHOR_ARG];
+  next[DRAG_TO_REF_ARG] = resolved.ref;
   return next;
 }
 
