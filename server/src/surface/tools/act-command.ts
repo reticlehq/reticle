@@ -37,11 +37,8 @@ import {
 } from '@/portal/pool/lease-page-error.js';
 import type { Session } from '@/portal/session/session.js';
 import type { ToolDeps } from './tool-kit.js';
-import {
-  rewriteUploadArgs,
-  tryRealInput as tryRealInputOnly,
-  HOVER_NEEDS_POINTER_MSG,
-} from './real-input-attempt.js';
+import { tryRealInput as tryRealInputOnly, HOVER_NEEDS_POINTER_MSG } from './real-input-attempt.js';
+import { fillPendingFileChooser, rewriteUploadArgs, uploadViaLease } from './upload-file.js';
 import { sessionRoot } from '@/memory/project/session-root.js';
 import { normalizeTypeSpelling } from './type-spelling.js';
 
@@ -65,10 +62,44 @@ export async function actCommand(
 ): Promise<import('@reticlehq/core').CommandResult> {
   const actArgs = normalizeTypeSpelling(rawActArgs);
   assertPasteArgs(actArgs);
+  const rawInner = asRecord(actArgs['args']);
+  const uploadDeps = { fs: deps.fs, reticleRoot: sessionRoot(deps, session.id) };
+
+  // A file picker the page opened waits for its file, and blocks the page as in a browser: an
+  // `upload` fills it before any bridge frame cap runs (#1556).
+  const pickerBefore = pendingFileChooser(session.id);
+  if (ActionType.UPLOAD === actArgs['action'] && pickerBefore !== undefined) {
+    await fillPendingFileChooser(uploadDeps, pickerBefore.chooser, rawInner);
+    forgetHandoffs(session.id);
+    const result = {
+      action: ActionType.UPLOAD,
+      dispatched: true,
+      settled: true,
+      filledFileChooser: true,
+    };
+    return { kind: 'command_result', id: ActionType.UPLOAD, ok: true, result };
+  }
+
+  // On a leased tab with native file-input delivery, stream disk paths straight through Playwright
+  // `setInputFiles` instead of base64-encoding into a bridge WebSocket frame (#1556).
+  if (
+    ActionType.UPLOAD === actArgs['action'] &&
+    asString(rawInner['path']) !== undefined &&
+    true === deps.pool?.hasFileUpload?.(session.id)
+  ) {
+    const marks = handoffMarks(session.id);
+    const answer = await uploadViaLease(deps, session, command, actArgs, timeoutMs);
+    if (!answer.ok) {
+      return answer;
+    }
+    const result = await withHandoffs(deps, session, actArgs, marks, asRecord(answer.result));
+    return result === undefined ? answer : { ...answer, result };
+  }
+
   const rewritten = await rewriteUploadArgs(
-    { fs: deps.fs, reticleRoot: sessionRoot(deps, session.id) },
+    uploadDeps,
     'string' === typeof actArgs['action'] ? actArgs['action'] : '',
-    asRecord(actArgs['args']),
+    rawInner,
   );
   // Sequence and act_and_wait dispatch through here without the ACT handler's tryRealInput.
   // A synthetic hover reports dispatched/settled while CSS :hover never applies — drive a real
@@ -89,20 +120,6 @@ export async function actCommand(
       const result = { dispatched: true, settled: real.settled, ...asRecord(real.result) };
       return { kind: 'command_result', id: action, ok: true, result };
     }
-  }
-  // A file picker the page opened waits for its file, and blocks the page as in a browser: an
-  // `upload` fills it, whichever ref it names (the tools take no action without one).
-  const pickerBefore = pendingFileChooser(session.id);
-  if (ActionType.UPLOAD === actArgs['action'] && pickerBefore !== undefined) {
-    await pickerBefore.chooser.setFiles([fileOf(rewritten)]);
-    forgetHandoffs(session.id);
-    const result = {
-      action: ActionType.UPLOAD,
-      dispatched: true,
-      settled: true,
-      filledFileChooser: true,
-    };
-    return { kind: 'command_result', id: ActionType.UPLOAD, ok: true, result };
   }
   const bridgeArgs: Record<string, unknown> = { ...actArgs, args: rewritten };
   // What the lease opened before this action is not this action's: take the mark first.
@@ -290,16 +307,6 @@ const OPENING_ACTIONS: ReadonlySet<string> = new Set([
   ActionType.PRESS,
   ActionType.TAP,
 ]);
-
-/** The file for a picker, from upload args: a path already read to base64, or inline text. */
-function fileOf(args: Record<string, unknown>): { name: string; mimeType: string; buffer: Buffer } {
-  const content = asString(args['content']) ?? '';
-  return {
-    name: asString(args['name']) ?? 'file',
-    mimeType: asString(args['type']) ?? 'application/octet-stream',
-    buffer: Buffer.from(content, true === args['__base64'] ? 'base64' : 'utf8'),
-  };
-}
 
 /**
  * Refuse a malformed `paste` here, before the page receives it, with the reason the schema gives

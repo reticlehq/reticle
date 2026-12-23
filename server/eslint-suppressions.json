@@ -1258,11 +1258,6 @@
       "count": 1
     }
   },
-  "src/language/flows/fields/flow-upload-resolve.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/language/flows/flow-author.ts": {
     "curly": {
       "count": 1

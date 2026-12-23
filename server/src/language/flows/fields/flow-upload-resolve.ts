@@ -1,5 +1,9 @@
 import { ActionType, type FlowFile, type FlowStep } from '@reticlehq/core';
-import { rewriteUploadArgs } from '@/surface/tools/real-input-attempt.js';
+import {
+  LEASE_UPLOAD_MAX_BYTES,
+  resolveUploadFile,
+  rewriteUploadArgs,
+} from '@/surface/tools/upload-file.js';
 import type { ToolDeps } from '@/surface/tools/tool-kit.js';
 
 /**
@@ -23,16 +27,23 @@ import type { ToolDeps } from '@/surface/tools/tool-kit.js';
  * is the whole reason this defect existed.
  */
 export async function resolveFlowUploads(
-  deps: Pick<ToolDeps, 'fs' | 'reticleRoot'>,
+  deps: Pick<ToolDeps, 'fs' | 'reticleRoot'> & { leaseUpload?: boolean },
   flow: FlowFile,
 ): Promise<FlowFile> {
+  const resolveStepArgs = async (
+    rawArgs: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> => {
+    if (true === deps.leaseUpload) {
+      const resolved = await resolveUploadFile(deps, rawArgs, LEASE_UPLOAD_MAX_BYTES);
+      return resolved === undefined ? rawArgs : { ...rawArgs, path: resolved.realPath };
+    }
+    return rewriteUploadArgs(deps, ActionType.UPLOAD, rawArgs);
+  };
   const resolveStep = async (step: FlowStep): Promise<FlowStep> => {
     const nested = step.steps;
     const steps = nested === undefined ? undefined : await Promise.all(nested.map(resolveStep));
     const isUpload = step.action === ActionType.UPLOAD && step.args?.['path'] !== undefined;
-    const args = isUpload
-      ? await rewriteUploadArgs(deps, ActionType.UPLOAD, step.args ?? {})
-      : step.args;
+    const args = isUpload ? await resolveStepArgs(step.args ?? {}) : step.args;
     return {
       ...step,
       ...(args === undefined ? {} : { args }),
@@ -41,7 +52,9 @@ export async function resolveFlowUploads(
   };
   // Untouched flows are returned as-is so the common journey allocates nothing and the on-disk file
   // and the replayed one stay the same object to compare.
-  if (!hasUpload(flow.steps)) return flow;
+  if (!hasUpload(flow.steps)) {
+    return flow;
+  }
   return { ...flow, steps: await Promise.all(flow.steps.map(resolveStep)) };
 }
 

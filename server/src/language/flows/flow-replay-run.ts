@@ -565,7 +565,11 @@ async function replayOnce(
     };
   };
   // An upload path becomes bytes once, before step 1, against the app's project (#1769).
-  const uploadDeps = { fs: deps.fs, reticleRoot: replayRoot };
+  const uploadDeps = {
+    fs: deps.fs,
+    reticleRoot: replayRoot,
+    leaseUpload: true === deps.pool?.hasFileUpload?.(live.id),
+  };
   const replayable = await resolveFlowUploads(uploadDeps, loaded.value);
   // Loaded once and used for BOTH the replay and the grading below. A composite asserts through
   // what it runs, and a grader that cannot see the sub-flows reports `unverifiable` on a journey

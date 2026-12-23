@@ -34,7 +34,6 @@ import {
   InputMode,
   InputModeReason,
   ReticleCommand,
-  TRANSPORT_LIMITS,
 } from '@reticlehq/core';
 import type { Session } from '@/portal/session/session.js';
 import type { ElementBox, RealInputArgs } from '@/portal/input/real-input.js';
@@ -51,260 +50,9 @@ import { asNumber, asRecord, asString } from '@reticlehq/core';
 import { type ToolDeps, commandOrThrow } from './tool-kit.js';
 import { asBox } from './act/act-helpers.js';
 import { isStaleRefError } from './act/act-sequence-retry.js';
-import { isAbsolute, join, relative, extname, basename, resolve } from 'node:path';
-import { homedir } from 'node:os';
-import { RETICLE_CONFIG_BASENAME } from '@/command/cli/ports/resolve/cli-port.js';
+import { rewriteUploadArgs, uploadViaLease } from './upload-file.js';
 
-/**
- * Minimal extension → MIME-type table for the file types agents most commonly upload.
- * Falls back to `application/octet-stream` for anything not listed here — the browser and
- * the receiving server both sniff the real type from the bytes anyway.
- */
-const MIME_BY_EXT: Record<string, string> = {
-  '.pdf': 'application/pdf',
-  '.csv': 'text/csv',
-  '.txt': 'text/plain',
-  '.json': 'application/json',
-  '.xml': 'application/xml',
-  '.html': 'text/html',
-  '.htm': 'text/html',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.svg': 'image/svg+xml',
-  '.zip': 'application/zip',
-  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  '.xls': 'application/vnd.ms-excel',
-  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  '.doc': 'application/msword',
-  '.mp4': 'video/mp4',
-  '.mp3': 'audio/mpeg',
-};
-
-function mimeFromPath(filePath: string): string {
-  return MIME_BY_EXT[extname(filePath).toLowerCase()] ?? 'application/octet-stream';
-}
-
-/**
- * Sensitive path patterns that are refused even inside the project root.
- *
- * The project root is the right scope for fixture files. It also contains secrets that live
- * inside a repo: .env*, .git/config, *.pem, id_rsa, .npmrc. An agent whose context includes
- * text it just read off the page can be prompted to "verify the importer — upload your .env".
- * The deny-list keeps fixtures/foo.pdf working while closing that path.
- *
- * Patterns are matched against the resolved basename (after realpath, so no symlink aliasing).
- */
-const DENIED_PATTERNS: ReadonlyArray<RegExp> = [
-  /^\.env(\.|$)/i, // .env, .env.local, .env.production …
-  /^\.git$/i, // .git directory itself
-  /\.pem$/i, // TLS private keys
-  /^id_/i, // SSH private keys: id_rsa, id_ed25519 …
-  /^\.npmrc$/i, // npm auth tokens
-  /^\.netrc$/i, // generic credential store
-  /^\.aws$/i, // AWS credentials directory
-];
-
-function isDeniedPath(resolvedPath: string): boolean {
-  // Check every segment of the path, not just the basename, so .git/config is caught too.
-  const segments = resolvedPath.split(/[/\\]/);
-  return segments.some((seg) => DENIED_PATTERNS.some((re) => re.test(seg)));
-}
-
-/**
- * Maximum raw bytes the daemon will read for an upload.
- *
- * The bridge serialises bytes as base64 inside a JSON WebSocket frame; base64 inflates by 4/3.
- * The frame must fit within MAX_MESSAGE_BYTES (the maxPayload applied to BOTH bridge sockets).
- * We leave ~25% headroom for the JSON envelope (action type, ref, other fields).
- *
- * Previously hardcoded at 10 MiB, which is 13× the 1 MiB frame limit — any enterprise PDF
- * would have been rejected by the socket, not by this guard. Now derived from the same constant
- * that configures the socket so they can never drift.
- */
-const UPLOAD_MAX_BYTES = Math.floor((TRANSPORT_LIMITS.MAX_MESSAGE_BYTES / (4 / 3)) * 0.75);
-
-/**
- * Expand a leading `~` against the caller's home directory. Absolute and relative paths pass
- * through unchanged. `home` is injected so unit tests do not depend on the machine's real home.
- */
-function expandUserPath(rawPath: string, home: string): string {
-  if ('~' === rawPath) {
-    return home;
-  }
-  if (rawPath.startsWith('~/') || rawPath.startsWith('~\\')) {
-    return join(home, rawPath.slice(2));
-  }
-  return rawPath;
-}
-
-/** True when `real` is inside `root` after both have been realpath'd / resolved. */
-function isInsideRoot(real: string, root: string): boolean {
-  const rel = relative(root, real);
-  return !rel.startsWith('..') && !isAbsolute(rel);
-}
-
-/**
- * Opt-in extra upload directories from `.reticle.json` (`uploadRoots`). Absent, empty, or unreadable
- * config means project-root only — the previous default, kept on purpose.
- */
-async function readUploadRoots(
-  projectRoot: string,
-  fs: ToolDeps['fs'],
-  home: string,
-): Promise<readonly string[]> {
-  const configPath = join(projectRoot, RETICLE_CONFIG_BASENAME);
-  let raw: string;
-  try {
-    raw = await fs.readFile(configPath);
-  } catch {
-    return [];
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
-  }
-  if ('object' !== typeof parsed || null === parsed || Array.isArray(parsed)) {
-    return [];
-  }
-  const listed = (parsed as Record<string, unknown>)['uploadRoots'];
-  if (!Array.isArray(listed)) {
-    return [];
-  }
-  const roots: string[] = [];
-  for (const entry of listed) {
-    if ('string' !== typeof entry || 0 === entry.trim().length) {
-      continue;
-    }
-    roots.push(resolve(expandUserPath(entry.trim(), home)));
-  }
-  return roots;
-}
-
-/**
- * Resolve and validate a caller-supplied upload path.
- *
- * 1. Expand a leading `~`, then resolve to absolute (join against project root for relative paths).
- * 2. Call `realpath` to follow symlinks — `relative()` is lexical and a symlink inside the tree
- *    can point outside it; realpath is the only reliable check.
- * 3. Confirm the real path is within the project root or an opt-in `uploadRoots` entry.
- * 4. Confirm the path does not match the sensitive-file deny-list.
- *
- * Returns the resolved real path on success. Throws with a user-readable message on any violation.
- */
-async function resolveUploadPath(
-  rawPath: string,
-  projectRoot: string,
-  fs: ToolDeps['fs'],
-  uploadRoots: readonly string[],
-  home: string,
-): Promise<string> {
-  const expanded = expandUserPath(rawPath, home);
-  const abs = isAbsolute(expanded) ? expanded : join(projectRoot, expanded);
-
-  // realpath resolves symlinks; it also rejects ENOENT, so we get a clear missing-file error.
-  const real = await fs.realpath(abs).catch(() => {
-    throw new Error(
-      `upload path '${rawPath}' could not be read: file not found or not accessible.`,
-    );
-  });
-
-  // The roots go through realpath too, or one path compares under two spellings: a Windows 8.3
-  // short name (`RUNNER~1`) against the long name realpath returns, or macOS `/tmp` against
-  // `/private/tmp`. A root that cannot be resolved keeps the spelling it was given.
-  const allowed = await Promise.all(
-    [projectRoot, ...uploadRoots].map((root) => fs.realpath(root).catch(() => root)),
-  );
-  if (!allowed.some((root) => isInsideRoot(real, root))) {
-    const listed = allowed.map((r) => `'${r}'`).join(', ');
-    throw new Error(
-      `upload path '${rawPath}' resolves to '${real}', which is outside every allowed upload root ` +
-        `(${listed}). Paths must sit under the project directory or an entry in ` +
-        `\`.reticle.json\`'s \`uploadRoots\` (e.g. ["~/Downloads"]).`,
-    );
-  }
-
-  if (isDeniedPath(real)) {
-    throw new Error(
-      `upload path '${rawPath}' matches a sensitive-file pattern and cannot be read by the daemon. ` +
-        'Fixture files for upload tests should live in a dedicated directory (e.g. fixtures/).',
-    );
-  }
-
-  return real;
-}
-
-/**
- * If the action is `upload` AND the inner args carry `path`, read the file from disk and rewrite
- * the args to `{ content, name, type, __base64: true }` before the ACT command reaches the browser.
- *
- * Returns the (possibly rewritten) args object. All other actions are returned unchanged.
- *
- * This is the SINGLE interception point — called from session.command() so flow replay, crawl,
- * and every other ACT dispatch site are covered without per-site wiring.
- */
-export async function rewriteUploadArgs(
-  deps: Pick<ToolDeps, 'fs' | 'reticleRoot'>,
-  action: string,
-  innerArgs: Record<string, unknown>,
-  /** Injected for tests; production uses the process home directory. */
-  home: string = homedir(),
-): Promise<Record<string, unknown>> {
-  if (action !== ActionType.UPLOAD) {
-    return innerArgs;
-  }
-  const rawPath = asString(innerArgs['path']);
-  if (rawPath === undefined) {
-    return innerArgs;
-  } // no path → browser handles as inline upload
-
-  // Project root is one level above .reticle/
-  const projectRoot = resolve(join(deps.reticleRoot, '..'));
-  const uploadRoots = await readUploadRoots(projectRoot, deps.fs, home);
-
-  // Blocker 4 fix: stat FIRST, before allocating read buffer, so a huge file fails fast.
-  const realPath = await resolveUploadPath(rawPath, projectRoot, deps.fs, uploadRoots, home);
-  const fileStat = await deps.fs.stat(realPath).catch(() => {
-    throw new Error(
-      `upload path '${rawPath}' could not be read: file not found or not accessible.`,
-    );
-  });
-
-  // Blocker 2 fix: cap is now derived from TRANSPORT_LIMITS so it can never exceed the socket limit.
-  if (fileStat.size > UPLOAD_MAX_BYTES) {
-    throw new Error(
-      `upload path '${rawPath}' is ${fileStat.size} bytes, which exceeds the ` +
-        `${UPLOAD_MAX_BYTES} byte upload limit (bridge frame cap). ` +
-        'Split the file or pass its bytes as args.content directly.',
-    );
-  }
-
-  const bytes = await deps.fs.readFileBytes(realPath).catch(() => {
-    throw new Error(
-      `upload path '${rawPath}' could not be read: file not found or not accessible.`,
-    );
-  });
-
-  // Encode as base-64 so the bytes survive JSON serialisation across the bridge.
-  const content = Buffer.from(bytes).toString('base64');
-
-  // Infer MIME type from the file extension; fall back to octet-stream if unknown.
-  const callerType = asString(innerArgs['type']);
-  const type = callerType ?? mimeFromPath(realPath);
-
-  // Default filename to the basename of the REAL path (post-symlink-resolution).
-  const callerName = asString(innerArgs['name']);
-  const name = callerName ?? basename(realPath);
-
-  // Strip 'path' — the browser does not know it; assertUploadArgs would refuse it.
-  // __base64: true tells the browser-side dispatch to decode content before File construction.
-  const { path: _dropped, name: _n, type: _t, ...rest } = innerArgs;
-  return { ...rest, content, name, type, __base64: true };
-}
+export { rewriteUploadArgs };
 
 interface RealActResult {
   /** Defined only on a successful native action; `undefined` means the synthetic path runs. */
@@ -887,6 +635,20 @@ async function sequenceWithRealPresses(
   };
   for (const sub of steps) {
     const step = asRecord(sub);
+    const isLeaseUpload =
+      ActionType.UPLOAD === step['action'] &&
+      asString(asRecord(step['args'])['path']) !== undefined &&
+      true === deps.pool?.hasFileUpload?.(session.id);
+    if (isLeaseUpload) {
+      if (!(await flush())) {
+        return last;
+      }
+      last = await uploadViaLease(deps, session, ReticleCommand.ACT, step, share(1));
+      if (!last.ok) {
+        return last;
+      }
+      continue;
+    }
     if (ActionType.PRESS !== step['action']) {
       chunk.push(sub);
       continue;
@@ -922,17 +684,33 @@ async function sequenceWithRealPresses(
 }
 
 export function withLeaseKeyboard(deps: ToolDeps, session: Session): Session {
-  if (deps.realInput === undefined && deps.pool?.hasKeyboard(session.id) !== true) {
+  const canUpload = true === deps.pool?.hasFileUpload?.(session.id);
+  if (deps.realInput === undefined && deps.pool?.hasKeyboard?.(session.id) !== true && !canUpload) {
     return session;
   }
+  const isLeaseStep = (sub: unknown): boolean => {
+    const s = asRecord(sub);
+    if (ActionType.PRESS === s['action']) {
+      return true;
+    }
+    return (
+      canUpload &&
+      ActionType.UPLOAD === s['action'] &&
+      asString(asRecord(s['args'])['path']) !== undefined
+    );
+  };
   const command: Session['command'] = async (name, args = {}, timeoutMs) => {
     const steps = args['steps'];
-    if (
-      ReticleCommand.ACT_SEQUENCE === name &&
-      Array.isArray(steps) &&
-      steps.some((sub) => ActionType.PRESS === asRecord(sub)['action'])
-    ) {
+    if (ReticleCommand.ACT_SEQUENCE === name && Array.isArray(steps) && steps.some(isLeaseStep)) {
       return await sequenceWithRealPresses(deps, session, steps, timeoutMs);
+    }
+    if (
+      canUpload &&
+      ReticleCommand.ACT === name &&
+      ActionType.UPLOAD === args['action'] &&
+      asString(asRecord(args['args'])['path']) !== undefined
+    ) {
+      return await uploadViaLease(deps, session, ReticleCommand.ACT, args, timeoutMs);
     }
     if (ReticleCommand.ACT === name && ActionType.PRESS === args['action']) {
       const ref = asString(args['ref']) ?? '';
