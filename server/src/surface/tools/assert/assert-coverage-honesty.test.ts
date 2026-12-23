@@ -247,7 +247,7 @@ describe('reticle_assert carries the verdict, not just pass', () => {
     const session = createFakeSession({
       bufferHealth: () => ({ total: 5, dropped: 0 }),
       eventsSince: () => events,
-      queryEvents: () => Promise.resolve(events),
+      queryEvents: (query) => Promise.resolve(events.filter((e) => e.t >= (query?.since ?? 0))),
       elapsed: () => 1000,
       health: () => ({ lastSeenMs: 5, throttled: false, focused: true, hidden: false }),
     });
@@ -275,6 +275,22 @@ describe('reticle_assert carries the verdict, not just pass', () => {
     expect(result['pass']).toBe(true);
     expect(result['verified']).toBe(Verified.UNKNOWN);
     expect(String(result['because'])).toContain('202');
+  });
+
+  it('is not held by a 202 that came before the `since` cursor (#1657)', async () => {
+    const result = (await runAssert(acceptedWrite, { ...absentConsole, since: 11 })) as Record<
+      string,
+      unknown
+    >;
+    expect(result['verified']).toBe(Verified.YES);
+  });
+
+  it('is still held when `since` equals the time of the 202 (#1657)', async () => {
+    const result = (await runAssert(acceptedWrite, { ...absentConsole, since: 10 })) as Record<
+      string,
+      unknown
+    >;
+    expect(result['verifiedReason']).toBe(VerifiedReason.OUTCOME_PENDING);
   });
 
   it('reports yes on a clean window', async () => {
