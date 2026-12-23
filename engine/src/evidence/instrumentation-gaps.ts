@@ -94,11 +94,7 @@ export interface ActionInstrumentationFacts {
    * them is advice nobody can act on. What the run still owes is reported as usual.
    */
   noSdk?: boolean;
-  /**
-   * The session is a zero-install lease: Reticle injected its reader into a site the agent does
-   * not own. Advice to edit that site cannot be followed, so a gap about it carries no remedy
-   * that names a change there. The absence itself is still reported: coverage stays partial.
-   */
+  /** A local app is using the injected reader instead of the SDK. */
   zeroInstall?: boolean;
   /**
    * The page is a deployed site: a public name that no folder on this machine builds. Advice to
