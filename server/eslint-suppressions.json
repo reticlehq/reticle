@@ -42,11 +42,6 @@
       "count": 1
     }
   },
-  "src/command/cli/cli-kill.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
   "src/command/cli/cli-parse-grammar.ts": {
     "curly": {
       "count": 1

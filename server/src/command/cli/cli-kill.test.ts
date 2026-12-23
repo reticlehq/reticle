@@ -138,27 +138,70 @@ describe('planKill', () => {
     }
   });
 
-  it('kills the pid the answering daemon reports when no listener was identified', () => {
+  it('kills the host listener when the daemon reports the same pid', () => {
     const plan = planKill({
       listener: null,
       recordedPid: null,
       answersStatus: true,
       force: false,
       statusPid: STRANGER_PID,
+      hostListenerPid: STRANGER_PID,
     });
     expect(plan.action).toBe(KillAction.KILL);
     expect(plan.pid).toBe(STRANGER_PID);
-    expect(plan.identifiedListener).toBe(false);
+    expect(plan.identifiedListener).toBe(true);
     expect(plan.forced).toBe(false);
   });
 
-  it('prefers the answering daemon to a live pid our records hold for another process', () => {
+  it('kills the host listener when the daemon is too old to report a pid', () => {
+    const plan = planKill({
+      listener: null,
+      recordedPid: null,
+      answersStatus: true,
+      force: false,
+      hostListenerPid: STRANGER_PID,
+    });
+    expect(plan.action).toBe(KillAction.KILL);
+    expect(plan.pid).toBe(STRANGER_PID);
+  });
+
+  /**
+   * #1306: a daemon in WSL2 or a container reports a pid from another process space. Signalling
+   * that number on the host can kill an unrelated process; refuse instead.
+   */
+  it('refuses a daemon pid that the host listener does not confirm', () => {
+    const plan = planKill({
+      listener: null,
+      recordedPid: null,
+      answersStatus: true,
+      force: true,
+      statusPid: STRANGER_PID,
+      hostListenerPid: DAEMON_PID,
+    });
+    expect(plan.action).toBe(KillAction.REFUSE);
+    expect(plan.reason).toContain(String(STRANGER_PID));
+    expect(plan.reason).toContain(String(DAEMON_PID));
+  });
+
+  it('does not trust a daemon pid when no host listener lookup ran', () => {
+    const plan = planKill({
+      listener: null,
+      recordedPid: null,
+      answersStatus: true,
+      force: true,
+      statusPid: STRANGER_PID,
+    });
+    expect(plan.action).toBe(KillAction.REFUSE);
+  });
+
+  it('prefers the host listener to a live pid our records hold for another process', () => {
     const plan = planKill({
       listener: null,
       recordedPid: DAEMON_PID,
       answersStatus: true,
       force: false,
       statusPid: STRANGER_PID,
+      hostListenerPid: STRANGER_PID,
     });
     expect(plan.pid).toBe(STRANGER_PID);
   });
@@ -173,7 +216,11 @@ describe('planKill', () => {
 describe('runKill', () => {
   const STATUS = { running: true, version: '4.3.0', sessions: [], pid: DAEMON_PID };
 
-  const harness = (presences: PortPresence[], status: unknown) => {
+  const harness = (
+    presences: PortPresence[],
+    status: unknown,
+    hostListenerPid: number | null = null,
+  ) => {
     const calls = { terminated: [] as number[], removed: 0, events: [] as string[] };
     let index = 0;
     const deps = {
@@ -181,6 +228,7 @@ describe('runKill', () => {
         Promise.resolve(presences[index++] ?? PortPresence.FREE),
       status: (): Promise<unknown> => Promise.resolve(status),
       listener: () => null,
+      hostListenerPid: () => hostListenerPid,
       recordedPid: () => null,
       shutdown: () => Promise.resolve(true),
       terminate: (pid: number): Promise<{ gone: boolean; escalated: boolean }> => {
@@ -197,8 +245,8 @@ describe('runKill', () => {
     return { deps, calls };
   };
 
-  it('targets the pid /status named when no listener lookup could run', async () => {
-    const h = harness([PortPresence.DAEMON, PortPresence.FREE], STATUS);
+  it('targets the host listener when /status reports the same pid', async () => {
+    const h = harness([PortPresence.DAEMON, PortPresence.FREE], STATUS, DAEMON_PID);
 
     expect(await runKill(4400, false, h.deps)).toBe(true);
     expect(h.calls.terminated).toEqual([DAEMON_PID]);
@@ -206,8 +254,16 @@ describe('runKill', () => {
     expect(h.calls.events).toContain('reticle_killed');
   });
 
+  it('refuses when /status and the host listener name different pids', async () => {
+    const h = harness([PortPresence.DAEMON], STATUS, STRANGER_PID);
+
+    expect(await runKill(4400, true, h.deps)).toBe(false);
+    expect(h.calls.terminated).toEqual([]);
+    expect(h.calls.events).toContain('reticle_kill_refused');
+  });
+
   it('does not report the port freed while it still answers /status', async () => {
-    const h = harness([PortPresence.DAEMON, PortPresence.DAEMON], STATUS);
+    const h = harness([PortPresence.DAEMON, PortPresence.DAEMON], STATUS, DAEMON_PID);
 
     expect(await runKill(4400, true, h.deps)).toBe(false);
     expect(h.calls.events).not.toContain('reticle_killed');

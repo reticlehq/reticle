@@ -23,7 +23,7 @@ import { isAlive, readPid, removePid } from '@/command/daemon/daemon.js';
 import { probeDaemon } from '@/surface/mcp/mcp-proxy.js';
 import { log } from '@/log.js';
 import { fetchStatus, daemonPidFromStatus } from '@/command/daemon/binding/daemon-status-probe.js';
-import { captureLookup, type PortHolder } from './ports/port-holder.js';
+import { captureLookup, findWindowsListenerPid, type PortHolder } from './ports/port-holder.js';
 import { identifyPortHolder } from '@/command/daemon/port-state.js';
 import * as http from 'node:http';
 import { LOOPBACK_HOST, SHUTDOWN_PATH } from '@reticlehq/core';
@@ -68,20 +68,59 @@ export function planKill(input: {
   answersStatus: boolean;
   force: boolean;
   /**
-   * The daemon's own pid from its `/status` body, when it reports one. The only pid source on a
-   * machine with no `lsof` where no pid file names the daemon (#1243).
+   * The daemon's own pid from its `/status` body, when it reports one. It is only trusted when
+   * `hostListenerPid` confirms that the same process holds the port (#1306).
    */
   statusPid?: number | null;
+  /**
+   * The host pid LISTENING on the port, from `netstat -ano`. The only listener source on a machine
+   * with no `lsof`. Null when the lookup could not run.
+   */
+  hostListenerPid?: number | null;
 }): KillPlan {
-  const { listener, recordedPid, answersStatus, force, statusPid = null } = input;
+  const {
+    listener,
+    recordedPid,
+    answersStatus,
+    force,
+    statusPid = null,
+    hostListenerPid = null,
+  } = input;
   if (null === listener) {
-    // No listener identified. On Windows and in slim containers that means the lookup could not run
-    // rather than that the port is free. Prefer the pid the answering daemon reports for itself: it
-    // is the process holding the port this call is about, while a live pid in our file can be a
-    // stale sibling. Fall back to the recorded pid for a daemon too old to report its own.
-    const target = answersStatus ? (statusPid ?? recordedPid) : recordedPid;
-    if (null !== target) {
-      return { action: KillAction.KILL, pid: target, forced: false, identifiedListener: false };
+    // No listener identified by `lsof`. On Windows and in slim containers the lookup could not run,
+    // rather than the port being free. Use the host listener if `netstat` named one: a pid that a
+    // daemon reports for itself can belong to another process space (WSL2, a container), so it is
+    // not safe to signal until the host listener confirms it (#1306).
+    if (answersStatus && null !== hostListenerPid) {
+      if (null !== statusPid && statusPid !== hostListenerPid) {
+        return {
+          action: KillAction.REFUSE,
+          forced: false,
+          identifiedListener: true,
+          reason:
+            `the daemon reports pid ${String(statusPid)}, but the listener on the port is pid ` +
+            `${String(hostListenerPid)}. The daemon is probably in WSL2 or a container, so its pid ` +
+            'belongs to another process space and can name an unrelated host process. No process ' +
+            'can be signalled safely. Stop the daemon from the project that started it, or end the ' +
+            'listener by hand (Task Manager on Windows).',
+        };
+      }
+      // Either the daemon is too old to report a pid, or its pid matches the listener. In both
+      // cases the host listener is the process that holds the port this call is about.
+      return {
+        action: KillAction.KILL,
+        pid: hostListenerPid,
+        forced: false,
+        identifiedListener: true,
+      };
+    }
+    if (null !== recordedPid) {
+      return {
+        action: KillAction.KILL,
+        pid: recordedPid,
+        forced: false,
+        identifiedListener: false,
+      };
     }
     if (answersStatus) {
       // NOTHING would say the port is free while a Reticle daemon is answering on it. With no pid,
@@ -91,10 +130,11 @@ export function planKill(input: {
         forced: false,
         identifiedListener: false,
         reason:
-          'a Reticle daemon is answering /status on the port, but no pid names it: this daemon is ' +
-          "older than the `pid` field of /status, and no live pid in Reticle's records names it. " +
-          'No process can be signalled safely. Stop it from the project that started it, or find ' +
-          'its process id by hand (Task Manager on Windows, `lsof -sTCP:LISTEN` elsewhere) and end it.',
+          'a Reticle daemon is answering /status on the port, but no listener lookup named a ' +
+          "process to signal: `netstat` or `lsof` could not run, and no live pid in Reticle's " +
+          'records names it. No process can be signalled safely. Stop it from the project that ' +
+          'started it, or find its process id by hand (Task Manager on Windows, ' +
+          '`lsof -sTCP:LISTEN` elsewhere) and end it.',
       };
     }
     return { action: KillAction.NOTHING, forced: false, identifiedListener: false };
@@ -197,14 +237,18 @@ async function terminate(
   let escalated = false;
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, KILL_POLL_MS));
-    if (!isAlive(pid)) return { gone: true, escalated };
+    if (!isAlive(pid)) {
+      return { gone: true, escalated };
+    }
     const waited = Date.now() - started;
     if (!escalated && waited > GRACEFUL_KILL_MS) {
       escalated = true;
       signal('SIGKILL');
       continue;
     }
-    if (waited > GRACEFUL_KILL_MS + FORCED_KILL_MS) return { gone: false, escalated };
+    if (waited > GRACEFUL_KILL_MS + FORCED_KILL_MS) {
+      return { gone: false, escalated };
+    }
   }
 }
 
@@ -285,6 +329,8 @@ interface KillDeps {
   /** The daemon's `/status` body, asked only when no listener lookup named a pid. */
   status: () => Promise<unknown>;
   listener: () => PortHolder | null;
+  /** The host listener from `netstat`, asked only when `lsof` named none. */
+  hostListenerPid: () => number | null;
   recordedPid: () => number | null;
   shutdown: (port: number) => Promise<boolean>;
   terminate: (pid: number, asked: boolean) => Promise<{ gone: boolean; escalated: boolean }>;
@@ -300,6 +346,7 @@ export async function runKill(
     presence: () => probePresence(port, { tcpOpen: probeDaemon, status: fetchStatus }),
     status: () => fetchStatus(port),
     listener: () => identifyPortHolder(port, captureLookup),
+    hostListenerPid: () => findWindowsListenerPid(port, captureLookup),
     recordedPid: () => {
       const recorded = readPid(port);
       return null !== recorded && isAlive(recorded) ? recorded : null;
@@ -313,18 +360,19 @@ export async function runKill(
   const presence = await deps.presence();
   const listener = deps.listener();
   const recordedPid = deps.recordedPid();
-  // Ask /status for the daemon's own pid when no LISTEN lookup named one. That is the Windows case
-  // (#1243): no `lsof`, and a daemon started from another checkout has no pid file here either.
-  const statusPid =
-    null === listener && PortPresence.DAEMON === presence
-      ? daemonPidFromStatus(await deps.status())
-      : null;
+  // When `lsof` names no listener, ask `netstat` for the host pid on the port, and ask /status for
+  // the daemon's own pid. On Windows the first is the pid to signal; the second confirms that the
+  // daemon is not in another process space (#1306).
+  const noListener = null === listener && PortPresence.DAEMON === presence;
+  const hostListenerPid = noListener ? deps.hostListenerPid() : null;
+  const statusPid = noListener ? daemonPidFromStatus(await deps.status()) : null;
   const plan = planKill({
     listener,
     recordedPid,
     answersStatus: PortPresence.DAEMON === presence,
     force,
     statusPid,
+    hostListenerPid,
   });
   if (KillAction.NOTHING === plan.action) {
     deps.removePid(port);
@@ -350,7 +398,9 @@ export async function runKill(
   }
   const asked = PortPresence.DAEMON === presence && (await deps.shutdown(port));
   const { gone, escalated } = await deps.terminate(pid, asked);
-  if (gone) deps.removePid(port);
+  if (gone) {
+    deps.removePid(port);
+  }
   // A dead pid is not a freed port. On Windows the pid came from /status and the old answer was the
   // signal result alone, so `kill --force` exited 0 while the daemon still served (#1243).
   const after = gone ? await deps.presence() : presence;
