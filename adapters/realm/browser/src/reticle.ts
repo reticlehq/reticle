@@ -252,6 +252,7 @@ export class Reticle {
   /** Whether this page records network bodies — announced in HELLO so a body clause can be refused
    * before an action is spent on it. See messages.ts. */
   #captureBodies = false;
+  #captureErrorBodies = true;
   /** Whether this build stamps data-reticle-source, when the build plugin said. See #hello. */
   #sourceMapping: boolean | undefined = undefined;
   #projectId: string | undefined;
@@ -405,15 +406,14 @@ export class Reticle {
 
     const emit = this.#emit;
     this.#captureBodies = true === options.captureNetworkBodies;
+    this.#captureErrorBodies = false !== options.captureErrorBodies;
     // Only a definite `false` is carried. Absent stays absent all the way to the daemon, so an older
     // plugin that says nothing is never reported as having turned the stamp off.
     this.#sourceMapping =
       'boolean' === typeof options.sourceMapping ? options.sourceMapping : undefined;
     this.#teardowns = installAllObservers(emit, {
       captureBodies: this.#captureBodies,
-      ...(options.captureErrorBodies === undefined
-        ? {}
-        : { captureErrorBodies: options.captureErrorBodies }),
+      captureErrorBodies: this.#captureErrorBodies,
     });
 
     if (true === options.overlay) {
@@ -810,6 +810,7 @@ export class Reticle {
       commands: declaredCommands(),
       // Announced so a body-reading assertion can be refused before an action is spent on it.
       captureBodies: this.#captureBodies,
+      captureErrorBodies: this.#captureErrorBodies,
       // Absent when no build plugin said either way — "unknown", never "on". A red verdict with no
       // source pointer prescribes opposite fixes for "no plugin" and "plugin, stamp off".
       ...(this.#sourceMapping === undefined ? {} : { sourceMapping: this.#sourceMapping }),

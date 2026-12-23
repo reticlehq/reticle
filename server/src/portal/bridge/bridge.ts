@@ -734,6 +734,7 @@ export class Bridge {
           // Kept so a remedy can check whether it applies to THIS page — see body-capture-remedy.
           session.sdkVersion = parsed.sdkVersion;
           session.captureBodies = parsed.captureBodies;
+          session.captureErrorBodies = parsed.captureErrorBodies;
           // What this page says it is watching. Read at assert time to refuse a claim that needs
           // a channel nobody declared, rather than answering it with an empty result that reads
           // exactly like the value not being there.

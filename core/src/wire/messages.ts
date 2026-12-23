@@ -336,6 +336,13 @@ export const HelloMessageSchema = z.object({
    */
   captureBodies: z.boolean().optional(),
   /**
+   * Whether this page keeps the response body of a failed request while `captureBodies` is off.
+   *
+   * On by default in the SDK. Announced so a body clause on an expected failure is refused only on a
+   * page that turned it off. ABSENT means unknown, never false, as for `captureBodies`.
+   */
+  captureErrorBodies: z.boolean().optional(),
+  /**
    * Whether the build plugin's `data-reticle-source` stamp is switched OFF for this project.
    *
    * Announced for the same reason `captureBodies` is, and read by the same kind of rule: a verdict

@@ -67,11 +67,6 @@
       "count": 1
     }
   },
-  "src/evidence/body-capture-remedy.ts": {
-    "curly": {
-      "count": 7
-    }
-  },
   "src/evidence/gap-ledger.ts": {
     "curly": {
       "count": 1

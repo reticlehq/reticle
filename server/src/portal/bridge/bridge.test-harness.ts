@@ -72,7 +72,8 @@ export class FakeBrowser {
     });
   }
 
-  open(): Promise<void> {
+  /** `facts` are extra HELLO fields, for a page that declares more than the defaults here. */
+  open(facts: { captureBodies?: boolean; captureErrorBodies?: boolean } = {}): Promise<void> {
     return new Promise((resolve) => {
       this.#ws.on('open', () => {
         this.#send({
@@ -84,6 +85,7 @@ export class FakeBrowser {
           adapters: [],
           hasCapabilities: this.hasCapabilities,
           ...(this.token === undefined ? {} : { token: this.token }),
+          ...facts,
         });
         this.#ws.on('message', (raw) => {
           this.#onMessage(JSON.parse((raw as Buffer).toString('utf8')) as Record<string, unknown>);
