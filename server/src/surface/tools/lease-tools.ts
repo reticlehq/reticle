@@ -259,7 +259,7 @@ export async function acquireLeasedSession(
     pool.alias?.(registeredId, lease.sessionId);
   }
   const effectiveId = registeredId ?? lease.sessionId;
-  if (true === zeroInstall) {
+  if (true === zeroInstall && registeredId !== undefined) {
     noteZeroInstall(effectiveId);
   }
   if (seedStorage !== undefined) {
@@ -736,7 +736,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         pool.alias(registeredId, lease.sessionId);
       }
       const effectiveSessionId = registeredId ?? lease.sessionId;
-      if (true === zeroInstall) {
+      if (true === zeroInstall && registeredId !== undefined) {
         noteZeroInstall(effectiveSessionId);
       }
       const session = deps.sessions.get(effectiveSessionId);

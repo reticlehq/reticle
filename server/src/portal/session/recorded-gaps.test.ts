@@ -13,6 +13,8 @@ import {
   recordGaps,
   recordedGaps,
   noteDial,
+  noteZeroInstall,
+  forgetZeroInstall,
   sdkView,
 } from './recorded-gaps.js';
 
@@ -274,5 +276,16 @@ describe('a session with no SDK', () => {
     expect(
       sdkView({ id: 'other-program', hasCapabilities: false, runtime: 'web' }).signals,
     ).toEqual({});
+  });
+});
+
+describe('zero-install leases', () => {
+  it('limits setup advice to a local app and drops the mark on teardown', () => {
+    const tab = { id: 'leased', hasCapabilities: false, url: 'http://localhost:3000/' };
+    noteZeroInstall(tab.id);
+    expect(sdkView(tab).facts.zeroInstall).toBe(true);
+    expect(sdkView({ ...tab, url: 'https://example.com/' }).facts.zeroInstall).toBeUndefined();
+    forgetZeroInstall(tab.id);
+    expect(sdkView(tab).facts.zeroInstall).toBeUndefined();
   });
 });

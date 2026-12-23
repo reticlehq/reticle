@@ -92,11 +92,7 @@ export interface ActionInstrumentationFacts {
    * them is advice nobody can act on. What the run still owes is reported as usual.
    */
   noSdk?: boolean;
-  /**
-   * The session is a zero-install lease: Reticle injected its reader into a site the agent does
-   * not own. Advice to edit that site cannot be followed, so a gap about it carries no remedy
-   * that names a change there. The absence itself is still reported: coverage stays partial.
-   */
+  /** A local app is using the injected reader instead of the SDK. */
   zeroInstall?: boolean;
   /**
    * How long the OLDEST open intent has been owed, in ms.
@@ -184,8 +180,6 @@ export function gapsForAction(facts: ActionInstrumentationFacts): Instrumentatio
         ? 'every verdict here rests on what the DOM happens to show, and reticle_state will stay empty however many flows are driven'
         : 'no state change is observed, so state, when it can be read at all, is read only as it stands and never seen changing',
     );
-    // A zero-install lease read a site nobody here owns. The gap stands; the remedy does not
-    // prescribe an edit to that site.
     gaps.push(true === facts.zeroInstall ? { ...storeGap, fix: ZERO_INSTALL_STATE_FIX } : storeGap);
   }
 

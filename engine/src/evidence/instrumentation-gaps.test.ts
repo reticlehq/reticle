@@ -181,12 +181,7 @@ describe('gapsForAction', () => {
     });
   });
 
-  /**
-   * A zero-install lease put the reader in a site the agent does not own. The missing store is
-   * still a fact, so the gap stays and coverage stays partial. The remedy must not prescribe an
-   * edit to that site: nobody here can make it.
-   */
-  describe('a zero-install lease on a site the reader does not own', () => {
+  describe('a zero-install lease on a local app', () => {
     const [gap] = gapsForAction({
       ...clean,
       stateAsked: true,
@@ -198,7 +193,8 @@ describe('gapsForAction', () => {
       expect(gap?.kind).toBe(InstrumentationGapKind.NO_STORE_REGISTERED);
     });
 
-    it('does not prescribe a change to that site', () => {
+    it('names the local setup command before store registration', () => {
+      expect(gap?.fix).toContain('reticle init');
       expect(gap?.fix).not.toContain('registerStore');
       expect(gap?.fix).not.toContain('useReticleStore');
     });

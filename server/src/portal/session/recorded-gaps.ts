@@ -17,6 +17,7 @@ import {
   ReticleCommand,
   agentPromptFor,
   isPeerRealm,
+  isLoopbackHostname,
   coverageOf,
   coveragePercent,
   type Coverage,
@@ -251,6 +252,7 @@ export function forgetRecordedGaps(sessionId: string): void {
 
 /** Forget everything, apps included. For tests. */
 export function forgetAllRecordedGaps(): void {
+  zeroInstallSessions.clear();
   bySession.clear();
   dialledByProgram.clear();
   sourceSeen.clear();
@@ -389,6 +391,7 @@ export function noteNewPage(sessionId: string, origin: string | undefined): void
 }
 
 interface SdkSession {
+  readonly url?: string | undefined;
   readonly id: string;
   readonly hasCapabilities: boolean;
   readonly sourceMapping?: boolean | undefined;
@@ -404,6 +407,21 @@ const zeroInstallSessions = new Set<string>();
  */
 export function noteZeroInstall(sessionId: string): void {
   zeroInstallSessions.add(sessionId);
+}
+
+export function forgetZeroInstall(sessionId: string): void {
+  zeroInstallSessions.delete(sessionId);
+}
+
+function isLocalLease(session: SdkSession): boolean {
+  if (!zeroInstallSessions.has(session.id) || session.url === undefined) {
+    return false;
+  }
+  try {
+    return isLoopbackHostname(new URL(session.url).hostname);
+  } catch {
+    return false;
+  }
 }
 
 export function sdkView(session: SdkSession): {
@@ -427,7 +445,7 @@ export function sdkView(session: SdkSession): {
       // right fix. `false` from the page is the only value that means anything; absent is unknown.
       ...(false === session.sourceMapping ? { sourceMappingDisabled: true } : {}),
       ...(noSdk ? { noSdk: true } : {}),
-      ...(zeroInstallSessions.has(session.id) ? { zeroInstall: true } : {}),
+      ...(isLocalLease(session) ? { zeroInstall: true } : {}),
     },
     signals: noSdk ? { signalsAreObserved: true } : {},
   };
