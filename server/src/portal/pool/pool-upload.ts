@@ -10,6 +10,9 @@ import { UPLOAD_LEASE_TARGET_ATTR } from '@reticlehq/core';
 import type { PooledUploadPayload } from './pool-contract.js';
 import type { ActiveLease } from './pool-lease.js';
 
+/** Prefix for one-shot DOM marker values stamped during leased-tab file uploads (#1556). */
+export const UPLOAD_MARKER_PREFIX = 'reticle-up-';
+
 export interface MarkedInputLocator {
   count(): Promise<number>;
   setInputFiles(files: PooledUploadPayload): Promise<void>;

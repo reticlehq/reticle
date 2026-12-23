@@ -45,6 +45,7 @@ function recordingLauncher(pages: PooledPage[]): Launcher {
 }
 
 const FIVE_MB = 5 * 1024 * 1024;
+const NEAR_LIMIT_MB = 49 * 1024 * 1024;
 
 const PAGE = `<!doctype html><title>upload-5mb</title><body>
 <div id="dropzone">
@@ -82,6 +83,7 @@ let server: http.Server;
 let url = '';
 let tempDir = '';
 let fixturePath = '';
+let largeFixturePath = '';
 
 beforeAll(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'reticle-lease-5mb-'));
@@ -90,6 +92,12 @@ beforeAll(async () => {
   bytes.set([0xde, 0xad, 0xbe, 0xef], 0);
   bytes.set([0xca, 0xfe, 0xba, 0xbe], FIVE_MB - 4);
   writeFileSync(fixturePath, bytes);
+
+  largeFixturePath = join(tempDir, 'fixture-49mb.bin');
+  const largeBytes = Buffer.alloc(NEAR_LIMIT_MB, 0x33);
+  largeBytes.set([0x11, 0x22, 0x33, 0x44], 0);
+  largeBytes.set([0x55, 0x66, 0x77, 0x88], NEAR_LIMIT_MB - 4);
+  writeFileSync(largeFixturePath, largeBytes);
 
   server = http.createServer((_req, res) => {
     res.writeHead(200, { 'content-type': 'text/html' });
@@ -155,6 +163,25 @@ describe('a lease uploads a 5 MiB file natively (#1556)', () => {
         inputFired: true,
         head: [0xde, 0xad, 0xbe, 0xef],
         tail: [0xca, 0xfe, 0xba, 0xbe],
+      });
+
+      await page?.evaluate?.(
+        `document.getElementById('hidden-file').setAttribute(${JSON.stringify(UPLOAD_LEASE_TARGET_ATTR)}, 'u-49mb')`,
+      );
+      expect(await pool.uploadLease(lease.sessionId, 'u-49mb', [largeFixturePath])).toBe(true);
+      const nearLimit = (await page?.evaluate?.('window.received.light')) as {
+        name: string;
+        size: number;
+        inputFired: boolean;
+        head: number[];
+        tail: number[];
+      };
+      expect(nearLimit).toEqual({
+        name: 'fixture-49mb.bin',
+        size: NEAR_LIMIT_MB,
+        inputFired: true,
+        head: [0x11, 0x22, 0x33, 0x44],
+        tail: [0x55, 0x66, 0x77, 0x88],
       });
     } finally {
       await pool.shutdown();

@@ -86,6 +86,7 @@ describe('leased-tab large file uploads (#1556)', () => {
     const session = {
       id: 'lease-5mb',
       url: 'http://localhost:5173/upload',
+      leaseUpload: true,
       command: (_cmd: string, payload: Record<string, unknown>): Promise<CommandResult> => {
         sentCommands.push(payload);
         return Promise.resolve({
@@ -138,7 +139,49 @@ describe('leased-tab large file uploads (#1556)', () => {
     const res = asRecord(answer.result);
     expect(res['testid']).toBe('video-dropzone');
     expect(res['inputMode']).toBe(InputMode.REAL);
+    expect(res['settled']).toBe(false);
     expect(res['effect']).toBeUndefined();
+  });
+
+  it('delivers a file right at the 50 MiB leased-tab ceiling without hitting the bridge cap', async () => {
+    const fixturePath = join(PROJECT_ROOT, 'fixtures', 'exact-50mb.mp4');
+    const fs = fakeFs({ [fixturePath]: { size: LEASE_UPLOAD_MAX_BYTES } });
+    const uploaded: PooledUploadPayload[] = [];
+    const session = {
+      id: 'lease-50mb',
+      url: 'http://localhost:5173/upload',
+      leaseUpload: true,
+      command: (): Promise<CommandResult> =>
+        Promise.resolve({
+          kind: 'command_result',
+          id: 'act',
+          ok: true,
+          result: { ref: 'e8', action: ActionType.UPLOAD, dispatched: true, settled: true },
+        }),
+    } as unknown as Session;
+    const pool: Partial<BrowserPool> = {
+      hasFileUpload: () => true,
+      nextUploadMarker: () => 'reticle-up-50m',
+      uploadLease: (_id, _marker, files) => {
+        uploaded.push(files);
+        return Promise.resolve(true);
+      },
+    };
+    const deps = {
+      fs,
+      reticleRoot: RETICLE_ROOT,
+      pool: pool as BrowserPool,
+      sessions: { resolve: () => session, get: () => session },
+    } as unknown as ToolDeps;
+
+    const answer = await actCommand(deps, session, ReticleCommand.ACT, {
+      ref: 'e8',
+      action: ActionType.UPLOAD,
+      args: { path: 'fixtures/exact-50mb.mp4' },
+    });
+
+    expect(answer.ok).toBe(true);
+    expect(uploaded).toEqual([[resolve(fixturePath)]]);
   });
 
   it('fills an already-open native file picker with a 5 MiB disk path on a lease', async () => {
@@ -226,14 +269,8 @@ describe('leased-tab large file uploads (#1556)', () => {
     const session = {
       id: 'lease-old-sdk',
       url: 'http://localhost:5173/',
-      command: (): Promise<CommandResult> =>
-        Promise.resolve({
-          kind: 'command_result',
-          id: 'act',
-          ok: false,
-          error:
-            'upload needs the file described as args: { name, content?, type? } — upload does not read __leaseTarget, so it would be dropped.',
-        }),
+      leaseUpload: false,
+      command: vi.fn(),
     } as unknown as Session;
 
     const pool: Partial<BrowserPool> = {
@@ -267,17 +304,10 @@ describe('leased-tab large file uploads (#1556)', () => {
     const session = {
       id: 'lease-old-sdk-small',
       url: 'http://localhost:5173/',
+      leaseUpload: false,
       command: (_cmd: string, args: Record<string, unknown>): Promise<CommandResult> => {
         const inner = asRecord(args['args']);
         calls.push(inner);
-        if (UPLOAD_LEASE_TARGET_ARG in inner) {
-          return Promise.resolve({
-            kind: 'command_result',
-            id: 'act',
-            ok: false,
-            error: 'upload does not read __leaseTarget, so it would be dropped.',
-          });
-        }
         return Promise.resolve({
           kind: 'command_result',
           id: 'act',
@@ -305,9 +335,9 @@ describe('leased-tab large file uploads (#1556)', () => {
     });
 
     expect(answer.ok).toBe(true);
-    expect(calls).toHaveLength(2);
-    expect(calls[1]?.['__base64']).toBe(true);
-    expect(Buffer.from(String(calls[1]?.['content']), 'base64').toString()).toBe('hello bridge');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.['__base64']).toBe(true);
+    expect(Buffer.from(String(calls[0]?.['content']), 'base64').toString()).toBe('hello bridge');
   });
 
   it('passes a named buffer payload when the caller overrides name or type on a lease', async () => {
@@ -319,6 +349,7 @@ describe('leased-tab large file uploads (#1556)', () => {
     const session = {
       id: 'lease-named',
       url: 'http://localhost:5173/',
+      leaseUpload: true,
       command: (): Promise<CommandResult> =>
         Promise.resolve({
           kind: 'command_result',
@@ -382,6 +413,7 @@ describe('leased-tab large file uploads (#1556)', () => {
     const rawSession = {
       id: 'lease-replay-5mb',
       url: 'http://localhost:5173/',
+      leaseUpload: true,
       command: (): Promise<CommandResult> =>
         Promise.resolve({
           kind: 'command_result',
