@@ -291,6 +291,19 @@ describe('zero-install leases', () => {
     expect(sdkView({ ...tab }).facts.zeroInstall).toBeUndefined();
   });
 
+  it('withholds setup advice until the leased page has a valid loopback URL', () => {
+    const tab = { id: 'connecting', hasCapabilities: false };
+    noteZeroInstall(tab.id);
+    try {
+      for (const url of [undefined, 'not a URL', 'https://localhost.example.com/']) {
+        expect(sdkView({ ...tab, url }).facts.zeroInstall).toBeUndefined();
+      }
+      expect(sdkView({ ...tab, url: 'http://localhost:3000/' }).facts.zeroInstall).toBe(true);
+    } finally {
+      forgetZeroInstall(tab.id);
+    }
+  });
+
   it('limits setup advice to a local app and drops the mark on teardown', () => {
     const tab = { id: 'leased', hasCapabilities: false, url: 'http://localhost:3000/' };
     noteZeroInstall(tab.id);
