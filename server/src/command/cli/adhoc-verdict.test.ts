@@ -270,6 +270,23 @@ describe('a url with no connected tab', () => {
     expect(c.calls.map((x) => x.name)).toEqual([ReticleTool.ASSERT]);
   });
 
+  it('does not reload the live root for a hidden route or a tab on another origin', async () => {
+    const c = leasing();
+    await runAdhocVerdict({
+      port: 4400,
+      url: 'http://localhost:5190/',
+      predicate: { kind: 'text', contains: 'x' },
+      connect: () => Promise.resolve(c.tool),
+      sessions: () =>
+        Promise.resolve([
+          { url: 'http://localhost:5190/terms', hidden: true },
+          { url: 'http://localhost:5191/terms' },
+          { url: 'http://localhost:5190/' },
+        ]),
+    });
+    expect(c.calls.map((x) => x.name)).toEqual([ReticleTool.ASSERT]);
+  });
+
   // #2636: a hidden record still sitting on the root url must not count as "already there" when
   // the live tab is on another path. `decideOpen` filters hidden tabs out; the already-at check
   // read the unfiltered list, so `verify <origin>/` skipped the navigation and graded /terms.
