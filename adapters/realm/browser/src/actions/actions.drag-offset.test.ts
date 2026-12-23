@@ -39,6 +39,21 @@ describe('drag by a pixel offset', () => {
     expect(up).toBe(-120);
   });
 
+  it('accepts the settleMs a burst adds to every step', async () => {
+    const el = source();
+    let up = 0;
+    el.addEventListener('pointerup', (event) => {
+      up = event.clientX;
+    });
+
+    await executeAction(refs.refFor(el), ActionType.DRAG, {
+      by: { x: -40, y: 0 },
+      settleMs: 0,
+    });
+
+    expect(up).toBe(-40);
+  });
+
   it('refuses an argument it does not read, before any pointer event', async () => {
     const el = source();
     let seen = 0;

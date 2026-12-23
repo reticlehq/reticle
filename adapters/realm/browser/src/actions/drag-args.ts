@@ -4,22 +4,29 @@
  */
 import { ACT_POINT_ARG, DRAG_TO_POINT_ARG, DRAG_TO_REF_ARG } from '@reticlehq/core/page';
 
+/** The drag arguments that are not shared with another action. */
+export const DRAG_BY_ARG = 'by';
+export const DRAG_TARGET_ALIAS_ARG = 'target';
+export const DRAG_DATA_ARG = 'data';
+const DRAG_BUTTON_ARG = 'button';
+const DRAG_MODIFIERS_ARG = 'modifiers';
+
 /** Keys `drag` reads; anything else used to be dropped while the call reported success. */
 const DRAG_ARG_KEYS: ReadonlySet<string> = new Set([
   DRAG_TO_REF_ARG,
-  'target',
-  'data',
-  'by',
+  DRAG_TARGET_ALIAS_ARG,
+  DRAG_DATA_ARG,
+  DRAG_BY_ARG,
   ACT_POINT_ARG,
   DRAG_TO_POINT_ARG,
-  'button',
-  'modifiers',
+  DRAG_BUTTON_ARG,
+  DRAG_MODIFIERS_ARG,
 ]);
 
 /** The ref a `drag` names as its drop target, under either spelling; '' when it names none. */
 export function dragTargetRef(args: Record<string, unknown>): string {
   const named = asString(args[DRAG_TO_REF_ARG]);
-  return '' !== named ? named : asString(args['target']);
+  return '' !== named ? named : asString(args[DRAG_TARGET_ALIAS_ARG]);
 }
 
 function asString(value: unknown, fallback = ''): string {
@@ -72,7 +79,7 @@ export function assertDragArgs(
         '(alias: args.target), or a pixel offset as args.by: { x, y }.',
     );
   }
-  const by = dragOffset(args['by']);
+  const by = dragOffset(args[DRAG_BY_ARG]);
   if (undefined !== by && '' !== dragTargetRef(args)) {
     throw new Error('drag takes a drop target or a pixel offset, not both');
   }
