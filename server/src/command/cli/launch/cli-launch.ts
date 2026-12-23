@@ -77,7 +77,7 @@ type OpenDecision =
   | { action: 'open'; url: string }
   | { action: 'need-url' };
 
-function sameOrigin(a: string, b: string): boolean {
+export function sameOrigin(a: string, b: string): boolean {
   try {
     const origin = new URL(a).origin;
     // Two opaque origins (desktop webviews, file:// docs) BOTH stringify to "null", so comparing them
@@ -89,22 +89,6 @@ function sameOrigin(a: string, b: string): boolean {
   }
 }
 
-/**
- * Decide what `reticle open [url]` does, given the currently-connected tabs. Pure.
- * - no url + a tab connected → reuse it (the app is already open; don't spawn a duplicate).
- * - no url + nothing connected → ask for one.
- * - a HIDDEN tab is not a candidate: the url is opened instead (its own url, when none was given).
- * - url + a tab already AT that url → reuse it (idempotent — re-running never piles up tabs).
- * - url + a tab on that origin but another page → keep it, and say so (`left-as-is`).
- * - url + no matching tab → open it.
- *
- * The origin match is why re-running this never piles up tabs, and it stays. What changed is the
- * REPORT: matching by origin meant `reticle open http://localhost:3000/settings` answered `reusing`
- * for a tab sitting on `http://localhost:3000/` and exited 0, so the caller read a success for a page
- * that was never opened. Navigating the tab instead was the other option and is worse: `reticle open`
- * is run by a human whose browser this is, and yanking the page they are looking at to somewhere else
- * is a bigger surprise than being told where the tab actually is.
- */
 /** The fields that decide whether a connected tab may be handed to a caller. */
 export interface OpenSessionCandidate {
   readonly unresponsive?: boolean;
@@ -126,6 +110,22 @@ export function openCandidates<T extends OpenSessionCandidate>(all: readonly T[]
   );
 }
 
+/**
+ * Decide what `reticle open [url]` does, given the currently-connected tabs. Pure.
+ * - no url + a tab connected → reuse it (the app is already open; don't spawn a duplicate).
+ * - no url + nothing connected → ask for one.
+ * - a HIDDEN tab is not a candidate: the url is opened instead (its own url, when none was given).
+ * - url + a tab already AT that url → reuse it (idempotent — re-running never piles up tabs).
+ * - url + a tab on that origin but another page → keep it, and say so (`left-as-is`).
+ * - url + no matching tab → open it.
+ *
+ * The origin match is why re-running this never piles up tabs, and it stays. What changed is the
+ * REPORT: matching by origin meant `reticle open http://localhost:3000/settings` answered `reusing`
+ * for a tab sitting on `http://localhost:3000/` and exited 0, so the caller read a success for a page
+ * that was never opened. Navigating the tab instead was the other option and is worse: `reticle open`
+ * is run by a human whose browser this is, and yanking the page they are looking at to somewhere else
+ * is a bigger surprise than being told where the tab actually is.
+ */
 export function decideOpen(
   all: {
     url: string;

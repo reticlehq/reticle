@@ -289,6 +289,22 @@ describe('a url with no connected tab', () => {
     expect(c.calls.map((x) => x.name)).toEqual([ReticleTool.NAVIGATE, ReticleTool.ASSERT]);
   });
 
+  it('navigates to the root when an old root record still looks visible alongside the live route', async () => {
+    const c = leasing();
+    await runAdhocVerdict({
+      port: 4400,
+      url: 'http://localhost:5190/',
+      predicate: { kind: 'text', contains: 'x' },
+      connect: () => Promise.resolve(c.tool),
+      sessions: () =>
+        Promise.resolve([
+          { url: 'http://localhost:5190/' },
+          { url: 'http://localhost:5190/terms' },
+        ]),
+    });
+    expect(c.calls.map((x) => x.name)).toEqual([ReticleTool.NAVIGATE, ReticleTool.ASSERT]);
+  });
+
   // `--session-id` skipped the same-document check entirely, so a pinned tab already on the url was
   // reloaded: page 2 of a list went back to page 1 before the assert read it (#1409).
   describe('with --session-id', () => {

@@ -1,6 +1,6 @@
 import { DEFAULT_ASSERT_TIMEOUT_MS, ReticleTool, asString as asText } from '@reticlehq/core';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
-import { decideOpen, openCandidates } from '@/command/cli/launch/cli-launch.js';
+import { decideOpen, openCandidates, sameOrigin } from '@/command/cli/launch/cli-launch.js';
 import {
   acquireLease,
   connectOverSse,
@@ -116,9 +116,12 @@ export async function leaseIfNoTab(
 ): Promise<{ leased?: string; alreadyAt?: boolean } | { failed: string[] }> {
   const open = [...(await sessions())];
   if ('open' !== decideOpen(open, url).action) {
-    // Only a tab `decideOpen` could hand over counts as already-at. A hidden or silent record
-    // on this url is not the tab the assert will grade (#2636).
-    return openCandidates(open).some((s) => sameDocument(s.url, url)) ? { alreadyAt: true } : {};
+    // One tab can leave its old record visible until disconnect. If the routes disagree,
+    // navigate before grading instead of trusting the old record (#2636).
+    const candidates = openCandidates(open).filter((s) => sameOrigin(s.url, url));
+    return candidates.length > 0 && candidates.every((s) => sameDocument(s.url, url))
+      ? { alreadyAt: true }
+      : {};
   }
   return acquireLease(caller, url, false, root);
 }
