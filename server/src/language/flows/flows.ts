@@ -16,6 +16,7 @@ import {
 export { REDACTED_FILL, secretEnvKey } from './fields/flow-secret-field.js';
 import { safeProjectId, type FlowResult } from './flow-result.js';
 import { changeInPlace } from './narrow-write.js';
+import { namesDeep, unscopedNames } from './flow-listing.js';
 import { dirname } from 'node:path';
 import { gitTracks, gitTracksFile } from '@/machine/git-tracks.js';
 export type { FlowResult } from './flow-result.js';
@@ -879,28 +880,15 @@ export class FlowStore {
   async #listOwn(projectId?: ProjectId): Promise<string[]> {
     const flowsDir = reticleDirPaths(this.#root).flows;
     const pid = safeProjectId(projectId);
-    const legacy = await this.#namesIn(flowsDir);
     if (pid !== undefined) {
-      const own = await this.#namesIn(flowDir(this.#root, pid));
+      // Flat files in `.reticle/flows/` are the legacy untagged set. Subdirectories of that folder
+      // are other projects, so this listing does not walk them. This project's own namespaces live
+      // under its directory, and those are walked.
+      const legacy = await this.#namesIn(flowsDir);
+      const own = await namesDeep(this.#fs, flowDir(this.#root, pid));
       return [...new Set([...own, ...legacy])].sort();
     }
-    if (!(await this.#fs.exists(flowsDir))) {
-      return [];
-    }
-    let entries: string[];
-    try {
-      entries = await this.#fs.readdir(flowsDir);
-    } catch {
-      return legacy.sort();
-    }
-    // Every subdirectory of `.reticle/flows/` is a project's, by construction: this class is the
-    // only thing that creates one, and it creates it from a projectId that already passed
-    // `safeProjectId`. Reading the name back is the third provenance boundary, not a cast.
-    const subdirs = entries.filter((e) => !e.endsWith(FLOW_SUFFIX));
-    const nested = (
-      await Promise.all(subdirs.map((d) => this.#namesIn(flowDir(this.#root, asProjectId(d)))))
-    ).flat();
-    return [...new Set([...legacy, ...nested])].sort();
+    return unscopedNames(this.#fs, flowsDir);
   }
 
   /** The path a flow actually lives at: nested (per-project) if present, else legacy flat, else null. */
