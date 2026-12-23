@@ -90,9 +90,9 @@ const DELIBERATE: Readonly<Record<string, { uses: number; why: string }>> = {
     uses: 2,
     why: "Fallback beside the session's own stamped root, for a capture with no session to ask.",
   },
-  'surface/tools/real-input-attempt.ts': {
+  'surface/tools/upload-file.ts': {
     uses: 1,
-    why: 'Upload trust boundary. Scoping to the daemon tree fails CLOSED — a wrong root refuses a legitimate file rather than reading one it should not.',
+    why: 'Upload trust boundary (split out of real-input-attempt.ts for #1556). Scoping to the daemon tree fails CLOSED — a wrong root refuses a legitimate file rather than reading one it should not.',
   },
 };
 
