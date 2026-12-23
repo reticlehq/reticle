@@ -18,6 +18,7 @@ import {
   DANGEROUS_ACTION_CONFIRM_ARG,
   DIALOG_CONSENT_ARG,
   InputMode,
+  MessageKind,
   NATIVE_INPUT_ARG,
   TRANSPORT_LIMITS,
   UPLOAD_LEASE_TARGET_ARG,
@@ -31,6 +32,7 @@ import { homedir } from 'node:os';
 import { RETICLE_CONFIG_BASENAME } from '@/command/cli/ports/resolve/cli-port.js';
 import { sessionRoot } from '@/memory/project/session-root.js';
 import type { PooledFileChooser, PooledUploadPayload } from '@/portal/pool/pool-contract.js';
+import { UPLOAD_MARKER_PREFIX } from '@/portal/pool/pool-upload.js';
 import type { Session } from '@/portal/session/session.js';
 import type { ToolDeps } from './tool-kit.js';
 
@@ -69,14 +71,19 @@ function mimeFromPath(filePath: string): string {
   return MIME_BY_EXT[extname(filePath).toLowerCase()] ?? 'application/octet-stream';
 }
 
+/**
+ * Sensitive path patterns that are refused even inside the project root.
+ *
+ * Patterns are matched against every resolved path segment (after realpath, so no symlink aliasing).
+ */
 const DENIED_PATTERNS: ReadonlyArray<RegExp> = [
-  /^\.env(\.|$)/i,
-  /^\.git$/i,
-  /\.pem$/i,
-  /^id_/i,
-  /^\.npmrc$/i,
-  /^\.netrc$/i,
-  /^\.aws$/i,
+  /^\.env(\.|$)/i, // .env, .env.local, .env.production …
+  /^\.git$/i, // .git directory itself
+  /\.pem$/i, // TLS private keys
+  /^id_/i, // SSH private keys: id_rsa, id_ed25519 …
+  /^\.npmrc$/i, // npm auth tokens
+  /^\.netrc$/i, // generic credential store
+  /^\.aws$/i, // AWS credentials directory
 ];
 
 function isDeniedPath(resolvedPath: string): boolean {
@@ -290,20 +297,17 @@ export async function fillPendingFileChooser(
   ]);
 }
 
+const HOLD_MS_ARG = 'holdMs';
+
 const FORWARDED_UPLOAD_FLAGS = [
   ALLOW_OCCLUDED_ARG,
   DANGEROUS_ACTION_CONFIRM_ARG,
   DIALOG_CONSENT_ARG,
   NATIVE_INPUT_ARG,
-  'holdMs',
+  HOLD_MS_ARG,
 ] as const;
 
-let nextMarkerSeq = 0;
-
-function nextUploadMarker(): string {
-  nextMarkerSeq += 1;
-  return `reticle-up-${String(nextMarkerSeq)}`;
-}
+const FALLBACK_UPLOAD_MARKER = `${UPLOAD_MARKER_PREFIX}1`;
 
 async function leaseUploadPayload(
   fs: ToolDeps['fs'],
@@ -326,6 +330,7 @@ export async function uploadViaLease(
   command: ReticleCommand,
   actArgs: Record<string, unknown>,
   timeoutMs?: number,
+  nextMarker?: () => string,
 ): Promise<CommandResult> {
   const rawInner = asRecord(actArgs['args']);
   const uploadDeps = { fs: deps.fs, reticleRoot: sessionRoot(deps, session.id) };
@@ -335,7 +340,24 @@ export async function uploadViaLease(
     return session.command(command, { ...actArgs, args: rewritten }, timeoutMs);
   }
 
-  const marker = nextUploadMarker();
+  if (true !== session.leaseUpload) {
+    if (resolved.size <= BRIDGE_UPLOAD_MAX_BYTES) {
+      const rewritten = await rewriteUploadArgs(uploadDeps, ActionType.UPLOAD, rawInner);
+      return session.command(command, { ...actArgs, args: rewritten }, timeoutMs);
+    }
+    return {
+      kind: MessageKind.COMMAND_RESULT,
+      id: ActionType.UPLOAD,
+      ok: false,
+      error:
+        `upload path '${resolved.rawPath}' is ${String(resolved.size)} bytes, which exceeds the ` +
+        `${String(BRIDGE_UPLOAD_MAX_BYTES)} byte bridge upload limit, and the page's Reticle SDK ` +
+        'predates native leased-tab uploads. Update @reticlehq/browser (or @reticlehq/react) to ' +
+        'match @reticlehq/server.',
+    };
+  }
+
+  const marker = nextMarker?.() ?? deps.pool.nextUploadMarker?.() ?? FALLBACK_UPLOAD_MARKER;
   const markArgs: Record<string, unknown> = { [UPLOAD_LEASE_TARGET_ARG]: marker };
   for (const flag of FORWARDED_UPLOAD_FLAGS) {
     if (flag in rawInner) {
@@ -345,20 +367,6 @@ export async function uploadViaLease(
 
   const markAnswer = await session.command(command, { ...actArgs, args: markArgs }, timeoutMs);
   if (!markAnswer.ok) {
-    if ((markAnswer.error ?? '').includes(UPLOAD_LEASE_TARGET_ARG)) {
-      if (resolved.size <= BRIDGE_UPLOAD_MAX_BYTES) {
-        const rewritten = await rewriteUploadArgs(uploadDeps, ActionType.UPLOAD, rawInner);
-        return session.command(command, { ...actArgs, args: rewritten }, timeoutMs);
-      }
-      return {
-        ...markAnswer,
-        error:
-          `upload path '${resolved.rawPath}' is ${String(resolved.size)} bytes, which exceeds the ` +
-          `${String(BRIDGE_UPLOAD_MAX_BYTES)} byte bridge upload limit, and the page's Reticle SDK ` +
-          'predates native leased-tab uploads. Update @reticlehq/browser (or @reticlehq/react) to ' +
-          'match @reticlehq/server.',
-      };
-    }
     return markAnswer;
   }
 
@@ -369,13 +377,15 @@ export async function uploadViaLease(
     throw new Error('leased tab could not deliver the file through Playwright setInputFiles');
   }
 
+  // `setInputFiles` runs after the SDK marker step and does not wait for the app's `input`/`change`
+  // handlers or any upload request to settle, so report `settled: false` honestly (#1556).
   const { effect: _markerEffect, ...anchors } = asRecord(markAnswer.result);
   return {
     ...markAnswer,
     result: {
       ...anchors,
       dispatched: true,
-      settled: true,
+      settled: false,
       inputMode: InputMode.REAL,
     },
   };

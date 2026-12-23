@@ -324,6 +324,11 @@ export const HelloMessageSchema = z.object({
   /** Whether the app has advertised a capability registry (reticle.describe). */
   hasCapabilities: z.boolean().optional(),
   /**
+   * Whether this SDK supports `UPLOAD_LEASE_TARGET_ARG` (marking the resolved `<input type="file">`
+   * for Playwright `setInputFiles` on a leased tab, #1556). Absent means an older SDK.
+   */
+  leaseUpload: z.boolean().optional(),
+  /**
    * Whether this page records request/response bodies (`connect({ captureNetworkBodies: true })`).
    *
    * Announced so an assertion that can only be answered from a body is refused BEFORE the action is

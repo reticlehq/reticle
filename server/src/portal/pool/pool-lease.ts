@@ -248,6 +248,36 @@ export async function captureLeaseScreenshot(
 }
 
 /**
+ * Drop every active lease belonging to a crashed browser slot, clear the slot, and return the
+ * updated occupied count while waking queued waiters to relaunch.
+ */
+export function reclaimCrashedSlot(
+  slot: BrowserSlot,
+  crashed: PooledBrowser,
+  active: Map<string, ActiveLease>,
+  occupied: number,
+  waiters: Array<() => void>,
+): number {
+  if (slot.browser !== crashed) {
+    return occupied;
+  }
+  slot.browser = undefined;
+  let freed = 0;
+  for (const [id, lease] of active) {
+    if (lease.headed !== slot.headed) {
+      continue;
+    }
+    active.delete(id);
+    freed += 1;
+  }
+  const nextOccupied = 0 === active.size ? 0 : Math.max(0, occupied - freed);
+  for (const waiter of waiters.splice(0)) {
+    waiter();
+  }
+  return nextOccupied;
+}
+
+/**
  * The HTTP status a navigation ended on, or undefined when the page shape reports none.
  *
  * Real Playwright answers `goto` with a response object exposing `status()`; the fakes hand back

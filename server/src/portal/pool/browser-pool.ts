@@ -38,7 +38,7 @@ import type {
   PooledUploadPayload,
   ScreenshotOptions,
 } from './pool-contract.js';
-import { uploadOnLease } from './pool-upload.js';
+import { UPLOAD_MARKER_PREFIX, uploadOnLease } from './pool-upload.js';
 import type { RealInputArgs, RealInputResult } from '@/portal/input/real-input.js';
 import { readViewport, type LeaseMedia } from './lease-emulation.js';
 import { injectReaderInto } from './zero-install.js';
@@ -69,6 +69,7 @@ import {
   throwOnSameSiteLanding,
   pageLoading,
   PoolAtCapacityError,
+  reclaimCrashedSlot,
   type AcquireOptions,
   type ActiveLease,
   type BrowserPoolOptions,
@@ -106,6 +107,7 @@ export class BrowserPool {
   readonly #headless: BrowserSlot;
   readonly #headed: BrowserSlot;
   #closed = false;
+  #uploadMarkerSeq = 0;
   /** Leases reclaimed for going stale — see reapedLeaseCount(). */
   #reapedLeases = 0;
   /**
@@ -304,7 +306,20 @@ export class BrowserPool {
     }
   }
 
-  /** Capture a leased page, or undefined when this session is not a lease or cannot be captured. */
+  /**
+   * Reclaim leases untouched for longer than the TTL — a hung/crashed agent never holds a slot
+   * forever. Returns the released sessionIds. This is the fault-tolerance backstop for the pool.
+   */
+  /**
+   * Capture a leased page, or undefined when this session is not a lease or cannot be captured.
+   *
+   * A lease IS a real browser page, so the pixels were always available — the visual tools simply had
+   * no route to them and answered "no provider" for every context an agent can actually get. That
+   * made visual regression impossible on exactly the isolated contexts the pool exists to hand out.
+   *
+   * Touches the lease like any other tool call, so capturing keeps it alive rather than letting the
+   * reaper take it out from under a diff.
+   */
   async screenshotLease(
     sessionId: string,
     opts: ScreenshotOptions = {},
@@ -455,6 +470,19 @@ export class BrowserPool {
     return uploadOnLease(lease, marker, files, acceptConfirm, () => this.touch(sessionId));
   }
 
+  /** Mint a unique one-shot marker value for leased-tab native file uploads (#1556). */
+  nextUploadMarker(): string {
+    this.#uploadMarkerSeq += 1;
+    return `${UPLOAD_MARKER_PREFIX}${String(this.#uploadMarkerSeq)}`;
+  }
+
+  /**
+   * Install network mocks on a leased page, or false when this session is not a lease or cannot
+   * intercept. Same optional-capability contract as screenshotLease: absence must read as "could not
+   * mock", never as a stub that applied to nothing.
+   *
+   * Touches the lease like any other tool call, so mocking keeps it alive.
+   */
   /**
    * Resize a leased page's viewport, or report that this page cannot be resized.
    *
@@ -946,24 +974,7 @@ export class BrowserPool {
    * acquire of that kind relaunches it. The other browser's leases live on.
    */
   #onCrash(slot: BrowserSlot, crashed: PooledBrowser): void {
-    if (slot.browser !== crashed) {
-      return;
-    } // a stale handler from a prior browser
-    slot.browser = undefined;
-    let freed = 0;
-    for (const [id, lease] of this.#active) {
-      if (lease.headed !== slot.headed) {
-        continue;
-      }
-      this.#active.delete(id);
-      freed += 1;
-    }
-    // A lease mid-acquire on the dead browser holds a slot too; it frees it in its own catch. When
-    // every lease belonged to this browser, nothing else can be holding one.
-    this.#occupied = 0 === this.#active.size ? 0 : Math.max(0, this.#occupied - freed);
-    for (const waiter of this.#waiters.splice(0)) {
-      waiter();
-    } // let them re-claim + relaunch
+    this.#occupied = reclaimCrashedSlot(slot, crashed, this.#active, this.#occupied, this.#waiters);
   }
 
   /** The origin added to this lease's page CSP `connect-src`, or undefined if none was (#2016). */
