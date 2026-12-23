@@ -13,6 +13,7 @@ import {
   recordGaps,
   recordedGaps,
   noteDial,
+  noteNewPage,
   noteZeroInstall,
   forgetZeroInstall,
   sdkView,
@@ -280,6 +281,16 @@ describe('a session with no SDK', () => {
 });
 
 describe('zero-install leases', () => {
+  it('keeps the lease across page changes but does not transfer it to a reused id', () => {
+    const tab = { id: 'local-app', hasCapabilities: false, url: 'http://127.0.0.1:3000/' };
+    noteZeroInstall(tab.id);
+    noteNewPage(tab.id, 'http://127.0.0.1:3000');
+    expect(sdkView({ ...tab, url: tab.url + 'terms' }).facts.zeroInstall).toBe(true);
+    forgetZeroInstall(tab.id);
+    noteNewPage(tab.id, 'http://127.0.0.1:3000');
+    expect(sdkView({ ...tab }).facts.zeroInstall).toBeUndefined();
+  });
+
   it('limits setup advice to a local app and drops the mark on teardown', () => {
     const tab = { id: 'leased', hasCapabilities: false, url: 'http://localhost:3000/' };
     noteZeroInstall(tab.id);
