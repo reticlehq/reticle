@@ -204,6 +204,56 @@ describe('recordSuiteFlakes', () => {
   );
 
   it(
+    'keeps the flake count outside git',
+    async () => {
+      let flaky: readonly string[] = [];
+      for (const status of [
+        ReplayStatus.OK,
+        ReplayStatus.ERROR,
+        ReplayStatus.OK,
+        ReplayStatus.OK,
+        ReplayStatus.ERROR,
+      ]) {
+        flaky = await recordSuiteFlakes(fs, root, round({ checkout: status }));
+      }
+      expect(flaky).toContain('checkout');
+    },
+    SUITE_LEDGER_TIMEOUT_MS,
+  );
+
+  it(
+    'does not take a broken .git for a project outside git',
+    async () => {
+      await writeFile(join(root, '..', '.git'), 'gitdir: missing\n');
+      let flaky: readonly string[] = [];
+      for (const status of [
+        ReplayStatus.OK,
+        ReplayStatus.ERROR,
+        ReplayStatus.OK,
+        ReplayStatus.OK,
+        ReplayStatus.ERROR,
+      ]) {
+        flaky = await recordSuiteFlakes(fs, root, round({ checkout: status }));
+      }
+      expect(flaky).toEqual([]);
+    },
+    SUITE_LEDGER_TIMEOUT_MS,
+  );
+
+  it(
+    'starts the count again when a project outside git becomes a checkout',
+    async () => {
+      for (let i = 0; i < 4; i += 1) {
+        await recordSuiteFlakes(fs, root, round({ checkout: ReplayStatus.OK }));
+      }
+      await commitCheckout(join(root, '..'));
+      const flaky = await recordSuiteFlakes(fs, root, round({ checkout: ReplayStatus.ERROR }));
+      expect(flaky).toEqual([]);
+    },
+    SUITE_LEDGER_TIMEOUT_MS,
+  );
+
+  it(
     'keeps the flake count when a user diff tool would replace git diff',
     async () => {
       const repo = join(root, '..');

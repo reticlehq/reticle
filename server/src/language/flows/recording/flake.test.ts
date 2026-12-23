@@ -33,7 +33,7 @@ describe('flake ledger', () => {
   it('starts the count again when git could not name the code', () => {
     let record = emptyRecord();
     for (const passed of [true, false, true, true, false]) {
-      record = recordOutcome(record, passed);
+      record = recordOutcome(record, passed, null);
     }
     expect(record.runs).toBe(1);
     expect(isFlaky(record)).toBe(false);

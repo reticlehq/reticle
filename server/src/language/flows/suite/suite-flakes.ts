@@ -17,7 +17,8 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { dirname } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { ReplayStatus, ReticleDir } from '@reticlehq/core';
 import { FlakeStore } from '@/language/flows/stores/flake-store.js';
@@ -33,8 +34,26 @@ const run = promisify(execFile);
 const APP_CODE = ['--', ':/', `:(top,exclude,glob)**/${ReticleDir.ROOT}/**`];
 const GIT_OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024;
 
-/** A hash of the commit and the uncommitted changes, or undefined when git cannot say. */
-async function codeState(cwd: string): Promise<string | undefined> {
+/**
+ * True when `cwd` is in a git checkout, also one that git cannot read. With no git program, a
+ * "dubious ownership" refusal or a broken `.git`, git itself cannot answer, but the entry is there.
+ */
+function inCheckout(cwd: string): boolean {
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, '.git'))) {
+      return true;
+    }
+    if (dirname(dir) === dir) {
+      return false;
+    }
+  }
+}
+
+/**
+ * A hash of the commit and the uncommitted changes, `null` when git cannot name the code of a
+ * checkout, or `undefined` outside git.
+ */
+async function codeState(cwd: string): Promise<string | null | undefined> {
   const git = async (args: string[]): Promise<string> =>
     (await run('git', args, { cwd, maxBuffer: GIT_OUTPUT_LIMIT_BYTES })).stdout;
   try {
@@ -53,7 +72,7 @@ async function codeState(cwd: string): Promise<string | undefined> {
       .update(added)
       .digest('hex');
   } catch {
-    return undefined;
+    return inCheckout(cwd) ? null : undefined;
   }
 }
 
