@@ -6,7 +6,15 @@
  * the action result (`drop`), this module turns it into the same `by`/`value` anchor every other
  * replay step uses, and `resolveActionArgs` turns it back into a live ref on the page in front.
  */
-import { ActionType, QueryBy, asRecord, asString } from '@reticlehq/core';
+import {
+  ActionType,
+  DRAG_ANCHOR_ARG,
+  DRAG_TARGET_ALIAS_ARG,
+  DRAG_TO_REF_ARG,
+  QueryBy,
+  asRecord,
+  asString,
+} from '@reticlehq/core';
 
 /** The element's source location from an action result, when the framework stamped one. */
 export function sourceFromResult(
@@ -37,9 +45,9 @@ export function anchoredDragTarget(
     return actArgs;
   }
   const next = { ...actArgs };
-  delete next['toRef'];
-  delete next['target'];
-  next['to'] = to;
+  delete next[DRAG_TO_REF_ARG];
+  delete next[DRAG_TARGET_ALIAS_ARG];
+  next[DRAG_ANCHOR_ARG] = to;
   return next;
 }
 

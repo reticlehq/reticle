@@ -78,7 +78,7 @@ describe('a recorded drag on a fresh page', () => {
     const file = saved([flowStep]);
 
     expect(JSON.stringify(file)).not.toContain('e2');
-    expect(flowStep.args).toEqual({ to: { by: QueryBy.TESTID, value: 'bin' } });
+    expect(flowStep.args).toEqual({ toAnchor: { by: QueryBy.TESTID, value: 'bin' } });
 
     const session = new FakeSession(['card', 'bin']);
     const steps = await replayFlow(session, file, waitForPredicate, FAST);
@@ -87,5 +87,21 @@ describe('a recorded drag on a fresh page', () => {
     expect(session.acts).toEqual([
       { ref: 'e-card', action: ActionType.DRAG, args: { toRef: 'e-bin' } },
     ]);
+  });
+
+  it('keeps a recorded to point as a point on replay', async () => {
+    const to = { x: 0.5, y: 0.5 };
+    const recorded = compileActStep(
+      { ref: 'e1', action: ActionType.DRAG, args: { to } },
+      { testid: 'card' },
+    );
+    const flowStep = recordedStepToFlowStep(recorded);
+    expect(flowStep.args).toEqual({ to });
+
+    const session = new FakeSession(['card']);
+    const steps = await replayFlow(session, saved([flowStep]), waitForPredicate, FAST);
+
+    expect(steps[0]?.ok).toBe(true);
+    expect(session.acts).toEqual([{ ref: 'e-card', action: ActionType.DRAG, args: { to } }]);
   });
 });
