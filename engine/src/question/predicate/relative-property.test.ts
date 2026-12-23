@@ -112,6 +112,55 @@ describe('increased / decreased — with an optional delta', () => {
     expect(satisfiesProperty('$88.13', { property: 'decreased' }, before('$100.00')).ok).toBe(true);
   });
 
+  // U+2212 is the minus that Intl.NumberFormat writes in sv, nb, fi, hr, sl and eu, and that
+  // typeset text uses. Dropping it read a balance of "-5" as 5, so a fall to -8 read as a rise.
+  it('reads a Unicode minus sign as negative', () => {
+    expect(
+      satisfiesProperty('\u22128 kr', { property: 'decreased' }, before('\u22125 kr')).ok,
+    ).toBe(true);
+    expect(
+      satisfiesProperty(
+        '\u22128',
+        { property: 'decreased', by: { op: MeasureOp.EQUALS, value: 3 } },
+        before('\u22125'),
+      ).ok,
+    ).toBe(true);
+    expect(
+      satisfiesProperty('\u22128 kr', { property: 'increased' }, before('\u22125 kr')).ok,
+    ).toBe(false);
+  });
+
+  // The old reader deleted every character that is not part of a number, so separate numbers
+  // joined into one: "2 of 5" became 25. The comparison predicates refuse such a reading.
+  it('refuses a reading that holds several numbers, and quotes it', () => {
+    const r = satisfiesProperty('3 of 5', { property: 'increased' }, before('2 of 5'));
+    expect(r.ok).toBe(false);
+    expect(r.unevaluated).toBe(true);
+    expect(r.because).toContain('"3 of 5"');
+    expect(r.because).toContain('2 numbers');
+  });
+
+  it('refuses a decimal comma instead of reading 11,87 as 1187', () => {
+    const r = satisfiesProperty('11,87', { property: 'decreased' }, before('12,50'));
+    expect(r.ok).toBe(false);
+    expect(r.unevaluated).toBe(true);
+    expect(r.because).toContain('"11,87"');
+  });
+
+  it('reads thousands grouping as one number', () => {
+    const r = satisfiesProperty(
+      '1,240',
+      { property: 'increased', by: { op: MeasureOp.EQUALS, value: 6 } },
+      before('1,234'),
+    );
+    expect(r.ok).toBe(true);
+  });
+
+  it('reads a currency sign before a minus as a negative', () => {
+    expect(satisfiesProperty('-$8', { property: 'decreased' }, before('-$5')).ok).toBe(true);
+    expect(satisfiesProperty('$-8', { property: 'decreased' }, before('$-5')).ok).toBe(true);
+  });
+
   it('refuses a reading that is not a number at all, and does not coerce it to zero', () => {
     const r = satisfiesProperty('sold out', { property: 'decreased' }, before('$100.00'));
     expect(r.ok).toBe(false);
