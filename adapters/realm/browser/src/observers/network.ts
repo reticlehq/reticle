@@ -885,6 +885,10 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
   if (navProto !== null && origBeacon !== undefined) {
     patchedBeacon = function (this: Navigator, url: string | URL, data?: BodyInit | null): boolean {
       const id = nextId();
+      // Resource timing names the beacon by its absolute URL. Record it so that entry is not a second record.
+      observeSafely(() => {
+        reportedNetUrls.add(absoluteUrl(String(url)));
+      });
       const urlFields = observeValue(() => netUrlFields(String(url)));
       const initiatorStack = observeValue(() => initiatorFrame());
       const sent = origBeacon.call(this, url, data);
