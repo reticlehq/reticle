@@ -32,6 +32,7 @@ import { contextEmulationOf } from './lease-emulation.js';
 import { determinismConfigOf, installDeterminism } from './determinism.js';
 import { watchPageRequests } from './page-requests.js';
 import { grantLocalNetworkOnNavigation } from './context-permissions.js';
+import { setMarkedInputFiles } from './pool-upload.js';
 
 /** A key addresses focus, not a point; the gesture driver takes a box for every action. */
 const NO_BOX: ElementBox = { x: 0, y: 0, width: 0, height: 0 };
@@ -227,6 +228,7 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
             // The same driver `reticle drive` presses with, so a held key and a chord read alike.
             emulateMedia: (media) => page.emulateMedia(media),
             press: (args) => performGesture(page, ActionType.PRESS, NO_BOX, args, sleepFor),
+            setInputFiles: (marker, files) => setMarkedInputFiles(page, marker, files),
             installMocks: (rules) => installNetworkMocks(page, [...rules]),
             // Registered after any mocks, so it is asked first; what it lets go falls back to them.
             guardRequests: async (decide) => {
@@ -266,6 +268,7 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
                 handler({
                   multiple: chooser.isMultiple(),
                   setFiles: (files) => chooser.setFiles([...files]),
+                  setFilePaths: (paths) => chooser.setFiles([...paths]),
                 }),
               ),
             onPopup: (handler) =>

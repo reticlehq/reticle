@@ -12,6 +12,7 @@ import type {
   DownloadedUrl,
   PooledPage,
   PooledPageError,
+  ScreenshotOptions,
 } from './pool-contract.js';
 import type { LeaseDialogs } from './lease-dialogs.js';
 import type { SeedStorage } from '@reticlehq/core';
@@ -222,6 +223,28 @@ export async function pageLoading(page: Pick<PooledPage, 'evaluate'>): Promise<b
   }
   const state = await page.evaluate('document.readyState');
   return 'string' === typeof state && state !== 'complete';
+}
+
+/**
+ * Capture a leased page, keeping any failure message on `lease.captureError` while leaving the
+ * lease usable. Returns undefined when the lease is absent or its page has no screenshotter.
+ */
+export async function captureLeaseScreenshot(
+  lease: ActiveLease | undefined,
+  opts: ScreenshotOptions,
+  onTouch: () => void,
+): Promise<Uint8Array | undefined> {
+  if (lease === undefined || lease.page.screenshot === undefined) {
+    return undefined;
+  }
+  onTouch();
+  delete lease.captureError;
+  try {
+    return await lease.page.screenshot(opts);
+  } catch (error) {
+    lease.captureError = error instanceof Error ? error.message : String(error);
+    return undefined;
+  }
 }
 
 /**

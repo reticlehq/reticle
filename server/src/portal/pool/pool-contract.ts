@@ -18,10 +18,22 @@ export interface PooledCoverage {
   take(): Promise<ScriptCoverage[] | undefined>;
 }
 
+/** Named bytes handed to a browser file input or native file picker. */
+export interface PooledFileBuffer {
+  name: string;
+  mimeType: string;
+  buffer: Buffer;
+}
+
+/** Files handed to `setInputFiles`: either disk paths or named buffers (#1556). */
+export type PooledUploadPayload = readonly string[] | readonly PooledFileBuffer[];
+
 /** A native file picker the page opened, held until it is filled. */
 export interface PooledFileChooser {
   readonly multiple: boolean;
-  setFiles(files: readonly { name: string; mimeType: string; buffer: Buffer }[]): Promise<void>;
+  setFiles(files: readonly PooledFileBuffer[]): Promise<void>;
+  /** Fill the picker from disk paths without reading the bytes into Node (#1556). */
+  setFilePaths?(paths: readonly string[]): Promise<void>;
 }
 
 /** A new window or tab the page opened. `url` waits a moment for its first address. */
@@ -86,6 +98,11 @@ export interface PooledPage {
    * page without it keeps the in-page dispatcher, whose synthetic Tab moves no focus.
    */
   press?(args: RealInputArgs): Promise<RealInputResult>;
+  /**
+   * Set files on the `<input type="file">` marked with `UPLOAD_LEASE_TARGET_ATTR`, then clear that
+   * marker. OPTIONAL, like `press`: a page without it keeps the bridge upload route (#1556).
+   */
+  setInputFiles?(marker: string, files: PooledUploadPayload): Promise<void>;
   /**
    * Reload the page with the browser cache ignored for the document and every subresource, as
    * Cmd+Shift+R does. OPTIONAL: without it a hard reload can only re-fetch the document (#1785).

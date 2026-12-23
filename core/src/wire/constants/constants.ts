@@ -318,6 +318,19 @@ export const MediaStateField = {
   END: 'end',
 } as const;
 
+/**
+ * Internal upload argument sent by the daemon on a leased tab: tells the page to stamp
+ * `UPLOAD_LEASE_TARGET_ATTR` onto the resolved `<input type="file">` instead of building an
+ * in-page `File` from base64 bytes (#1556).
+ */
+export const UPLOAD_LEASE_TARGET_ARG = '__leaseTarget';
+
+/**
+ * Temporary DOM attribute stamped onto the resolved `<input type="file">` so Playwright can hand
+ * the file straight to the browser without sending its bytes over the bridge (#1556).
+ */
+export const UPLOAD_LEASE_TARGET_ATTR = 'data-reticle-upload-target';
+
 /** Schema version stamped onto compiled replay programs. */
 export const REPLAY_PROGRAM_VERSION = 1;
 

@@ -35,8 +35,10 @@ import type {
   PooledCoverage,
   PooledMockRule,
   PooledPage,
+  PooledUploadPayload,
   ScreenshotOptions,
 } from './pool-contract.js';
+import { uploadOnLease } from './pool-upload.js';
 import type { RealInputArgs, RealInputResult } from '@/portal/input/real-input.js';
 import { readViewport, type LeaseMedia } from './lease-emulation.js';
 import { injectReaderInto } from './zero-install.js';
@@ -55,6 +57,7 @@ export type {
   PooledPageError,
 } from './pool-contract.js';
 import {
+  captureLeaseScreenshot,
   DEFAULT_LEASE_TTL_MS,
   DEFAULT_NAV_TIMEOUT_MS,
   INIT_SCRIPT_UNSUPPORTED,
@@ -301,38 +304,13 @@ export class BrowserPool {
     }
   }
 
-  /**
-   * Reclaim leases untouched for longer than the TTL — a hung/crashed agent never holds a slot
-   * forever. Returns the released sessionIds. This is the fault-tolerance backstop for the pool.
-   */
-  /**
-   * Capture a leased page, or undefined when this session is not a lease or cannot be captured.
-   *
-   * A lease IS a real browser page, so the pixels were always available — the visual tools simply had
-   * no route to them and answered "no provider" for every context an agent can actually get. That
-   * made visual regression impossible on exactly the isolated contexts the pool exists to hand out.
-   *
-   * Touches the lease like any other tool call, so capturing keeps it alive rather than letting the
-   * reaper take it out from under a diff.
-   */
+  /** Capture a leased page, or undefined when this session is not a lease or cannot be captured. */
   async screenshotLease(
     sessionId: string,
     opts: ScreenshotOptions = {},
   ): Promise<Uint8Array | undefined> {
     const lease = this.#active.get(this.#leaseIdOf(sessionId));
-    if (lease === undefined || lease.page.screenshot === undefined) {
-      return undefined;
-    }
-    this.touch(sessionId);
-    delete lease.captureError;
-    try {
-      return await lease.page.screenshot(opts);
-    } catch (error) {
-      // A capture that fails is not a broken lease. Keep the reason and leave the lease usable,
-      // so the screenshot error says why the browser capture failed.
-      lease.captureError = error instanceof Error ? error.message : String(error);
-      return undefined;
-    }
+    return captureLeaseScreenshot(lease, opts, () => this.touch(sessionId));
   }
 
   /** The reason {@link screenshotLease} last failed for this session, if it did. */
@@ -461,13 +439,22 @@ export class BrowserPool {
     return lease.dialogs.during(acceptConfirm, async () => await lease.page.press?.(args));
   }
 
-  /**
-   * Install network mocks on a leased page, or false when this session is not a lease or cannot
-   * intercept. Same optional-capability contract as screenshotLease: absence must read as "could not
-   * mock", never as a stub that applied to nothing.
-   *
-   * Touches the lease like any other tool call, so mocking keeps it alive.
-   */
+  /** Whether this session is a lease whose page can set files on a marked `<input type="file">`. */
+  hasFileUpload(sessionId: string): boolean {
+    return this.#active.get(this.#leaseIdOf(sessionId))?.page.setInputFiles !== undefined;
+  }
+
+  /** Set files on a marked `<input type="file">` of a leased page, or false when unsupported. */
+  async uploadLease(
+    sessionId: string,
+    marker: string,
+    files: PooledUploadPayload,
+    acceptConfirm = false,
+  ): Promise<boolean> {
+    const lease = this.#active.get(this.#leaseIdOf(sessionId));
+    return uploadOnLease(lease, marker, files, acceptConfirm, () => this.touch(sessionId));
+  }
+
   /**
    * Resize a leased page's viewport, or report that this page cannot be resized.
    *

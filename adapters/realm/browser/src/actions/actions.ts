@@ -13,6 +13,7 @@ import {
   ElementState,
   NATIVE_INPUT_ARG,
   SettleReason,
+  UPLOAD_LEASE_TARGET_ARG,
 } from '@reticlehq/core/page';
 import { isHiddenNativeOption } from '@/dom/query-finders.js';
 import { isReticleUi, isUnobserved } from '@/dom/dom-ignore.js';
@@ -50,7 +51,7 @@ import { asSettleBudget, nativeSetTimeout, settle } from '@/timers/native/native
 import { publishSettledField, watchActedField } from '@/observers/field.js';
 import { AppearedText } from './appeared-text.js';
 import { alreadyAtCheckedState, assertAriaToggleLanded, isAriaToggle } from './check-state.js';
-import { deliverUpload, resolveUploadInput } from './upload-input.js';
+import { deliverUpload, hasUploadPayload, resolveUploadInput } from './upload-input.js';
 import {
   focusedOrDocument,
   isReflessDocumentPress,
@@ -133,7 +134,13 @@ const CLICK_LIKE = new Set<string>([
  * bytes under the right name. The browser cannot read disk files; the daemon is the only valid
  * path for that crossing.
  */
-const UPLOAD_ARG_KEYS: ReadonlySet<string> = new Set(['content', 'name', 'type', '__base64']);
+const UPLOAD_ARG_KEYS: ReadonlySet<string> = new Set([
+  'content',
+  'name',
+  'type',
+  '__base64',
+  UPLOAD_LEASE_TARGET_ARG,
+]);
 const GENERIC_ACTION_ARG_KEYS: ReadonlySet<string> = new Set([
   ALLOW_OCCLUDED_ARG,
   DANGEROUS_ACTION_CONFIRM_ARG,
@@ -170,7 +177,7 @@ const GENERIC_ACTION_ARG_KEYS: ReadonlySet<string> = new Set([
 function assertUploadArgs(args: Record<string, unknown>): void {
   const keys = Object.keys(args);
   const dropped = keys.filter((k) => !UPLOAD_ARG_KEYS.has(k) && !GENERIC_ACTION_ARG_KEYS.has(k));
-  if (0 === dropped.length && keys.some((k) => UPLOAD_ARG_KEYS.has(k))) {
+  if (0 === dropped.length && hasUploadPayload(args, UPLOAD_ARG_KEYS)) {
     return;
   }
   const detail =

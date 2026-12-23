@@ -1,3 +1,4 @@
+import { UPLOAD_LEASE_TARGET_ARG, UPLOAD_LEASE_TARGET_ATTR } from '@reticlehq/core/page';
 import { parentAcrossShadowBoundary } from '@/dom/shadow-registry.js';
 import { type ActionTarget, isForm, isInput, isLabel } from '@/dom/realm.js';
 
@@ -133,11 +134,30 @@ function argString(value: unknown, fallback: string): string {
 }
 
 /**
+ * Whether `args` carries a valid file description or a non-empty leased-tab target marker.
+ */
+export function hasUploadPayload(
+  args: Record<string, unknown>,
+  uploadKeys: ReadonlySet<string>,
+): boolean {
+  if (UPLOAD_LEASE_TARGET_ARG in args) {
+    const marker = args[UPLOAD_LEASE_TARGET_ARG];
+    return 'string' === typeof marker && 0 < marker.length;
+  }
+  return Object.keys(args).some((k) => uploadKeys.has(k));
+}
+
+/**
  * Put the file that `args` describes into `input` and fire `input` and `change`, as a file picker
  * does. Returns `defaultPrevented` of the `input` event. Split out of `actions.ts` at its
  * 1000-line cap, when the `paste` action was added (#2285).
  */
 export function deliverUpload(input: HTMLInputElement, args: Record<string, unknown>): boolean {
+  const leaseTarget = args[UPLOAD_LEASE_TARGET_ARG];
+  if ('string' === typeof leaseTarget && 0 < leaseTarget.length) {
+    input.setAttribute(UPLOAD_LEASE_TARGET_ATTR, leaseTarget);
+    return false;
+  }
   // When the daemon read a file from disk it base64-encoded the bytes so they survive JSON
   // serialisation across the bridge. Decode back to binary before handing to the File API.
   // Without this the browser would treat the base64 string as UTF-16 text, and the app
