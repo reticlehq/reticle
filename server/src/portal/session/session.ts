@@ -130,6 +130,7 @@ export class Session implements HandshakeFacts {
   versionSkew?: string;
   sdkVersion?: string | undefined;
   captureBodies?: boolean | undefined;
+  captureErrorBodies?: boolean | undefined;
   channels?: readonly ChannelId[] | undefined;
   commands?: readonly string[] | undefined;
   sourceMapping?: boolean | undefined;
