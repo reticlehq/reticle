@@ -52,9 +52,9 @@ export class FlakeStore {
   }
 
   /** Accrue one unchanged-code replay outcome for a flow and persist. */
-  async record(flow: string, passed: boolean): Promise<void> {
+  async record(flow: string, passed: boolean, code?: string | null): Promise<void> {
     const ledger = await this.load();
-    ledger[flow] = recordOutcome(ledger[flow] ?? emptyRecord(), passed);
+    ledger[flow] = recordOutcome(ledger[flow] ?? emptyRecord(), passed, code);
     await this.save(ledger);
   }
 

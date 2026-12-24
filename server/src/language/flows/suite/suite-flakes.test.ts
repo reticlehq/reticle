@@ -10,7 +10,8 @@ import { removeTempDir } from '@/machine/temp-dir.js';
  * extracted now: the part worth pinning is separable from the part that needs a browser.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ReplayStatus } from '@reticlehq/core';
@@ -42,10 +43,25 @@ const round = (outcomes: Record<string, ReplayStatus>) =>
  */
 const SUITE_LEDGER_TIMEOUT_MS = 30_000;
 
+const gitIn = (repo: string, ...args: string[]): void => {
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], {
+    cwd: repo,
+    stdio: 'pipe',
+  });
+};
+
+async function commitCheckout(repo: string): Promise<void> {
+  await writeFile(join(repo, 'checkout.ts'), 'export const pay = () => charge();\n');
+  gitIn(repo, 'init', '-q');
+  gitIn(repo, 'add', 'checkout.ts');
+  gitIn(repo, 'commit', '-qm', 'base');
+}
+
 describe('recordSuiteFlakes', () => {
   it(
     'reports a flow that has both passed and failed on unchanged code',
     async () => {
+      await commitCheckout(join(root, '..'));
       let flaky: readonly string[] = [];
       for (const status of [
         ReplayStatus.OK,
@@ -82,6 +98,7 @@ describe('recordSuiteFlakes', () => {
     async () => {
       // The parallel path records a whole round at once. A loop that broke early, or overwrote, would
       // still look right for a one-flow suite.
+      await commitCheckout(join(root, '..'));
       let flaky: readonly string[] = [];
       for (const s of [
         ReplayStatus.OK,
@@ -126,6 +143,7 @@ describe('recordSuiteFlakes', () => {
   it(
     'counts DRIFT as a failure, like ERROR',
     async () => {
+      await commitCheckout(join(root, '..'));
       let flaky: readonly string[] = [];
       for (const s of [
         ReplayStatus.OK,
@@ -137,6 +155,123 @@ describe('recordSuiteFlakes', () => {
         flaky = await recordSuiteFlakes(fs, root, round({ wobbly: s }));
       }
       expect(flaky).toContain('wobbly');
+    },
+    SUITE_LEDGER_TIMEOUT_MS,
+  );
+
+  it(
+    'does not call a flow flaky when it starts failing after the code changed',
+    async () => {
+      const repo = join(root, '..');
+      const git = (...args: string[]): void => {
+        const identity = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
+        execFileSync('git', [...identity, ...args], { cwd: repo, stdio: 'pipe' });
+      };
+      const source = join(repo, 'checkout.ts');
+      await writeFile(source, 'export const pay = () => charge();\n');
+      git('init', '-q');
+      git('add', 'checkout.ts');
+      git('commit', '-qm', 'base');
+
+      for (let i = 0; i < 4; i += 1) {
+        await recordSuiteFlakes(fs, root, round({ checkout: ReplayStatus.OK }));
+      }
+      await writeFile(source, 'export const pay = () => undefined;\n');
+      const flaky = await recordSuiteFlakes(fs, root, round({ checkout: ReplayStatus.DRIFT }));
+
+      expect(flaky, 'a new failure on new code is a regression, not a flake').toEqual([]);
+    },
+    SUITE_LEDGER_TIMEOUT_MS,
+  );
+
+  it(
+    'does not carry a flake count when git cannot name the code',
+    async () => {
+      gitIn(join(root, '..'), 'init', '-q');
+      let flaky: readonly string[] = [];
+      for (const status of [
+        ReplayStatus.OK,
+        ReplayStatus.ERROR,
+        ReplayStatus.OK,
+        ReplayStatus.OK,
+        ReplayStatus.ERROR,
+      ]) {
+        flaky = await recordSuiteFlakes(fs, root, round({ checkout: status }));
+      }
+      expect(flaky).toEqual([]);
+    },
+    SUITE_LEDGER_TIMEOUT_MS,
+  );
+
+  it(
+    'keeps the flake count outside git',
+    async () => {
+      let flaky: readonly string[] = [];
+      for (const status of [
+        ReplayStatus.OK,
+        ReplayStatus.ERROR,
+        ReplayStatus.OK,
+        ReplayStatus.OK,
+        ReplayStatus.ERROR,
+      ]) {
+        flaky = await recordSuiteFlakes(fs, root, round({ checkout: status }));
+      }
+      expect(flaky).toContain('checkout');
+    },
+    SUITE_LEDGER_TIMEOUT_MS,
+  );
+
+  it(
+    'does not take a broken .git for a project outside git',
+    async () => {
+      await writeFile(join(root, '..', '.git'), 'gitdir: missing\n');
+      let flaky: readonly string[] = [];
+      for (const status of [
+        ReplayStatus.OK,
+        ReplayStatus.ERROR,
+        ReplayStatus.OK,
+        ReplayStatus.OK,
+        ReplayStatus.ERROR,
+      ]) {
+        flaky = await recordSuiteFlakes(fs, root, round({ checkout: status }));
+      }
+      expect(flaky).toEqual([]);
+    },
+    SUITE_LEDGER_TIMEOUT_MS,
+  );
+
+  it(
+    'starts the count again when a project outside git becomes a checkout',
+    async () => {
+      for (let i = 0; i < 4; i += 1) {
+        await recordSuiteFlakes(fs, root, round({ checkout: ReplayStatus.OK }));
+      }
+      await commitCheckout(join(root, '..'));
+      const flaky = await recordSuiteFlakes(fs, root, round({ checkout: ReplayStatus.ERROR }));
+      expect(flaky).toEqual([]);
+    },
+    SUITE_LEDGER_TIMEOUT_MS,
+  );
+
+  it(
+    'keeps the flake count when a user diff tool would replace git diff',
+    async () => {
+      const repo = join(root, '..');
+      await commitCheckout(repo);
+      await writeFile(join(repo, 'checkout.ts'), 'export const pay = () => undefined;\n');
+      gitIn(repo, 'config', 'diff.external', '/usr/bin/false');
+      gitIn(repo, 'config', 'color.diff', 'always');
+      let flaky: readonly string[] = [];
+      for (const status of [
+        ReplayStatus.OK,
+        ReplayStatus.ERROR,
+        ReplayStatus.OK,
+        ReplayStatus.OK,
+        ReplayStatus.ERROR,
+      ]) {
+        flaky = await recordSuiteFlakes(fs, root, round({ checkout: status }));
+      }
+      expect(flaky).toContain('checkout');
     },
     SUITE_LEDGER_TIMEOUT_MS,
   );
