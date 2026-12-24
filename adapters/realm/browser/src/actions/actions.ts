@@ -1,6 +1,5 @@
 import {
   ACT_POINT_ARG,
-  DRAG_TO_REF_ARG,
   ActionType,
   ActionWarning,
   actPointProblem,
@@ -76,10 +75,6 @@ import {
   type ActionResult,
 } from './action-report.js';
 
-function asString(value: unknown, fallback = ''): string {
-  return 'string' === typeof value ? value : fallback;
-}
-
 function requireElement(ref: string): ActionTarget {
   const el = refs.resolve(ref);
   if (null === el) {
@@ -129,20 +124,6 @@ const CLICK_LIKE = new Set<string>([
  */
 
 /**
- * The drop target a `drag` names, under either spelling.
- *
- * `toRef` is what the source has always read and it appears NOWHERE in the tool description an
- * agent sees — the `args` sentence names `value`, `text`, `native`, `holdMs` and `confirmDangerous`
- * and omits the one argument without which this action cannot do its job. So agents guess, and
- * `target` is the guess they make. Accepting it costs nothing and removes a whole class of
- * silently-target-less drags; the description now documents `toRef` as well.
- */
-function dragTargetRef(args: Record<string, unknown>): string {
-  const named = asString(args[DRAG_TO_REF_ARG]);
-  return '' !== named ? named : asString(args['target']);
-}
-
-/**
  * The keys `upload` actually reads, and the generic ones every action accepts.
  *
  * `path` and `__base64` are NOT listed here. `path` is intercepted by the daemon before the
@@ -159,6 +140,8 @@ const GENERIC_ACTION_ARG_KEYS: ReadonlySet<string> = new Set([
   DIALOG_CONSENT_ARG,
   NATIVE_INPUT_ARG,
   'holdMs',
+  // A burst adds this to every step to skip the settle and pace the sequence itself.
+  'settleMs',
 ]);
 
 /**
@@ -276,6 +259,7 @@ import {
   pointOf,
   hitWithin,
 } from './actions-dom.js';
+import { DRAG_DATA_ARG, assertDragArgs, dragTargetRef } from './drag-args.js';
 import { scrollFrom } from './scroll.js';
 import { clickHitsNoControl } from './click-target.js';
 
@@ -703,6 +687,7 @@ async function dispatchOther(
       return deliverUpload(input, args);
     }
     case ActionType.DRAG: {
+      const by = assertDragArgs(args, GENERIC_ACTION_ARG_KEYS);
       const toRef = dragTargetRef(args);
       // asString falls back to '' (never undefined), so the old `!== undefined` was always true and
       // handed '' to refs.resolve. A drag with NO target named is a free drag — resolve nothing.
@@ -710,8 +695,12 @@ async function dispatchOther(
         at: boxFractionFromArgs(args, ACT_POINT_ARG),
         to: boxFractionFromArgs(args, DRAG_TO_POINT_ARG),
       };
+      // An offset is that free drag with a destination, so it does not look up a ref.
+      if (undefined !== by) {
+        return await dragElement(el, null, args[DRAG_DATA_ARG], points, clickInputOf(args), by);
+      }
       if ('' === toRef) {
-        return await dragElement(el, null, args['data'], points, clickInputOf(args));
+        return await dragElement(el, null, args[DRAG_DATA_ARG], points, clickInputOf(args));
       }
       // A target WAS named and did not resolve. That is a malformed call, not a free drag: dragging
       // nowhere and reporting `ok: true` is a false green, and a guessed target name reads as "no
@@ -723,7 +712,7 @@ async function dispatchOther(
             'reticle_snapshot or reticle_query as args.toRef (alias: args.target)',
         );
       }
-      return await dragElement(el, resolved, args['data'], points, clickInputOf(args));
+      return await dragElement(el, resolved, args[DRAG_DATA_ARG], points, clickInputOf(args));
     }
     default:
       throw new Error(`unknown action '${action}'`);

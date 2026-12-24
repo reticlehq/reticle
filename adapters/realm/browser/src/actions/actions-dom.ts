@@ -486,10 +486,12 @@ export async function dragElement(
   points: { at?: BoxFraction | undefined; to?: BoxFraction | undefined } = {},
   /** Modifiers held for the whole drag (a canvas editor reads shiftKey to snap a line). */
   input: ClickInput = PLAIN_CLICK,
+  /** Pixels from the source point. Set only when the caller named an offset, not a drop target. */
+  by?: { x: number; y: number },
 ): Promise<boolean> {
   const dest = target ?? source;
   const from = pointOf(source, points.at);
-  const to = pointOf(dest, points.to);
+  const to = undefined === by ? pointOf(dest, points.to) : { x: from.x + by.x, y: from.y + by.y };
   /** Is this path point inside an element's box? Rects are cached; jsdom reports zeros otherwise. */
   const sourceRect = source.getBoundingClientRect();
   const destRect = target !== null ? dest.getBoundingClientRect() : null;
