@@ -573,6 +573,29 @@ describe('BrowserPool', () => {
     expect(reclaimed).toEqual([stale.sessionId]);
     expect(pool.activeCount()).toBe(1);
     expect(pool.leasedSessionIds()).toEqual([fresh.sessionId]);
+    expect(pool.wasReapedLease(stale.sessionId)).toBe(true);
+    expect(pool.wasReapedLease(fresh.sessionId)).toBe(false);
+    expect(pool.reapedLeaseCount()).toBe(1);
+  });
+
+  it('remembers the last 64 reaped leases, and counts every one', async () => {
+    const { launch } = fakeLauncher();
+    let clock = 1000;
+    const pool = new BrowserPool(launch, {
+      maxContexts: 65,
+      genSessionId: counterIds(),
+      now: () => clock,
+      leaseTtlMs: 500,
+    });
+    const ids: string[] = [];
+    for (let i = 0; i < 65; i += 1) {
+      ids.push((await pool.acquire('http://localhost:3000/')).sessionId);
+    }
+    clock += 600;
+    await pool.sweepExpired();
+
+    expect(pool.reapedLeaseCount()).toBe(65);
+    expect(ids.filter((id) => !pool.wasReapedLease(id))).toEqual([ids[0]]);
   });
 
   /**

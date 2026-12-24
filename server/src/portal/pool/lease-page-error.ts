@@ -16,8 +16,6 @@ import {
   recordConnectFailure,
   watchConnectConsole,
 } from './connect-failure.js';
-// Re-exported here so `browser-pool.ts` reuses its existing import and stays under the 1000-line cap.
-export { clearConnectFailure } from './connect-failure.js';
 import type {
   AnsweredDialog,
   DownloadedUrl,
