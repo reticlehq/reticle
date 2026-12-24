@@ -28,6 +28,7 @@ import { stateDirProblem } from '@/command/daemon/state-dir.js';
 import {
   readPid,
   isAlive,
+  isReticleDaemonPid,
   removePid,
   spawnDaemon,
   logPath,
@@ -202,7 +203,7 @@ const FORCED_STOP_MS = 2000;
 
 export function handleStop(port: number, quiet: boolean): void {
   const pid = readPid(port);
-  if (null === pid || !isAlive(pid)) {
+  if (null === pid || !isReticleDaemonPid(pid)) {
     removePid(port);
     // No pid on record is not "not running": a daemon whose pid file vanished still answers its
     // port, and `kill` finds the listener and confirms it is Reticle's before signalling it.
