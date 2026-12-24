@@ -4,7 +4,7 @@ import { findUnitMismatches } from './unit-mismatch.js';
 
 const call = (
   url: string,
-  opts: { request?: unknown; response?: unknown; method?: string },
+  opts: { request?: unknown; response?: unknown; method?: string; status?: number; ok?: boolean },
 ): ReticleEvent =>
   ({
     type: EventType.NET_REQUEST,
@@ -12,7 +12,8 @@ const call = (
     data: {
       method: opts.method ?? 'POST',
       url,
-      status: 200,
+      status: opts.status ?? 200,
+      ...(opts.ok === undefined ? {} : { ok: opts.ok }),
       ...(opts.request === undefined ? {} : { requestBody: JSON.stringify(opts.request) }),
       ...(opts.response === undefined ? {} : { responseBody: JSON.stringify(opts.response) }),
     },
@@ -94,6 +95,35 @@ describe('money sent back at the wrong scale', () => {
         }),
       ]),
     ).toEqual([]);
+  });
+
+  it.each([
+    { name: 'a 422', status: 422 },
+    { name: 'a 500', status: 500 },
+    { name: 'a call that got no answer', status: 0, ok: false },
+  ])('stays silent when the server refused the amount: $name', ({ status, ok }) => {
+    expect(
+      findUnitMismatches([
+        listing,
+        call('/api/v1/payments/pay_NkT10001/refund', {
+          request: { amount: 1187.01 },
+          status,
+          ...(ok === undefined ? {} : { ok }),
+        }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('reports the accepted retry after a refusal that repeated the wrong amount', () => {
+    const url = '/api/v1/payments/pay_NkT10001/refund';
+    const request = { amount: 1187.01 };
+    const refused = call(url, {
+      request,
+      status: 422,
+      response: { error: 'locked', id: 'pay_NkT10001', amount: 1187.01 },
+    });
+    expect(findUnitMismatches([listing, refused, call(url, { request })])).toHaveLength(1);
+    expect(findUnitMismatches([call(url, { request })], [listing, refused])).toHaveLength(1);
   });
 
   it('reports each entity+field once, however many times it is retried', () => {
