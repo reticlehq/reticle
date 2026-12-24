@@ -190,6 +190,36 @@ describe('connectFailureFromPageError', () => {
   });
 });
 
+// Rule 11: `detail` keeps one line of the message, so the failure says when there was more.
+describe('a connect failure whose message was shortened', () => {
+  const url = 'http://127.0.0.1:5173/src/reticle-dev.ts';
+  const firstLine = `Failed to fetch dynamically imported module: ${url}`;
+
+  it('connectFailureFromConsole reports detailTruncated when it drops later lines', () => {
+    expect(connectFailureFromConsole(`${firstLine}\n    at async boot`)).toEqual({
+      url,
+      detail: firstLine,
+      detailTruncated: true,
+    });
+  });
+
+  it('connectFailureFromPageError reports detailTruncated when it drops later lines', () => {
+    expect(connectFailureFromPageError({ message: `${firstLine}\nCaused by: a 500` })).toEqual({
+      url,
+      detail: firstLine,
+      detailTruncated: true,
+    });
+  });
+
+  it('does not report detailTruncated when only blank space follows the first line', () => {
+    expect(connectFailureFromConsole(`${firstLine}\n  \n`)).toEqual({ url, detail: firstLine });
+    expect(connectFailureFromPageError({ message: `${firstLine}\n` })).toEqual({
+      url,
+      detail: firstLine,
+    });
+  });
+});
+
 describe('connect failure store lifecycle', () => {
   it('keeps the first failure per lease and drops it when cleared', () => {
     const leaseId = 'store-test-lease-1';

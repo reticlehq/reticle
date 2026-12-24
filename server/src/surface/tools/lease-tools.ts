@@ -299,6 +299,14 @@ export function hasOriginLock(origin: string): boolean {
   return originAcquireLocks.has(origin);
 }
 
+/** Declared by each tool whose answer prints the lease hint: `reticle_lease` and `reticle_navigate`. */
+export const CONNECT_FAILURE_TRUNCATED_OUTPUT = z
+  .literal(true)
+  .optional()
+  .describe(
+    `Present when the answer gives only the first line of the connect module error. For a script that throws, ${ReticleTool.CONSOLE} has the full error when the session is connected. For a module that does not load, read the dev server log or request the module URL.`,
+  );
+
 export const LEASE_ACQUIRE_TOOL: ToolDef = {
   name: ReticleTool.LEASE_ACQUIRE,
   description:
@@ -435,6 +443,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         'Present when a reused lease was on another page. True: its tab was moved to url. False: it could not be moved, and url is the page it is on.',
       ),
     hint: z.string().optional(),
+    connectFailureTruncated: CONNECT_FAILURE_TRUNCATED_OUTPUT,
     production: production.PRODUCTION_LEASE_OUTPUT,
     versionSkew: z
       .string()
@@ -633,6 +642,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
             leased: pool.activeCount(),
             queued: pool.queuedCount(),
             hint: reusedHint,
+            ...connectFailureLoss(reusedConnectFailure),
             // Asked of the pool, not remembered here: the stub was installed when THIS lease was
             // minted, and the caller reusing it now may be seeing it for the first time.
             ...(true === pool.stubInstalled?.(existing) ? { hostStub: HOST_STUB_NOTE } : {}),
@@ -651,11 +661,14 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
               callStartedAt,
               connectFailureOf(existing),
             );
-            return keptLeaseAnswer(
-              { sessionId: existing, origin, url, reload, notReadyReason: answer.reason },
-              pool,
-              answer.hint,
-            );
+            return {
+              ...keptLeaseAnswer(
+                { sessionId: existing, origin, url, reload, notReadyReason: answer.reason },
+                pool,
+                answer.hint,
+              ),
+              ...connectFailureLoss(answer.hintedFailure),
+            };
           }
           const cause = await notLoadedCause(url, deps.portAccepts);
           return keptLeaseAnswer({ sessionId: existing, origin, url, reload }, pool, cause);
@@ -763,6 +776,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       // so the agent does not learn it only after a CDP tool invents a closed page (#688).
       const connectFailure = connectFailureOf(lease.sessionId);
       let notReadyHint: string | undefined;
+      let hintedFailure: ConnectModuleFailure | undefined;
       let notDialledReason: LeaseNotReadyReason = LeaseNotReadyReason.SDK_NEVER_DIALLED;
       if (!connected) {
         if (readerFailure !== undefined) {
@@ -781,9 +795,11 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           );
           notReadyHint = answer.hint;
           notDialledReason = answer.reason;
+          hintedFailure = answer.hintedFailure;
         }
       } else if (connectFailure !== undefined) {
         notReadyHint = leaseConnectModuleFailedHint(connectFailure, zeroInstall);
+        hintedFailure = connectFailure;
       }
       const mintReason = readerFailure?.reason ?? (connected ? answerReason : notDialledReason);
       const versionSkew =
@@ -824,6 +840,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           notReadyHint,
           ready ? await notificationReadBack(pool, lease.sessionId, permissions) : undefined,
         ),
+        ...connectFailureLoss(hintedFailure),
       };
     } finally {
       releaseLock?.();
@@ -840,23 +857,40 @@ function cspWidenedOf(pool: BrowserPool, leaseId: string): { cspWidenedFor?: str
   return origin === undefined ? {} : { cspWidenedFor: origin };
 }
 
-/** The whole not-connected diagnosis, gathered and worded. Split out so the acquire path stays flat. */
+/** `connectFailureTruncated` when the hint prints a connect module error that was shortened. */
+function connectFailureLoss(hinted: ConnectModuleFailure | undefined): {
+  connectFailureTruncated?: true;
+} {
+  return true === hinted?.detailTruncated ? { connectFailureTruncated: true } : {};
+}
+
+/**
+ * The whole not-connected diagnosis, gathered and worded. Split out so the acquire path stays flat.
+ * `hintedFailure` is the connect module failure when the hint prints it, and not another cause.
+ */
 async function notConnectedAnswer(
   deps: ToolDeps,
   url: string,
   dialledUrl: string | undefined,
   since: number,
   connectFailure?: ConnectModuleFailure,
-): Promise<{ hint: string; reason: LeaseNotReadyReason }> {
+): Promise<{
+  hint: string;
+  reason: LeaseNotReadyReason;
+  hintedFailure: ConnectModuleFailure | undefined;
+}> {
   const bridgePort = deps.bridgePort ?? RETICLE_DEFAULT_PORT;
   const evidence = {
     ...(await leaseEvidence(deps, bridgePort, url, since)),
     ...(dialledUrl === undefined ? {} : { dialledUrl }),
     ...(connectFailure === undefined ? {} : { connectFailure }),
   };
+  const reason = leaseNotConnectedReason(url, bridgePort, evidence);
   return {
     hint: leaseNotConnectedHint(url, bridgePort, evidence),
-    reason: leaseNotConnectedReason(url, bridgePort, evidence),
+    reason,
+    hintedFailure:
+      LeaseNotReadyReason.CONNECT_MODULE_FAILED === reason ? connectFailure : undefined,
   };
 }
 
