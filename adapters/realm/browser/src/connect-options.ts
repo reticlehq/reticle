@@ -1,5 +1,10 @@
 import { type HelloEnv, type HelloScope, type RedactionConfig } from '@reticlehq/core';
-import { HelloInstrumentation, HudVisibility, RETICLE_URL_PARAM } from '@reticlehq/core/page';
+import {
+  HelloInstrumentation,
+  HudVisibility,
+  RETICLE_URL_PARAM,
+  SESSION_AUTO,
+} from '@reticlehq/core/page';
 
 /**
  * What `reticle.connect()` accepts.
@@ -260,6 +265,32 @@ export function reticleParamsFromSearch(search: string): {
     out.hud = hud;
   }
   return out;
+}
+
+/**
+ * Resolve the session label. An absent label or `auto` yields a fresh per-tab id; any other label
+ * is used verbatim. `gen` is injected to keep this clock-free.
+ */
+export function resolveSessionLabel(option: string | undefined, gen: () => string): string {
+  return option === undefined || option === SESSION_AUTO ? gen() : option;
+}
+
+/**
+ * Resolve session and project identity from connect options or URL params. Explicit non-`auto`
+ * options win over URL params.
+ */
+export function resolveConnectIdentity(
+  options: { session?: string; projectId?: string },
+  search: string,
+): { session: string | undefined; projectId: string | undefined } {
+  const url = reticleParamsFromSearch(search);
+  const explicitSession =
+    options.session !== undefined && options.session !== SESSION_AUTO ? options.session : undefined;
+  const projectId = options.projectId ?? url.projectId;
+  return {
+    session: explicitSession ?? url.session,
+    projectId: projectId !== undefined && projectId.length > 0 ? projectId : undefined,
+  };
 }
 
 /**

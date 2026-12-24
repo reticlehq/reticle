@@ -91,6 +91,23 @@ describe('the lease marker survives a server redirect', () => {
     expect(resolveLeasedSessionId(store, 'lease-a')).toBe('lease-a');
   });
 
+  it('still resolves the lease after the SDK strips __reticle_session from the URL (#2629)', () => {
+    // Initial load had ?__reticle_session=lease-a; stampLeaseMarker stored it in sessionStorage,
+    // and the SDK stripped the param from location before HELLO. Subsequent reload finds it in
+    // sessionStorage with a clean URL.
+    const doc = fakeDocument(`${ORIGIN}/?${SESSION}=lease-a`);
+    stampLeaseMarker(arg('lease-a'));
+    const registered = sdkRegistersAs(doc);
+    // Simulate SDK stripping __reticle_session via replaceState after reading it:
+    const cleaned = new URL(doc.href());
+    cleaned.searchParams.delete(SESSION);
+    const cleanHref = cleaned.toString();
+    expect(cleanHref).toBe(`${ORIGIN}/`);
+    const rows = [{ id: registered, url: cleanHref }];
+    const store = { get: (id: string) => rows.find((r) => r.id === id), all: () => rows };
+    expect(resolveLeasedSessionId(store, 'lease-a')).toBe('lease-a');
+  });
+
   it('leaves a URL that already has the marker alone', () => {
     const doc = fakeDocument(`${ORIGIN}/x?${SESSION}=lease-a`);
     stampLeaseMarker(arg('lease-a'));
