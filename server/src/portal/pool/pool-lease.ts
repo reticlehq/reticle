@@ -1,6 +1,6 @@
 /**
- * The pool's lease handle and lease record, its options, and its limits: the types and constants
- * `BrowserPool` is built from.
+ * The pool's lease handle and lease record, its options, its limits, and its record of reaped
+ * leases: the parts `BrowserPool` is built from.
  */
 
 import type {
@@ -79,7 +79,46 @@ export const DEFAULT_NAV_TIMEOUT_MS = 30_000;
  * How many reaped lease ids to remember. Only the most recent departure is ever asked about, so
  * this is slack for a burst sweep, not a history.
  */
-export const MAX_REMEMBERED_REAPED_LEASES = 64;
+const MAX_REMEMBERED_REAPED_LEASES = 64;
+
+/**
+ * The leases a pool reclaimed for going stale: how many, and the ids of the recent ones.
+ *
+ * The count answers "has anything ever aged out", which is not a question any caller actually has:
+ * it latches true for the life of the daemon (#611). The ids answer the question the no-session
+ * diagnosis is really asking — was THIS session a lease that aged out — so a closed human tab is no
+ * longer blamed on an expired lease forever after.
+ */
+export class ReapedLeases {
+  #count = 0;
+  /** Most recent last. Bounded because a long-lived daemon reaps unboundedly many. */
+  readonly #ids: string[] = [];
+
+  /** How many leases were ever reclaimed. A lifetime total that never resets. */
+  get count(): number {
+    return this.#count;
+  }
+
+  /** Remember the leases one sweep reclaimed, and forget the oldest past the bound. */
+  record(sessionIds: readonly string[]): void {
+    this.#count += sessionIds.length;
+    for (const sessionId of sessionIds) {
+      this.#ids.push(sessionId);
+      if (this.#ids.length > MAX_REMEMBERED_REAPED_LEASES) {
+        this.#ids.shift();
+      }
+    }
+  }
+
+  /**
+   * Whether `sessionId` is one of the last {@link MAX_REMEMBERED_REAPED_LEASES} reclaimed. An older
+   * one answers `false`. That direction is the safe one: the diagnosis falls back to the generic
+   * "the tab was closed" wording rather than inventing a lease.
+   */
+  has(sessionId: string): boolean {
+    return this.#ids.includes(sessionId);
+  }
+}
 
 export interface BrowserPoolOptions {
   /** Max simultaneous leased contexts. Over-cap acquires queue. */
