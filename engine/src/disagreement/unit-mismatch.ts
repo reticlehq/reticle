@@ -1,4 +1,5 @@
 import { ContradictionKind, EventType, type ReticleEvent } from '@reticlehq/core';
+import { netCall } from './contradiction-evidence.js';
 import type { OwnContradiction } from './contradiction-types.js';
 
 /**
@@ -88,6 +89,14 @@ function idsIn(url: string, body: unknown): string[] {
   return Array.from(found);
 }
 
+/**
+ * A call that the server answered with success. A refused write moved no money, so it is not a
+ * finding. Its body can repeat the refused amount, so it does not state what the API holds.
+ */
+function isAcceptedCall(event: ReticleEvent): boolean {
+  return event.type === EventType.NET_REQUEST && true === netCall(event).ok;
+}
+
 /** The scale between a known value and a sent one, or undefined when they are consistent. */
 function scaleBetween(known: number, sent: number): number | undefined {
   if (0 === sent || 0 === known) return undefined;
@@ -118,7 +127,9 @@ export function findUnitMismatches(
   // What the API has told us about each entity so far, in the API's own units.
   const known = new Map<string, Map<string, number>>();
   for (const event of prior) {
-    if (event.type !== EventType.NET_REQUEST) continue;
+    if (!isAcceptedCall(event)) {
+      continue;
+    }
     const body = parse(event.data['responseBody']);
     if (body !== undefined) moneyByEntity(body, known);
   }
@@ -126,7 +137,9 @@ export function findUnitMismatches(
   const seen = new Set<string>();
 
   for (const event of events) {
-    if (event.type !== EventType.NET_REQUEST) continue;
+    if (!isAcceptedCall(event)) {
+      continue;
+    }
     const url = 'string' === typeof event.data['url'] ? event.data['url'] : '';
     const requestBody = parse(event.data['requestBody']);
 
