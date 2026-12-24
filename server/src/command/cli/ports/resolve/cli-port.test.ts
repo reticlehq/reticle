@@ -16,6 +16,7 @@ import {
   devServerPortWarning,
   diagnosePortMismatch,
   namesWorkspaceApp,
+  expoPortIn,
 } from './cli-port.js';
 import { RETICLE_DEFAULT_PORT } from '@reticlehq/core';
 import { deriveProjectId } from '@reticlehq/init';
@@ -711,5 +712,22 @@ describe('namesWorkspaceApp', () => {
     expect(namesWorkspaceApp(dir)).toBe(false);
     await rm(join(dir, '.reticle.json'));
     expect(namesWorkspaceApp(dir)).toBe(false);
+  });
+});
+
+describe("Expo web's port", () => {
+  it('is named for an Expo app, and not for one Vite serves or for another project', async () => {
+    const expo = await mkdtemp(join(tmpdir(), 'reticle-expo-port-'));
+    const other = await mkdtemp(join(tmpdir(), 'reticle-expo-port-'));
+    try {
+      await writeFile(join(expo, 'package.json'), '{"dependencies":{"expo":"~54.0.0"}}', 'utf8');
+      expect(expoPortIn(expo)).toBe(8081);
+      await writeFile(join(expo, 'vite.config.ts'), 'export default {};', 'utf8');
+      expect(expoPortIn(expo)).toBeUndefined();
+      expect(expoPortIn(other)).toBeUndefined();
+    } finally {
+      await removeTempDir(expo);
+      await removeTempDir(other);
+    }
   });
 });

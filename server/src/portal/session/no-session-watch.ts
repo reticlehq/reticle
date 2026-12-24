@@ -34,6 +34,7 @@ import {
   readProjectId,
   readProjectIsDesktop,
   readProjectPort,
+  expoPortIn,
 } from '@/command/cli/ports/resolve/cli-port.js';
 import { discoverProjectConfigs } from '@/command/cli/config/config-discovery.js';
 import {
@@ -366,6 +367,10 @@ export function startNoSessionWatch(options: NoSessionWatchOptions): () => void 
     const pinned = detectDevCommandInProject(directory)?.port;
     if (pinned !== undefined) {
       ports.add(pinned);
+    }
+    const expo = expoPortIn(directory);
+    if (expo !== undefined) {
+      ports.add(expo);
     }
     // A script that reads its port from `.env` pins nothing in `package.json` (reticle#1543).
     for (const port of envFilePorts(directory)) {

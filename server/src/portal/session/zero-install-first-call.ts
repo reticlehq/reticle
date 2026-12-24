@@ -17,7 +17,7 @@
  */
 import { existsSync, realpathSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { DEV_SERVER_PORTS } from '@/command/cli/ports/resolve/cli-port.js';
+import { DEV_SERVER_PORTS, expoPortIn } from '@/command/cli/ports/resolve/cli-port.js';
 import { callingClientDirectory } from '@/hooks/client-directory.js';
 import { detectDevCommandInProject, initCommandIn } from './dev-server/dev-command.js';
 import { probeDevServerStates } from './dev-server/dev-server-probe.js';
@@ -87,6 +87,10 @@ async function projectAppUrlIn(
   const candidates = new Set<number>(DEV_SERVER_PORTS);
   if (pinned !== undefined) {
     candidates.add(pinned);
+  }
+  const expo = expoPortIn(dir);
+  if (expo !== undefined) {
+    candidates.add(expo);
   }
   const own = (await io.serving([...candidates]))
     .map((port) => `${LOCALHOST}:${String(port)}`)
