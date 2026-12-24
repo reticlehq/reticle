@@ -44,7 +44,9 @@ const SCALES = [100, 1000] as const;
 const ID_PATTERN = /[A-Za-z]{2,}_[A-Za-z0-9]{2,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/g;
 
 function parse(raw: unknown): unknown {
-  if (typeof raw !== 'string' || 0 === raw.length) return undefined;
+  if (typeof raw !== 'string' || 0 === raw.length) {
+    return undefined;
+  }
   try {
     return JSON.parse(raw) as unknown;
   } catch {
@@ -52,26 +54,40 @@ function parse(raw: unknown): unknown {
   }
 }
 
+/** An id may arrive as a number (`{"id": 9}`). It becomes a string, so a numeric path segment matches it. */
+function entityId(raw: unknown): string | undefined {
+  if ('string' === typeof raw) {
+    return raw;
+  }
+  return 'number' === typeof raw ? String(raw) : undefined;
+}
+
 /** Every (id, field, value) triple in a payload, from objects that carry an id of their own. */
 function moneyByEntity(node: unknown, into: Map<string, Map<string, number>>): void {
   if (Array.isArray(node)) {
-    for (const item of node) moneyByEntity(item, into);
+    for (const item of node) {
+      moneyByEntity(item, into);
+    }
     return;
   }
-  if (typeof node !== 'object' || null === node) return;
+  if (typeof node !== 'object' || null === node) {
+    return;
+  }
   const record = node as Record<string, unknown>;
-  // An id may arrive as a number (`{"id": 9}`) — normalised so a numeric path segment matches it.
-  const raw = record['id'];
-  const id = 'string' === typeof raw ? raw : 'number' === typeof raw ? String(raw) : undefined;
+  const id = entityId(record['id']);
   if (id !== undefined) {
     for (const [key, value] of Object.entries(record)) {
-      if (!MONEY_FIELDS.has(key) || typeof value !== 'number') continue;
+      if (!MONEY_FIELDS.has(key) || typeof value !== 'number') {
+        continue;
+      }
       const fields = into.get(id) ?? new Map<string, number>();
       fields.set(key, value);
       into.set(id, fields);
     }
   }
-  for (const value of Object.values(record)) moneyByEntity(value, into);
+  for (const value of Object.values(record)) {
+    moneyByEntity(value, into);
+  }
 }
 
 /** Ids named anywhere in a URL or a request payload — how a write says which entity it targets. */
@@ -79,11 +95,17 @@ function idsIn(url: string, body: unknown): string[] {
   const found = new Set(url.match(ID_PATTERN) ?? []);
   // Numeric path segments: `/api/orders/9/capture` names entity 9.
   for (const segment of url.split('?')[0]?.split('/') ?? []) {
-    if (segment.length > 0 && /^\d+$/.test(segment)) found.add(segment);
+    if (segment.length > 0 && /^\d+$/.test(segment)) {
+      found.add(segment);
+    }
   }
   if (null !== body && 'object' === typeof body) {
     for (const value of Object.values(body as Record<string, unknown>)) {
-      if ('string' === typeof value) for (const id of value.match(ID_PATTERN) ?? []) found.add(id);
+      if ('string' === typeof value) {
+        for (const id of value.match(ID_PATTERN) ?? []) {
+          found.add(id);
+        }
+      }
     }
   }
   return Array.from(found);
@@ -99,10 +121,14 @@ function isAcceptedCall(event: ReticleEvent): boolean {
 
 /** The scale between a known value and a sent one, or undefined when they are consistent. */
 function scaleBetween(known: number, sent: number): number | undefined {
-  if (0 === sent || 0 === known) return undefined;
+  if (0 === sent || 0 === known) {
+    return undefined;
+  }
   for (const scale of SCALES) {
     // A tolerance, because the major-unit form is a rounded render of the minor one.
-    if (Math.abs(known - sent * scale) <= scale / 2) return scale;
+    if (Math.abs(known - sent * scale) <= scale / 2) {
+      return scale;
+    }
   }
   return undefined;
 }
@@ -131,7 +157,9 @@ export function findUnitMismatches(
       continue;
     }
     const body = parse(event.data['responseBody']);
-    if (body !== undefined) moneyByEntity(body, known);
+    if (body !== undefined) {
+      moneyByEntity(body, known);
+    }
   }
   const found: OwnContradiction[] = [];
   const seen = new Set<string>();
@@ -149,15 +177,25 @@ export function findUnitMismatches(
       const sentFields = requestBody as Record<string, unknown>;
       for (const id of idsIn(url, requestBody)) {
         const fields = known.get(id);
-        if (fields === undefined) continue;
+        if (fields === undefined) {
+          continue;
+        }
         for (const [key, sent] of Object.entries(sentFields)) {
-          if (!MONEY_FIELDS.has(key) || typeof sent !== 'number') continue;
+          if (!MONEY_FIELDS.has(key) || typeof sent !== 'number') {
+            continue;
+          }
           const priorValue = fields.get(key);
-          if (priorValue === undefined) continue;
+          if (priorValue === undefined) {
+            continue;
+          }
           const scale = scaleBetween(priorValue, sent);
-          if (scale === undefined) continue;
+          if (scale === undefined) {
+            continue;
+          }
           const key2 = `${id}:${key}`;
-          if (seen.has(key2)) continue;
+          if (seen.has(key2)) {
+            continue;
+          }
           seen.add(key2);
           found.push({
             kind: ContradictionKind.UNIT_MISMATCH,
@@ -170,7 +208,9 @@ export function findUnitMismatches(
     }
 
     const responseBody = parse(event.data['responseBody']);
-    if (responseBody !== undefined) moneyByEntity(responseBody, known);
+    if (responseBody !== undefined) {
+      moneyByEntity(responseBody, known);
+    }
   }
   return found;
 }

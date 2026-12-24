@@ -34,14 +34,6 @@
       "count": 20
     }
   },
-  "src/disagreement/unit-mismatch.ts": {
-    "curly": {
-      "count": 19
-    },
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "src/disagreement/witness-disagreement.ts": {
     "curly": {
       "count": 1
