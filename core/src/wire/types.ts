@@ -109,6 +109,8 @@ export interface ElementDescriptor {
    * "missing" and "present but blank" stay distinguishable) and credential-bearing names are redacted.
    */
   attrs?: Record<string, string>;
+  /** The full length of each `attrs` value that was cut, by attribute name. Absent when none was. */
+  attrsTruncated?: Record<string, number>;
   /**
    * Where this element is written, as `file:line` — the nearest `data-reticle-source` stamped by the
    * build plugin in dev. Absent in production builds and in apps that do not use the plugin, so an

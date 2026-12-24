@@ -20,6 +20,7 @@ import {
 import { buildSnapshot } from '@/dom/snapshot.js';
 import { paintContextOf } from '@/dom/paint-context.js';
 import { embeddedRootsUnder, matchQuery, runQuery } from '@/dom/query.js';
+import { projectAttrs } from '@/dom/project-attrs.js';
 import { executeAction, executeSequence, type ActionStep } from '@/actions/actions.js';
 import { describe } from '@/dom/a11y.js';
 import { documentHasSourceStamps, sourceFor, formatSource } from '@/dom/addressing/source.js';
@@ -227,6 +228,7 @@ function inspect(ref: string, reveal = false): unknown {
     ...(sourceUnavailable !== undefined ? { sourceUnavailable } : {}),
     tag: el.tagName.toLowerCase(),
     href: el.getAttribute('href') ?? undefined,
+    ...('img' === el.localName ? projectAttrs(el, ['src']) : {}),
     formAction:
       isButton(el) || isInput(el) ? (el.form?.getAttribute('action') ?? undefined) : undefined,
     formText: isButton(el) || isInput(el) ? (el.form?.textContent ?? undefined) : undefined,

@@ -141,6 +141,10 @@ export const INSPECT_TOOL: ToolDef = {
           .optional(),
       })
       .optional(),
+    /** The `src` of an `<img>` (#2295), absent on every other element. */
+    attrs: z.record(z.string(), z.string()).optional(),
+    /** Full length of each `attrs` value that was cut. Absent when none was. */
+    attrsTruncated: z.record(z.string(), z.number()).optional(),
     /**
      * Playback state of a `<video>` or `<audio>` (#1260), absent on every other element.
      *

@@ -283,6 +283,10 @@ export const RAW_TOOLS: ToolDef[] = withCompactEnvelope([
               .describe(
                 'Present only for attributes requested via `attrs` and found on the element.',
               ),
+            attrsTruncated: z
+              .record(z.string(), z.number())
+              .optional()
+              .describe('Full length of each `attrs` value that was cut. Absent when none was.'),
             source: z
               .string()
               .optional()
