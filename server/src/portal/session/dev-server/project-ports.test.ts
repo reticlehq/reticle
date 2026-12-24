@@ -35,7 +35,11 @@ describe('the ports a project sets in its .env files', () => {
 
   it('ignores other keys that end in PORT, and values that are not a port', () => {
     const dir = tempDir();
-    writeFileSync(join(dir, '.env'), 'DB_PORT=5432\nPORT=70000\nPORT=abc\n# PORT=1234\n', 'utf8');
+    writeFileSync(
+      join(dir, '.env'),
+      'DB_PORT=5432\nPORT=70000\nPORT=abc\nPORT=0x1f\nPORT=\n# PORT=1234\n',
+      'utf8',
+    );
     expect(envFilePorts(dir)).toEqual([]);
   });
 

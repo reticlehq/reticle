@@ -10,7 +10,7 @@
  * out loud is that a key was written.
  */
 
-import { dotEnvPair } from '@/machine/dotenv-line.js';
+import { EXPORT_PREFIX, dotEnvPair } from '@/machine/dotenv-line.js';
 
 const ENV_FILE = '.env';
 const GITIGNORE = '.gitignore';
@@ -66,7 +66,7 @@ export function writeLicenseKey(dir: string, key: string, io: LicenseIo): Licens
   if (already) {
     action = LicenseWrite.ALREADY;
   } else if (-1 !== at) {
-    const prefix = line.trimStart().startsWith('export') ? 'export ' : '';
+    const prefix = EXPORT_PREFIX.exec(line.trimStart())?.[0] ?? '';
     lines[at] = `${prefix}${ENV_VAR}=${key}`;
     action = LicenseWrite.REPLACED;
   } else {

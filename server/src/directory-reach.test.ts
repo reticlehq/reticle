@@ -575,7 +575,7 @@ const REACHES_FOR: Record<string, readonly string[]> = {
   // `hooks` for the same reason `tools`, `bridge` and `cloud` reach it: a verdict landing is what
   // tells a drive to publish its run, and the bus is a sink that can never reach back.
   journal: ['on-disk', 'artifact', 'dir', 'fs', 'hooks', 'project', 'runs'],
-  // `machine` in `license`, `setup` and `telemetry` is the one reader of a `.env` line.
+  // `machine` in `dev-server`, `license`, `setup` and `telemetry` is the one reader of a `.env` line.
   license: ['config', 'machine'],
   mcp: [
     // The handshake names the coding agent on each connection, for the HUD's "Connected:" line.
@@ -750,7 +750,7 @@ const REACHES_FOR: Record<string, readonly string[]> = {
    * the basename alone -- two directories called dev are one node to it, and a mutual pair
    * between them could not be reported at all.
    */
-  'dev-server': ['recall', 'resolve'],
+  'dev-server': ['machine', 'recall', 'resolve'],
   /**
    * The address the daemon lives at: a port this machine will actually let us bind, the IPv6
    * loopback alias that makes `localhost` reach it on every platform, and the three-state answer

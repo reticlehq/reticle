@@ -9,7 +9,7 @@ interface DotEnvPair {
 }
 
 /** A shell can also read a file whose lines start with `export`. */
-const EXPORT_PREFIX = /^export\s+/;
+export const EXPORT_PREFIX = /^export\s+/;
 /** A `#` starts a comment only at the start or after a space, so the value `ab#cd` stays whole. */
 const COMMENT_START = /(?:^|\s)#/;
 

@@ -13,6 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { dotEnvPair } from '@/machine/dotenv-line.js';
 
 /** The `.env` files a Node dev setup reads, in the order dotenv-style loaders read them. */
 export const ENV_PORT_FILES = [
@@ -22,18 +23,21 @@ export const ENV_PORT_FILES = [
   '.env.development.local',
 ] as const;
 
-/** One `PORT=3020` line. `export`, quotes and a trailing comment are allowed. */
-const ENV_PORT_LINE = /^\s*(?:export\s+)?PORT\s*=\s*["']?(\d{1,5})["']?\s*(?:#.*)?$/gm;
+/** The variable that sets the port, as in `PORT=3020`. */
+const PORT_ENV = 'PORT';
+
+/** `Number` would also accept `0x1f`, `1e3` and an empty value. */
+const PORT_DIGITS = /^\d{1,5}$/;
 
 /** The highest TCP port. */
 const MAX_PORT = 65_535;
 
-function toPort(digits: string | undefined): number | undefined {
-  if (digits === undefined) {
+function toPort(value: string): number | undefined {
+  if (!PORT_DIGITS.test(value)) {
     return undefined;
   }
-  const port = Number(digits);
-  return Number.isInteger(port) && port > 0 && port <= MAX_PORT ? port : undefined;
+  const port = Number(value);
+  return port > 0 && port <= MAX_PORT ? port : undefined;
 }
 
 function readText(path: string): string | undefined {
@@ -60,8 +64,9 @@ export function envFilePorts(
     if (text === undefined) {
       continue;
     }
-    for (const match of text.matchAll(ENV_PORT_LINE)) {
-      const port = toPort(match[1]);
+    for (const line of text.split('\n')) {
+      const pair = dotEnvPair(line);
+      const port = PORT_ENV === pair?.key ? toPort(pair.value) : undefined;
       if (port !== undefined) {
         ports.add(port);
       }
