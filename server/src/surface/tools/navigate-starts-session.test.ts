@@ -7,9 +7,15 @@
  * the absolute form. A daemon with sessions keeps the path it had.
  */
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { NO_SESSION_CONNECTED_ERROR, ReticleTool, SessionStartedVia } from '@reticlehq/core';
-import { TOOLS, type ToolDeps } from './tools.js';
+import { TOOLS, type ToolDef, type ToolDeps } from './tools.js';
 import { SessionManager } from '@/portal/session/session-manager.js';
+import {
+  clearConnectFailure,
+  connectFailureFromPageError,
+  recordConnectFailure,
+} from '@/portal/pool/connect-failure.js';
 
 const APP = 'http://localhost:3000/settings';
 
@@ -63,12 +69,16 @@ function fake(connected: { id: string; url: string }[], attachId = 'agent-1'): F
   return { deps, acquired, commands };
 }
 
-function navigate(deps: ToolDeps, args: Record<string, unknown>): Promise<unknown> {
+function navigateTool(): ToolDef {
   const def = TOOLS.find((t) => ReticleTool.NAVIGATE === t.name);
   if (def === undefined) {
     throw new Error('no navigate tool');
   }
-  return def.handler(deps, args);
+  return def;
+}
+
+function navigate(deps: ToolDeps, args: Record<string, unknown>): Promise<unknown> {
+  return navigateTool().handler(deps, args);
 }
 
 describe('reticle_navigate with no session', () => {
@@ -92,6 +102,49 @@ describe('reticle_navigate with no session', () => {
       /reticle_navigate .*http:\/\/localhost:\d+\/settings/,
     );
     expect(acquired).toHaveLength(0);
+  });
+});
+
+// Rule 11: the note carries the lease hint, so it carries the hint's declared loss too (#1241).
+describe('reticle_navigate that opens a lease whose connect module threw', () => {
+  const FIRST_LINE = 'broken connect init';
+
+  /** Navigate with no session, on a page whose connect module throws `message`, as a client reads it. */
+  async function navigateWithThrow(message: string): Promise<Record<string, unknown>> {
+    const { deps } = fake([]);
+    const pool = deps.pool as unknown as {
+      acquire: (url: string, o: { sessionId: string }) => Promise<unknown>;
+    };
+    const acquire = pool.acquire;
+    let leaseId: string | undefined;
+    pool.acquire = (url, o) => {
+      leaseId = o.sessionId;
+      const stack = `Error: ${message}\n    at http://localhost:3000/src/reticle-dev.js:1:7`;
+      recordConnectFailure(o.sessionId, connectFailureFromPageError({ message, stack }));
+      return acquire(url, o);
+    };
+    try {
+      const answer = await navigate(deps, { url: APP });
+      // The full profile strips a field that the output schema does not declare.
+      return z.object(navigateTool().outputSchema ?? {}).parse(answer);
+    } finally {
+      if (leaseId !== undefined) {
+        clearConnectFailure(leaseId);
+      }
+    }
+  }
+
+  it('sets connectFailureTruncated when the note gives only the first line', async () => {
+    const answer = await navigateWithThrow(`${FIRST_LINE}\nsecond line of the error`);
+    expect(answer['note']).toContain(FIRST_LINE);
+    expect(answer['note']).not.toContain('second line');
+    expect(answer['connectFailureTruncated']).toBe(true);
+  });
+
+  it('leaves connectFailureTruncated out when the note gives the whole error', async () => {
+    const answer = await navigateWithThrow(FIRST_LINE);
+    expect(answer['note']).toContain(FIRST_LINE);
+    expect(answer).not.toHaveProperty('connectFailureTruncated');
   });
 });
 

@@ -95,7 +95,7 @@ const app = createServer((req, res) => {
   }
   if (pathname === '/src/reticle-dev.js') {
     res.setHeader('content-type', 'text/javascript');
-    res.end('throw new Error("broken connect init");');
+    res.end('throw new Error("broken connect init\\nsecond line of the error");');
     return;
   }
   res.setHeader('content-type', 'text/html');
@@ -187,6 +187,13 @@ try {
       typeof res3.hint === 'string' &&
       res3.hint.includes(`${APP}/src/reticle-dev.js`) &&
       res3.hint.includes('broken connect init'),
+    JSON.stringify(res3),
+  );
+  chk(
+    'a two-line error gives its first line in the hint and sets connectFailureTruncated',
+    !String(res3.hint).includes('second line of the error') &&
+      res3.connectFailureTruncated === true &&
+      res1.connectFailureTruncated === undefined,
     JSON.stringify(res3),
   );
   await leaseTool.handler(depsZero, { action: 'release', sessionId: res3.sessionId });

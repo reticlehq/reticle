@@ -2680,4 +2680,100 @@ describe('a connect module that failed to load (#1241)', () => {
     expect(result.ready).toBe(true);
     expect(result.hint).toBeUndefined();
   });
+
+  // Rule 11: the hint keeps the first line of the error, so each answer that prints it says so.
+  describe('connectFailureTruncated', () => {
+    const longDetail = `Failed to fetch dynamically imported module: ${brokenUrl}\nCaused by: a 500`;
+
+    interface Answer {
+      sessionId: string;
+      ready: boolean;
+      reused?: boolean;
+      hint?: string;
+      connectFailureTruncated?: boolean;
+    }
+
+    /** Acquire `times` on a lease whose connect module failed with `text`; `live` says if it connects. */
+    async function acquireWith(
+      text: string,
+      { live, times = 1, dialled }: { live: boolean; times?: number; dialled?: string },
+    ): Promise<Answer> {
+      let liveId: string | undefined;
+      const fake = fakePool();
+      const baseAcquire = fake.pool.acquire.bind(fake.pool);
+      fake.pool.acquire = async (url, opts) => {
+        const lease = await baseAcquire(url, opts);
+        recordConnectFailure(lease.sessionId, connectFailureFromConsole(text, brokenUrl));
+        liveId = lease.sessionId;
+        return lease;
+      };
+      const pool = {
+        ...fake.pool,
+        gotoLease: () => Promise.resolve(true),
+        dialFailureUrl: () => dialled,
+      } as unknown as BrowserPool;
+      const session = {
+        url: 'http://localhost:5173/',
+        info: () => ({ hidden: false }),
+        command: () => Promise.resolve({ ok: true }),
+      };
+      const isLive = (id: string | undefined): boolean => live && id !== undefined && id === liveId;
+      const sessions = {
+        get: (id: string) => (isLive(id) ? session : undefined),
+        all: () => (isLive(liveId) ? [{ id: liveId }] : []),
+        lastClosure: () => undefined,
+      };
+      const deps = { ...baseDeps, pool, sessions } as unknown as ToolDeps;
+      let answer: Answer | undefined;
+      try {
+        for (let i = 0; i < times; i += 1) {
+          answer = (await tool(ReticleTool.LEASE_ACQUIRE)(deps, {
+            url: 'http://localhost:5173/',
+            timeout_ms: 0,
+          })) as Answer;
+        }
+      } finally {
+        if (liveId !== undefined) {
+          clearConnectFailure(liveId);
+        }
+      }
+      if (answer === undefined) {
+        throw new Error('acquire did not run');
+      }
+      return answer;
+    }
+
+    it.each([
+      { path: 'a new lease that connected', live: true, times: 1, reused: undefined },
+      { path: 'a new lease that never connected', live: false, times: 1, reused: undefined },
+      { path: 'a held lease that is connected', live: true, times: 2, reused: true },
+      { path: 'a held lease that reloaded and failed', live: false, times: 2, reused: true },
+    ])('is true for $path when the error had more lines', async ({ live, times, reused }) => {
+      const answer = await acquireWith(longDetail, { live, times });
+      expect(answer.ready).toBe(live);
+      expect(answer.reused).toBe(reused);
+      expect(answer.hint).toContain(brokenUrl);
+      expect(answer.hint).not.toContain('Caused by');
+      expect(answer.connectFailureTruncated).toBe(true);
+    });
+
+    it.each([
+      { live: true, times: 1 },
+      { live: false, times: 1 },
+      { live: true, times: 2 },
+      { live: false, times: 2 },
+    ])('is absent for a one-line error (live $live, acquires $times)', async (options) => {
+      const answer = await acquireWith(detail, options);
+      expect(answer.hint).toContain(brokenUrl);
+      expect(answer).not.toHaveProperty('connectFailureTruncated');
+    });
+
+    it('is absent when the hint gives another cause and does not print the error', async () => {
+      const dialled = 'ws://localhost:4999/reticle';
+      const answer = await acquireWith(longDetail, { live: false, dialled });
+      expect(answer.hint).toContain(dialled);
+      expect(answer.hint).not.toContain(brokenUrl);
+      expect(answer).not.toHaveProperty('connectFailureTruncated');
+    });
+  });
 });

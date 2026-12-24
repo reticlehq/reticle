@@ -17,6 +17,8 @@ export interface ConnectModuleFailure {
   url: string;
   /** The first line of the console or exception message, with URLs redacted. */
   detail: string;
+  /** Present when the message had more lines, which `detail` does not keep. */
+  detailTruncated?: true;
 }
 
 /**
@@ -50,6 +52,16 @@ function cleanCandidateUrl(raw: string): string {
 function firstLine(text: string): string {
   const newline = text.indexOf('\n');
   return (-1 === newline ? text : text.slice(0, newline)).trim();
+}
+
+/** The failure for the connect module at `matched`, with the first line of `message` as its detail. */
+function failureOf(matched: string, message: string): ConnectModuleFailure {
+  const line = firstLine(message);
+  return {
+    url: redactUrl(matched),
+    detail: redactUrlsIn(line),
+    ...(line === message.trim() ? {} : { detailTruncated: true }),
+  };
 }
 
 function redactUrlsIn(text: string): string {
@@ -105,26 +117,21 @@ export function connectFailureFromConsole(
     locationUrl !== undefined && isConnectModuleUrl(locationUrl)
       ? cleanCandidateUrl(locationUrl)
       : connectModuleUrlIn(line);
-  return matched === undefined
-    ? undefined
-    : { url: redactUrl(matched), detail: redactUrlsIn(line) };
+  return matched === undefined ? undefined : failureOf(matched, text);
 }
 
 /** Inspect a `pageerror` for a failed dynamic import of, or top-frame throw in, a connect module. */
 export function connectFailureFromPageError(
   error: PooledPageError,
 ): ConnectModuleFailure | undefined {
-  const line = firstLine(error.message);
-  if ('' === line) {
+  if ('' === firstLine(error.message)) {
     return undefined;
   }
   const topFrame = error.stack === undefined ? undefined : topStackFrame(error.stack);
   const matched =
     connectModuleUrlIn(error.message) ??
     (topFrame === undefined ? undefined : connectModuleUrlIn(topFrame));
-  return matched === undefined
-    ? undefined
-    : { url: redactUrl(matched), detail: redactUrlsIn(line) };
+  return matched === undefined ? undefined : failureOf(matched, error.message);
 }
 
 /** Record a connect module failure for `leaseId`, keeping the first one seen since navigation. */
