@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — `reticle_assert` answered `unknown` for a check that held on a new page, because of a write from the page before.** When the new page also had a read open, the verdict was `evidence_incomplete` with `request-never-settled`, and the only open write was one that the new page did not send. A write no longer holds a check open when its document was replaced, or when a later act moved the app to a new route. A write from the act that changed the route, or from the page still on screen, still gives `unknown`. Closes [#2303](https://github.com/reticlehq/reticle/issues/2303).
