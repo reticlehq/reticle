@@ -50,10 +50,31 @@ describe('action effect: enabled / visible probes', () => {
     },
   );
 
-  it('enabled=false for a disabled button', async () => {
+  it('refuses a click on a disabled button, and does not dispatch it', async () => {
     document.body.innerHTML = '<button disabled>Save</button>';
-    const r = await executeAction(refOf('button'), 'click');
-    expect(r.effect.enabled).toBe(false);
+    const button = document.querySelector('button') as HTMLButtonElement;
+    let clicked = false;
+    button.addEventListener('click', () => {
+      clicked = true;
+    });
+    await expect(executeAction(refOf('button'), 'click')).rejects.toThrow(/real user could not/i);
+    expect(clicked).toBe(false);
+  });
+
+  it('refuses a tap on a disabled control too', async () => {
+    document.body.innerHTML = '<button disabled>Save</button>';
+    await expect(executeAction(refOf('button'), 'tap')).rejects.toThrow(/real user could not/i);
+  });
+
+  it('dispatches a click on aria-disabled, which does not block a real click', async () => {
+    document.body.innerHTML = '<button aria-disabled="true">Save</button>';
+    const button = document.querySelector('button') as HTMLButtonElement;
+    let clicked = false;
+    button.addEventListener('click', () => {
+      clicked = true;
+    });
+    await executeAction(refOf('button'), 'click');
+    expect(clicked).toBe(true);
   });
 
   it('visible=false for a display:none button', async () => {

@@ -268,6 +268,13 @@ function enabledOf(el: Element): boolean {
   return !getStates(el).includes(ElementState.DISABLED);
 }
 
+/**
+ * Why an action is refused on a natively disabled control. One sentence, shared by every action.
+ * `aria-disabled` alone is not a refusal: it does not block a real click in Chrome.
+ */
+const DISABLED_CONTROL_REFUSAL =
+  'a disabled control — a real user could not, so neither will Reticle';
+
 /** Current value for inputs/textareas/selects and rich-text surfaces, else undefined. */
 function valueOf(el: Element): string | undefined {
   if (isInput(el) || isTextArea(el) || isSelect(el)) {
@@ -319,6 +326,11 @@ async function dispatchFor(
   action: string,
   args: Record<string, unknown>,
 ): Promise<DispatchOutcome> {
+  if ((ActionType.CLICK === action || ActionType.TAP === action) && el.matches(':disabled')) {
+    // A natively disabled control never receives the gesture. `aria-disabled` alone does not block
+    // a real click in Chrome, so it is not a refusal (#1858).
+    throw new Error(`cannot ${action} ${DISABLED_CONTROL_REFUSAL}`);
+  }
   if (ActionType.CLICK === action) {
     // Full pointer/mouse sequence (not a bare click) so pointer- and focus-gated handlers fire the
     // way they do for a real user.
@@ -561,9 +573,7 @@ async function dispatchOther(
       // Same rule as the readonly/disabled refusal on fill: if a real user could not do it, forcing
       // it is not a test, it is damage — and a green over it is a false one.
       if (!enabledOf(el)) {
-        throw new Error(
-          `cannot ${action} a disabled control — a real user could not, so neither will Reticle`,
-        );
+        throw new Error(`cannot ${action} ${DISABLED_CONTROL_REFUSAL}`);
       }
       // A radio is deselected by selecting another radio, never on its own. Refusing is the same
       // rule as the disabled control above: a state no user could reach must not be forced.
