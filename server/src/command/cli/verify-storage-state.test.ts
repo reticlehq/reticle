@@ -61,6 +61,19 @@ describe('readVerifyStorageState', () => {
     expect('refused' in result ? result.refused : '').toContain('auth.json');
   });
 
+  it('never prints file content when the JSON is broken', async () => {
+    const secret = 's3cr3t-session-token';
+    const result = await readVerifyStorageState(
+      'auth.json',
+      URL_,
+      reading(`{"cookies":[{"value":${secret}`),
+    );
+    const refused = 'refused' in result ? result.refused : '';
+    expect(refused).toContain('auth.json');
+    // JSON.parse quotes only part of the file, so look for the start of the secret too.
+    expect(refused).not.toContain(secret.slice(0, 6));
+  });
+
   it('refuses a state the lease cannot take, before a tab opens', async () => {
     const result = await readVerifyStorageState(
       'auth.json',

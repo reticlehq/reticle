@@ -4,6 +4,10 @@ import { readFile } from 'node:fs/promises';
 import { SeedStorageSchema, type SeedStorage } from '@reticlehq/core';
 import { seedFromStorageState } from '@/portal/input/storage-fixture.js';
 
+const CANNOT_READ = 'cannot read the storage state';
+const NOT_JSON = 'the storage state is not JSON';
+const CANNOT_SEED = 'the storage state cannot seed a tab';
+
 export type VerifyStorageState = { seedStorage?: SeedStorage } | { refused: string };
 
 function reasonOf(error: unknown): string {
@@ -19,13 +23,14 @@ export async function readVerifyStorageState(
   try {
     text = await read(file);
   } catch (error) {
-    return { refused: `cannot read the storage state ${file}: ${reasonOf(error)}` };
+    return { refused: `${CANNOT_READ}: ${file} (${reasonOf(error)})` };
   }
   let state: unknown;
   try {
     state = JSON.parse(text);
-  } catch (error) {
-    return { refused: `the storage state ${file} is not JSON: ${reasonOf(error)}` };
+  } catch {
+    // Not the parser's message: it quotes part of the file, which can be a session cookie.
+    return { refused: `${NOT_JSON}: ${file}` };
   }
   const seed = seedFromStorageState(state, url);
   if (seed === undefined) {
@@ -35,7 +40,7 @@ export async function readVerifyStorageState(
   if (!parsed.success) {
     // Paths only, never values: the file holds session cookies.
     const where = parsed.error.issues.map((issue) => issue.path.join('.')).join(', ');
-    return { refused: `the storage state ${file} cannot seed a tab (check: ${where})` };
+    return { refused: `${CANNOT_SEED}: ${file} (check: ${where})` };
   }
   return { seedStorage: parsed.data };
 }
