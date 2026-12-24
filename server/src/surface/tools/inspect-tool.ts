@@ -16,7 +16,13 @@
  * name the element, just not the way this action wants.
  */
 import { z } from 'zod';
-import { asString, ReticleCommand, ReticleTool } from '@reticlehq/core';
+import {
+  asString,
+  INSPECT_MEDIA_FIELD,
+  MediaStateField,
+  ReticleCommand,
+  ReticleTool,
+} from '@reticlehq/core';
 import { type ToolDef, sessionIdShape, commandOrThrow } from './tool-kit.js';
 
 /**
@@ -133,6 +139,26 @@ export const INSPECT_TOOL: ToolDef = {
         source: z
           .object({ file: z.string(), line: z.number(), column: z.number().optional() })
           .optional(),
+      })
+      .optional(),
+    /**
+     * Playback state of a `<video>` or `<audio>` (#1260), absent on every other element.
+     *
+     * Declared here or the SDK strips it on validating profiles: the agent would be told the field
+     * exists and never see it. `duration` is null until the media metadata loads, and `seekable`
+     * holds the ranges the caller can scrub to.
+     */
+    [INSPECT_MEDIA_FIELD]: z
+      .object({
+        [MediaStateField.CURRENT_TIME]: z.number(),
+        [MediaStateField.DURATION]: z.number().nullable(),
+        [MediaStateField.PAUSED]: z.boolean(),
+        [MediaStateField.SEEKABLE]: z.array(
+          z.object({
+            [MediaStateField.START]: z.number(),
+            [MediaStateField.END]: z.number(),
+          }),
+        ),
       })
       .optional(),
   },
