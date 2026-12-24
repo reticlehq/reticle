@@ -3,6 +3,7 @@ import {
   describeForeignHolder,
   findListenerCwd,
   findListeningPorts,
+  findWindowsListenerPid,
   parseCommandLineRoot,
   parsePortHolder,
   parseListeningPorts,
@@ -52,6 +53,37 @@ describe('parsePortHolder', () => {
   it('returns null when lsof reported a pid but no command', () => {
     // Half an answer is not an answer: "(pid 90502, undefined)" is worse than saying nothing.
     expect(parsePortHolder('p90502\n')).toBeNull();
+  });
+});
+
+describe('findWindowsListenerPid', () => {
+  const NETSTAT = [
+    '  TCP    127.0.0.1:3000         0.0.0.0:0              LISTENING       11111',
+    '  TCP    127.0.0.1:4400         0.0.0.0:0              LISTENING       90502',
+    '  TCP    [::]:4400              [::]:0                 LISTENING       90502',
+  ].join('\r\n');
+
+  it('names the host pid listening on the port', () => {
+    const exec = (command: string): string | null => {
+      expect(command).toBe('netstat');
+      return NETSTAT;
+    };
+    expect(findWindowsListenerPid(4400, exec, 'win32')).toBe(90502);
+  });
+
+  it('returns null off Windows without running netstat', () => {
+    let called = false;
+    const exec = (): string | null => {
+      called = true;
+      return NETSTAT;
+    };
+    expect(findWindowsListenerPid(4400, exec, 'linux')).toBeNull();
+    expect(called).toBe(false);
+  });
+
+  it('returns null when netstat cannot run or the port has no listener', () => {
+    expect(findWindowsListenerPid(4400, () => null, 'win32')).toBeNull();
+    expect(findWindowsListenerPid(5000, () => NETSTAT, 'win32')).toBeNull();
   });
 });
 

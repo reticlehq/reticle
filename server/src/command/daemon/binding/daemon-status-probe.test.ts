@@ -9,7 +9,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { fetchStatus } from './daemon-status-probe.js';
+import { daemonPidFromStatus, fetchStatus } from './daemon-status-probe.js';
 import { PortPresence, probePresence } from './port-presence.js';
 
 let server: Server | undefined;
@@ -141,5 +141,29 @@ describe('holding the daemon', () => {
     await fetchStatus(port);
     await fetchStatus(port, '127.0.0.1', true);
     expect(paths).toEqual(['/status', '/status?hold=1']);
+  });
+});
+
+/**
+ * `kill` needs a pid for a daemon that no listener lookup found. On Windows that is every daemon:
+ * `lsof` does not exist, and a daemon started from another checkout appears in no pid file (#1243).
+ */
+describe('the pid a daemon reports in /status', () => {
+  it('is the pid it named', () => {
+    expect(daemonPidFromStatus({ running: true, version: '4.3.0', sessions: [], pid: 4242 })).toBe(
+      4242,
+    );
+  });
+
+  it('is null for a daemon too old to report one, so the caller refuses instead of guessing', () => {
+    expect(daemonPidFromStatus({ running: true, version: '3.3.0', sessions: [] })).toBeNull();
+  });
+
+  it('is null for a value that is not a process id', () => {
+    for (const pid of [0, -1, 1.5, '4242', null, undefined]) {
+      expect(daemonPidFromStatus({ pid })).toBeNull();
+    }
+    expect(daemonPidFromStatus(undefined)).toBeNull();
+    expect(daemonPidFromStatus('not a body')).toBeNull();
   });
 });

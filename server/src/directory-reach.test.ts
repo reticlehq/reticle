@@ -279,10 +279,14 @@ const REACHES_FOR: Record<string, readonly string[]> = {
    * Which port a daemon binds, who already holds one, and which siblings are up.
    *
    * Seven directories reach for it, which is the argument for its existing: a question that many
-   * parts of a program ask is a thing, and it was seven files in the middle of the CLI. It
-   * reaches for nothing itself.
+   * parts of a program ask is a thing, and it was seven files in the middle of the CLI.
+   *
+   * It reaches for `terminal` for the `netstat -ano` parser: Windows has no `lsof`, and that
+   * tested parser is the one that names the host listener a daemon's `/status` pid must match
+   * before `kill` signals it (#1306). The parser is about port listeners, but it is shared with
+   * setup's terminal discovery, and a second copy would be the worse answer.
    */
-  ports: [],
+  ports: ['terminal'],
   /**
    * Talking to the person at the terminal: asking, interrupting, showing progress, recording what
    * was said. Named `terminal` and not `console`, which in a JavaScript codebase means the API.

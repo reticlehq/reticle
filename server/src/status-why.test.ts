@@ -36,6 +36,10 @@ describe('the status payload', () => {
     expect(statusPayload(0, [], undefined).why).toBeUndefined();
   });
 
+  it("carries the daemon's own pid, so kill can target a daemon no lookup named", () => {
+    expect(statusPayload(0, []).pid).toBe(process.pid);
+  });
+
   it('carries the verify endpoint port when one is being served', () => {
     expect(statusPayload(0, [], undefined, 4401).verifyPort).toBe(4401);
   });
