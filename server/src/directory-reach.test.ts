@@ -575,7 +575,8 @@ const REACHES_FOR: Record<string, readonly string[]> = {
   // `hooks` for the same reason `tools`, `bridge` and `cloud` reach it: a verdict landing is what
   // tells a drive to publish its run, and the bus is a sink that can never reach back.
   journal: ['on-disk', 'artifact', 'dir', 'fs', 'hooks', 'project', 'runs'],
-  license: ['config'],
+  // `machine` in `license`, `setup` and `telemetry` is the one reader of a `.env` line.
+  license: ['config', 'machine'],
   mcp: [
     // The handshake names the coding agent on each connection, for the HUD's "Connected:" line.
     'hooks',
@@ -664,7 +665,7 @@ const REACHES_FOR: Record<string, readonly string[]> = {
   // `resolve` is here because `setup-command` reports the project id in its result, and
   // `readProjectId` lives there. One way, and the same edge `mcp` and `tools` already had -- it
   // is the only module that exports it, so the alternative was a second copy of the reader.
-  setup: ['binding', 'bringup', 'daemon', 'launch', 'probe', 'resolve', 'terminal'],
+  setup: ['binding', 'bringup', 'daemon', 'launch', 'machine', 'probe', 'resolve', 'terminal'],
   telemetry: [
     // The run count skips a Harness drive's own record (`DRIVE_RECORD_SUFFIX`), named once beside
     // the runs directory it sits in rather than spelled again here.
@@ -688,6 +689,7 @@ const REACHES_FOR: Record<string, readonly string[]> = {
     'hooks',
     // The Harness funnel names a drive's origin and status from the registry that records them.
     'harness',
+    'machine',
   ],
   /**
    * The three flow stores that read and write .reticle/ on disk, moved out of a 35-file directory

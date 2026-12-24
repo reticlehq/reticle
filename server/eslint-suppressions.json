@@ -427,11 +427,6 @@
       "count": 3
     }
   },
-  "src/command/setup/license-key.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
   "src/command/setup/probe/dev-port.test.ts": {
     "curly": {
       "count": 2
@@ -757,11 +752,6 @@
   "src/features/harness/with-timeout.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/features/license/license-env.ts": {
-    "curly": {
-      "count": 13
     }
   },
   "src/features/visual/drive-frame.test.ts": {
@@ -3442,11 +3432,6 @@
   "src/telemetry/daemon-telemetry.ts": {
     "curly": {
       "count": 2
-    }
-  },
-  "src/telemetry/dev-repo.ts": {
-    "curly": {
-      "count": 7
     }
   },
   "src/telemetry/error-class.ts": {

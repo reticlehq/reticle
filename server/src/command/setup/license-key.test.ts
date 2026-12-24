@@ -45,6 +45,16 @@ describe('writing the key', () => {
     expect(io.files['/p/.env']).toContain('OTHER=1');
   });
 
+  // The first line that sets the key wins, so a second line below an old one changes nothing.
+  it.each([
+    ['export RETICLE_LICENSE_KEY=old', `export RETICLE_LICENSE_KEY=${KEY}`],
+    ['RETICLE_LICENSE_KEY = "old" # until June', `RETICLE_LICENSE_KEY=${KEY}`],
+  ])('replaces the line %s', (before, after) => {
+    const io = disk({ '/p/.env': `${before}\nOTHER=1\n` });
+    expect(writeLicenseKey('/p', KEY, io).action).toBe(LicenseWrite.REPLACED);
+    expect(io.files['/p/.env']).toBe(`${after}\nOTHER=1\n`);
+  });
+
   it('does nothing when the same key is already there', () => {
     const io = disk({ '/p/.env': `RETICLE_LICENSE_KEY=${KEY}\n`, '/p/.gitignore': '.env\n' });
     expect(writeLicenseKey('/p', KEY, io).action).toBe(LicenseWrite.ALREADY);

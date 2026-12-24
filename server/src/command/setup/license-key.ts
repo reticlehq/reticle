@@ -10,6 +10,8 @@
  * out loud is that a key was written.
  */
 
+import { dotEnvPair } from '@/machine/dotenv-line.js';
+
 const ENV_FILE = '.env';
 const GITIGNORE = '.gitignore';
 const ENV_VAR = 'RETICLE_LICENSE_KEY';
@@ -56,19 +58,26 @@ export function writeLicenseKey(dir: string, key: string, io: LicenseIo): Licens
   const envPath = joinPath(dir, ENV_FILE);
   const existing = io.exists(envPath) ? io.readFile(envPath) : '';
   const lines = '' === existing ? [] : existing.split('\n');
-  const at = lines.findIndex((l) => l.trimStart().startsWith(`${ENV_VAR}=`));
-  const already = -1 !== at && lines[at]?.trim() === `${ENV_VAR}=${key}`;
+  const at = lines.findIndex((l) => ENV_VAR === dotEnvPair(l)?.key);
+  const line = lines[at] ?? '';
+  const already = -1 !== at && dotEnvPair(line)?.value === key;
 
   let action: LicenseWrite = LicenseWrite.WRITTEN;
-  if (already) action = LicenseWrite.ALREADY;
-  else if (-1 !== at) {
-    lines[at] = `${ENV_VAR}=${key}`;
+  if (already) {
+    action = LicenseWrite.ALREADY;
+  } else if (-1 !== at) {
+    const prefix = line.trimStart().startsWith('export') ? 'export ' : '';
+    lines[at] = `${prefix}${ENV_VAR}=${key}`;
     action = LicenseWrite.REPLACED;
   } else {
-    if (0 < lines.length && '' !== lines[lines.length - 1]) lines.push('');
+    if (0 < lines.length && '' !== lines[lines.length - 1]) {
+      lines.push('');
+    }
     lines.push(`${ENV_VAR}=${key}`, '');
   }
-  if (LicenseWrite.ALREADY !== action) io.writeFile(envPath, lines.join('\n'));
+  if (LicenseWrite.ALREADY !== action) {
+    io.writeFile(envPath, lines.join('\n'));
+  }
 
   // The order matters: a key in git is leaked whether or not the file is later removed.
   const ignorePath = joinPath(dir, GITIGNORE);
