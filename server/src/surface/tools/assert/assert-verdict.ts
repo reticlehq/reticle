@@ -49,6 +49,7 @@ import { describeWaitTarget, namedNetIsInFlight } from '@reticlehq/engine/eviden
 import {
   inFlightRequestLabels,
   repeatedRequestLabels,
+  withoutPreviousPage,
 } from '@/surface/tools/act/settle-in-flight.js';
 import { gradeOfPredicate } from './assert-grade.js';
 import { assertSource, stampedSourceIn } from './assert-source.js';
@@ -237,7 +238,12 @@ export async function assertVerdict(
     asserted: assertedAccepts,
   });
   const outcomeUnread = unreadWriteLabels(windowEvents);
-  const stillInFlight = inFlightRequestLabels(windowEvents, session.url, session.background);
+  // A write from the page before does not hold a check that held on this one (#2303).
+  const stillInFlight = inFlightRequestLabels(
+    pass ? withoutPreviousPage(windowEvents, session.currentDocumentId, actCursor) : windowEvents,
+    session.url,
+    session.background,
+  );
   const rawInconclusive = inconclusive ?? (!pass ? session.preconditionFailure?.() : undefined);
   // A timed-out page read is the one `unknown` whose cause and fix are knowable here (#1990).
   const effectiveInconclusive = diagnoseTimeout(rawInconclusive, session);

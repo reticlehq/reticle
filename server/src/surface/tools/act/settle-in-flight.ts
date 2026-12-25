@@ -32,9 +32,15 @@ import {
   EventType,
   isDevToolingUrl,
   isForeignTraffic,
+  isSameDocument,
   neverAnswered,
   urlForMatch,
+  type ReticleEvent,
 } from '@reticlehq/core';
+import {
+  isSameDocumentHashAnchor,
+  isSamePathnameReplace,
+} from '@reticlehq/engine/disagreement/contradiction-evidence.js';
 
 /**
  * What a URL is matched against, as opposed to what is shown.
@@ -190,6 +196,32 @@ export function inFlightRequestLabels(
     labels.push(`${method} ${url}`);
   }
   return labels;
+}
+
+/** Did the app move to a new view? An in-page anchor or a filter kept in the URL is the same view. */
+const isNewView = (e: ReticleEvent): boolean =>
+  e.type === EventType.ROUTE_CHANGE && !isSameDocumentHashAnchor(e) && !isSamePathnameReplace(e);
+
+/**
+ * The window without the events of a page that the app has left (#2303).
+ *
+ * An event is from a page before when its document was replaced, or when it is older than the last
+ * act and that act moved the app to a new view. An event from the act itself always stays: an app
+ * that navigates before its write is answered shows a state that depends on that write.
+ *
+ * Use this only for a check that HELD. For a check that did not hold, an open write is a reason to
+ * answer `unknown`, and removing it here would turn that into a false `no`.
+ */
+export function withoutPreviousPage(
+  events: readonly ReticleEvent[],
+  currentDocumentId: string | undefined,
+  lastAct: number | undefined,
+): ReticleEvent[] {
+  const onScreen = events.filter((e) => isSameDocument(e.documentId, currentDocumentId));
+  if (lastAct === undefined || !onScreen.some((e) => e.t >= lastAct && isNewView(e))) {
+    return onScreen;
+  }
+  return onScreen.filter((e) => e.t >= lastAct);
 }
 
 /** Enough to recognise the loop; a busy dashboard must not spend the verdict on a URL list. */
