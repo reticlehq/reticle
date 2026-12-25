@@ -73,7 +73,9 @@ import {
   visibleCanvases,
   type ActionEffect,
   type ActionResult,
+  type CapturedAnchor,
 } from './action-report.js';
+import { capturedDrop } from './drop-anchor.js';
 
 function requireElement(ref: string): ActionTarget {
   const el = refs.resolve(ref);
@@ -774,6 +776,7 @@ export async function executeAction(
   // A refless press reports no anchor: minting a testid/component of whatever is focused would
   // invent a target the caller did not name.
   const anchor = named ? anchorOf(el) : {};
+  const drop = named && ActionType.DRAG === action ? capturedDrop(args) : undefined;
   const prevFocus = activeRef(el);
   if ((ActionType.CLICK === action || ActionType.DBLCLICK === action) && !enabledOf(el)) {
     const active = el.ownerDocument.activeElement;
@@ -901,8 +904,9 @@ export async function executeAction(
     warning = ActionWarning.CLICK_NOT_A_CONTROL;
   }
   const done = result(ref, action, effect, settled, settleReason, anchor, warning);
+  const reported = drop === undefined ? done : { ...done, drop };
   // Only reachable with the HUD exposed: said so the recorder keeps it out of the app's flows.
-  return isReticleUi(el) ? { ...done, reticleUi: true } : done;
+  return isReticleUi(el) ? { ...reported, reticleUi: true } : reported;
 }
 
 /** `{ canvases }` when any are on screen, else nothing: an absent key means none. */
@@ -936,6 +940,8 @@ interface SequenceStepResult {
   role?: string;
   name?: string;
   source?: { file: string; line: number; column?: number };
+  /** The drag's drop target, so a saved sequence can anchor it. See ActionResult.drop. */
+  drop?: CapturedAnchor;
   secret?: true;
   /** best-effort caveat for this step (e.g. synthetic hover may not fire enter/leave). */
   warning?: string;
@@ -973,6 +979,9 @@ export async function executeSequence(steps: ActionStep[]): Promise<{
     }
     if (res.source !== undefined) {
       stepBase.source = res.source;
+    }
+    if (res.drop !== undefined) {
+      stepBase.drop = res.drop;
     }
     if (res.secret !== undefined) {
       stepBase.secret = res.secret;

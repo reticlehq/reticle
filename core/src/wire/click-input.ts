@@ -80,6 +80,13 @@ export const PICTURE_POINT_ARG = 'point';
 export const DRAG_TO_PICTURE_POINT_ARG = 'toPoint';
 /** The end of a drag on another element, by its ref: a card onto a list, a file onto a folder. */
 export const DRAG_TO_REF_ARG = 'toRef';
+/** The alias a caller may use for `DRAG_TO_REF_ARG`. */
+export const DRAG_TARGET_ALIAS_ARG = 'target';
+/**
+ * A saved drag's drop target, as a stable anchor. It is not `to`: `to` is already the end point of
+ * the drag, and a saved point must survive replay as a point.
+ */
+export const DRAG_ANCHOR_ARG = 'toAnchor';
 /** The act arguments that only a desktop realm takes. A page refuses each of them. */
 export const DESKTOP_ONLY_ARGS: readonly string[] = [PICTURE_POINT_ARG, DRAG_TO_PICTURE_POINT_ARG];
 

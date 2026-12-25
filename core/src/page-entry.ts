@@ -58,6 +58,8 @@ export { ChannelId } from './wire/channel.js';
 export {
   ACT_POINT_ARG,
   ClickButton,
+  DRAG_ANCHOR_ARG,
+  DRAG_TARGET_ALIAS_ARG,
   DRAG_TO_POINT_ARG,
   desktopArgProblem,
   DRAG_TO_REF_ARG,
