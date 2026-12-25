@@ -218,6 +218,9 @@ export const SNAPSHOT_TOOL: ToolDef = {
     // The refs a capped read never entered — re-read one with `scope`. Undeclared, a validating
     // client stripped it, and a truncated tree arrived with no way to finish reading it.
     unread: z.array(z.string()).optional(),
+    unreadElements: z.number().optional(),
+    // The count stopped at its budget, so `unreadElements` is a lower bound.
+    unreadElementsCapped: z.boolean().optional(),
     unreadOverflow: z.boolean().optional(),
     note: z
       .string()
