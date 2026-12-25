@@ -31,6 +31,9 @@ import { desktopCapture } from './desktop-capture.js';
 import type { ElementBox, RealInputProvider, ScreenshotOpts } from '@/portal/input/real-input.js';
 import type { ToolDef, ToolDeps } from '@/surface/tools/tool-kit.js';
 
+const frameShape = z.object({ index: z.number(), origin: z.string() });
+type FrameCaptureRisk = z.infer<typeof frameShape>;
+
 const rectShape = z.object({
   x: z.number(),
   y: z.number(),
@@ -100,7 +103,21 @@ const noProvider = {
 function unavailable(
   reason: string | undefined,
   recommendation: string | undefined,
-): { ok: false; reason?: string | undefined; recommendation?: string } {
+  frames?: FrameCaptureRisk[],
+): {
+  ok: false;
+  reason?: string | undefined;
+  recommendation?: string;
+  frames?: FrameCaptureRisk[];
+} {
+  if (frames !== undefined) {
+    return {
+      ok: false,
+      reason,
+      ...(recommendation === undefined ? {} : { recommendation }),
+      frames,
+    };
+  }
   if (recommendation !== undefined) {
     return { ok: false, reason, recommendation };
   }
@@ -221,6 +238,7 @@ async function capture(
   recommendation?: string;
   runtime?: string | undefined;
   words?: Awaited<ReturnType<typeof desktopCapture>>['words'];
+  frames?: FrameCaptureRisk[];
 }> {
   /*
    * Only a provider driving THIS session's page. A launched provider photographs the one page it
@@ -275,12 +293,27 @@ async function capture(
    * contexts the pool exists to hand out. Tried last: a CDP provider, when there is one, is driving
    * the page the caller means, and a lease is the fallback rather than a competitor.
    */
-  const leased =
-    sessionId === undefined
-      ? undefined
-      : // The same scope as the provider route: `clip` and `ref` were dropped here, so a scoped
-        // shot of a lease saved the whole viewport and answered `saved: true`.
-        await deps.pool?.screenshotLease(sessionId, await buildOpts(deps, sessionId, args));
+  let leased: Uint8Array | undefined;
+  if (sessionId !== undefined) {
+    const opts = await buildOpts(deps, sessionId, args);
+    if (true === opts.fullPage) {
+      try {
+        const frames = await deps.pool?.leaseFrameRisks?.(sessionId);
+        if (frames !== undefined && frames.length > 0) {
+          return {
+            reason: VisualReason.FRAME_CAPTURE_UNCERTAIN,
+            recommendation: 'Scroll the listed frames into view and capture the viewport.',
+            frames,
+          };
+        }
+      } catch {
+        // An uninspected full-page capture must not become a trusted baseline.
+        return { reason: VisualReason.CAPTURE_FAILED };
+      }
+    }
+    // A scoped shot of a lease must use the same clip as the provider route.
+    leased = await deps.pool?.screenshotLease(sessionId, opts);
+  }
   // A leased page is a real browser page, whatever the session is.
   if (leased !== undefined) {
     return { png: leased, runtime: AppRuntime.WEB };
@@ -317,6 +350,7 @@ function rectsFrom(value: unknown): VisualRect[] | undefined {
  * envelope (with a recommendation) instead of throwing when none is attached. Behavioral checks
  * stay the default; this is the complementary "does it look right" surface, never bundled in.
  */
+
 /** Said when `screen: true` is asked of a session that cannot take the screen. */
 const SCREEN_NEEDS_DESKTOP =
   'screen: true needs a desktop session (reticle-computer). Join the application, or leave out screen.';
@@ -362,12 +396,17 @@ export const VISUAL_TOOLS: ToolDef[] = [
       bytes: z.number().optional(),
       reason: z.string().optional(),
       recommendation: z.string().optional(),
+      frames: z.array(frameShape).optional(),
     },
     handler: async (deps: ToolDeps, args) => {
       const sessionId = await captureTarget(deps, args);
-      const { png, reason, recommendation, runtime, words } = await capture(deps, sessionId, args);
+      const { png, reason, recommendation, runtime, words, frames } = await capture(
+        deps,
+        sessionId,
+        args,
+      );
       if (png === undefined) {
-        return unavailable(reason, recommendation);
+        return unavailable(reason, recommendation, frames);
       }
       const name = asString(args['name']) ?? 'default';
       // Beside the app that was captured. The tool RETURNS this path to the agent, so a wrong root
@@ -420,6 +459,8 @@ export const VISUAL_TOOLS: ToolDef[] = [
       dimensionMismatch: z.boolean().optional(),
       diffPath: z.string().optional(),
       reason: z.string().optional(),
+      recommendation: z.string().optional(),
+      frames: z.array(frameShape).optional(),
     },
     handler: async (deps: ToolDeps, args) => {
       const baseline = asString(args['baseline']) ?? '';
@@ -434,7 +475,7 @@ export const VISUAL_TOOLS: ToolDef[] = [
       const captured = await capture(deps, sessionId, args);
       const { png: current, runtime } = captured;
       if (current === undefined) {
-        return unavailable(captured.reason, captured.recommendation);
+        return unavailable(captured.reason, captured.recommendation, captured.frames);
       }
 
       // A baseline from another runtime is not missing by accident — it is a different rendering, and

@@ -487,6 +487,7 @@ export const VisualReason = {
   // about the window rather than a failure of the capture path. Electron's `capturePage()` returns
   // an empty image rather than an error in that state, so without a name of its own it arrived as
   // an unexplained no-image and read identically to a dead window and to a thrown error.
+  FRAME_CAPTURE_UNCERTAIN: 'frame-capture-uncertain',
   NOT_COMPOSITED: 'window-not-composited',
 } as const;
 export type VisualReason = (typeof VisualReason)[keyof typeof VisualReason];

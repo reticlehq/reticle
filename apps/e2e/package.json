@@ -15,6 +15,7 @@
     "playwright": "^1.64.1"
   },
   "devDependencies": {
+    "pngjs": "^7.0.0",
     "verdaccio": "6.10.4"
   }
 }
