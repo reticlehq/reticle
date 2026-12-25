@@ -104,6 +104,29 @@ export function isLocalhostSubdomain(hostname: string): boolean {
   );
 }
 
+/** Names that only resolve on this machine or its network: a dev server, never a deployed site. */
+const LOCAL_HOSTNAME_SUFFIXES: readonly string[] = [
+  '.test',
+  '.local',
+  '.localhost',
+  '.internal',
+  '.lan',
+  '.home.arpa',
+];
+
+/**
+ * True for a site with a public name, which no folder on this machine builds. A bare name, an IP
+ * address and a reserved suffix count as local.
+ * ponytail: a name in /etc/hosts with a public suffix reads as deployed; then only the line is lost.
+ */
+export function isDeployedHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!normalized.includes('.') || /^[\d.]+$/.test(normalized) || normalized.startsWith('[')) {
+    return false;
+  }
+  return !LOCAL_HOSTNAME_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
+}
+
 /**
  * Page protocols that mean "this document IS a local desktop app", not a website. A packaged
  * Electron renderer loads over `file:` (or a registered `app:` protocol); a Tauri webview loads over

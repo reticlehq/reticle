@@ -152,7 +152,9 @@ export async function assertVerdict(
   const spots = blindSpotsFromState(session.blindSpots(), session.runtime);
   // The window's own counts, so sampling before it is not described as this window's (#1414).
   const windowSpots = blindSpotsFromState(session.blindSpots(since), session.runtime);
-  const statement = buildCoverageStatement(spots, windowSpots);
+  // A deployed site cannot be instrumented from here, so no remedy may prescribe an edit there.
+  const deployedOrigin = true === sdkView(session).facts.deployedOrigin;
+  const statement = buildCoverageStatement(spots, windowSpots, { deployedOrigin });
   // A green resting on hidden matches says the node exists, not that it shows (#1408).
   const hiddenMatch = hiddenMatchNote(predicate, evidence);
   // Omitted entirely when coverage is full, so an intact page pays nothing and the field's PRESENCE
