@@ -112,10 +112,7 @@ async function observedCspBlock(
   if (document === undefined) {
     return undefined;
   }
-  const refusesSocket = diagnoseObservedWebCsp(document, port).some((finding) =>
-    `${finding.problem} ${finding.fix}`.includes(CONNECT_SRC),
-  );
-  if (!refusesSocket) {
+  if (0 === diagnoseObservedWebCsp(document, port, { inlineSnippet: false }).length) {
     return undefined;
   }
   const allow = `ws://localhost:${String(port)} ws://127.0.0.1:${String(port)}`;
@@ -147,8 +144,11 @@ async function leaseEvidence(
   const framework = readProjectFramework(cwd);
   const sdkMarker = await probeSdkMarker(url);
   const cspBlock = await observedCspBlock(url, port);
+  // The CSP is proof about this page, so only a refusal of this page can outrank it (#1532).
+  const refusalCounts =
+    cspBlock === undefined || originOf(closure?.page?.url ?? '') === originOf(url);
   return {
-    ...(refusal === undefined ? {} : { refusal }),
+    ...(refusal === undefined || !refusalCounts ? {} : { refusal }),
     ...(cspBlock === undefined ? {} : { cspBlock }),
     ...(framework === undefined ? {} : { framework }),
     ...(sdkMarker === undefined ? {} : { sdkMarker }),

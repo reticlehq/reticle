@@ -126,6 +126,17 @@ describe('diagnoseObservedWebCsp', () => {
     expect(diagnoseObservedWebCsp(document(`<!-- <!-- ${hidden} -->`), PORT)).toEqual([]);
     expect(diagnoseObservedWebCsp(document(`<!-- ${hidden}`), PORT)).toEqual([]);
   });
+
+  it('reads only connect-src when the app has no inline snippet', () => {
+    const policy = `script-src 'self' 'nonce-abc'; connect-src 'self' ws://localhost:4400 ws://127.0.0.1:4400`;
+    const document = {
+      url: 'http://localhost:3000/',
+      headers: [policy],
+      html: `<meta http-equiv="Content-Security-Policy" content="${policy}">`,
+    };
+    expect(diagnoseObservedWebCsp(document, PORT)).toHaveLength(2);
+    expect(diagnoseObservedWebCsp(document, PORT, { inlineSnippet: false })).toEqual([]);
+  });
 });
 
 describe('resolveWebCspFindings', () => {

@@ -54,11 +54,6 @@
       "count": 7
     }
   },
-  "src/diagnose/csp-doctor.ts": {
-    "curly": {
-      "count": 9
-    }
-  },
   "src/diagnose/csp-step.ts": {
     "curly": {
       "count": 1

@@ -297,7 +297,7 @@ describe('leaseNotConnectedReason', () => {
     {
       name: 'a refusal and a CSP block',
       evidence: { refusal, cspBlock: { problem: 'p', fix: 'f' } },
-      refused: false,
+      refused: true,
     },
     {
       name: 'a refusal and a plain-http page on another host',
