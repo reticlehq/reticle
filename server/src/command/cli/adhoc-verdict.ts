@@ -1,6 +1,6 @@
 import { DEFAULT_ASSERT_TIMEOUT_MS, ReticleTool, asString as asText } from '@reticlehq/core';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
-import { decideOpen } from '@/command/cli/launch/cli-launch.js';
+import { decideOpen, openCandidates, sameOrigin } from '@/command/cli/launch/cli-launch.js';
 import {
   acquireLease,
   connectOverSse,
@@ -81,7 +81,15 @@ interface AdhocVerdictOptions {
    * than refused. Absent = never lease, which is the old behaviour and what the unit tests that do
    * not care get.
    */
-  sessions?: () => Promise<readonly { url: string; sessionId?: string }[]>;
+  sessions?: () => Promise<
+    readonly {
+      url: string;
+      sessionId?: string;
+      hidden?: boolean;
+      lastSeenMs?: number;
+      unresponsive?: boolean;
+    }[]
+  >;
   /**
    * How long the predicate may take to come true, from `--timeout`. It was parsed and never passed
    * on, and the one-shot assert judged about a second after navigating, while the request the
@@ -100,13 +108,20 @@ interface AdhocVerdictOptions {
 export async function leaseIfNoTab(
   caller: ToolCaller,
   url: string,
-  sessions: () => Promise<readonly { url: string }[]>,
+  sessions: () => Promise<
+    readonly { url: string; hidden?: boolean; lastSeenMs?: number; unresponsive?: boolean }[]
+  >,
   /** The caller's project `.reticle`, so the lease's runs land where this command looks. */
   root?: string,
 ): Promise<{ leased?: string; alreadyAt?: boolean } | { failed: string[] }> {
   const open = [...(await sessions())];
   if ('open' !== decideOpen(open, url).action) {
-    return open.some((s) => sameDocument(s.url, url)) ? { alreadyAt: true } : {};
+    // One tab can leave its old record visible until disconnect. If the routes disagree,
+    // navigate before grading instead of trusting the old record (#2636).
+    const candidates = openCandidates(open).filter((s) => sameOrigin(s.url, url));
+    return candidates.length > 0 && candidates.every((s) => sameDocument(s.url, url))
+      ? { alreadyAt: true }
+      : {};
   }
   return acquireLease(caller, url, false, root);
 }
