@@ -72,6 +72,8 @@ const ORDER = [
   'drive-attach-test',
   'spa-nav-realinput-test',
   'visual-test',
+  // A real leased page checks same-origin pixels and offscreen cross-origin frame reporting.
+  'iframe-capture-test',
   'crawl-test',
   // The release motive, end to end. The unit tests pin the RULE; only a real app in a real browser
   // proves the wiring — that the facts reach the rule, that the field survives the outputSchema, and
@@ -247,7 +249,8 @@ if (specs.length === 0) {
 // 2026-12-02: 65, with ask-card-test (the 4.0 HUD: ask card, pointer tip, takeover, in a real browser).
 // 2026-12-02: 66, with lease-recording-test (a recorded lease: blurred frames, across a reload).
 // 2026-12-03: 67, with paste-grid-test (#2285: a paste into a grid, in a real browser).
-const EXPECTED_SPECS = desktop ? 3 : 67;
+// 2026-12-25: 68, with iframe-capture-test (#1954).
+const EXPECTED_SPECS = desktop ? 3 : 68;
 // The WHOLE battery is counted, not this shard's slice of it: a shard is a third of the list by
 // design, and the question here is whether the list itself shrank.
 if (listed.length !== EXPECTED_SPECS) {

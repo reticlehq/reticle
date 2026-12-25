@@ -75,6 +75,8 @@ export interface PooledPage {
    * compare against and pass.
    */
   screenshot?(opts?: ScreenshotOptions): Promise<Uint8Array>;
+  /** Inspect offscreen cross-origin frames before accepting a full-page screenshot. */
+  frameCaptureRisks?(): Promise<FrameCaptureRisk[]>;
   /**
    * Move the real pointer to (x, y) so CSS `:hover` applies. OPTIONAL, like `screenshot`: a fake
    * that does not implement it makes hover refuse rather than dispatch a synthetic mouseover that
@@ -284,6 +286,12 @@ export interface PooledBrowser {
 export type Launcher = () => Promise<PooledBrowser>;
 
 /** How a page is captured: the whole page or the viewport, and JPEG at a quality instead of PNG. */
+/** A frame that a full-page browser screenshot may omit. Origins exclude URL credentials and paths. */
+export interface FrameCaptureRisk {
+  index: number;
+  origin: string;
+}
+
 export interface ScreenshotOptions {
   fullPage?: boolean;
   jpegQuality?: number;

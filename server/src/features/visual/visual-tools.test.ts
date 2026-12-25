@@ -267,6 +267,66 @@ describe('visual tools — temp dir, never touches the repo', () => {
     expect(screenshotLease).toHaveBeenCalledWith('demo', expect.objectContaining({ clip }));
   });
 
+  it('refuses a full-page baseline when offscreen frames may be missing', async () => {
+    const screenshotLease = vi.fn().mockResolvedValue(solidPng([255, 255, 255]));
+    const d = deps();
+    d.pool = {
+      leaseFrameRisks: () => Promise.resolve([{ index: 2, origin: 'https://other.test' }]),
+      screenshotLease,
+    } as unknown as NonNullable<ToolDeps['pool']>;
+
+    const result = await tool(ReticleTool.SCREENSHOT).handler(d, {
+      name: 'incomplete',
+      sessionId: 'demo',
+      fullPage: true,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      reason: VisualReason.FRAME_CAPTURE_UNCERTAIN,
+      frames: [{ index: 2, origin: 'https://other.test' }],
+    });
+    expect(screenshotLease).not.toHaveBeenCalled();
+    const diff = await tool(ReticleTool.VISUAL_DIFF).handler(d, {
+      baseline: 'incomplete',
+      sessionId: 'demo',
+      fullPage: true,
+    });
+    expect(diff).toMatchObject({ ok: false, reason: VisualReason.FRAME_CAPTURE_UNCERTAIN });
+  });
+
+  it('does not save a full-page baseline when frame inspection fails', async () => {
+    const screenshotLease = vi.fn().mockResolvedValue(solidPng([255, 255, 255]));
+    const d = deps();
+    d.pool = {
+      leaseFrameRisks: () => Promise.reject(new Error('frame detached')),
+      screenshotLease,
+    } as unknown as NonNullable<ToolDeps['pool']>;
+
+    const result = await tool(ReticleTool.SCREENSHOT).handler(d, {
+      name: 'uninspected',
+      sessionId: 'demo',
+      fullPage: true,
+    });
+    expect(result).toMatchObject({ ok: false, reason: VisualReason.CAPTURE_FAILED });
+    expect(screenshotLease).not.toHaveBeenCalled();
+  });
+
+  it('does not inspect offscreen frames for a viewport capture', async () => {
+    const leaseFrameRisks = vi.fn().mockResolvedValue([]);
+    const d = deps();
+    d.pool = {
+      leaseFrameRisks,
+      screenshotLease: () => Promise.resolve(solidPng([255, 255, 255])),
+    } as unknown as NonNullable<ToolDeps['pool']>;
+
+    const result = await tool(ReticleTool.SCREENSHOT).handler(d, {
+      name: 'viewport',
+      sessionId: 'demo',
+    });
+    expect(result).toMatchObject({ ok: true, saved: true });
+    expect(leaseFrameRisks).not.toHaveBeenCalled();
+  });
+
   // Re-check: a Tauri release build without `in-release` refused the capture, and the agent
   // heard the web answer, "start with `reticle drive <url>`", about a desktop app.
   it('names the Tauri capture off in a release build, and how to turn it on', async () => {
