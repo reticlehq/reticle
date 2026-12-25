@@ -12,7 +12,6 @@ import {
   DEFAULT_TESTID_ATTR,
   ElementState,
   QueryBy,
-  REDACTED_VALUE,
   TRANSPORT_LIMITS,
 } from '@reticlehq/core/page';
 import { isElement, isFrame } from './realm.js';
@@ -30,7 +29,6 @@ import {
 } from './visibility.js';
 import { dialogCovering, isIgnored, isReticleOverlay, isWordsIgnored } from './dom-ignore.js';
 import { hitTestOccluder } from './occlusion.js';
-import { isSensitiveKey } from '@/security/serialization.js';
 import { declaredTestids } from '@/registry/capabilities.js';
 import { refs } from './addressing/refs.js';
 import {
@@ -55,6 +53,7 @@ import {
 import { pageRoute } from '@/security/page-location.js';
 import { elementsUnder, findIn, queryByRoleAndName } from './query-finders.js';
 import { INTERACTIVE } from './snapshot.js';
+import { projectAttrs } from './project-attrs.js';
 
 const MAX_PRESENT_TESTIDS = 12;
 /**
@@ -296,30 +295,6 @@ function findCandidates(query: ElementQuery): {
   return { candidates: out, scopeMissing, scopeMatches };
 }
 
-/** Longest attribute value returned; one enormous href must not blow the response budget. */
-export const ATTR_VALUE_MAX = 512;
-/** Most attributes projected per element - a guard against a caller asking for everything. */
-const ATTR_KEYS_MAX = 12;
-
-/**
- * Read the requested attributes off an element.
- *
- * Absent attributes are OMITTED rather than returned empty, so "not present" and "present but blank"
- * stay distinguishable. Credential-bearing names are redacted with the same rule the network and
- * storage paths use - a projection API must not become an exfiltration path.
- */
-function projectAttrs(el: Element, keys: readonly string[]): Record<string, string> | undefined {
-  const out: Record<string, string> = {};
-  for (const key of keys.slice(0, ATTR_KEYS_MAX)) {
-    const raw = el.getAttribute(key);
-    if (null === raw) {
-      continue;
-    }
-    out[key] = isSensitiveKey(key) ? REDACTED_VALUE : raw.slice(0, ATTR_VALUE_MAX);
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
 /**
  * Whether a pointer at the element's hit point reaches it. The cover test is `hitTestOccluder`, the
  * one `act` reports `occluded` from, so Reticle's own UI never counts as a cover. An element with no
@@ -440,8 +415,7 @@ export function matchQuery(
     if (attrs === undefined || 0 === attrs.length) {
       return base;
     }
-    const projected = projectAttrs(el, attrs);
-    return projected === undefined ? base : { ...base, attrs: projected };
+    return { ...base, ...projectAttrs(el, attrs) };
   });
   const covered = dialogCovering(filtered);
   const unreadable = wantedTextOf(query) === undefined ? undefined : unreadableMatch(described);

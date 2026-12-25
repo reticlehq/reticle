@@ -63,8 +63,8 @@ describe('outputSchema declares every field its handler returns (field-drop guar
     [ReticleTool.ACT_SEQUENCE, ['paused', 'guidance', 'hint']],
     [ReticleTool.CAPABILITIES, ['generatedAt', 'governance']],
     [ReticleTool.SESSIONS, ['why', 'next_action', 'lastKnown']],
-    // A video inspect returns this key; an undeclared key is stripped on validating profiles.
-    [ReticleTool.INSPECT, [INSPECT_MEDIA_FIELD]],
+    // A video or image inspect returns these keys; an undeclared key is stripped on validating profiles.
+    [ReticleTool.INSPECT, [INSPECT_MEDIA_FIELD, 'attrs', 'attrsTruncated']],
   ];
   for (const [name, fields] of REQUIRED_FIELDS) {
     it(`${name} declares ${fields.join(', ')}`, () => {

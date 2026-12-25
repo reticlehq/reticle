@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/browser` — `reticle_look` returns the `src` of an image, and says when it cut an attribute.** `reticle_look { action: "element" }` on an `<img>` did not return its `src`, so an agent could not check which image a page shows. `reticle_look { action: "find", attrs }` cut a value at 512 characters and did not say so, so part of a `data:` URL looked like the whole one. An image now has `attrs.src`. Both actions add `attrsTruncated`, which gives the full length of each value that was cut. The field is absent when every value is whole. Closes [#2295](https://github.com/reticlehq/reticle/issues/2295).
