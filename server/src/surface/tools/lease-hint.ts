@@ -121,7 +121,9 @@ function insecureRemoteUrl(url: string): string | undefined {
 }
 
 function markerClause(sdkMarker: boolean | undefined): string {
-  if (sdkMarker === undefined) return '';
+  if (sdkMarker === undefined) {
+    return '';
+  }
   return sdkMarker
     ? ' A Reticle SDK marker WAS found in the page that loaded, so the app does ship the SDK — the ' +
         'question is only why it did not reach this daemon.'
@@ -138,7 +140,9 @@ function markerClause(sdkMarker: boolean | undefined): string {
  * branch outranks every other cause. No answer is correct here; a plausible one is not.
  */
 function dialledPort(url: string | undefined): number | undefined {
-  if (url === undefined) return undefined;
+  if (url === undefined) {
+    return undefined;
+  }
   try {
     const port = new URL(url).port;
     return '' === port ? undefined : Number(port);
@@ -161,7 +165,6 @@ export function leaseNotConnectedReason(
   const refused =
     evidence.refusal !== undefined &&
     (dialled === undefined || dialled === port) &&
-    evidence.cspBlock === undefined &&
     insecureRemoteUrl(url) === undefined;
   return refused ? LeaseNotReadyReason.SDK_DIAL_REFUSED : LeaseNotReadyReason.SDK_NEVER_DIALLED;
 }
@@ -198,8 +201,9 @@ export function leaseNotConnectedHint(
   // 0b. The page's own policy forbids the connection. Read off the document it served, so it is
   //     proof about the page in hand, and it holds whether or not the app ships an SDK: neither
   //     `init` nor the zero-install reader can dial out of a page that forbids it. Every cause
-  //     below presupposes a page that is allowed to connect, which is why this comes first.
-  if (evidence.cspBlock !== undefined) {
+  //     below presupposes a page that is allowed to connect, which is why this comes first. A
+  //     recorded refusal is the exception: that dial arrived, so the policy did not stop it (#1532).
+  if (evidence.cspBlock !== undefined && evidence.refusal === undefined) {
     return (
       `${opening} This page's Content-Security-Policy blocks the connection: ` +
       `${evidence.cspBlock.problem}. That is true whether or not the app has Reticle installed, ` +
