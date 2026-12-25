@@ -2,11 +2,15 @@
  * The arguments `drag` reads, kept apart from the action dispatch so the 1000-line cap on
  * `actions.ts` is not the reason a guard goes missing.
  */
-import { ACT_POINT_ARG, DRAG_TO_POINT_ARG, DRAG_TO_REF_ARG } from '@reticlehq/core/page';
+import {
+  ACT_POINT_ARG,
+  DRAG_TARGET_ALIAS_ARG,
+  DRAG_TO_POINT_ARG,
+  DRAG_TO_REF_ARG,
+} from '@reticlehq/core/page';
 
 /** The drag arguments that are not shared with another action. */
 export const DRAG_BY_ARG = 'by';
-export const DRAG_TARGET_ALIAS_ARG = 'target';
 export const DRAG_DATA_ARG = 'data';
 const DRAG_BUTTON_ARG = 'button';
 const DRAG_MODIFIERS_ARG = 'modifiers';
