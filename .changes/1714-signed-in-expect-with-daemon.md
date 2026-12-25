@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — `verify --expect` could not check a page behind a login while a daemon owned the port.** `--expect` with `--storage-state` was refused, and `--storage-state` alone was refused because the port was busy. That is the normal state after a working install, so the CLI had no way to check a signed-in page. Now `verify <url> --expect … --storage-state <file>` leases a new tab from the running daemon, seeds it with the state, opens the url, and grades only that tab. It never uses a tab that is already open, and it releases the lease after the verdict. `--session-id` with that pair is still refused, because a pinned tab is not seeded. Closes [#1714](https://github.com/reticlehq/reticle/issues/1714).

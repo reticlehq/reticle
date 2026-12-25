@@ -132,8 +132,9 @@ describe('what verify does without --expect', () => {
   });
 });
 
+// #1714: allowed now, except with --session-id or without a url.
 describe('--storage-state alongside --expect', () => {
-  it('is refused by the parser, in either argument order', () => {
+  it('is carried, in either argument order', () => {
     const flagsFirst = parseCliArgs(
       ['verify', URL_, '--expect', PREDICATE, '--storage-state', 'restricted.json'],
       PORT,
@@ -142,30 +143,45 @@ describe('--storage-state alongside --expect', () => {
       ['verify', URL_, '--storage-state', 'restricted.json', '--expect', PREDICATE],
       PORT,
     );
-    expect(flagsFirst.kind).toBe('error');
-    // Both orders are reported from the field, and an answer that depends on the order they were
-    // typed in is a second bug wearing the first one's clothes.
+    expect(flagsFirst).toEqual({
+      kind: 'verify',
+      url: URL_,
+      headless: true,
+      port: PORT,
+      expect: { kind: 'text', contains: 'Admin' },
+      storageState: 'restricted.json',
+    });
     expect(stateFirst).toEqual(flagsFirst);
   });
 
-  it('names both flags and what each one would have done', () => {
+  it('is refused next to --session-id: a pinned tab is not seeded with the state', () => {
     const parsed = parseCliArgs(
-      ['verify', URL_, '--expect', PREDICATE, '--storage-state', 'restricted.json'],
+      [
+        'verify',
+        URL_,
+        '--expect',
+        PREDICATE,
+        '--storage-state',
+        'restricted.json',
+        '--session-id',
+        's-42',
+      ],
       PORT,
     );
     const message = 'error' === parsed.kind ? parsed.message : '';
-    expect(message).toContain('--expect');
+    expect(parsed.kind).toBe('error');
     expect(message).toContain('--storage-state');
+    expect(message).toContain('--session-id');
   });
 
-  it('is refused before anything can bind a port or launch a browser', () => {
-    // The parser is the only thing that has run at this point, so the refusal is structural: there
-    // is no `verify` command to dispatch, and the false green needs a browser to happen in.
+  it('is refused with no url: there is no page to open the new tab at', () => {
     const parsed = parseCliArgs(
-      ['verify', URL_, '--expect', PREDICATE, '--storage-state', 'restricted.json'],
+      ['verify', '', '--expect', PREDICATE, '--storage-state', 'restricted.json'],
       PORT,
     );
-    expect(parsed.kind).not.toBe('verify');
+    const message = 'error' === parsed.kind ? parsed.message : '';
+    expect(parsed.kind).toBe('error');
+    expect(message).toContain('url');
   });
 });
 
