@@ -404,6 +404,9 @@ importers:
         specifier: ^1.64.1
         version: 1.64.1
     devDependencies:
+      pngjs:
+        specifier: ^7.0.0
+        version: 7.0.0
       verdaccio:
         specifier: 6.10.4
         version: 6.10.4(typanion@3.14.0)
@@ -11490,8 +11493,7 @@ snapshots:
       base64-js: 1.5.1
       xmlbuilder: 15.1.1
 
-  pngjs@7.0.0:
-    optional: true
+  pngjs@7.0.0: {}
 
   postcss-selector-parser@7.1.7:
     dependencies:

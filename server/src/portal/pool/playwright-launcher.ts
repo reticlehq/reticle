@@ -20,7 +20,7 @@ import {
   bundledPlaywrightVersion,
 } from '@/command/cli/doctor/browser/chromium-hint.js';
 import type { Launcher, PooledBrowser, PooledContext, PooledPage } from './browser-pool.js';
-import type { PooledScreencast, ScreenshotOptions } from './pool-contract.js';
+import type { FrameCaptureRisk, PooledScreencast, ScreenshotOptions } from './pool-contract.js';
 import { installNetworkMocks } from '@/portal/input/network-mock.js';
 import {
   performGesture,
@@ -66,6 +66,82 @@ export const SCREENSHOT_DETERMINISM = {
 
 /** How long a popup's address is awaited: `window.open` starts at about:blank. */
 const POPUP_URL_WAIT_MS = 2000;
+
+/**
+ * Chromium can omit a cross-origin iframe outside the viewport in a full-page screenshot.
+ * Inspect frame geometry without scrolling or changing the page. The result is conservative.
+ */
+type Viewport = { width: number; height: number };
+
+function outsideViewport(
+  box: { x: number; y: number; width: number; height: number },
+  viewport: Viewport,
+): boolean {
+  return (
+    box.x < 0 ||
+    box.y < 0 ||
+    box.x + box.width > viewport.width ||
+    box.y + box.height > viewport.height
+  );
+}
+
+async function originOf(frame: ReturnType<Page['mainFrame']>): Promise<string> {
+  const origin: unknown = await frame.evaluate('globalThis.origin');
+  if ('string' !== typeof origin) {
+    throw new Error('Could not read the frame origin');
+  }
+  // Do not return credentials, paths, queries or fragments from page-controlled values.
+  return 'null' === origin ? origin : new URL(origin).origin;
+}
+
+/** Find frames that a full-page capture might omit. Frame indexes follow Playwright's frame list. */
+export async function frameCaptureRisks(page: Page): Promise<FrameCaptureRisk[]> {
+  const main = page.mainFrame();
+  const frames = page.frames();
+  if (frames.length <= 1) {
+    return [];
+  }
+  const viewport: unknown = await page.evaluate(
+    '({ width: globalThis.innerWidth, height: globalThis.innerHeight })',
+  );
+  if (
+    'object' !== typeof viewport ||
+    null === viewport ||
+    !('width' in viewport) ||
+    !('height' in viewport) ||
+    'number' !== typeof viewport.width ||
+    'number' !== typeof viewport.height
+  ) {
+    throw new Error('Could not read the viewport size');
+  }
+  const mainOrigin = await originOf(main);
+  const risks: FrameCaptureRisk[] = [];
+  for (const [index, frame] of frames.entries()) {
+    if (frame === main) {
+      continue;
+    }
+    const element = await frame.frameElement();
+    try {
+      const box = await element.boundingBox();
+      if (
+        null === box ||
+        box.width <= 0 ||
+        box.height <= 0 ||
+        !outsideViewport(box, { width: viewport.width, height: viewport.height })
+      ) {
+        continue;
+      }
+      const origin = await originOf(frame);
+      // Two opaque origins both serialize as "null", but are not necessarily the same origin.
+      if (origin !== mainOrigin || 'null' === origin) {
+        risks.push({ index, origin });
+      }
+    } finally {
+      await element.dispose();
+    }
+  }
+  return risks;
+}
 
 export function screenshotOptions(opts: ScreenshotOptions): {
   fullPage: boolean;
@@ -202,6 +278,7 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
             // Playwright returns a Buffer; Uint8Array is what the visual store and differ take.
             // Same determinism as the driven path's capturePage: without it a lease baseline caught
             // the HUD, its activity log and the toolbar, and a HUD change read as a regression (#1355).
+            frameCaptureRisks: () => frameCaptureRisks(page),
             screenshot: async (opts) => {
               const shoot = async (): Promise<Uint8Array> =>
                 new Uint8Array(await page.screenshot(screenshotOptions(opts ?? {})));
