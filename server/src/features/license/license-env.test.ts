@@ -60,6 +60,15 @@ describe('finding a licence key the customer placed in a .env', () => {
     expect(licenseKeyFromEnvFiles(root)).toBe(KEY);
   });
 
+  it.each([`export ${LICENSE_KEY_ENV}=${KEY}`, `${LICENSE_KEY_ENV}="${KEY}" # until June`])(
+    'reads the line %s',
+    (line) => {
+      const root = repo();
+      writeFileSync(join(root, '.env'), `${line}\n`);
+      expect(licenseKeyFromEnvFiles(root)).toBe(KEY);
+    },
+  );
+
   it('returns undefined when there is genuinely no key', () => {
     const root = repo();
     writeFileSync(join(root, '.env'), 'SOMETHING_ELSE=1\n');
