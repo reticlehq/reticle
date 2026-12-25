@@ -6,6 +6,7 @@
  * router, and the per-project lookups the daemon closes over. `daemon-parity.test.ts` checks both
  * entry points still call them.
  */
+import { forgetZeroInstall } from '@/portal/session/recorded-gaps.js';
 import { answerOwnAsk, askOwner } from '@/portal/session/human/ask-owners.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -237,6 +238,7 @@ export function attachPageErrorJournal(bridge: Bridge): PageErrorJournal {
   // The daemon runs for days; both of the journal's maps are keyed by things that end, so both
   // endings are hooked. The bridge's end hook is additive — the durable journal's teardown runs too.
   bridge.attachSessionEnd((session) => {
+    forgetZeroInstall(session.id);
     journal.onSessionEnd(session.id);
     return Promise.resolve();
   });

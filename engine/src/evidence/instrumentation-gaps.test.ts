@@ -181,6 +181,25 @@ describe('gapsForAction', () => {
     });
   });
 
+  describe('a zero-install lease on a local app', () => {
+    const [gap] = gapsForAction({
+      ...clean,
+      stateAsked: true,
+      stateUnwatched: true,
+      zeroInstall: true,
+    });
+
+    it('still reports the missing store', () => {
+      expect(gap?.kind).toBe(InstrumentationGapKind.NO_STORE_REGISTERED);
+    });
+
+    it('names the local setup command before store registration', () => {
+      expect(gap?.fix).toContain('reticle init');
+      expect(gap?.fix).not.toContain('registerStore');
+      expect(gap?.fix).not.toContain('useReticleStore');
+    });
+  });
+
   /**
    * #1146: `registerStore('app', () => state)` registers a store that `reticle_state` can read, so a
    * `state` assertion passes off it — but a bare getter has no subscribe, so the channel is still

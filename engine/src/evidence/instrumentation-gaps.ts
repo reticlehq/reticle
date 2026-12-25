@@ -1,5 +1,6 @@
 import {
   InstrumentationGapKind,
+  ZERO_INSTALL_STATE_FIX,
   dedupeGaps,
   instrumentationGap,
   type InstrumentationGap,
@@ -91,6 +92,8 @@ export interface ActionInstrumentationFacts {
    * them is advice nobody can act on. What the run still owes is reported as usual.
    */
   noSdk?: boolean;
+  /** A local app is using the injected reader instead of the SDK. */
+  zeroInstall?: boolean;
   /**
    * How long the OLDEST open intent has been owed, in ms.
    *
@@ -168,17 +171,16 @@ export function gapsForAction(facts: ActionInstrumentationFacts): Instrumentatio
     // in the same response. Nothing here can tell that app from one that registered nothing, or from
     // a React app whose only store is Reticle's own `__reticle_renders` getter, so the sentence says
     // only what is true of all three.
-    gaps.push(
-      instrumentationGap(
-        InstrumentationGapKind.NO_STORE_REGISTERED,
-        declaredNothing
-          ? 'this app declared no capabilities at all, so no state can be read from it'
-          : 'no subscribable store is registered, and this assertion was about state',
-        declaredNothing
-          ? 'every verdict here rests on what the DOM happens to show, and reticle_state will stay empty however many flows are driven'
-          : 'no state change is observed, so state, when it can be read at all, is read only as it stands and never seen changing',
-      ),
+    const storeGap = instrumentationGap(
+      InstrumentationGapKind.NO_STORE_REGISTERED,
+      declaredNothing
+        ? 'this app declared no capabilities at all, so no state can be read from it'
+        : 'no subscribable store is registered, and this assertion was about state',
+      declaredNothing
+        ? 'every verdict here rests on what the DOM happens to show, and reticle_state will stay empty however many flows are driven'
+        : 'no state change is observed, so state, when it can be read at all, is read only as it stands and never seen changing',
     );
+    gaps.push(true === facts.zeroInstall ? { ...storeGap, fix: ZERO_INSTALL_STATE_FIX } : storeGap);
   }
 
   // The app moved and said nothing, and Reticle could not prove the outcome another way.

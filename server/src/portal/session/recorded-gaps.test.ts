@@ -13,6 +13,9 @@ import {
   recordGaps,
   recordedGaps,
   noteDial,
+  noteNewPage,
+  noteZeroInstall,
+  forgetZeroInstall,
   sdkView,
 } from './recorded-gaps.js';
 
@@ -274,5 +277,39 @@ describe('a session with no SDK', () => {
     expect(
       sdkView({ id: 'other-program', hasCapabilities: false, runtime: 'web' }).signals,
     ).toEqual({});
+  });
+});
+
+describe('zero-install leases', () => {
+  it('keeps the lease across page changes but does not transfer it to a reused id', () => {
+    const tab = { id: 'local-app', hasCapabilities: false, url: 'http://127.0.0.1:3000/' };
+    noteZeroInstall(tab.id);
+    noteNewPage(tab.id, 'http://127.0.0.1:3000');
+    expect(sdkView({ ...tab, url: tab.url + 'terms' }).facts.zeroInstall).toBe(true);
+    forgetZeroInstall(tab.id);
+    noteNewPage(tab.id, 'http://127.0.0.1:3000');
+    expect(sdkView({ ...tab }).facts.zeroInstall).toBeUndefined();
+  });
+
+  it('withholds setup advice until the leased page has a valid loopback URL', () => {
+    const tab = { id: 'connecting', hasCapabilities: false };
+    noteZeroInstall(tab.id);
+    try {
+      for (const url of [undefined, 'not a URL', 'https://localhost.example.com/']) {
+        expect(sdkView({ ...tab, url }).facts.zeroInstall).toBeUndefined();
+      }
+      expect(sdkView({ ...tab, url: 'http://localhost:3000/' }).facts.zeroInstall).toBe(true);
+    } finally {
+      forgetZeroInstall(tab.id);
+    }
+  });
+
+  it('limits setup advice to a local app and drops the mark on teardown', () => {
+    const tab = { id: 'leased', hasCapabilities: false, url: 'http://localhost:3000/' };
+    noteZeroInstall(tab.id);
+    expect(sdkView(tab).facts.zeroInstall).toBe(true);
+    expect(sdkView({ ...tab, url: 'https://example.com/' }).facts.zeroInstall).toBeUndefined();
+    forgetZeroInstall(tab.id);
+    expect(sdkView(tab).facts.zeroInstall).toBeUndefined();
   });
 });
