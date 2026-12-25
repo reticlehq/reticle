@@ -943,5 +943,7 @@ export const LeaseNotReadyReason = {
   /** Non-HTML document; zero-install reader did not run. */
   NOT_HTML_DOCUMENT: 'not_html_document',
   READER_FAILED: 'reader_failed', // Zero-install reader failed.
+  /** The app's Reticle connect module failed to load or threw during import. */
+  CONNECT_MODULE_FAILED: 'connect_module_failed',
 } as const;
 export type LeaseNotReadyReason = (typeof LeaseNotReadyReason)[keyof typeof LeaseNotReadyReason];

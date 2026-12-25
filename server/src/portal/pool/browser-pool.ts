@@ -58,7 +58,6 @@ import {
   DEFAULT_LEASE_TTL_MS,
   DEFAULT_NAV_TIMEOUT_MS,
   INIT_SCRIPT_UNSUPPORTED,
-  MAX_REMEMBERED_REAPED_LEASES,
   NO_HEADED_BROWSER,
   ORPHANED_LEASE_GRACE_MS,
   navStatusOf,
@@ -66,12 +65,14 @@ import {
   throwOnSameSiteLanding,
   pageLoading,
   PoolAtCapacityError,
+  ReapedLeases,
   type AcquireOptions,
   type ActiveLease,
   type BrowserPoolOptions,
   type BrowserSlot,
   type Lease,
 } from './pool-lease.js';
+import { clearConnectFailure } from './connect-failure.js';
 import {
   closeLeaseListeners,
   listenOnLeasePage,
@@ -103,20 +104,8 @@ export class BrowserPool {
   readonly #headless: BrowserSlot;
   readonly #headed: BrowserSlot;
   #closed = false;
-  /** Leases reclaimed for going stale — see reapedLeaseCount(). */
-  #reapedLeases = 0;
-  /**
-   * The session ids of recently reaped leases, most recent last.
-   *
-   * The count above answers "has anything ever aged out", which is not a
-   * question any caller actually has: it latches true for the life of the
-   * daemon (#611). The ids answer the question the no-session diagnosis is
-   * really asking — was THIS session a lease that aged out — so a closed
-   * human tab is no longer blamed on an expired lease forever after.
-   *
-   * Bounded because a long-lived daemon reaps unboundedly many.
-   */
-  readonly #reapedLeaseIds: string[] = [];
+  /** Leases reclaimed for going stale — see wasReapedLease(). */
+  readonly #reaped = new ReapedLeases();
   readonly #active = new Map<string, ActiveLease>();
   /** Registered-session-id → lease id, for apps that keep their own session name. See `alias`. */
   readonly #aliases = new Map<string, string>();
@@ -351,6 +340,7 @@ export class BrowserPool {
    * connected session". False when this is not a lease or the page would not go.
    */
   async gotoLease(sessionId: string, url: string, timeoutMs?: number): Promise<boolean> {
+    clearConnectFailure(this.#leaseIdOf(sessionId));
     return this.#onLeasePage(sessionId, (page) =>
       page.goto(url, timeoutMs === undefined ? {} : { timeoutMs }),
     );
@@ -579,13 +569,7 @@ export class BrowserPool {
     for (const sessionId of expired) {
       await this.#release(sessionId);
     }
-    this.#reapedLeases += expired.length;
-    for (const sessionId of expired) {
-      this.#reapedLeaseIds.push(sessionId);
-      if (this.#reapedLeaseIds.length > MAX_REMEMBERED_REAPED_LEASES) {
-        this.#reapedLeaseIds.shift();
-      }
-    }
+    this.#reaped.record(expired);
     return expired;
   }
 
@@ -597,7 +581,7 @@ export class BrowserPool {
    * answers about a specific session.
    */
   reapedLeaseCount(): number {
-    return this.#reapedLeases;
+    return this.#reaped.count;
   }
 
   /**
@@ -607,14 +591,10 @@ export class BrowserPool {
    * which meant that once any lease had ever aged out, every closed human tab for the rest of the
    * daemon's life was reported as an expired lease — and the recovery that followed
    * (`reticle_lease {acquire}`) would open an unauthenticated headless context and lose the app
-   * session (#611).
-   *
-   * Only the last {@link MAX_REMEMBERED_REAPED_LEASES} are remembered, so this answers `false` for
-   * a lease reaped long enough ago that thousands have followed. That direction is the safe one:
-   * it falls back to the generic "the tab was closed" wording rather than inventing a lease.
+   * session (#611). Only recent ones are remembered: see {@link ReapedLeases}.
    */
   wasReapedLease(sessionId: string): boolean {
-    return this.#reapedLeaseIds.includes(sessionId);
+    return this.#reaped.has(sessionId);
   }
 
   /**

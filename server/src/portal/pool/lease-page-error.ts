@@ -10,6 +10,12 @@
  * journal that buffers and journals what arrives lives in `page-error-journal.ts`.
  */
 import { RETICLE_EARLY_CAPTURE } from '@reticlehq/core';
+import {
+  clearConnectFailure,
+  connectFailureFromPageError,
+  recordConnectFailure,
+  watchConnectConsole,
+} from './connect-failure.js';
 import type {
   AnsweredDialog,
   DownloadedUrl,
@@ -42,6 +48,7 @@ export async function listenForPageErrors(
   hooks: LeasePageErrorHooks | undefined,
 ): Promise<void> {
   page.onPageError?.((error) => {
+    recordConnectFailure(leaseId, connectFailureFromPageError(error));
     hooks?.onPageError?.(leaseId, error);
   });
   // A request the page turns into a download never reaches it as a response, so the lease's
@@ -436,6 +443,7 @@ function unwatch(leaseId: string): void {
   opened.delete(leaseId);
   watched.delete(leaseId);
   waiting.delete(leaseId);
+  clearConnectFailure(leaseId);
 }
 
 /** Every listener a leased page gets before its first load: its errors, and what it opens. */
@@ -446,6 +454,7 @@ export async function listenOnLeasePage(
   now: () => number,
 ): Promise<void> {
   watchHandoffs(page, leaseId, now);
+  watchConnectConsole(page, leaseId);
   await listenForPageErrors(page, leaseId, hooks);
 }
 
