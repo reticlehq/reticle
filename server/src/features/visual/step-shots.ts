@@ -26,6 +26,7 @@ import {
   isPeerRealm,
   ReticleCommand,
   ScreenshotSource,
+  RENDERED_LIMITATIONS,
   STEP_SCREENSHOT,
   ReticleTool,
   type FlowStepResult,
@@ -54,7 +55,14 @@ export interface ShotOptions {
  * `pending: true` means the path is reserved and the capture has started, but the file may not yet be on disk. This happens on the fast path when a prior capture on the same tab proved the source works: the step does not wait for the write to land. Copy the file only after a short delay, or poll until it appears.
  */
 export type ScreenshotField =
-  { path: string; source: ScreenshotSource; pending?: true } | { error: string };
+  | { path: string; source: ScreenshotSource; pending?: true; limitations?: string }
+  | { error: string };
+
+function screenshotSource(source: ScreenshotSource) {
+  return source === ScreenshotSource.RENDERED
+    ? { source, limitations: RENDERED_LIMITATIONS }
+    : { source };
+}
 
 const JPEG_EXT = '.jpg';
 const PNG_EXT = '.png';
@@ -366,7 +374,7 @@ async function shoot(
         ...(step === undefined ? {} : { step: step.slice(0, UPLOAD_TEXT_MAX) }),
         ...(true === verdict ? { verdict } : {}),
         ...(actionId === undefined ? {} : { actionId }),
-        source: pixels.source,
+        ...screenshotSource(pixels.source),
         width: pixels.width,
         height: pixels.height,
         sha256: createHash('sha256').update(pixels.bytes).digest('hex'),
@@ -386,7 +394,7 @@ async function shoot(
     land.then(() => undefined),
   );
   if (predicted !== undefined) {
-    return { path: predictedPath, source: predicted, pending: true };
+    return { path: predictedPath, ...screenshotSource(predicted), pending: true };
   }
   // Nothing worked last time: wait, and tell the truth either way.
   const pixels = await taken;
@@ -398,7 +406,7 @@ async function shoot(
   if (landed.unwritten !== undefined) {
     return { error: `no screenshot: the file could not be written (${landed.unwritten})` };
   }
-  return { path: join(dir, name(pixels.ext)), source: pixels.source };
+  return { path: join(dir, name(pixels.ext)), ...screenshotSource(pixels.source) };
 }
 
 /** The replay hook that gives every reported flow step its screenshot, filed as `<flow>#<step>`. */
