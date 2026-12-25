@@ -816,6 +816,10 @@ export const ElementState = {
   CHECKED: 'checked',
   EXPANDED: 'expanded',
   PRESSED: 'pressed',
+  /** Selected tab, option, or item (`aria-selected="true"` or a selected native `<option>`). */
+  SELECTED: 'selected',
+  /** Current item in a navigation, breadcrumb, or step list (`aria-current` other than `false`). */
+  CURRENT: 'current',
   FOCUSED: 'focused',
   PRESENT: 'present',
   /**

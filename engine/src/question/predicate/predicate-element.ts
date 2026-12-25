@@ -32,7 +32,12 @@ import {
 // runtime. `PredicateSession` is the predicate layer's interface to a session and belongs with the
 // evaluator that defines it.
 import type { PredicateSession } from './predicate-session.js';
-import { clipBody, ELEMENT_STATE_ASSERTION, sdkPredates } from './predicate-eval-kit.js';
+import {
+  clipBody,
+  ELEMENT_STATE_ASSERTION,
+  sdkPredates,
+  stateTheSdkPredates,
+} from './predicate-eval-kit.js';
 import { describeTestidMiss } from './testid-near-miss.js';
 import { describeCaseMiss, describeSplitTextMiss } from './split-text-miss.js';
 import { satisfiesProperty, type Baseline, type PropertyAssertion } from './property.js';
@@ -343,30 +348,6 @@ function substantiveMatches(
     return elements;
   }
   return elements.filter((e) => e.name.length > 0 || (e.text ?? '').trim().length > 0);
-}
-
-/**
- * The first SDK release that can answer each element state added after the vocabulary was first
- * published. A page built before it never finds the name in its state list, so it reports the state
- * as not held, and an `absent` check on it passes whatever the page shows.
- */
-const ELEMENT_STATE_SINCE: Readonly<Partial<Record<ElementState, string>>> = {
-  // The key is checked against ElementState by the Record type, so a misspelt state cannot compile.
-  pressed: '3.4.0',
-  receivesPointer: '3.10.0',
-  painted: '3.10.0',
-};
-
-/** The state, when the page's SDK is older than the first release that answers it. */
-function stateTheSdkPredates(
-  sdk: string | undefined,
-  state: ElementState | undefined,
-): { sdk: string; state: ElementState; since: string } | undefined {
-  const since = state === undefined ? undefined : ELEMENT_STATE_SINCE[state];
-  if (sdk === undefined || state === undefined || since === undefined) {
-    return undefined;
-  }
-  return sdkPredates(sdk, since) ? { sdk, state, since } : undefined;
 }
 
 /**
