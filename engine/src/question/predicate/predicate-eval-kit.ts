@@ -1,4 +1,11 @@
-import { PredicateKind, REDACTED_VALUE, asNumber, asString, selectPath } from '@reticlehq/core';
+import {
+  PredicateKind,
+  REDACTED_VALUE,
+  asNumber,
+  asString,
+  selectPath,
+  type ElementState,
+} from '@reticlehq/core';
 import type { Predicate } from './predicate-schema.js';
 
 /** Assertion tag `evalElement` returns when the target is mounted in another state. */
@@ -458,4 +465,30 @@ export function sdkPredates(sdk: string | undefined, since: string): boolean {
     }
   }
   return false;
+}
+
+/**
+ * The first SDK release that can answer each element state added after the vocabulary was first
+ * published. A page built before it never finds the name in its state list, so it reports the state
+ * as not held, and an `absent` check on it passes whatever the page shows.
+ */
+const ELEMENT_STATE_SINCE: Readonly<Partial<Record<ElementState, string>>> = {
+  // The key is checked against ElementState by the Record type, so a misspelt state cannot compile.
+  pressed: '3.4.0',
+  receivesPointer: '3.10.0',
+  painted: '3.10.0',
+  selected: '4.4.0',
+  current: '4.4.0',
+};
+
+/** The state, when the page's SDK is older than the first release that answers it. */
+export function stateTheSdkPredates(
+  sdk: string | undefined,
+  state: ElementState | undefined,
+): { sdk: string; state: ElementState; since: string } | undefined {
+  const since = state === undefined ? undefined : ELEMENT_STATE_SINCE[state];
+  if (sdk === undefined || state === undefined || since === undefined) {
+    return undefined;
+  }
+  return sdkPredates(sdk, since) ? { sdk, state, since } : undefined;
 }

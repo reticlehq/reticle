@@ -108,6 +108,45 @@ describe('a11y', () => {
     expect(getStates(bold)).toContain(ElementState.PRESSED);
     expect(getStates(italic)).not.toContain(ElementState.PRESSED);
   });
+
+  it('reports selected state from aria-selected', () => {
+    render(
+      '<div role="tablist"><button role="tab" aria-selected="true">Overview</button><button role="tab" aria-selected="false">Settings</button></div>',
+    );
+    const active = document.querySelector('[aria-selected="true"]') as Element;
+    const inactive = document.querySelector('[aria-selected="false"]') as Element;
+    expect(getStates(active)).toContain(ElementState.SELECTED);
+    expect(getStates(inactive)).not.toContain(ElementState.SELECTED);
+  });
+
+  it('reports selected state for a selected native option', () => {
+    render('<select><option id="a">Alpha</option><option id="b" selected>Beta</option></select>');
+    expect(getStates(document.getElementById('a') as Element)).not.toContain(ElementState.SELECTED);
+    expect(getStates(document.getElementById('b') as Element)).toContain(ElementState.SELECTED);
+  });
+
+  it('reports current state from aria-current when set to a value other than false', () => {
+    render(`
+      <nav>
+        <a id="page" href="/home" aria-current="page">Home</a>
+        <a id="step" href="/step" aria-current="step">Step 2</a>
+        <a id="off" href="/about" aria-current="false">About</a>
+        <a id="empty" href="/empty" aria-current="">Empty</a>
+        <a id="none" href="/other">Other</a>
+      </nav>
+    `);
+    expect(getStates(document.getElementById('page') as Element)).toContain(ElementState.CURRENT);
+    expect(getStates(document.getElementById('step') as Element)).toContain(ElementState.CURRENT);
+    expect(getStates(document.getElementById('off') as Element)).not.toContain(
+      ElementState.CURRENT,
+    );
+    expect(getStates(document.getElementById('empty') as Element)).not.toContain(
+      ElementState.CURRENT,
+    );
+    expect(getStates(document.getElementById('none') as Element)).not.toContain(
+      ElementState.CURRENT,
+    );
+  });
 });
 
 describe('snapshot', () => {
@@ -271,6 +310,25 @@ describe('query', () => {
     expect(pressed.count).toBe(1);
     const notPressed = matchQuery({ role: 'button', name: 'Italic' }, ElementState.PRESSED);
     expect(notPressed.matched).toBe(false);
+  });
+
+  it('filters by selected and current states (#2472)', () => {
+    render(`
+      <div role="tablist">
+        <button role="tab" aria-selected="true">Overview</button>
+        <button role="tab" aria-selected="false">Settings</button>
+      </div>
+      <nav>
+        <a href="/home" aria-current="page">Home</a>
+        <a href="/about" aria-current="false">About</a>
+      </nav>
+    `);
+    expect(matchQuery({ role: 'tab', name: 'Overview' }, ElementState.SELECTED).matched).toBe(true);
+    expect(matchQuery({ role: 'tab', name: 'Settings' }, ElementState.SELECTED).matched).toBe(
+      false,
+    );
+    expect(matchQuery({ role: 'link', name: 'Home' }, ElementState.CURRENT).matched).toBe(true);
+    expect(matchQuery({ role: 'link', name: 'About' }, ElementState.CURRENT).matched).toBe(false);
   });
 
   it('matches a dialog by role', () => {
