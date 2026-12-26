@@ -46,6 +46,8 @@ export interface AcquireOptions {
   emulate?: LeaseEmulation;
   /** Start JS coverage before the page's first script, so load-time code is counted. */
   jsCoverage?: boolean;
+  /** Per-lease lifetime in ms, capped at `maxLeaseTtlMs`. Defaults to the pool's `leaseTtlMs`. */
+  ttlMs?: number;
 }
 
 /** A leased context+page for one flow. `release` frees the slot and closes the context. */
@@ -66,6 +68,8 @@ export interface Lease {
 
 /** Default lease time-to-live: a lease untouched for this long is presumed orphaned and reclaimed. */
 export const DEFAULT_LEASE_TTL_MS = 5 * 60_000;
+/** Upper bound on a per-lease lifetime requested at acquire or renew (#2316). */
+export const MAX_LEASE_TTL_MS = 30 * 60_000;
 /**
  * How long a lease outlives the MCP connection that took it. Long enough for an agent whose
  * connection only blipped to touch it again; short enough that a gone agent's window closes soon.
@@ -90,6 +94,8 @@ export interface BrowserPoolOptions {
   now?: () => number;
   /** A lease untouched for longer than this is reclaimed by sweepExpired. */
   leaseTtlMs?: number;
+  /** Hard cap on per-lease lifetimes requested via acquire or renew. Defaults to MAX_LEASE_TTL_MS. */
+  maxLeaseTtlMs?: number;
   /** Per-lease navigation timeout — a page that won't load fails its own lease, never blocks a slot. */
   navTimeoutMs?: number;
   /**
@@ -180,6 +186,8 @@ export interface ActiveLease {
   owner?: string;
   /** Last time an agent touched this lease (acquire or any tool call); drives orphan reclaim. */
   touchedAt: number;
+  /** Effective lifetime for this lease in ms (capped at the pool's maxLeaseTtlMs). */
+  ttlMs: number;
   /** When the connection that took it closed, until it is touched again. */
   detachedAt?: number;
   /**
@@ -213,6 +221,90 @@ export interface ActiveLease {
   ignoresHTTPSErrors: boolean;
   /** `widenedFor`: the origin added to this page's CSP `connect-src`, once one was (#2016). */
   csp: { widenedFor?: string };
+}
+
+/** Validate a requested per-lease TTL against the pool cap, falling back to `defaultTtl`. */
+export function resolveLeaseTtl(
+  requested: number | undefined,
+  defaultTtl: number,
+  maxTtl: number,
+): number {
+  if (requested === undefined) {
+    return defaultTtl;
+  }
+  if (!Number.isFinite(requested) || requested <= 0 || requested > maxTtl) {
+    throw new Error(`lease ttlMs must be between 1 and ${String(maxTtl)}`);
+  }
+  return requested;
+}
+
+/** Renew a live lease in place: reset its clock and optionally update its lifetime within `maxTtl`. */
+export function renewActiveLease(
+  lease: ActiveLease,
+  now: number,
+  maxTtl: number,
+  ttlMs?: number,
+): { ttlMs: number; expiresInMs: number } {
+  if (ttlMs !== undefined) {
+    lease.ttlMs = resolveLeaseTtl(ttlMs, lease.ttlMs, maxTtl);
+  }
+  lease.touchedAt = now;
+  delete lease.detachedAt;
+  return { ttlMs: lease.ttlMs, expiresInMs: lease.ttlMs };
+}
+
+/** Session ids whose lease has exceeded its own TTL or its post-detach grace window. */
+export function expiredLeaseIds(active: ReadonlyMap<string, ActiveLease>, now: number): string[] {
+  return [...active.entries()]
+    .filter(
+      ([, lease]) =>
+        now - lease.touchedAt > lease.ttlMs ||
+        (lease.detachedAt !== undefined && now - lease.detachedAt >= ORPHANED_LEASE_GRACE_MS),
+    )
+    .map(([sessionId]) => sessionId);
+}
+
+/** Remember recently reaped lease ids up to {@link MAX_REMEMBERED_REAPED_LEASES}. */
+export function recordReapedLeases(history: string[], expired: readonly string[]): void {
+  for (const sessionId of expired) {
+    history.push(sessionId);
+    if (history.length > MAX_REMEMBERED_REAPED_LEASES) {
+      history.shift();
+    }
+  }
+}
+
+/** Remove every registered alias pointing at `sessionId`. */
+export function dropAliasesFor(aliases: Map<string, string>, sessionId: string): void {
+  for (const [registered, leaseId] of aliases) {
+    if (leaseId === sessionId) {
+      aliases.delete(registered);
+    }
+  }
+}
+
+/** Public session id (preferring alias) of an active lease on `origin` held by `owner`. */
+export function findLeaseIdOnOrigin(
+  active: ReadonlyMap<string, ActiveLease>,
+  aliases: ReadonlyMap<string, string>,
+  origin: string,
+  owner: string | undefined,
+): string | undefined {
+  if (owner === undefined) {
+    return undefined;
+  }
+  for (const [leaseId, lease] of active) {
+    if (lease.owner !== owner || !URL.canParse(lease.url) || new URL(lease.url).origin !== origin) {
+      continue;
+    }
+    for (const [alias, id] of aliases) {
+      if (id === leaseId) {
+        return alias;
+      }
+    }
+    return leaseId;
+  }
+  return undefined;
 }
 
 /** Whether the page's document has not finished loading. A page that cannot be asked counts as loaded. */
