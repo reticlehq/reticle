@@ -828,6 +828,7 @@ export class Reticle {
         actions: [...CONTRACT_PARTS.actions],
       },
       ...(0 === this.#redactKeys.length ? {} : { redactKeys: this.#redactKeys }),
+      leaseUpload: true,
     };
   }
 

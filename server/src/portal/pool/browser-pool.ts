@@ -35,8 +35,10 @@ import type {
   PooledCoverage,
   PooledMockRule,
   PooledPage,
+  PooledUploadPayload,
   ScreenshotOptions,
 } from './pool-contract.js';
+import { UPLOAD_MARKER_PREFIX, uploadOnLease } from './pool-upload.js';
 import type { RealInputArgs, RealInputResult } from '@/portal/input/real-input.js';
 import { readViewport, type LeaseMedia } from './lease-emulation.js';
 import { injectReaderInto } from './zero-install.js';
@@ -55,6 +57,7 @@ export type {
   PooledPageError,
 } from './pool-contract.js';
 import {
+  captureLeaseScreenshot,
   DEFAULT_LEASE_TTL_MS,
   DEFAULT_NAV_TIMEOUT_MS,
   INIT_SCRIPT_UNSUPPORTED,
@@ -66,6 +69,7 @@ import {
   throwOnSameSiteLanding,
   pageLoading,
   PoolAtCapacityError,
+  reclaimCrashedSlot,
   type AcquireOptions,
   type ActiveLease,
   type BrowserPoolOptions,
@@ -103,6 +107,7 @@ export class BrowserPool {
   readonly #headless: BrowserSlot;
   readonly #headed: BrowserSlot;
   #closed = false;
+  #uploadMarkerSeq = 0;
   /** Leases reclaimed for going stale — see reapedLeaseCount(). */
   #reapedLeases = 0;
   /**
@@ -320,19 +325,7 @@ export class BrowserPool {
     opts: ScreenshotOptions = {},
   ): Promise<Uint8Array | undefined> {
     const lease = this.#active.get(this.#leaseIdOf(sessionId));
-    if (lease === undefined || lease.page.screenshot === undefined) {
-      return undefined;
-    }
-    this.touch(sessionId);
-    delete lease.captureError;
-    try {
-      return await lease.page.screenshot(opts);
-    } catch (error) {
-      // A capture that fails is not a broken lease. Keep the reason and leave the lease usable,
-      // so the screenshot error says why the browser capture failed.
-      lease.captureError = error instanceof Error ? error.message : String(error);
-      return undefined;
-    }
+    return captureLeaseScreenshot(lease, opts, () => this.touch(sessionId));
   }
 
   /** The reason {@link screenshotLease} last failed for this session, if it did. */
@@ -459,6 +452,28 @@ export class BrowserPool {
     }
     this.touch(sessionId);
     return lease.dialogs.during(acceptConfirm, async () => await lease.page.press?.(args));
+  }
+
+  /** Whether this session is a lease whose page can set files on a marked `<input type="file">`. */
+  hasFileUpload(sessionId: string): boolean {
+    return this.#active.get(this.#leaseIdOf(sessionId))?.page.setInputFiles !== undefined;
+  }
+
+  /** Set files on a marked `<input type="file">` of a leased page, or false when unsupported. */
+  async uploadLease(
+    sessionId: string,
+    marker: string,
+    files: PooledUploadPayload,
+    acceptConfirm = false,
+  ): Promise<boolean> {
+    const lease = this.#active.get(this.#leaseIdOf(sessionId));
+    return uploadOnLease(lease, marker, files, acceptConfirm, () => this.touch(sessionId));
+  }
+
+  /** Mint a unique one-shot marker value for leased-tab native file uploads (#1556). */
+  nextUploadMarker(): string {
+    this.#uploadMarkerSeq += 1;
+    return `${UPLOAD_MARKER_PREFIX}${String(this.#uploadMarkerSeq)}`;
   }
 
   /**
@@ -959,24 +974,7 @@ export class BrowserPool {
    * acquire of that kind relaunches it. The other browser's leases live on.
    */
   #onCrash(slot: BrowserSlot, crashed: PooledBrowser): void {
-    if (slot.browser !== crashed) {
-      return;
-    } // a stale handler from a prior browser
-    slot.browser = undefined;
-    let freed = 0;
-    for (const [id, lease] of this.#active) {
-      if (lease.headed !== slot.headed) {
-        continue;
-      }
-      this.#active.delete(id);
-      freed += 1;
-    }
-    // A lease mid-acquire on the dead browser holds a slot too; it frees it in its own catch. When
-    // every lease belonged to this browser, nothing else can be holding one.
-    this.#occupied = 0 === this.#active.size ? 0 : Math.max(0, this.#occupied - freed);
-    for (const waiter of this.#waiters.splice(0)) {
-      waiter();
-    } // let them re-claim + relaunch
+    this.#occupied = reclaimCrashedSlot(slot, crashed, this.#active, this.#occupied, this.#waiters);
   }
 
   /** The origin added to this lease's page CSP `connect-src`, or undefined if none was (#2016). */

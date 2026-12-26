@@ -333,13 +333,16 @@ describe('rewriteUploadArgs', () => {
   });
 
   describe('size cap — derived from TRANSPORT_LIMITS', () => {
-    it('refuses a file that exceeds the cap', async () => {
+    it('refuses a file that exceeds the cap and points to reticle_lease instead of args.content (#1556)', async () => {
       const bigFile = new Uint8Array(UPLOAD_MAX_BYTES + 1);
       const filePath = p('huge.pdf');
       const deps = fakeDeps({ [filePath]: bigFile });
-      await expect(rewriteUploadArgs(deps, ActionType.UPLOAD, { path: filePath })).rejects.toThrow(
-        'exceeds the',
-      );
+      const err = await rewriteUploadArgs(deps, ActionType.UPLOAD, {
+        path: filePath,
+      }).catch((e: unknown) => String(e));
+      expect(err).toContain('exceeds the');
+      expect(err).toContain('reticle_lease');
+      expect(err).not.toContain('args.content');
     });
 
     it('accepts a file at exactly the cap', async () => {

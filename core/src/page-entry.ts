@@ -103,6 +103,8 @@ export {
   SnapshotMode,
   TRANSPORT_LIMITS,
   TruncationChannel,
+  UPLOAD_LEASE_TARGET_ARG,
+  UPLOAD_LEASE_TARGET_ATTR,
   VisualReason,
   bridgeWsUrl,
 } from './wire/constants/constants.js';

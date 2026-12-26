@@ -345,7 +345,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // tools.ts is at the line cap, so the section lives beside it (#2492).
   // 62 with `attach-tab-tool.ts`: the tool of the attach, beside the lease tools.
   // 63 with `realm-open.ts` (#2557): open and close a realm, beside attach-tab-tool.ts, which it reuses.
-  'server/src/surface/tools': 67,
+  'server/src/surface/tools': 68,
   // Crossed the line when a planned step gained its own `expect`: the grading rule and its test
   // joined the act cluster (preflight, target, retry, capsule). Recorded rather than grouped,
   // because this directory IS the grouping -- these files were split out of act-tools.ts when it
@@ -404,7 +404,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // Beside zero-install and context-permissions, which it uses, as the lease does.
   // 19 with `browser-slot.ts` (#2276): how a slot's browser is launched, let go and known broken.
   // Split out of browser-pool.ts at the cap.
-  'server/src/portal/pool': 19,
+  'server/src/portal/pool': 20,
   // 22 since `session-verdict-facts.ts` was extracted (the count is source files, not tests): both
   // verdict-producing tools were threading the same session facts into `decideVerified` with the
   // same conditional-spread idiom, and a third fact would have been a third copy. Raised on
