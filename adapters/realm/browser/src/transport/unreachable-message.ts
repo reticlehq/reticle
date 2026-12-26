@@ -8,6 +8,12 @@
 
 import { UNREACHABLE_NOTICE_PREFIX } from '@reticlehq/core/page';
 
+const BROWSER_HINT =
+  'Some browsers block ws:// connections from HTTPS pages. ' +
+  'Chrome may ask for Local Network Access when a non-loopback page connects to localhost. ' +
+  'Allow it only for trusted sites. ' +
+  'A new lease can request it with `permissions: ["local-network-access"]`.';
+
 /**
  * The page tried, failed, and cannot see why. Names the address and the attempt count, refuses to
  * diagnose the daemon, and lists the checks in the order that actually resolves the ambiguity.
@@ -20,7 +26,7 @@ export function unreachableMessage(url: string, attempts: number): string {
     `daemon. What answers it: run \`npx @reticlehq/server status\` to see whether one is listening ` +
     `and on which port. If your app runs in a container, devcontainer or WSL, the daemon is on a ` +
     `different host, so point the page at it: RETICLE_PORT or reticle({ port }) with the Vite ` +
-    `plugin, reticle.connect({ url }) by hand. An https page cannot open a ws:// socket. Still retrying…`
+    `plugin, reticle.connect({ url }) by hand. ${BROWSER_HINT} Still retrying…`
   );
 }
 
