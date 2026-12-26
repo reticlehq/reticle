@@ -5,10 +5,11 @@
  * as a named copy beside the flow, takes the platform's, and says so.
  */
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ReticleDir } from '@reticlehq/core';
+import { FLOW_NAME_SEGMENT_MAX, isValidFlowName } from '@/memory/project/dir/reticle-dir.js';
 import {
   FLOW_CONFLICT_CODE,
   runSyncCycle,
@@ -123,5 +124,48 @@ describe('a conflict', () => {
     const { report } = await cycle([mine], conflict, {});
     expect(report.flowConflicts ?? []).toEqual([]);
     expect(report.refused).toHaveLength(1);
+  });
+
+  it('truncates the last segment so a max-length flow conflict copy stays a valid flow name', async () => {
+    const longSeg = `${'a'.repeat(FLOW_NAME_SEGMENT_MAX - 12)}-${'b'.repeat(11)}`;
+    expect(longSeg).toHaveLength(FLOW_NAME_SEGMENT_MAX);
+    const fullName = `onboarding/${longSeg}`;
+    const longMine = { version: 2, name: fullName, steps: [{ tool: 'reticle_act', mine: true }] };
+    const longTheirs = {
+      version: 2,
+      name: fullName,
+      steps: [{ tool: 'reticle_act', theirs: true }],
+    };
+    const longConflict: Answer = () => ({
+      flows: {
+        accepted: 0,
+        rejected: [
+          {
+            index: 0,
+            reason: 'saved elsewhere',
+            code: FLOW_CONFLICT_CODE,
+            current: { version: 'v-theirs', flow: longTheirs },
+          },
+        ],
+        versions: {},
+      },
+    });
+    const root = mkdtempSync(join(tmpdir(), 'reticle-conflict-long-'));
+    const dir = join(root, ReticleDir.FLOWS_SUBDIR, 'p', 'onboarding');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${longSeg}.json`), JSON.stringify(longMine));
+
+    const { report } = await cycle(diskSource(root).flows(), longConflict, {}, diskSink(root));
+    const copyName = report.flowConflicts?.[0];
+    expect(copyName).toBeDefined();
+    expect(isValidFlowName(copyName ?? '')).toBe(true);
+    const copySeg = (copyName ?? '').slice('onboarding/'.length);
+    expect(copySeg.length).toBeLessThanOrEqual(FLOW_NAME_SEGMENT_MAX);
+    expect(copySeg).not.toContain('--conflict-');
+    expect(existsSync(join(dir, `${copySeg}.json`))).toBe(true);
+    const saved = JSON.parse(readFileSync(join(dir, `${copySeg}.json`), 'utf8')) as {
+      name: string;
+    };
+    expect(saved.name).toBe(copyName);
   });
 });

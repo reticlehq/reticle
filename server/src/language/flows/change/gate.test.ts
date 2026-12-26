@@ -35,6 +35,17 @@ describe('gateDecision', () => {
     expect(result.uncovered).toEqual(['billing']);
     expect(result.quarantined).toEqual(['checkout']);
   });
+
+  it('surfaces unreadable flows without blocking when affected flows pass', () => {
+    const unreadable = [{ flow: 'bad-flow', error: 'flow_invalid_name' }];
+    const result = gateDecision({
+      affected: ['checkout'],
+      passing: ['checkout'],
+      unreadable,
+    });
+    expect(result.pass).toBe(true);
+    expect(result.unreadable).toEqual(unreadable);
+  });
 });
 
 describe('gate — anti-reward-hacking: weakened or deleted coverage BLOCKS', () => {
