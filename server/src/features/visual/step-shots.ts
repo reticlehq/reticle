@@ -5,7 +5,8 @@
  * into every result would cost more than every other field together. The path is named the moment
  * the step's outcome is decided and the file lands right after, so a capture never holds a verdict
  * back. The capture itself STARTS before this returns, which is what makes it a picture of the
- * moment the verdict was decided rather than of whatever the next call did.
+ * moment the verdict was decided rather than of whatever the next call did. A sequence sends its
+ * next step at once, so between two of its steps the answer also waits for the pixels (#2479).
  *
  * Two sources, best first. `browser` is a real screenshot of a page this daemon drives (a leased
  * tab, or the CDP provider). `rendered` is the page drawn by the SDK in-page — approximate, and
@@ -47,6 +48,8 @@ type Session = ReturnType<ToolDeps['sessions']['resolve']>;
 export interface ShotOptions {
   step?: string;
   verdict?: boolean;
+  /** Another step follows at once: answer after the picture is taken, so that step cannot be in it. */
+  untilTaken?: boolean;
 }
 
 /**
@@ -327,7 +330,7 @@ async function shoot(
   deps: ToolDeps,
   session: Session,
   tool: string,
-  { step, verdict }: ShotOptions,
+  { step, verdict, untilTaken }: ShotOptions,
 ): Promise<ScreenshotField> {
   const root = session.artifactRoot ?? deps.reticleRoot;
   // Read before anything is awaited: the action this call's verdict was recorded on.
@@ -393,7 +396,9 @@ async function shoot(
     dir,
     land.then(() => undefined),
   );
-  if (predicted !== undefined) {
+  // The pixels only, never the disk. A capture that got nothing falls through to say why.
+  const early = true === untilTaken ? await taken : undefined;
+  if (predicted !== undefined && 'string' !== typeof early) {
     return { path: predictedPath, ...screenshotSource(predicted), pending: true };
   }
   // Nothing worked last time: wait, and tell the truth either way.
