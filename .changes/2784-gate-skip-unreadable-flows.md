@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — `reticle gate` failed the whole gate on one unreadable saved flow.** A single saved flow file with an invalid name or an unsupported format version blocked the gate even when every covered flow passed. The gate now skips unreadable flows, names each file in `unreadableFlows`, and states the allowed name form (`letters, digits, - and _, up to 64 characters for each / segment`) and how to repair it. Cloud sync conflict copies (`keepConflictCopy`) now also truncate the last segment to 64 characters so saved conflict copies remain valid flow names. Closes [#2784](https://github.com/reticlehq/reticle/issues/2784).

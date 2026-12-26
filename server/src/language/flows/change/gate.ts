@@ -58,7 +58,7 @@ interface GateResult {
   coverageRegressed: { level: string; was: number; now: number }[];
   /** BLOCKING: changed code that never ran in any drive. */
   unexecuted: string[];
-  /** BLOCKING: flow files that exist and could not be read. */
+  /** Skipped flow files that exist and could not be read — surfaced, not blocking. */
   unreadable: UnreadableFlow[];
 }
 
@@ -68,9 +68,14 @@ export function gateDecision(input: GateInput): GateResult {
   const uncovered: string[] = [];
   const quarantined: string[] = [];
   for (const flow of input.affected) {
-    if (passing.has(flow)) continue;
-    if (flaky.has(flow)) quarantined.push(flow);
-    else uncovered.push(flow);
+    if (passing.has(flow)) {
+      continue;
+    }
+    if (flaky.has(flow)) {
+      quarantined.push(flow);
+    } else {
+      uncovered.push(flow);
+    }
   }
   // Downgrades and deleted coverage BLOCK. Flakiness is quarantined because a flake is not the agent's
   // doing; a weakened or deleted assertion is — surfacing it without blocking would leave the gate
@@ -88,8 +93,7 @@ export function gateDecision(input: GateInput): GateResult {
       0 === deleted.length &&
       0 === unflowed.length &&
       0 === coverageRegressed.length &&
-      0 === unexecuted.length &&
-      0 === unreadable.length,
+      0 === unexecuted.length,
     uncovered,
     quarantined,
     downgraded,
@@ -112,13 +116,16 @@ export function gateDecision(input: GateInput): GateResult {
 export function passingFlowNames(flows: readonly RunFlowResult[]): string[] {
   const names = new Set<string>();
   for (const f of flows) {
-    if (f.status !== RunFlowStatus.PASS && f.status !== RunFlowStatus.HEALED) continue;
+    if (f.status !== RunFlowStatus.PASS && f.status !== RunFlowStatus.HEALED) {
+      continue;
+    }
     names.add(f.name);
     const proved =
       f.oracle !== undefined ||
       (f.stepResults ?? []).some((s) => s.ok && s.consequence !== undefined);
-    if (f.template !== undefined && f.status === RunFlowStatus.PASS && proved)
+    if (f.template !== undefined && f.status === RunFlowStatus.PASS && proved) {
       names.add(f.template);
+    }
   }
   return [...names];
 }

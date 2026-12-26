@@ -115,6 +115,10 @@ export function flowsForSavedRecording(
   }
 }
 
+const WRONG_VERSION_REMEDY = ' If this CLI is older than the flow file, run `reticle update`.';
+const INVALID_NAME_REMEDY =
+  ': use letters, digits, - and _, up to 64 characters for each / segment. Rename or remove the file under .reticle/flows/.';
+
 /** Every flow in `store` that `projectId` can see, with the ones it could not read listed apart. */
 export async function readFlowsIn(
   store: FlowStore,
@@ -132,10 +136,12 @@ export async function readFlowsIn(
     } else if (loaded.code !== FlowErrorCode.NOT_FOUND) {
       // NOT_FOUND is a file removed since the listing: that one really is gone.
       const reason = loaded.detail ?? loaded.code;
-      const remedy =
-        loaded.code === FlowErrorCode.WRONG_VERSION
-          ? ' If this CLI is older than the flow file, run `reticle update`.'
-          : '';
+      let remedy = '';
+      if (loaded.code === FlowErrorCode.WRONG_VERSION) {
+        remedy = WRONG_VERSION_REMEDY;
+      } else if (loaded.code === FlowErrorCode.INVALID_NAME) {
+        remedy = INVALID_NAME_REMEDY;
+      }
       unreadable.push({ flow: name, error: `${reason}${remedy}` });
     }
   }
