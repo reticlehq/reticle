@@ -11,9 +11,8 @@
  * agent told the daemon is down goes and restarts a healthy daemon, which is calls spent and, on a
  * shared port, somebody else's session taken out.
  *
- * The failures this page genuinely cannot tell apart are all reachability, not liveness: a daemon on
- * another host (container, devcontainer, WSL), an https page that may not open a `ws://` socket at
- * all, a wrong port. So the message states the observation, states that it is not evidence about the
+ * The page cannot distinguish a daemon on another host (container, devcontainer, WSL) from a
+ * browser permission denial or a wrong port. The message states that this is not evidence about the
  * daemon, and then lists the checks in the order that resolves them.
  *
  * Part of https://github.com/reticlehq/reticle/issues/310, whose rule is: report what you observed
@@ -59,11 +58,23 @@ describe('the unreachable warning states an observation, not a cause', () => {
     expect(message()).toContain('status');
   });
 
-  it('keeps the three reachability causes it genuinely cannot distinguish', () => {
+  it('explains how to reach a daemon on another host', () => {
     const text = message();
     expect(text, 'a daemon on another host').toMatch(/container|devcontainer|WSL/);
-    expect(text, 'an https page cannot open a ws:// socket').toContain('https');
     expect(text, 'the explicit-URL escape hatch').toContain('reticle.connect');
+  });
+
+  it('says only some browsers block insecure WebSockets from HTTPS pages', () => {
+    const text = message();
+    expect(text).not.toMatch(/https page cannot open a ws:\/\//i);
+    expect(text).toMatch(/some browsers block ws:\/\/ .*HTTPS/i);
+  });
+
+  it('suggests a Chrome permission check for a non-loopback page connecting to localhost', () => {
+    const text = message();
+    expect(text).toMatch(/Chrome may .*Local Network Access .*non-loopback page .*localhost/);
+    expect(text).toMatch(/lease .*permissions/);
+    expect(text).toContain('local-network-access');
   });
 
   it('names only settings something reads', () => {
