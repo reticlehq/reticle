@@ -89,6 +89,17 @@ describe('a malformed mock rule is refused, not turned into a clear', () => {
     });
   }
 
+  it('refuses `headers` with `forwardTo`, because the real server answers that request', () => {
+    const forwardTo = 'http://127.0.0.1:15500';
+    const headers = { 'Retry-After': '30' };
+    expect(() => toRules([{ urlContains: '/api/pay', forwardTo, headers }])).toThrow(
+      /mocks\.0\.headers: cannot be used with `forwardTo`/,
+    );
+    expect(toRules([{ urlContains: '/api/pay', forwardTo }])).toEqual([
+      { urlContains: '/api/pay', forwardTo },
+    ]);
+  });
+
   it('still treats an explicit empty array as a deliberate clear', () => {
     // The documented way to turn mocking off must keep working — this fix must not make `[]` an error.
     expect(toRules([])).toEqual([]);

@@ -46,33 +46,46 @@ const headersShape = z.record(
   z.string().regex(HEADER_VALUE, 'must not contain a line break'),
 );
 
-const ruleShape = z.object({
-  urlContains: z
-    .string()
-    .min(1)
-    .describe('Substring the request URL must contain, e.g. "/api/pay".'),
-  method: z.string().optional().describe('Optional method filter (GET/POST/…), case-insensitive.'),
-  status: httpStatusSchema.optional().describe('Fulfill with this HTTP status (default 200).'),
-  body: z.string().optional().describe('Response body to fulfill with.'),
-  contentType: z.string().optional().describe('Response content type (default application/json).'),
-  headers: headersShape
-    .optional()
-    .describe(
-      'Response headers, e.g. { "Retry-After": "30" }. `contentType` wins over a Content-Type here.',
-    ),
-  delayMs: delayMsSchema.optional().describe('Delay (ms) before fulfilling — simulate a slow API.'),
-  abort: z
-    .boolean()
-    .optional()
-    .describe('Simulate a network failure (offline) instead of a response.'),
-  forwardTo: z
-    .string()
-    .url()
-    .optional()
-    .describe(
-      'Send the matching request on to this origin, e.g. "http://127.0.0.1:15500"; the path and query stay and the real server answers.',
-    ),
-});
+const ruleShape = z
+  .object({
+    urlContains: z
+      .string()
+      .min(1)
+      .describe('Substring the request URL must contain, e.g. "/api/pay".'),
+    method: z
+      .string()
+      .optional()
+      .describe('Optional method filter (GET/POST/…), case-insensitive.'),
+    status: httpStatusSchema.optional().describe('Fulfill with this HTTP status (default 200).'),
+    body: z.string().optional().describe('Response body to fulfill with.'),
+    contentType: z
+      .string()
+      .optional()
+      .describe('Response content type (default application/json).'),
+    headers: headersShape
+      .optional()
+      .describe(
+        'Response headers, e.g. { "Retry-After": "30" }. `contentType` wins over a Content-Type here.',
+      ),
+    delayMs: delayMsSchema
+      .optional()
+      .describe('Delay (ms) before fulfilling — simulate a slow API.'),
+    abort: z
+      .boolean()
+      .optional()
+      .describe('Simulate a network failure (offline) instead of a response.'),
+    forwardTo: z
+      .string()
+      .url()
+      .optional()
+      .describe(
+        'Send the matching request on to this origin, e.g. "http://127.0.0.1:15500"; the path and query stay and the real server answers.',
+      ),
+  })
+  .refine((r) => r.headers === undefined || r.forwardTo === undefined, {
+    path: ['headers'],
+    message: 'cannot be used with `forwardTo`, because the real server answers that request',
+  });
 
 /**
  * Narrow the validated tool args into MockRule[], omitting undefined keys (exactOptionalPropertyTypes).
@@ -156,8 +169,8 @@ export const NETWORK_MOCK_TOOLS: ToolDef[] = [
     name: ReticleTool.NETWORK_MOCK,
     description:
       'Stub or intercept network requests on a driven page (`reticle drive` / RETICLE_CDP_URL) or a ' +
-      'leased Playwright tab (`reticle_lease acquire`): return a 500, force offline (abort), or delay ' +
-      'a response, or set response headers — so you can deterministically test error and edge states without touching the ' +
+      'leased Playwright tab (`reticle_lease acquire`): return a 500, force offline (abort), delay ' +
+      'a response, or set its headers — so you can deterministically test error and edge states without touching the ' +
       'backend ("verify the app handles a failed payment"). Pass `mocks` (first matching rule wins); ' +
       'pass an empty array or `clear: true` to turn mocking off.',
     inputSchema: {
