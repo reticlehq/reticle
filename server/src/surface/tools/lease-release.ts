@@ -1,4 +1,4 @@
-// Releasing a lease: the release tool, and the one release path `reticle_session { action: "end" }` shares.
+// Releasing and renewing a lease: the release and renew tools, and the release path `reticle_session { action: "end" }` shares.
 
 import { z } from 'zod';
 import { NARRATION_HERE, ReticleTool, SessionState, asString } from '@reticlehq/core';
@@ -10,9 +10,15 @@ import {
   type RecordingSummary,
   stopLeaseRecording,
 } from '@/features/visual/lease-recording.js';
-import type { BrowserPool } from '@/portal/pool/browser-pool.js';
+import { MAX_LEASE_TTL_MS, type BrowserPool } from '@/portal/pool/browser-pool.js';
 import type { ToolDef, ToolDeps } from './tool-kit.js';
 import { tellWatchers } from './lease-watchers.js';
+
+/**
+ * Per-lease lifetime in ms (#2316). Positive integer capped at MAX_LEASE_TTL_MS so a long journey
+ * (such as a sign-in with a one-time code) can ask for more time without holding a slot forever.
+ */
+export const leaseTtlMsSchema = z.number().finite().int().positive().max(MAX_LEASE_TTL_MS);
 
 export const POOL_UNAVAILABLE =
   'browser pool unavailable — the lease tools need the daemon-managed pool (start Reticle via `reticle mcp`).';
@@ -68,16 +74,20 @@ const NO_OWN_LEASE =
   'This agent holds no lease, so nothing was released. reticle_session { action: "end" } releases the lease of the session it ends.';
 
 /**
- * The one lease this caller holds, for a release with no sessionId, or undefined when it holds none.
- * Another agent's lease is never this caller's to release (#1226), so several is a refusal that
- * names what is held.
+ * The one lease this caller holds, for a release or renew with no sessionId, or undefined when it
+ * holds none. Another agent's lease is never this caller's to act on (#1226), so several is a
+ * refusal that names what is held.
  */
-function ownOnlyLease(deps: ToolDeps, pool: BrowserPool): string | undefined {
+export function ownOnlyLease(
+  deps: ToolDeps,
+  pool: BrowserPool,
+  caller = 'reticle_lease{action:"release"}',
+): string | undefined {
   const own = pool.leasedSessionIds().filter((id) => pool.heldBy(id, deps.attachId));
   const [only] = own;
   if (1 < own.length) {
     throw new Error(
-      `reticle_lease{action:"release"} needs a sessionId: this agent holds ${String(own.length)} leases: ${own.join(', ')}.`,
+      `${caller} needs a sessionId: this agent holds ${String(own.length)} leases: ${own.join(', ')}.`,
     );
   }
   return only;
@@ -111,3 +121,82 @@ export async function releaseLease(
   }
   return { leased: pool.activeCount(), ...(recording === undefined ? {} : { recording }) };
 }
+
+const LEASE_RENEW_CALL = 'reticle_lease{action:"renew"}';
+
+const LEASE_EXPIRED_RENEW =
+  'This lease expired and the pool closed it already, so it cannot be renewed. Acquire a new lease to drive the page again.';
+
+const NO_OWN_LEASE_RENEW =
+  'This agent holds no lease to renew. Acquire a lease with reticle_lease{action:"acquire"} first.';
+
+export const LEASE_RENEW_TOOL: ToolDef = {
+  name: ReticleTool.LEASE_RENEW,
+  description:
+    'Renew a held browser lease by sessionId, resetting its expiry clock and optionally setting a new lifetime within the cap. Omit sessionId when this agent holds one lease.',
+  inputSchema: {
+    sessionId: z
+      .string()
+      .optional()
+      .describe(
+        'The leased sessionId returned by reticle_lease{action:"acquire"}. Omit it when this agent holds one lease.',
+      ),
+    ttl_ms: leaseTtlMsSchema
+      .optional()
+      .describe(
+        `Optional new lifetime in ms for this lease (capped at ${String(MAX_LEASE_TTL_MS)} ms). Omit to keep its current lifetime and reset the expiry clock.`,
+      ),
+  },
+  outputSchema: {
+    renewed: z.boolean(),
+    sessionId: z.string(),
+    expiresInMs: z.number(),
+    leased: z.number(),
+  },
+  handler: (deps: ToolDeps, args) =>
+    Promise.resolve().then(() => {
+      const pool = deps.pool;
+      if (pool === undefined) {
+        throw new Error(POOL_UNAVAILABLE);
+      }
+      const sessionId = asString(args['sessionId']) ?? ownOnlyLease(deps, pool, LEASE_RENEW_CALL);
+      if (sessionId === undefined) {
+        throw new Error(`${LEASE_RENEW_CALL}: ${NO_OWN_LEASE_RENEW}`);
+      }
+      if (pool.leaseUrl(sessionId) === undefined) {
+        if (true === pool.wasReapedLease?.(sessionId)) {
+          throw new Error(`${LEASE_RENEW_CALL}: ${LEASE_EXPIRED_RENEW}`);
+        }
+        const held = pool.leasedSessionIds();
+        throw new Error(
+          `${LEASE_RENEW_CALL}: no lease '${sessionId}' is held, so nothing was renewed. ` +
+            (0 === held.length ? 'No lease is held now.' : `Leases held now: ${held.join(', ')}.`),
+        );
+      }
+      if (!pool.heldBy(sessionId, deps.attachId)) {
+        throw new Error(
+          `${LEASE_RENEW_CALL}: lease '${sessionId}' belongs to another caller and cannot be renewed here.`,
+        );
+      }
+      let ttlMs: number | undefined;
+      if (args['ttl_ms'] !== undefined) {
+        const parsed = leaseTtlMsSchema.safeParse(args['ttl_ms']);
+        if (!parsed.success) {
+          throw new Error(
+            `${LEASE_RENEW_CALL}: ttl_ms must be a positive integer up to ${String(MAX_LEASE_TTL_MS)}.`,
+          );
+        }
+        ttlMs = parsed.data;
+      }
+      const renewed = pool.renew(sessionId, ttlMs);
+      if (renewed === undefined) {
+        throw new Error(`${LEASE_RENEW_CALL}: no lease '${sessionId}' is held.`);
+      }
+      return {
+        renewed: true,
+        sessionId,
+        expiresInMs: renewed.expiresInMs,
+        leased: pool.activeCount(),
+      };
+    }),
+};
