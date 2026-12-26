@@ -26,7 +26,8 @@ import { fetchStatus, daemonPidFromStatus } from '@/command/daemon/binding/daemo
 import { captureLookup, findWindowsListenerPid, type PortHolder } from './ports/port-holder.js';
 import { identifyPortHolder } from '@/command/daemon/port-state.js';
 import * as http from 'node:http';
-import { LOOPBACK_HOST, SHUTDOWN_PATH } from '@reticlehq/core';
+import { SHUTDOWN_PATH } from '@reticlehq/core';
+import { resolveProbeHost } from '@/command/daemon/binding/probe-host.js';
 import { storedPairingToken } from '@/portal/bridge/pairing-token.js';
 
 /** What the plan says to do with the port. */
@@ -190,7 +191,7 @@ export function requestShutdown(
   return new Promise((resolve) => {
     const req = http.request(
       {
-        host: LOOPBACK_HOST,
+        host: resolveProbeHost(),
         port,
         path: SHUTDOWN_PATH,
         method: 'POST',
@@ -296,7 +297,7 @@ export async function stopWedgedDaemon(
     presence: (statusTimeoutMs) =>
       probePresence(port, {
         tcpOpen: probeDaemon,
-        status: (p) => fetchStatus(p, LOOPBACK_HOST, false, statusTimeoutMs),
+        status: (p) => fetchStatus(p, resolveProbeHost(), false, statusTimeoutMs),
       }),
     holder: () => identifyPortHolder(port, captureLookup),
     kill: () => runKill(port, false),

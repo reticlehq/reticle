@@ -1,5 +1,4 @@
 import * as net from 'node:net';
-import { LOOPBACK_HOST } from '@reticlehq/core';
 import {
   presenceIsUsable,
   probePresence,
@@ -7,6 +6,7 @@ import {
 } from '@/command/daemon/binding/port-presence.js';
 import { describePortState } from '@/command/daemon/port-state.js';
 import { fetchStatus } from '@/command/daemon/binding/daemon-status-probe.js';
+import { resolveProbeHost } from '@/command/daemon/binding/probe-host.js';
 import { isAlive, readPid } from '@/command/daemon/daemon.js';
 
 const DEFAULT_DAEMON_READY_TIMEOUT_MS = 10_000;
@@ -52,7 +52,7 @@ const TIMEOUT_MEANS_HELD = 'win32' !== process.platform;
  * (reticlehq/reticle#1165 review), whose Bridge can bind a non-default host via `RETICLE_HOST`.
  * Hardcoding loopback here made that preflight check the wrong address.
  */
-export function probeDaemon(port: number, host: string = LOOPBACK_HOST): Promise<boolean> {
+export function probeDaemon(port: number, host: string = resolveProbeHost()): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = new net.Socket();
     socket.setTimeout(500);

@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — `reticle serve` and `reticle verify` now probe the configured `RETICLE_HOST` and agree on port ownership.** Previously, `probeDaemon` and `fetchStatus` defaulted to `127.0.0.1` even when `RETICLE_HOST` bound the daemon to `::1` or another host, causing `reticle serve` to time out after 60s while the daemon log reported ready. Bind timeout errors now report the specific cause (alternate address family, stale PID file, foreign port holder, or non-default `RETICLE_HOST`), and `reticle verify --expect` uses `describePortState` so it agrees with `serve` on which process holds the port. Closes [#2782](https://github.com/reticlehq/reticle/issues/2782).

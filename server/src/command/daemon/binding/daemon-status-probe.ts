@@ -1,7 +1,8 @@
 import * as http from 'node:http';
 import { z } from 'zod';
-import { LOOPBACK_HOST, STATUS_HOLD_QUERY, STATUS_PATH } from '@reticlehq/core';
+import { STATUS_HOLD_QUERY, STATUS_PATH } from '@reticlehq/core';
 import { loopbackAgent } from '@/surface/loopback-agent.js';
+import { resolveProbeHost } from './probe-host.js';
 
 /**
  * The impure half of `probePresence`: ask the port whether a Reticle daemon is answering.
@@ -99,7 +100,7 @@ function askStatus(
  */
 export async function fetchStatus(
   port: number,
-  host: string = LOOPBACK_HOST,
+  host: string = resolveProbeHost(),
   /** Also tell the daemon a setup run is waiting on it, so it does not idle out mid-wait. */
   hold = false,
   /** A longer limit, for a caller that must not mistake a busy daemon for a stuck one. */
@@ -173,7 +174,9 @@ export function summarizeStatus(payload: unknown): {
   /** The url of the page the daemon refused. Absent on a daemon older than the field. */
   refusedUrl?: string;
 } {
-  if (typeof payload !== 'object' || null === payload) return { sessionCount: 0, sessions: [] };
+  if (typeof payload !== 'object' || null === payload) {
+    return { sessionCount: 0, sessions: [] };
+  }
   const obj = payload as Record<string, unknown>;
   // Carried through to the printed line: with no sessions this is the whole answer, and dropping it
   // here would silently undo the reason it is on the wire.
@@ -185,10 +188,14 @@ export function summarizeStatus(payload: unknown): {
   const raw = Array.isArray(obj['sessions']) ? obj['sessions'] : [];
   const sessions = raw
     .map((s): StatusSession | null => {
-      if (typeof s !== 'object' || null === s) return null;
+      if (typeof s !== 'object' || null === s) {
+        return null;
+      }
       const r = s as Record<string, unknown>;
       const sessionId = 'string' === typeof r['sessionId'] ? r['sessionId'] : '';
-      if ('' === sessionId) return null;
+      if ('' === sessionId) {
+        return null;
+      }
       return {
         sessionId,
         url: 'string' === typeof r['url'] ? r['url'] : '',
