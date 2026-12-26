@@ -8,7 +8,8 @@
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { LOOPBACK_HOST, MCP_SSE_PATH, ReticleTool, asString as asText } from '@reticlehq/core';
+import { MCP_SSE_PATH, ReticleTool, asString as asText } from '@reticlehq/core';
+import { resolveProbeHost } from '@/command/daemon/binding/probe-host.js';
 import { CLI_CLIENT_NAME } from '@/judgement/runs/verification-sync.js';
 import { TOKEN_QUERY_PARAM } from '@/portal/bridge/token-auth.js';
 import { LEASE_KEPT_SENTENCE, LEASE_RELEASED_SENTENCE } from '@/surface/tools/lease-hint.js';
@@ -115,7 +116,9 @@ export interface ToolCaller {
 }
 
 export function endpointFor(port: number, token: string | undefined): URL {
-  const url = new URL(`http://${LOOPBACK_HOST}:${String(port)}${MCP_SSE_PATH}`);
+  const host = resolveProbeHost();
+  const formattedHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  const url = new URL(`http://${formattedHost}:${String(port)}${MCP_SSE_PATH}`);
   if (token !== undefined && token.length > 0) {
     url.searchParams.set(TOKEN_QUERY_PARAM, token);
   }

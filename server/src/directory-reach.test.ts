@@ -481,8 +481,9 @@ const REACHES_FOR: Record<string, readonly string[]> = {
   'two-builds': ['bridge', 'compare', 'daemon-link', 'outside', 'project'],
   // The CLI's link to a running daemon (MCP over HTTP/SSE, the lease calls, the result readers),
   // split out of `adhoc-verdict.ts` so `reticle compare` and its tool do not reach the browser
-  // launcher. `runs` names the client, `bridge` the token, `tools` the lease sentences.
-  'daemon-link': ['bridge', 'runs', 'tools'],
+  // launcher. `binding` resolves the daemon's configured host, `runs` names the client, `bridge`
+  // the token, `tools` the lease sentences.
+  'daemon-link': ['binding', 'bridge', 'runs', 'tools'],
   // Edge cases, driven on the explorer's states and judged by the explorer's own checks.
   edges: ['exhaust'],
   // `ports`: port-state.ts names the process that holds the bridge port, so every surface says the
@@ -801,7 +802,7 @@ const REACHES_FOR: Record<string, readonly string[]> = {
    * `tools`: `reticle computer` runs reticle-computer the way `reticle_open_realm` does
    * (`defaultComputerCommand`), so the command and the tool cannot start two different versions.
    */
-  lifecycle: ['binding', 'cli', 'daemon', 'lifetime', 'mcp', 'tools'],
+  lifecycle: ['binding', 'cli', 'daemon', 'lifetime', 'mcp', 'ports', 'tools'],
   lifetime: [],
   /**
    * Facts and chores about the computer this daemon is running on: the `process.platform` values
