@@ -225,7 +225,14 @@ describe('tool allowlists are complete', () => {
      * mints a ref or gives a verdict. On no surface list, as attach_tab: the default surface is at
      * its yearly byte budget, so an agent reaches them with reticle_run.
      */
-    const PINNED_RAW_TOOL_COUNT = 72;
+    /*
+     * 73 since `reticle_lease { action: "renew" }` (`reticle_lease_renew`, #2316): resets a held
+     * lease's expiry clock and optionally updates its lifetime within the pool cap. Reached as an
+     * action on the `reticle_lease` facade (already in SESSION_EXEMPT_TOOLS), so neither SESSION
+     * set. Updates only the pool's in-memory lease record, so not ACTION, CDP, REF_MINTING, or
+     * VERDICT, and on no surface list of its own.
+     */
+    const PINNED_RAW_TOOL_COUNT = 73;
 
     expect(
       RAW_TOOLS.length,

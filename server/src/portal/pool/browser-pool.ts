@@ -58,10 +58,15 @@ import {
   DEFAULT_LEASE_TTL_MS,
   DEFAULT_NAV_TIMEOUT_MS,
   INIT_SCRIPT_UNSUPPORTED,
-  MAX_REMEMBERED_REAPED_LEASES,
+  MAX_LEASE_TTL_MS,
   NO_HEADED_BROWSER,
-  ORPHANED_LEASE_GRACE_MS,
+  dropAliasesFor,
+  expiredLeaseIds,
+  findLeaseIdOnOrigin,
   navStatusOf,
+  recordReapedLeases,
+  renewActiveLease,
+  resolveLeaseTtl,
   SameSiteRedirect,
   throwOnSameSiteLanding,
   pageLoading,
@@ -79,6 +84,7 @@ import {
 } from './lease-page-error.js';
 export {
   DEFAULT_LEASE_TTL_MS,
+  MAX_LEASE_TTL_MS,
   NO_HEADED_BROWSER,
   ORPHANED_LEASE_GRACE_MS,
   PoolAtCapacityError,
@@ -95,6 +101,7 @@ export class BrowserPool {
   readonly #genId: () => string;
   readonly #now: () => number;
   readonly #ttl: number;
+  readonly #maxTtl: number;
   readonly #zeroInstall: ((url: string) => string | undefined) | undefined;
   readonly #daemonOrigin: string | undefined;
   readonly #pageErrorHooks: LeasePageErrorHooks | undefined;
@@ -141,15 +148,23 @@ export class BrowserPool {
     this.#genId = opts.genSessionId;
     this.#now = opts.now ?? ((): number => Date.now());
     this.#ttl = opts.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS;
+    this.#maxTtl = Math.max(opts.maxLeaseTtlMs ?? MAX_LEASE_TTL_MS, this.#ttl);
     this.#navTimeout = opts.navTimeoutMs ?? DEFAULT_NAV_TIMEOUT_MS;
     this.#zeroInstall = opts.zeroInstallScript;
     this.#daemonOrigin = opts.daemonOrigin;
     this.#pageErrorHooks = opts;
   }
 
-  /** The TTL configured for leases — how long an untouched lease lives before the reaper reclaims it. */
-  leaseTtlMs(): number {
-    return this.#ttl;
+  /** Effective TTL for `sessionId` when active, or the pool default. */
+  leaseTtlMs(sessionId?: string): number {
+    return sessionId === undefined
+      ? this.#ttl
+      : (this.#active.get(this.#leaseIdOf(sessionId))?.ttlMs ?? this.#ttl);
+  }
+
+  /** Hard cap on per-lease lifetimes requested via acquire or renew (#2316). */
+  maxLeaseTtlMs(): number {
+    return this.#maxTtl;
   }
 
   /** Max simultaneous leases — the ceiling the parallel suite sizes its concurrency to. */
@@ -183,25 +198,7 @@ export class BrowserPool {
    * Prefers the alias the agent was given, when the app registered under its own name.
    */
   leaseIdOnOrigin(origin: string, owner: string | undefined): string | undefined {
-    if (owner === undefined) {
-      return undefined;
-    }
-    for (const [leaseId, lease] of this.#active) {
-      if (
-        lease.owner !== owner ||
-        !URL.canParse(lease.url) ||
-        new URL(lease.url).origin !== origin
-      ) {
-        continue;
-      }
-      for (const [alias, id] of this.#aliases) {
-        if (id === leaseId) {
-          return alias;
-        }
-      }
-      return leaseId;
-    }
-    return undefined;
+    return findLeaseIdOnOrigin(this.#active, this.#aliases, origin, owner);
   }
 
   /**
@@ -273,6 +270,14 @@ export class BrowserPool {
     }
     lease.touchedAt = this.#now();
     delete lease.detachedAt;
+  }
+
+  /** Renew a live lease: reset its clock and optionally update its lifetime within the cap (#2316). */
+  renew(sessionId: string, ttlMs?: number): { ttlMs: number; expiresInMs: number } | undefined {
+    const lease = this.#active.get(this.#leaseIdOf(sessionId));
+    return lease === undefined
+      ? undefined
+      : renewActiveLease(lease, this.#now(), this.#maxTtl, ttlMs);
   }
 
   /**
@@ -568,24 +573,12 @@ export class BrowserPool {
   }
 
   async sweepExpired(): Promise<string[]> {
-    const now = this.#now();
-    const expired = [...this.#active.entries()]
-      .filter(
-        ([, lease]) =>
-          now - lease.touchedAt > this.#ttl ||
-          (lease.detachedAt !== undefined && now - lease.detachedAt >= ORPHANED_LEASE_GRACE_MS),
-      )
-      .map(([sessionId]) => sessionId);
+    const expired = expiredLeaseIds(this.#active, this.#now());
     for (const sessionId of expired) {
       await this.#release(sessionId);
     }
     this.#reapedLeases += expired.length;
-    for (const sessionId of expired) {
-      this.#reapedLeaseIds.push(sessionId);
-      if (this.#reapedLeaseIds.length > MAX_REMEMBERED_REAPED_LEASES) {
-        this.#reapedLeaseIds.shift();
-      }
-    }
+    recordReapedLeases(this.#reapedLeaseIds, expired);
     return expired;
   }
 
@@ -626,6 +619,7 @@ export class BrowserPool {
     if (this.#closed) {
       throw new Error('browser pool is shut down');
     }
+    const ttlMs = resolveLeaseTtl(opts.ttlMs, this.#ttl, this.#maxTtl);
     const slot = true === opts.headed ? this.#headed : this.#headless;
     // Refused before a slot is claimed, so a refusal never holds one.
     if (slot.launch === undefined) {
@@ -742,6 +736,7 @@ export class BrowserPool {
         url,
         ...(opts.owner === undefined ? {} : { owner: opts.owner }),
         touchedAt: this.#now(),
+        ttlMs,
         permissions: opts.permissions ?? [],
         ignoresHTTPSErrors: true === opts.ignoreHTTPSErrors,
         csp,
@@ -836,13 +831,8 @@ export class BrowserPool {
     } // already released or lost to a crash
     this.#active.delete(sessionId);
     closeLeaseListeners(this.#pageErrorHooks, sessionId);
-    // Drop any alias pointing here, or the map grows for the life of the daemon and a later lease
-    // reusing that registered name would resolve to a context that is already closed.
-    for (const [registered, leaseId] of this.#aliases) {
-      if (leaseId === sessionId) {
-        this.#aliases.delete(registered);
-      }
-    }
+    // Drop any alias pointing here so a later lease reusing that name cannot resolve to a closed tab.
+    dropAliasesFor(this.#aliases, sessionId);
     // Bounded: a close that never returned held the slot and kept the tab open after the agent left.
     const closed = await closeLeaseTab(lease, LEASE_CLOSE_TIMEOUT_MS);
     this.#releaseSlot();

@@ -59,7 +59,11 @@ import { sessionRoot } from '@/memory/project/session-root.js';
 import { projectSetting } from '@/memory/intent/record-request.js';
 import { dirname } from 'node:path';
 import { HOST_STUB_NOTE, type ToolDef, type ToolDeps } from './tool-kit.js';
-import { type BrowserPool, PoolAtCapacityError } from '@/portal/pool/browser-pool.js';
+import {
+  type BrowserPool,
+  MAX_LEASE_TTL_MS,
+  PoolAtCapacityError,
+} from '@/portal/pool/browser-pool.js';
 import { NARRATION_ELSEWHERE, asNumber, asString } from '@reticlehq/core';
 import { timeoutMsSchema } from './args/numeric-bounds.js';
 import { chromiumPreflightRefusal } from '@/command/cli/doctor/browser/chromium-hint.js';
@@ -74,7 +78,12 @@ import {
 import { LEASE_EMULATE_ARG, leaseEmulationOf } from '@/portal/input/viewport-tools.js';
 import { LEASE_DETERMINISTIC_ARG, leaseDeterminismOf } from '@/portal/pool/determinism.js';
 import { LEASE_COVERAGE_TOOL, LEASE_JS_COVERAGE_ARG } from './lease-coverage-tools.js';
-import { LEASE_RELEASE_TOOL, POOL_UNAVAILABLE } from './lease-release.js';
+import {
+  LEASE_RELEASE_TOOL,
+  LEASE_RENEW_TOOL,
+  POOL_UNAVAILABLE,
+  leaseTtlMsSchema,
+} from './lease-release.js';
 import { liveTabFor, PREFER_EXISTING_NOTE, tellWatchers } from './lease-watchers.js';
 export {
   sessionMutationPort,
@@ -352,6 +361,11 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       .describe(
         `How long to wait for the leased tab to connect and answer before answering ready:false with notReadyReason. Default ${String(LEASE_READY_TIMEOUT_MS)}. 0 looks once without waiting.`,
       ),
+    ttl_ms: leaseTtlMsSchema
+      .optional()
+      .describe(
+        `Optional lifetime in ms for this lease when untouched (capped at ${String(MAX_LEASE_TTL_MS)} ms). Defaults to the pool TTL. Renew during a long journey with reticle_lease{action:"renew"}.`,
+      ),
     root: z
       .string()
       .optional()
@@ -483,6 +497,16 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
     const emulated = leaseEmulationOf(args['emulate']);
     const emulate = deterministic === undefined ? emulated : { ...(emulated ?? {}), deterministic };
     const jsCoverage = true === args['jsCoverage'];
+    let ttlMs: number | undefined;
+    if (args['ttl_ms'] !== undefined) {
+      const parsedTtl = leaseTtlMsSchema.safeParse(args['ttl_ms']);
+      if (!parsedTtl.success) {
+        throw new Error(
+          `reticle_lease{action:"acquire"}: ttl_ms must be a positive integer up to ${String(MAX_LEASE_TTL_MS)}.`,
+        );
+      }
+      ttlMs = parsedTtl.data;
+    }
     // The stub of the shell bindings, when the caller supplied one. Installed by the pool before
     // the first navigation, so it is already defined when the app's first module runs.
     const initScript = asString(args['initScript']);
@@ -596,7 +620,11 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           // touch and release arrives under the id being handed back here.
           pool.alias(resolved, existing);
           refuseRegrant(pool, existing, permissions);
-          pool.touch(existing);
+          if (ttlMs !== undefined) {
+            pool.renew?.(existing, ttlMs);
+          } else {
+            pool.touch(existing);
+          }
           // Probed only HERE, never on the mint path below. There, the readiness wait resolved
           // moments ago and IS the liveness evidence; on reuse the last evidence may be minutes
           // old, or there may be none at all — `unresponsive` is set by past commands failing, and
@@ -621,7 +649,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
             ready: reuseReason === undefined,
             ...(reuseReason === undefined ? {} : { notReadyReason: reuseReason }),
             reused: true,
-            expiresInMs: pool.leaseTtlMs(),
+            expiresInMs: pool.leaseTtlMs(existing),
             leased: pool.activeCount(),
             queued: pool.queuedCount(),
             hint: alreadyHeldHint(resolved, origin),
@@ -676,6 +704,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           ...(true === args['ignoreHTTPSErrors'] ? { ignoreHTTPSErrors: true } : {}),
           ...(emulate === undefined ? {} : { emulate }),
           ...(jsCoverage ? { jsCoverage } : {}),
+          ...(ttlMs === undefined ? {} : { ttlMs }),
         });
       } catch (err) {
         if (err instanceof PoolAtCapacityError) {
@@ -785,7 +814,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         // does a third: dialled in and answering, but hidden, so nothing on it verifies (#1351).
         ...(mintReason === undefined ? {} : { notReadyReason: mintReason }),
         ...(zeroInstall ? { zeroInstall: true } : {}),
-        expiresInMs: pool.leaseTtlMs(),
+        expiresInMs: pool.leaseTtlMs(lease.sessionId),
         leased: pool.activeCount(),
         queued: pool.queuedCount(),
         ...(alreadyOpen === undefined
@@ -858,6 +887,7 @@ function recordingSource(deps: ToolDeps, pool: BrowserPool, sessionId: string) {
 // The attach joins a tab of the person's own browser, as a lease joins one Reticle opened.
 export const LEASE_TOOLS: ToolDef[] = [
   LEASE_ACQUIRE_TOOL,
+  LEASE_RENEW_TOOL,
   LEASE_RELEASE_TOOL,
   LEASE_COVERAGE_TOOL,
   ATTACH_TAB_TOOL,

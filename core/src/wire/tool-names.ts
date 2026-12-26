@@ -153,6 +153,8 @@ export const ReticleTool = {
   LEASE_ACQUIRE: 'reticle_lease_acquire',
   /** Release a previously leased context, freeing the pool slot. */
   LEASE_RELEASE: 'reticle_lease_release',
+  /** Renew a held lease, resetting its expiry clock and optionally updating its lifetime. */
+  LEASE_RENEW: 'reticle_lease_renew',
   /** Start, or take, JS coverage on a leased page: which code ran. */
   LEASE_COVERAGE: 'reticle_lease_coverage',
   /** Meta: discover tool definitions on demand instead of paying for all of them every turn. */
