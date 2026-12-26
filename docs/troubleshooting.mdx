@@ -128,6 +128,19 @@ docker compose build frontend && docker compose up -d --renew-anon-volumes front
 
 `reticle init` prints all three as a notice when it finds a `Dockerfile` or a compose file near the app, so on a fresh install you should meet this page having already been told.
 
+### The dev host uses HTTPS or a non-local hostname
+
+Some browsers block `ws://` connections from HTTPS pages. Chrome allows these connections to `ws://localhost` after any required Local Network Access check.
+
+For a dev site such as `https://app.test`, follow these steps even if the name resolves to your own machine. For `https://localhost` with a local bridge, follow only step 3. Chrome does not need a Local Network Access grant for this connection.
+
+1. **Allow the app's origin on the daemon.** Add `https://app.test` to `RETICLE_ALLOWED_ORIGINS` in the daemon's environment and restart the daemon. Include the port if it is not the default. Separate multiple origins with commas.
+2. **Allow the hostname in the SDK.** With Vite, set `reticle({ allowNonLocalhost: true })` in the plugin config or start the dev server with `VITE_RETICLE_ALLOW_NON_LOCALHOST=1`. If you call `reticle.connect` yourself, pass `allowNonLocalhost: true`.
+3. **Use the daemon's pairing token.** The Vite plugin reads `~/.reticle/pairing-token` by default. If the dev server runs in a container, [share the token file](#the-dev-server-runs-in-a-container). For a manual connection, pass the same token as `token` to `reticle.connect`. Keep it out of source control.
+4. **Check Chrome's [Local Network Access](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access) permission.** Chrome may ask for permission when a non-loopback page connects to localhost. Use HTTPS so Chrome can prompt you. Allow access only for a dev site you trust. If you denied access earlier, check the Local Network Access entries in Chrome's site settings. Reload the page.
+
+For a non-loopback origin, `reticle_lease` already tries to grant Local Network Access before navigation. To request it explicitly, pass `permissions: ["local-network-access"]` when you acquire a fresh lease. If Playwright does not support the permission, the lease opens without the automatic grant. An explicit request fails in that case.
+
 ### The port mismatch
 
 Your app dials a port; the daemon listens on one. When they disagree, the app runs perfectly and silently never connects. The browser console says so:
@@ -139,7 +152,9 @@ is not there from one it is not allowed to reach, so this is not evidence about 
 answers it: run `npx @reticlehq/server status` to see whether one is listening and on which port.
 If your app runs in a container, devcontainer or WSL, the daemon is on a different host, so point
 the page at it: RETICLE_PORT or reticle({ port }) with the Vite plugin, reticle.connect({ url })
-by hand. An https page cannot open a ws:// socket. Still retrying…
+by hand. Some browsers block ws:// connections from HTTPS pages. Chrome may ask for Local
+Network Access when a non-loopback page connects to localhost. Allow it only for trusted sites.
+A new lease can request it with `permissions: ["local-network-access"]`. Still retrying…
 ```
 
 **You should not have to read this page to find that out.** If the agent opened the app with `reticle_lease`, which is the path `init` steers it to, the daemon reads that address off the page's own console, compares it with the port it is bound to, and puts the mismatch in the tool result:
