@@ -320,7 +320,11 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
       const pushStep = async (row: Record<string, unknown>): Promise<void> => {
         stepResults.push({
           ...row,
-          [EnvelopeKey.SCREENSHOT]: await takeStepShot(deps, session.id, ReticleTool.ACT),
+          [EnvelopeKey.SCREENSHOT]: await takeStepShot(deps, session.id, ReticleTool.ACT, {
+            // The next step must not change the page before this picture is taken. A burst overlaps
+            // its steps on purpose, so it is never held back.
+            untilTaken: burstGapMs === undefined && stepResults.length < inputSteps.length - 1,
+          }),
         });
       };
       const expectations: StepExpectation[] = [];
