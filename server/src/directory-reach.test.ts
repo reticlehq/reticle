@@ -345,6 +345,8 @@ const REACHES_FOR: Record<string, readonly string[]> = {
     'launch',
     // The first-use checks compare Node.js to the `engines` floor with the one version compare.
     'version',
+    // verify --storage-state reuses seedFromStorageState from input (#1714).
+    'input',
     'answers',
     'binding',
     'suite',

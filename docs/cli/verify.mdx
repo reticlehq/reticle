@@ -24,7 +24,7 @@ It uses the same runner and the same verdict as the MCP and HTTP paths, so a pla
 | `--port N` | number | `RETICLE_PORT`, else the project's port, else `4400` | The bridge port the app dials |
 | `--session-id <id>` | string | unset | Use a tab that is already connected |
 | `--select <label>` | string, repeatable | unset | Verify only flows carrying this label |
-| `--expect '<json predicate>'` / `--expect-file <path>` | string | unset | One verdict on one predicate, no saved flows needed. Asks the daemon that owns the port and never starts one; with no daemon it refuses. Waits up to `--timeout` for the predicate, the way `reticle_assert { action: "wait" }` does, so a request still in flight after the page loads is waited for. Exits `0` only on `verified: "yes"`. Cannot be combined with `--storage-state` |
+| `--expect '<json predicate>'` / `--expect-file <path>` | string | unset | One verdict on one predicate, no saved flows needed. Asks the daemon that owns the port and never starts one; with no daemon it refuses. Waits up to `--timeout` for the predicate, the way `reticle_assert { action: "wait" }` does, so a request still in flight after the page loads is waited for. Exits `0` only on `verified: "yes"`. With `--storage-state`, it opens a new tab seeded with that state, grades only that tab and closes it. It never uses a tab that is already open. That pair cannot be combined with `--session-id` |
 | `--explore` / `--persona "<who does what>"` | boolean / string | off | No saved flows yet? The Harness drives the app and records them. `--persona` implies `--explore`. Needs a linked project (`reticle connect`, or `RETICLE_API_KEY` in CI). It runs at any instrumentation score |
 | `--against <reference-url>` | string | unset | Compare the URL with a reference build, for example a pull request preview with production. See [Compare two builds](#compare-two-builds). Cannot be combined with `--expect`, `--expect-file`, `--explore` or `--persona` |
 | `--confirm-dangerous` | boolean | off | Let this run press the controls the replay guard holds as destructive, such as a "Place order" or "Delete" button in a saved flow. Without it such a step is refused, so a checkout flow cannot pass. It covers this run only and is never saved into a flow. |
@@ -92,10 +92,10 @@ Call log:
   `verify` never starts a second daemon on a port that already has one. With a daemon there, it
   replays the saved flows (or answers `--expect`, or runs `--explore`) through that daemon. Only
   `--headed` and `--storage-state` need a browser of its own, so with a daemon on the port those
-  refuse and print the ways out (drive through the running daemon, ask it via `reticle_run`, move
-  both to another port with `--port` or `RETICLE_PORT`, or stop it). This bites most often on a
-  developer machine, where an agent has usually left a daemon running; in CI the port is normally
-  free.
+  refuse (`--storage-state` with `--expect` does not: the daemon opens a new seeded tab for it) and
+  print the ways out (drive through the running daemon, ask it via `reticle_run`, move both to
+  another port with `--port` or `RETICLE_PORT`, or stop it). This bites most often on a developer
+  machine, where an agent has usually left a daemon running; in CI the port is normally free.
 </Warning>
 
 ## Exit codes
