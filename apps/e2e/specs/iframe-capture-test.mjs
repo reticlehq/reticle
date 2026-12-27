@@ -62,6 +62,11 @@ try {
     return [...png.data.subarray(start, start + 3)];
   };
   assert.deepEqual(pixel(50, 1040), [0, 255, 0], 'same-origin frame is rendered below the viewport');
+  assert.notDeepEqual(
+    pixel(290, 1040),
+    [255, 0, 0],
+    'offscreen cross-origin pixels are omitted from the full-page screenshot',
+  );
   process.stdout.write('iframe capture: same-origin pixels and cross-origin risk verified\n');
 } finally {
   if (pool !== undefined) {

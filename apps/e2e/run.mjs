@@ -253,7 +253,7 @@ if (specs.length === 0) {
 // 2026-12-02: 66, with lease-recording-test (a recorded lease: blurred frames, across a reload).
 // 2026-12-03: 67, with paste-grid-test (#2285: a paste into a grid, in a real browser).
 // 2026-12-22: 68, with lease-connect-module-failure-test (#1241: broken connect module on acquire).
-// 2026-12-25: 68, with iframe-capture-test (#1954).
+// 2026-12-25: 69, with iframe-capture-test (#1954).
 const EXPECTED_SPECS = desktop ? 3 : 69;
 // The WHOLE battery is counted, not this shard's slice of it: a shard is a third of the list by
 // design, and the question here is whether the list itself shrank.

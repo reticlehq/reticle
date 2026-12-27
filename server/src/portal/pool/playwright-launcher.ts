@@ -141,22 +141,65 @@ export function watchDocumentNavigations(page: DocumentNavPage, handler: () => v
       handler();
     }
   });
+}
 /**
  * Chromium can omit a cross-origin iframe outside the viewport in a full-page screenshot.
  * Inspect frame geometry without scrolling or changing the page. The result is conservative.
  */
 type Viewport = { width: number; height: number };
+type Position = { x: number; y: number };
+type FrameBox = Position & Viewport;
+type PageBounds = { viewport: Viewport; document: Viewport; scroll: Position };
 
-function outsideViewport(
-  box: { x: number; y: number; width: number; height: number },
-  viewport: Viewport,
-): boolean {
+const MIN_RECOVERABLE_FRAME_EDGE = 8;
+
+function isViewport(value: unknown): value is Viewport {
+  return (
+    'object' === typeof value &&
+    null !== value &&
+    'width' in value &&
+    'height' in value &&
+    'number' === typeof value.width &&
+    'number' === typeof value.height
+  );
+}
+
+function isPageBounds(value: unknown): value is PageBounds {
+  return (
+    'object' === typeof value &&
+    null !== value &&
+    'viewport' in value &&
+    'document' in value &&
+    'scroll' in value &&
+    isViewport(value.viewport) &&
+    isViewport(value.document) &&
+    'object' === typeof value.scroll &&
+    null !== value.scroll &&
+    'x' in value.scroll &&
+    'y' in value.scroll &&
+    'number' === typeof value.scroll.x &&
+    'number' === typeof value.scroll.y
+  );
+}
+
+function outsideViewport(box: FrameBox, viewport: Viewport): boolean {
   return (
     box.x < 0 ||
     box.y < 0 ||
     box.x + box.width > viewport.width ||
     box.y + box.height > viewport.height
   );
+}
+
+function visibleDocumentBox(box: FrameBox, document: Viewport): FrameBox | undefined {
+  const x = Math.max(0, box.x);
+  const y = Math.max(0, box.y);
+  const width = Math.min(document.width, box.x + box.width) - x;
+  const height = Math.min(document.height, box.y + box.height) - y;
+  if (width < MIN_RECOVERABLE_FRAME_EDGE || height < MIN_RECOVERABLE_FRAME_EDGE) {
+    return undefined;
+  }
+  return { x, y, width, height };
 }
 
 async function originOf(frame: ReturnType<Page['mainFrame']>): Promise<string> {
@@ -168,25 +211,32 @@ async function originOf(frame: ReturnType<Page['mainFrame']>): Promise<string> {
   return 'null' === origin ? origin : new URL(origin).origin;
 }
 
-/** Find frames that a full-page capture might omit. Frame indexes follow Playwright's frame list. */
+/**
+ * Chromium can omit a cross-origin iframe outside the viewport in a full-page screenshot.
+ * Inspect frame geometry without scrolling or changing the page. Frame indexes follow Playwright's
+ * frame list.
+ */
 export async function frameCaptureRisks(page: Page): Promise<FrameCaptureRisk[]> {
   const main = page.mainFrame();
   const frames = page.frames();
   if (frames.length <= 1) {
     return [];
   }
-  const viewport: unknown = await page.evaluate(
-    '({ width: globalThis.innerWidth, height: globalThis.innerHeight })',
-  );
-  if (
-    'object' !== typeof viewport ||
-    null === viewport ||
-    !('width' in viewport) ||
-    !('height' in viewport) ||
-    'number' !== typeof viewport.width ||
-    'number' !== typeof viewport.height
-  ) {
-    throw new Error('Could not read the viewport size');
+  const bounds: unknown = await page.evaluate(`(() => {
+    const viewport = { width: globalThis.innerWidth, height: globalThis.innerHeight };
+    const root = document.documentElement;
+    const body = document.body;
+    return {
+      viewport,
+      scroll: { x: globalThis.scrollX, y: globalThis.scrollY },
+      document: {
+        width: Math.max(root?.scrollWidth ?? 0, body?.scrollWidth ?? 0, viewport.width),
+        height: Math.max(root?.scrollHeight ?? 0, body?.scrollHeight ?? 0, viewport.height),
+      },
+    };
+  })()`);
+  if (!isPageBounds(bounds)) {
+    throw new Error('Could not read the page bounds');
   }
   const mainOrigin = await originOf(main);
   const risks: FrameCaptureRisk[] = [];
@@ -197,11 +247,19 @@ export async function frameCaptureRisks(page: Page): Promise<FrameCaptureRisk[]>
     const element = await frame.frameElement();
     try {
       const box = await element.boundingBox();
+      if (null === box) {
+        continue;
+      }
+      const visible = visibleDocumentBox(
+        { ...box, x: box.x + bounds.scroll.x, y: box.y + bounds.scroll.y },
+        bounds.document,
+      );
       if (
-        null === box ||
-        box.width <= 0 ||
-        box.height <= 0 ||
-        !outsideViewport(box, { width: viewport.width, height: viewport.height })
+        visible === undefined ||
+        !outsideViewport(
+          { ...visible, x: visible.x - bounds.scroll.x, y: visible.y - bounds.scroll.y },
+          bounds.viewport,
+        )
       ) {
         continue;
       }

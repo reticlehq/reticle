@@ -291,13 +291,13 @@ export interface PooledBrowser {
 /** Produces a freshly launched browser. Injected so tests can supply a fake. */
 export type Launcher = () => Promise<PooledBrowser>;
 
-/** How a page is captured: the whole page or the viewport, and JPEG at a quality instead of PNG. */
 /** A frame that a full-page browser screenshot may omit. Origins exclude URL credentials and paths. */
 export interface FrameCaptureRisk {
   index: number;
   origin: string;
 }
 
+/** How a page is captured: the whole page or the viewport, and JPEG at a quality instead of PNG. */
 export interface ScreenshotOptions {
   fullPage?: boolean;
   jpegQuality?: number;

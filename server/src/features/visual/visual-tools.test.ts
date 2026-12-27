@@ -283,6 +283,8 @@ describe('visual tools — temp dir, never touches the repo', () => {
     expect(result).toMatchObject({
       ok: false,
       reason: VisualReason.FRAME_CAPTURE_UNCERTAIN,
+      recommendation:
+        'For a baseline, scroll a listed frame into view and capture the viewport without fullPage.',
       frames: [{ index: 2, origin: 'https://other.test' }],
     });
     expect(screenshotLease).not.toHaveBeenCalled();
@@ -307,7 +309,11 @@ describe('visual tools — temp dir, never touches the repo', () => {
       sessionId: 'demo',
       fullPage: true,
     });
-    expect(result).toMatchObject({ ok: false, reason: VisualReason.CAPTURE_FAILED });
+    expect(result).toMatchObject({
+      ok: false,
+      reason: VisualReason.CAPTURE_FAILED,
+      error: 'frame detached',
+    });
     expect(screenshotLease).not.toHaveBeenCalled();
   });
 

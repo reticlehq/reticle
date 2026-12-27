@@ -291,7 +291,11 @@ export class BrowserPool {
     }
   }
 
-  /** Capture a leased page and keep its lease alive. */
+  /**
+   * Capture a leased page, or undefined when this session is not a lease or cannot be captured.
+   * Leases are real pages; without this route visual tools returned "no provider" for contexts the
+   * pool had just handed out. Touching the lease prevents the reaper from releasing it mid-capture.
+   */
   async screenshotLease(
     sessionId: string,
     opts: ScreenshotOptions = {},
@@ -555,7 +559,7 @@ export class BrowserPool {
     return lease === undefined ? undefined : readNotificationPermission(lease.page);
   }
 
-  /** Reclaim leases untouched for longer than the TTL. */
+  /** Reclaim hung or crashed leases after the TTL; this is the pool's fault-tolerance backstop. */
   async sweepExpired(): Promise<string[]> {
     const now = this.#now();
     const expired = [...this.#active.entries()]

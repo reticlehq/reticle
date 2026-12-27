@@ -31,6 +31,9 @@ import { desktopCapture } from './desktop-capture.js';
 import type { ElementBox, RealInputProvider, ScreenshotOpts } from '@/portal/input/real-input.js';
 import type { ToolDef, ToolDeps } from '@/surface/tools/tool-kit.js';
 
+const FRAME_CAPTURE_UNCERTAIN_RECOMMENDATION =
+  'For a baseline, scroll a listed frame into view and capture the viewport without fullPage.';
+
 const frameShape = z.object({ index: z.number(), origin: z.string() });
 type FrameCaptureRisk = z.infer<typeof frameShape>;
 
@@ -104,24 +107,29 @@ function unavailable(
   reason: string | undefined,
   recommendation: string | undefined,
   frames?: FrameCaptureRisk[],
+  error?: string,
 ): {
   ok: false;
   reason?: string | undefined;
   recommendation?: string;
   frames?: FrameCaptureRisk[];
+  error?: string;
 } {
-  if (frames !== undefined) {
-    return {
-      ok: false,
-      reason,
-      ...(recommendation === undefined ? {} : { recommendation }),
-      frames,
-    };
+  if (
+    reason === VisualReason.NO_PROVIDER &&
+    recommendation === undefined &&
+    frames === undefined &&
+    error === undefined
+  ) {
+    return noProvider;
   }
-  if (recommendation !== undefined) {
-    return { ok: false, reason, recommendation };
-  }
-  return reason === VisualReason.NO_PROVIDER ? noProvider : { ok: false, reason };
+  return {
+    ok: false,
+    reason,
+    ...(recommendation === undefined ? {} : { recommendation }),
+    ...(frames === undefined ? {} : { frames }),
+    ...(error === undefined ? {} : { error }),
+  };
 }
 
 function asBox(value: unknown): ElementBox | undefined {
@@ -239,6 +247,7 @@ async function capture(
   runtime?: string | undefined;
   words?: Awaited<ReturnType<typeof desktopCapture>>['words'];
   frames?: FrameCaptureRisk[];
+  error?: string;
 }> {
   /*
    * Only a provider driving THIS session's page. A launched provider photographs the one page it
@@ -302,13 +311,16 @@ async function capture(
         if (frames !== undefined && frames.length > 0) {
           return {
             reason: VisualReason.FRAME_CAPTURE_UNCERTAIN,
-            recommendation: 'Scroll the listed frames into view and capture the viewport.',
+            recommendation: FRAME_CAPTURE_UNCERTAIN_RECOMMENDATION,
             frames,
           };
         }
-      } catch {
+      } catch (error) {
         // An uninspected full-page capture must not become a trusted baseline.
-        return { reason: VisualReason.CAPTURE_FAILED };
+        return {
+          reason: VisualReason.CAPTURE_FAILED,
+          error: error instanceof Error ? error.message : String(error),
+        };
       }
     }
     // A scoped shot of a lease must use the same clip as the provider route.
@@ -360,7 +372,7 @@ export const VISUAL_TOOLS: ToolDef[] = [
     name: ReticleTool.SCREENSHOT,
     example: { name: 'home' },
     description:
-      "Capture a pixel screenshot of the DRIVEN page (needs `reticle drive`/RETICLE_CDP_URL — the SDK has no screenshotter) and save it as a visual baseline at .reticle/visual/<name>.png. { fullPage } for the whole scroll height, { ref } or { clip:{x,y,width,height} } for one element/region. Returns { saved:true, name, path, bytes } or { ok:false, reason } when no driven browser is attached. From a desktop session (Reticle's computer on macOS) it also gives `texts`: the words in the picture, each with its box {x,y,w,h} in the pixels of the picture, so a canvas with no elements can be clicked by `args.point` at the middle of a word.",
+      "Capture a pixel screenshot of the DRIVEN page (needs `reticle drive`/RETICLE_CDP_URL — the SDK has no screenshotter) and save it as a visual baseline at .reticle/visual/<name>.png. { fullPage } for the whole scroll height, { ref } or { clip:{x,y,width,height} } for one element/region. Returns { saved:true, name, path, bytes } or { ok:false, reason, recommendation?, frames?, error? }. From a desktop session (Reticle's computer on macOS) it also gives `texts`: the words in the picture, each with its box {x,y,w,h} in the pixels of the picture, so a canvas with no elements can be clicked by `args.point` at the middle of a word.",
     inputSchema: {
       name: z
         .string()
@@ -397,16 +409,17 @@ export const VISUAL_TOOLS: ToolDef[] = [
       reason: z.string().optional(),
       recommendation: z.string().optional(),
       frames: z.array(frameShape).optional(),
+      error: z.string().optional(),
     },
     handler: async (deps: ToolDeps, args) => {
       const sessionId = await captureTarget(deps, args);
-      const { png, reason, recommendation, runtime, words, frames } = await capture(
+      const { png, reason, recommendation, runtime, words, frames, error } = await capture(
         deps,
         sessionId,
         args,
       );
       if (png === undefined) {
-        return unavailable(reason, recommendation, frames);
+        return unavailable(reason, recommendation, frames, error);
       }
       const name = asString(args['name']) ?? 'default';
       // Beside the app that was captured. The tool RETURNS this path to the agent, so a wrong root
@@ -432,7 +445,7 @@ export const VISUAL_TOOLS: ToolDef[] = [
     name: ReticleTool.VISUAL_DIFF,
     example: { baseline: 'home' },
     description:
-      'Perceptually diff the DRIVEN page against a saved visual baseline (see reticle_screenshot). { masks:[{x,y,width,height}] } neutralizes volatile regions; { maxRatio } sets the pass tolerance (default 0). Returns { matched, changedPixels, totalPixels, ratio, region?, diffPath, dimensionMismatch } — the overlay diff is written to .reticle/visual/<baseline>.diff.png — or { ok:false, reason } (no-provider / baseline-missing).',
+      'Perceptually diff the DRIVEN page against a saved visual baseline (see reticle_screenshot). { masks:[{x,y,width,height}] } neutralizes volatile regions; { maxRatio } sets the pass tolerance (default 0). On success, returns { matched, changedPixels, totalPixels, ratio, region?, diffPath, dimensionMismatch } — the overlay diff is written to .reticle/visual/<baseline>.diff.png. On failure, returns { ok:false, reason, recommendation?, frames?, error? }.',
     inputSchema: {
       baseline: z
         .string()
@@ -461,6 +474,7 @@ export const VISUAL_TOOLS: ToolDef[] = [
       reason: z.string().optional(),
       recommendation: z.string().optional(),
       frames: z.array(frameShape).optional(),
+      error: z.string().optional(),
     },
     handler: async (deps: ToolDeps, args) => {
       const baseline = asString(args['baseline']) ?? '';
@@ -475,7 +489,12 @@ export const VISUAL_TOOLS: ToolDef[] = [
       const captured = await capture(deps, sessionId, args);
       const { png: current, runtime } = captured;
       if (current === undefined) {
-        return unavailable(captured.reason, captured.recommendation, captured.frames);
+        return unavailable(
+          captured.reason,
+          captured.recommendation,
+          captured.frames,
+          captured.error,
+        );
       }
 
       // A baseline from another runtime is not missing by accident — it is a different rendering, and
