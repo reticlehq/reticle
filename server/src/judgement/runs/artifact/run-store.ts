@@ -26,6 +26,7 @@ import {
 } from '@reticlehq/core';
 import { PromptContextSchema, type PromptContext } from '@reticlehq/core/artifacts';
 import { readTextOrUndefined, type FileSystemPort } from '@/memory/project/fs/fs-port.js';
+import { writeFileAtomic } from '@/memory/project/fs/write-atomic.js';
 import {
   reticleDirPaths,
   isValidRunId,
@@ -36,7 +37,6 @@ import { dirname, join } from 'node:path';
 
 const JSON_INDENT = 2;
 const JSON_EXT = '.json';
-const TMP_EXT = '.tmp';
 
 /** Never-throws read result (mirrors ReadProjectResult). */
 export type ReadRunResult =
@@ -69,6 +69,27 @@ interface FlowAt {
 
 /** Which run a recorded request was attached to, written into the request file. */
 const REQUEST_RUN_KEY = 'answeredByRun';
+
+/** The last write asked for, per run file. Shared by all stores, because each caller builds its own. */
+const lastWrite = new Map<string, Promise<void>>();
+
+/**
+ * Run the writes of one file in the order they were asked for. A drive's debounced flush and its
+ * session teardown write the same run, and the older one must not replace the newer one.
+ */
+async function inTurn(path: string, write: () => Promise<void>): Promise<void> {
+  const before = lastWrite.get(path) ?? Promise.resolve();
+  // A failed write is reported to its own caller. It must not stop the next one.
+  const mine = before.then(write, write);
+  lastWrite.set(path, mine);
+  try {
+    await mine;
+  } finally {
+    if (lastWrite.get(path) === mine) {
+      lastWrite.delete(path);
+    }
+  }
+}
 
 export class RunStore {
   readonly #fs: FileSystemPort;
@@ -108,10 +129,14 @@ export class RunStore {
     /** The tab the run came from, so a run written outside any call still finds its episode. */
     hint: { sessionId?: string } = {},
   ): Promise<void> {
-    let run = given;
-    if (!isValidRunId(run.runId)) {
-      throw new Error(`refusing to write run with unsafe runId: ${JSON.stringify(run.runId)}`);
+    if (!isValidRunId(given.runId)) {
+      throw new Error(`refusing to write run with unsafe runId: ${JSON.stringify(given.runId)}`);
     }
+    await inTurn(runPath(this.#root, given.runId), () => this.#publish(given, hint));
+  }
+
+  async #publish(given: ReticleVerificationRun, hint: { sessionId?: string }): Promise<void> {
+    let run = given;
     await this.#fs.mkdir(reticleDirPaths(this.#root).runs);
     const context =
       run.context ??
@@ -143,10 +168,11 @@ export class RunStore {
     }
     // Atomic publish: write a temp file then rename, so a crash mid-write never leaves a half-written
     // artifact (a partial.json would otherwise read back as MALFORMED).
-    const path = runPath(this.#root, run.runId);
-    const tmp = `${path}${TMP_EXT}`;
-    await this.#fs.writeFile(tmp, `${JSON.stringify(run, null, JSON_INDENT)}\n`);
-    await this.#fs.rename(tmp, path);
+    await writeFileAtomic(
+      this.#fs,
+      runPath(this.#root, run.runId),
+      `${JSON.stringify(run, null, JSON_INDENT)}\n`,
+    );
     // AFTER the rename: a listener that reads the run back must find it there. Swallowed, because
     // this is a notification — a sync that cannot be woken must never fail the write it followed.
     try {
