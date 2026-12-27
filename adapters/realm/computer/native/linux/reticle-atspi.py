@@ -17,6 +17,7 @@
 # gir1.2-gtk-3.0 on Debian and Ubuntu), and an X session with xdotool: the real pointer and keys
 # go through XTest, which a Wayland session does not take from a program. The pointer events of
 # AT-SPI itself did not reach the application under Xvfb; xdotool's did.
+import ctypes
 import json
 import os
 import shutil
@@ -24,11 +25,14 @@ import subprocess
 import sys
 import time
 
-import gi
+try:
+    import gi
 
-gi.require_version('Atspi', '2.0')
-gi.require_version('Gdk', '3.0')
-from gi.repository import Atspi, Gdk  # noqa: E402
+    gi.require_version('Atspi', '2.0')
+    gi.require_version('Gdk', '3.0')
+    from gi.repository import Atspi, Gdk  # noqa: E402
+except (ImportError, ValueError):
+    Atspi = Gdk = None
 
 READ_LIMIT = 20000
 SHORT_LIST = 200
@@ -71,6 +75,256 @@ KEY_OF = {
 # The modifiers a key or a click holds, as xdotool names them. Meta is Control, as on Windows.
 MOD_KEY = {'shift': 'shift', 'control': 'ctrl', 'ctrl': 'ctrl', 'meta': 'ctrl', 'alt': 'alt', 'option': 'alt'}
 POINTER = ('click', 'dblclick', 'rightclick', 'hover', 'drag', 'wheel')
+NORMAL_WINDOW_REFUSAL = '; allowOccluded does not click through a normal window of another application'
+NORMAL_WINDOW_TYPES = frozenset({
+    '_NET_WM_WINDOW_TYPE_NORMAL',
+    '_NET_WM_WINDOW_TYPE_DIALOG',
+})
+OVERLAY_WINDOW_TYPES = frozenset({
+    '_NET_WM_WINDOW_TYPE_DOCK',
+    '_NET_WM_WINDOW_TYPE_UTILITY',
+    '_NET_WM_WINDOW_TYPE_TOOLTIP',
+    '_NET_WM_WINDOW_TYPE_NOTIFICATION',
+    '_NET_WM_WINDOW_TYPE_POPUP_MENU',
+    '_NET_WM_WINDOW_TYPE_DROPDOWN_MENU',
+    '_NET_WM_WINDOW_TYPE_COMBO',
+    '_NET_WM_WINDOW_TYPE_SPLASH',
+})
+X11_INPUT_OUTPUT = 1
+X11_IS_VIEWABLE = 2
+X11_SHAPE_INPUT = 2
+
+
+class _XRectangle(ctypes.Structure):
+    _fields_ = [
+        ('x', ctypes.c_short), ('y', ctypes.c_short),
+        ('width', ctypes.c_ushort), ('height', ctypes.c_ushort),
+    ]
+
+
+class _XWindowAttributes(ctypes.Structure):
+    _fields_ = [
+        ('x', ctypes.c_int), ('y', ctypes.c_int),
+        ('width', ctypes.c_int), ('height', ctypes.c_int),
+        ('border_width', ctypes.c_int), ('depth', ctypes.c_int),
+        ('visual', ctypes.c_void_p), ('root', ctypes.c_ulong),
+        ('c_class', ctypes.c_int), ('bit_gravity', ctypes.c_int),
+        ('win_gravity', ctypes.c_int), ('backing_store', ctypes.c_int),
+        ('backing_planes', ctypes.c_ulong), ('backing_pixel', ctypes.c_ulong),
+        ('save_under', ctypes.c_int), ('colormap', ctypes.c_ulong),
+        ('map_installed', ctypes.c_int), ('map_state', ctypes.c_int),
+        ('all_event_masks', ctypes.c_long), ('your_event_mask', ctypes.c_long),
+        ('do_not_propagate_mask', ctypes.c_long), ('override_redirect', ctypes.c_int),
+        ('screen', ctypes.c_void_p),
+    ]
+
+
+def parse_how(raw, default_quiet=QUIET_MS):
+    """Parse 'delivery[:quietMs[:occluded[:pin=...]]]' while keeping empty parts."""
+    parts = (raw or '').split(':')
+    delivery = parts[0]
+    quiet = default_quiet
+    if len(parts) > 1 and parts[1]:
+        try:
+            parsed = int(parts[1])
+            if parsed >= 0:
+                quiet = parsed
+        except ValueError:
+            pass
+    occluded = len(parts) > 2 and parts[2] == 'occluded'
+    return {'delivery': delivery, 'quiet': quiet, 'occluded': occluded}
+
+
+def normal_window_over(target_pid, top_window):
+    """True when the top window is another app's normal window or its type is unknown."""
+    if top_window is None:
+        return True
+    if top_window.get('pid') == target_pid:
+        return False
+    types = top_window.get('window_types') or ()
+    if not types:
+        return True
+    if any(kind in NORMAL_WINDOW_TYPES for kind in types):
+        return True
+    return not all(kind in OVERLAY_WINDOW_TYPES for kind in types)
+
+
+def point_in_input_shape(rx, ry, rects):
+    """True when window-relative (rx, ry) lies inside the X11 ShapeInput rectangles."""
+    if rects is None:
+        return True
+    return any(x <= rx < x + w and y <= ry < y + h for x, y, w, h in rects)
+
+
+def top_window_at(px, py):
+    """Top viewable X11 window taking input at (px, py) with its PID and window types, or None."""
+    if os.environ.get('XDG_SESSION_TYPE') == 'wayland' or not os.environ.get('DISPLAY'):
+        return None
+    try:
+        x11 = ctypes.CDLL('libX11.so.6')
+    except OSError:
+        return None
+    try:
+        xext = ctypes.CDLL('libXext.so.6')
+    except OSError:
+        xext = None
+    c_ulong_p = ctypes.POINTER(ctypes.c_ulong)
+    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    x11.XCloseDisplay.restype = ctypes.c_int
+    x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+    x11.XDefaultRootWindow.restype = ctypes.c_ulong
+    x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    x11.XInternAtom.restype = ctypes.c_ulong
+    x11.XGetAtomName.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    x11.XGetAtomName.restype = ctypes.c_void_p
+    x11.XFree.argtypes = [ctypes.c_void_p]
+    x11.XFree.restype = ctypes.c_int
+    x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    x11.XSync.restype = ctypes.c_int
+    x11.XSetErrorHandler.argtypes = [ctypes.c_void_p]
+    x11.XSetErrorHandler.restype = ctypes.c_void_p
+    x11.XQueryTree.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, c_ulong_p, c_ulong_p,
+        ctypes.POINTER(c_ulong_p), ctypes.POINTER(ctypes.c_uint),
+    ]
+    x11.XQueryTree.restype = ctypes.c_int
+    x11.XGetWindowAttributes.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(_XWindowAttributes),
+    ]
+    x11.XGetWindowAttributes.restype = ctypes.c_int
+    x11.XGetWindowProperty.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_long, ctypes.c_long,
+        ctypes.c_int, ctypes.c_ulong, c_ulong_p, ctypes.POINTER(ctypes.c_int),
+        c_ulong_p, c_ulong_p, ctypes.POINTER(ctypes.c_void_p),
+    ]
+    x11.XGetWindowProperty.restype = ctypes.c_int
+    if xext is not None:
+        xext.XShapeQueryExtension.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+        ]
+        xext.XShapeQueryExtension.restype = ctypes.c_int
+        xext.XShapeGetRectangles.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int,
+            ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+        ]
+        xext.XShapeGetRectangles.restype = ctypes.c_void_p
+
+    dpy = x11.XOpenDisplay(None)
+    if not dpy:
+        return None
+    has_shape = False
+    if xext is not None:
+        ev_base, err_base = ctypes.c_int(), ctypes.c_int()
+        has_shape = bool(xext.XShapeQueryExtension(dpy, ctypes.byref(ev_base), ctypes.byref(err_base)))
+    err_cb_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+    err_cb = err_cb_type(lambda _d, _e: 0)
+    prev_handler = x11.XSetErrorHandler(ctypes.cast(err_cb, ctypes.c_void_p))
+
+    def input_shape_rects(win):
+        # A compositing WM's composite overlay window and click-through overlays have an empty
+        # ShapeInput region so pointer events pass through them to the real window below.
+        if not has_shape:
+            return None
+        count, ordering = ctypes.c_int(-1), ctypes.c_int(0)
+        ptr = xext.XShapeGetRectangles(dpy, win, X11_SHAPE_INPUT, ctypes.byref(count), ctypes.byref(ordering))
+        if count.value < 0:
+            if ptr:
+                x11.XFree(ptr)
+            return None
+        if count.value == 0:
+            if ptr:
+                x11.XFree(ptr)
+            return []
+        if not ptr:
+            return None
+        try:
+            arr = ctypes.cast(ptr, ctypes.POINTER(_XRectangle))
+            return [(int(arr[i].x), int(arr[i].y), int(arr[i].width), int(arr[i].height)) for i in range(count.value)]
+        finally:
+            x11.XFree(ptr)
+
+    def read_ulong_prop(win, atom):
+        actual_type = ctypes.c_ulong()
+        actual_fmt = ctypes.c_int()
+        nitems = ctypes.c_ulong()
+        after = ctypes.c_ulong()
+        data = ctypes.c_void_p()
+        status = x11.XGetWindowProperty(
+            dpy, win, atom, 0, 64, 0, 0, ctypes.byref(actual_type),
+            ctypes.byref(actual_fmt), ctypes.byref(nitems), ctypes.byref(after),
+            ctypes.byref(data),
+        )
+        if status != 0 or not data.value:
+            return []
+        try:
+            if actual_fmt.value != 32 or nitems.value == 0:
+                return []
+            arr = ctypes.cast(data, c_ulong_p)
+            return [int(arr[i]) for i in range(nitems.value)]
+        finally:
+            x11.XFree(data)
+
+    def children_of_x(win):
+        r, p, ch, n = ctypes.c_ulong(), ctypes.c_ulong(), c_ulong_p(), ctypes.c_uint()
+        if not x11.XQueryTree(dpy, win, ctypes.byref(r), ctypes.byref(p), ctypes.byref(ch), ctypes.byref(n)):
+            return []
+        try:
+            return [int(ch[i]) for i in range(n.value)] if ch else []
+        finally:
+            if ch:
+                x11.XFree(ch)
+
+    try:
+        pid_atom = x11.XInternAtom(dpy, b'_NET_WM_PID', 1)
+        type_atom = x11.XInternAtom(dpy, b'_NET_WM_WINDOW_TYPE', 1)
+        root = x11.XDefaultRootWindow(dpy)
+        ix, iy = int(px), int(py)
+        for win in reversed(children_of_x(root)):
+            attr = _XWindowAttributes()
+            if not x11.XGetWindowAttributes(dpy, win, ctypes.byref(attr)):
+                continue
+            if attr.map_state != X11_IS_VIEWABLE or attr.c_class != X11_INPUT_OUTPUT:
+                continue
+            if not (
+                attr.x <= ix < attr.x + attr.width + 2 * attr.border_width
+                and attr.y <= iy < attr.y + attr.height + 2 * attr.border_width
+            ):
+                continue
+            if not point_in_input_shape(
+                ix - attr.x - attr.border_width,
+                iy - attr.y - attr.border_width,
+                input_shape_rects(win),
+            ):
+                continue
+            # Window managers reparent client windows inside a frame: check the frame and its children.
+            pid_val, type_atoms = None, []
+            queue = [(win, 0)]
+            while queue and (pid_val is None or not type_atoms):
+                cur, depth = queue.pop(0)
+                if pid_val is None and pid_atom:
+                    vals = read_ulong_prop(cur, pid_atom)
+                    if vals:
+                        pid_val = vals[0]
+                if not type_atoms and type_atom:
+                    type_atoms = read_ulong_prop(cur, type_atom)
+                if depth < 2 and (pid_val is None or not type_atoms):
+                    queue.extend((c, depth + 1) for c in children_of_x(cur))
+            names = []
+            for atom in type_atoms:
+                ptr = x11.XGetAtomName(dpy, atom)
+                if ptr:
+                    try:
+                        names.append(ctypes.string_at(ptr).decode('utf-8', 'replace'))
+                    finally:
+                        x11.XFree(ptr)
+            return {'pid': pid_val, 'window_types': names}
+        return None
+    finally:
+        x11.XSync(dpy, 0)
+        x11.XSetErrorHandler(prev_handler)
+        x11.XCloseDisplay(dpy)
 
 
 def answer(value):
@@ -466,7 +720,7 @@ def reach(el, pid):
         first = first or got
     if first is not None:
         name = safe(first.get_name, '') or ''
-        return {'reach': 'unknown', 'detail': f'the hit test found {safe(first.get_role_name, "")} "{name}" over the element, at its middle and at eight other points'}
+        return {'reach': 'no', 'detail': f'the hit test found {safe(first.get_role_name, "")} "{name}" over the element, at its middle and at eight other points'}
     return {'reach': 'unknown', 'detail': 'the hit test did not find the element'}
 
 
@@ -718,10 +972,10 @@ def change(earlier, before, after, later, wx, wy, ww, wh):
 def act(words):
     pid, path, role, name, kind, value = int(words[1]), words[2], words[3], words[4], words[5], words[6]
     budget_ms = int(words[7])
-    how = words[8].split(':')
-    quiet = int(how[1]) if len(how) > 1 and how[1] else QUIET_MS
-    # A third part ('occluded') is not read here: no check yet keeps it off a normal window.
-    foreground, direct = how[0] == 'foreground', how[0] == 'direct'
+    how = parse_how(words[8] if len(words) > 8 else '', QUIET_MS)
+    quiet = how['quiet']
+    occluded = how['occluded']
+    foreground, direct = how['delivery'] == 'foreground', how['delivery'] == 'direct'
     if app_of(pid) is None:
         return {'error': 'app-gone'}
     found = find(pid, path)
@@ -758,8 +1012,21 @@ def act(words):
     rch = reach(el, pid) if el is not None else {'reach': 'yes'}
     if rch['reach'] != 'yes' and not direct and kind not in ('raise', 'window') and pointer:
         if rch['reach'] == 'no':
-            return {'refused': 'unreachable', 'detail': rch.get('detail')}
-        return {'refused': 'reach-unknown', 'detail': rch.get('detail')}
+            # allowOccluded passes a floating overlay or a window of the target process. It never
+            # clicks through a normal window of another application, or when the type is unknown.
+            normal_over = False
+            if occluded:
+                normal_over = True
+                frame = frame_of(el) if el is not None else None
+                if frame is not None:
+                    mx, my = frame[0] + frame[2] / 2, frame[1] + frame[3] / 2
+                    normal_over = normal_window_over(pid, top_window_at(mx, my))
+            if not occluded or normal_over:
+                base = rch.get('detail') or 'another element'
+                why = NORMAL_WINDOW_REFUSAL if normal_over else ''
+                return {'refused': 'unreachable', 'detail': base + why}
+        else:
+            return {'refused': 'reach-unknown', 'detail': rch.get('detail')}
     before = read_app(pid)
     shots = None
     if pointer and kind != 'hover' and hand.get('pixels') == '1':
@@ -895,6 +1162,14 @@ def capture(words):
 
 
 def command(words):
+    if not words:
+        return {'error': 'usage'}
+    if words[0] == 'parse-how':
+        return parse_how(words[1] if len(words) > 1 else '', QUIET_MS)
+    if words[0] == 'normal-window-over':
+        return {'normalWindowOver': normal_window_over(int(words[1]), json.loads(words[2]))}
+    if Atspi is None or Gdk is None:
+        return {'error': 'PyGObject (Atspi, Gdk) is not installed'}
     if words[0] == 'apps':
         desktop = Atspi.get_desktop(0)
         apps = []

@@ -35,10 +35,19 @@ foreach ($name in @('UIAutomationClientsideProviders', 'UIAutomationClientSidePr
 }
 Add-Type -TypeDefinition @'
 using System;
+using System.Collections;
 using System.Runtime.InteropServices;
 public static class ReticleWin32 {
+  public const uint GA_ROOT = 2;
+  public const int GWL_EXSTYLE = -20;
+  public const int WS_EX_TOPMOST = 0x00000008;
+  public const int WS_EX_TOOLWINDOW = 0x00000080;
+  [DllImport("kernel32.dll")] public static extern void SetLastError(uint err);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  [DllImport("user32.dll", SetLastError = true)] public static extern int GetWindowLong(IntPtr h, int nIndex);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -52,6 +61,22 @@ public static class ReticleWin32 {
   public static uint IdleMs() {
     LASTINPUTINFO i = new LASTINPUTINFO(); i.cbSize = (uint)Marshal.SizeOf(i);
     GetLastInputInfo(ref i); return (uint)Environment.TickCount - i.dwTime;
+  }
+  public static Hashtable TopWindowInfoAt(int x, int y) {
+    Hashtable info = new Hashtable();
+    POINT pt = new POINT(); pt.X = x; pt.Y = y;
+    IntPtr hit = WindowFromPoint(pt);
+    if (hit == IntPtr.Zero) { info["known"] = false; return info; }
+    IntPtr root = GetAncestor(hit, GA_ROOT);
+    if (root == IntPtr.Zero) { info["known"] = false; return info; }
+    uint pid = 0;
+    GetWindowThreadProcessId(root, out pid);
+    if (pid == 0) { info["known"] = false; return info; }
+    SetLastError(0);
+    int exStyle = GetWindowLong(root, GWL_EXSTYLE);
+    if (exStyle == 0 && Marshal.GetLastWin32Error() != 0) { info["known"] = false; return info; }
+    info["known"] = true; info["pid"] = (int)pid; info["exStyle"] = exStyle;
+    return info;
   }
 }
 '@
@@ -361,12 +386,42 @@ function Send-KeyToWindow($el, [string]$value) {
   return $true
 }
 
+$NormalWindowRefusal = '; allowOccluded does not click through a normal window of another application'
+
+# Parse "delivery[:quietMs[:occluded[:pin=...]]]". Empty parts stay in place so
+# "foreground::occluded" keeps "occluded" at index 2.
+function Parse-How([string]$raw) {
+  if ($null -eq $raw) { $raw = '' }
+  $parts = $raw.Split(':')
+  $delivery = $parts[0]
+  $quiet = $QuietMs
+  if ($parts.Count -gt 1 -and $parts[1] -ne '') {
+    [int]$parsed = 0
+    if ([int]::TryParse($parts[1], [ref]$parsed) -and $parsed -ge 0) { $quiet = $parsed }
+  }
+  $occluded = ($parts.Count -gt 2 -and $parts[2] -ceq 'occluded')
+  return @{ delivery = $delivery; quiet = $quiet; occluded = $occluded }
+}
+
+# True when the top window at the point is a normal window of another application, or cannot be read.
+function Test-NormalWindowOver([int]$targetPid, $topWindow) {
+  if ($null -eq $topWindow -or -not $topWindow.known) { return $true }
+  if ([int]$topWindow.pid -eq $targetPid) { return $false }
+  $ex = [int]$topWindow.exStyle
+  if ((($ex -band [ReticleWin32]::WS_EX_TOPMOST) -ne 0) -or (($ex -band [ReticleWin32]::WS_EX_TOOLWINDOW) -ne 0)) {
+    return $false
+  }
+  return $true
+}
+
 function Invoke-Act($words) {
   $procId = [int]$words[1]; $path = $words[2]; $role = $words[3]; $name = $words[4]; $kind = $words[5]
-  $value = $words[6]; $budgetMs = [int]$words[7]; $how = $words[8].Split(':')
-  $quiet = $(if ($how.Count -gt 1 -and $how[1]) { [int]$how[1] } else { $QuietMs })
-  # A third part ('occluded') is not read here: no check yet keeps it off a normal window.
-  $foreground = $how[0] -eq 'foreground'; $direct = $how[0] -eq 'direct'
+  $value = $words[6]; $budgetMs = [int]$words[7]
+  $rawHow = $(if ($words.Count -gt 8) { $words[8] } else { '' })
+  $how = Parse-How $rawHow
+  $quiet = $how.quiet
+  $occluded = $how.occluded
+  $foreground = $how.delivery -eq 'foreground'; $direct = $how.delivery -eq 'direct'
   if ($null -eq (Get-Process -Id $procId -ErrorAction SilentlyContinue)) { return @{ error = 'app-gone' } }
   $found = Find-Element $procId $path
   if ($null -eq $found) { return @{ refused = 'stale'; detail = 'no element at the path' } }
@@ -394,8 +449,27 @@ function Invoke-Act($words) {
   }
   $reach = $(if ($null -ne $el) { Test-Reach $el } else { @{ reach = 'yes' } })
   if ($reach.reach -ne 'yes' -and -not $direct -and $kind -ne 'raise' -and $kind -ne 'window') {
-    if ($reach.reach -eq 'no') { return @{ refused = 'unreachable'; detail = $reach.detail } }
-    return @{ refused = 'reach-unknown'; detail = $reach.detail }
+    if ($reach.reach -eq 'no') {
+      # allowOccluded passes a topmost or tool window of another process, or a window of the target
+      # process. It never clicks through a normal top-level window of another process.
+      $normalWindowOver = $false
+      if ($occluded) {
+        $normalWindowOver = $true
+        if ($null -ne $el) {
+          $r = $el.Current.BoundingRectangle
+          if (-not $r.IsEmpty) {
+            $top = [ReticleWin32]::TopWindowInfoAt([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+            $normalWindowOver = Test-NormalWindowOver $procId $top
+          }
+        }
+      }
+      if (-not $occluded -or $normalWindowOver) {
+        $why = $(if ($normalWindowOver) { $NormalWindowRefusal } else { '' })
+        return @{ refused = 'unreachable'; detail = "$($reach.detail)$why" }
+      }
+    } else {
+      return @{ refused = 'reach-unknown'; detail = $reach.detail }
+    }
   }
   $before = Read-App $procId
   # A canvas shows its effect only in pixels: two pictures of the window before the action, a
@@ -606,6 +680,16 @@ function Invoke-ReticleCommand($words) {
     }
     'act' { return Invoke-Act $words }
     'capture' { return Invoke-Capture $words }
+    'parse-how' {
+      $raw = $(if ($words.Count -gt 1) { $words[1] } else { '' })
+      return Parse-How $raw
+    }
+    'normal-window-over' {
+      $targetPid = [int]$words[1]
+      $known = $words[2] -eq 'true'
+      $top = @{ known = $known; pid = [int]$words[3]; exStyle = [int]$words[4] }
+      return @{ normalWindowOver = (Test-NormalWindowOver $targetPid $top) }
+    }
     default { return @{ error = 'usage' } }
   }
 }
