@@ -136,9 +136,17 @@ const RATE_LIMITED_ELSEWHERE = (n: number): string =>
  * as an earlier-in-the-session fact when it did not. Bounding kinds are standing facts of the page
  * and keep their session-wide label.
  */
+/**
+ * The unwatched-state label on a deployed site. The absence stands, so coverage stays partial.
+ * The remedy is dropped: nobody here can edit that site.
+ */
+const UNWATCHED_STATE_DEPLOYED =
+  'no subscribable store is registered, so NO state change is observed — an empty stateDiffs here means unwatched, not unchanged';
+
 export function buildCoverageStatement(
   spots: readonly BlindSpot[],
   windowSpots?: readonly BlindSpot[],
+  options?: { deployedOrigin?: boolean },
 ): CoverageStatement {
   const present = spots.filter((s) => s.count > 0);
   if (0 === present.length) {
@@ -152,8 +160,14 @@ export function buildCoverageStatement(
   // daemon can report one, and `LABEL[kind](count)` threw a TypeError on the verdict path when it
   // did — turning "there is something I could not see" into a crashed assert, which is worse than
   // either the caveat or the silence. Unknown kinds degrade to their own name.
-  const known = (s: BlindSpot): string =>
-    'function' === typeof LABEL[s.kind] ? LABEL[s.kind](s.count) : `${s.kind} (${String(s.count)})`;
+  const known = (s: BlindSpot): string => {
+    if (true === options?.deployedOrigin && BlindSpotKind.UNWATCHED_STATE === s.kind) {
+      return UNWATCHED_STATE_DEPLOYED;
+    }
+    return 'function' === typeof LABEL[s.kind]
+      ? LABEL[s.kind](s.count)
+      : `${s.kind} (${String(s.count)})`;
+  };
   const label = (s: BlindSpot): string => {
     if (windowSpots === undefined || !impeachesCapture(s.kind)) {
       return known(s);

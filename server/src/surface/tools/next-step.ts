@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { keyRefusalAtLastSync } from '@/memory/project/sync-status.js';
 import { join } from 'node:path';
-import { ReticleDir, ReticleEnv, ReticleTool } from '@reticlehq/core';
+import { ReticleDir, ReticleEnv, ReticleTool, isDeployedHostname } from '@reticlehq/core';
 import { DRIVE_RECORD_SUFFIX } from '@/memory/project/dir/reticle-dir.js';
 import { callingAttachId } from '@/hooks/coding-agents.js';
 import { INIT_COMMAND, wiringConsent } from '@/portal/session/no-session-next-action.js';
@@ -65,25 +65,16 @@ export const NextText = {
     `This app has ${String(flows)} saved flow(s). Replay them before driving anything by hand: reticle_verify { action: "flows" } re-verifies them with no model.`,
 } as const;
 
-/** Names that only resolve on this machine or its network: a dev server, never a deployed site. */
-const LOCAL_SUFFIXES = ['.test', '.local', '.localhost', '.internal', '.lan', '.home.arpa'];
-
 /**
  * True for a site with a public name, which no folder on this machine builds. `init` does not
- * apply to it. A bare name, an IP address and a reserved suffix count as local.
- * ponytail: a name in /etc/hosts with a public suffix reads as deployed; then only the line is lost.
+ * apply to it. The name test lives in core, where the browser SDK reads it too.
  */
 export function isDeployedOrigin(origin: string): boolean {
-  let host: string;
   try {
-    host = new URL(origin).hostname.toLowerCase();
+    return isDeployedHostname(new URL(origin).hostname);
   } catch {
     return false;
   }
-  if (!host.includes('.') || /^[\d.]+$/.test(host) || host.startsWith('[')) {
-    return false;
-  }
-  return !LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
 interface RootState {

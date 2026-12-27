@@ -163,6 +163,15 @@ export function fixForGap(kind: InstrumentationGapKind): string {
 }
 
 /**
+ * The remedy on a deployed site, which no folder here builds and no build here can change. The
+ * gap still stands, so coverage stays partial. The remedy names no change to that site.
+ */
+export const DEPLOYED_STATE_FIX =
+  'this site is deployed, so it cannot be instrumented from here. Read the DOM instead of state.';
+export const DEPLOYED_SOURCE_FIX =
+  'this site is deployed, so no element here carries a source stamp and none can be added from here.';
+
+/**
  * Build a gap, with its remedy attached.
  *
  * `missing` and `cost` are the caller's — only the emit site knows which control, which store, and
