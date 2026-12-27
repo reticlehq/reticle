@@ -3060,11 +3060,6 @@
       "count": 2
     }
   },
-  "src/surface/tools/lease-hint.ts": {
-    "curly": {
-      "count": 2
-    }
-  },
   "src/surface/tools/lease-permissions.test.ts": {
     "curly": {
       "count": 2
