@@ -4,6 +4,7 @@ import { getAccessibleName, getRole } from '@/dom/a11y.js';
 import { hitTestOccluder } from '@/dom/occlusion.js';
 import { devOverlayName } from '@/dom/dom-ignore.js';
 import { nativeFrame } from '@/timers/native/native-timers.js';
+import { capturePointer } from './synthetic/pointer-capture.js';
 import { asSyntheticInput } from './synthetic/synthetic-input.js';
 import { isActionTarget, type ActionTarget } from '@/dom/realm.js';
 import { type BoxFraction } from '@reticlehq/core';
@@ -69,6 +70,9 @@ function pointerEventFor(el: Element, type: string, init: PointerEventInit): Mou
 const BUTTON_HELD = 1;
 const BUTTON_RELEASED = 0;
 
+/** The pointer id `fireAt` gives every pointer event: the one Chromium gives a mouse. */
+const POINTER_ID = 1;
+
 /** What a click carries besides its place: the keys held down and the button pressed. */
 export interface ClickInput {
   modifiers: ModifierFlags;
@@ -127,8 +131,8 @@ function fireAt(
     ...(related !== undefined ? { relatedTarget: related } : {}),
   };
   return el.dispatchEvent(
-    type.startsWith('pointer')
-      ? pointerEventFor(el, type, { ...init, pointerId: 1, isPrimary: true })
+    type.includes('pointer')
+      ? pointerEventFor(el, type, { ...init, pointerId: POINTER_ID, isPrimary: true })
       : mouseEventFor(el, type, init),
   );
 }
@@ -500,51 +504,84 @@ export async function dragElement(
   // Read before any event is sent: the app may re-render under the pointer once the drag begins.
   const dragSource = html5DragSource(source, from);
 
-  fireAt(source, 'pointerdown', from, BUTTON_HELD, undefined, 0, input);
-  fireAt(source, 'mousedown', from, BUTTON_HELD, undefined, 0, input);
-  await nativeFrame();
-  // A path, not a jump. `activationConstraint: { distance: N }` is the standard way to keep a
-  // draggable card clickable, and a sensor only starts a drag once it has SEEN the pointer travel
-  // that far — which a single move from A to B never shows it.
-  //
-  // The crossing announces itself: the first step outside the source fires out/leave on it, and
-  // the first step inside the destination fires over/enter on it, both with the button still held.
-  // Without these, React never synthesises `onMouseEnter` on the destination (it derives that from
-  // delegated `mouseover`/`mouseout`), so drag-to-select grids never extend their selection.
-  let leftSource = false;
-  let enteredDest = false;
-  for (let step = 1; step <= DRAG_STEPS; step += 1) {
-    const at = lerp(from, to, step / DRAG_STEPS);
-    if (!leftSource && !crosses(sourceRect, at)) {
-      leftSource = true;
-      // relatedTarget is the element the pointer crossed TO/FROM; React's enter/leave synthesis
-      // reads it off the delegated over/out pair to know which boundary was crossed.
-      fireAt(source, 'pointerout', at, BUTTON_HELD, dest, 0, input);
-      fireAt(source, 'mouseout', at, BUTTON_HELD, dest, 0, input);
-      fireAt(source, 'pointerleave', at, BUTTON_HELD, dest, 0, input);
-      fireAt(source, 'mouseleave', at, BUTTON_HELD, dest, 0, input);
+  // relatedTarget is the element the pointer crossed TO/FROM; React's enter/leave synthesis reads it
+  // off the delegated over/out pair to know which boundary was crossed.
+  const leaveSource = (at: Point, buttons: number): void => {
+    for (const type of ['pointerout', 'mouseout', 'pointerleave', 'mouseleave']) {
+      fireAt(source, type, at, buttons, dest, 0, input);
     }
-    if (leftSource && !enteredDest && destRect !== null && crosses(destRect, at)) {
-      enteredDest = true;
-      fireAt(dest, 'pointerover', at, BUTTON_HELD, source, 0, input);
-      fireAt(dest, 'mouseover', at, BUTTON_HELD, source, 0, input);
-      fireAt(dest, 'pointerenter', at, BUTTON_HELD, source, 0, input);
-      fireAt(dest, 'mouseenter', at, BUTTON_HELD, source, 0, input);
+  };
+  const enterDest = (at: Point, buttons: number): void => {
+    for (const type of ['pointerover', 'mouseover', 'pointerenter', 'mouseenter']) {
+      fireAt(dest, type, at, buttons, source, 0, input);
     }
-    fireAt(dest, 'pointermove', at, BUTTON_HELD, undefined, 0, input);
-    fireAt(dest, 'mousemove', at, BUTTON_HELD, undefined, 0, input);
+  };
+  // Where the pointer is, for the capture events, which are sent between two steps of the path.
+  let now = from;
+  let buttons = BUTTON_HELD;
+  const capture = capturePointer(source, POINTER_ID, (el, type) => {
+    fireAt(el, type, now, buttons, undefined, 0, input);
+  });
+  try {
+    fireAt(source, 'pointerdown', from, BUTTON_HELD, undefined, 0, input);
+    fireAt(source, 'mousedown', from, BUTTON_HELD, undefined, 0, input);
     await nativeFrame();
+    // A path, not a jump. `activationConstraint: { distance: N }` is the standard way to keep a
+    // draggable card clickable, and a sensor only starts a drag once it has SEEN the pointer travel
+    // that far — which a single move from A to B never shows it.
+    //
+    // The crossing announces itself: the first step outside the source fires out/leave on it, and
+    // the first step inside the destination fires over/enter on it, both with the button still held.
+    // Without these, React never synthesises `onMouseEnter` on the destination (it derives that from
+    // delegated `mouseover`/`mouseout`), so drag-to-select grids never extend their selection.
+    //
+    // An element that captured the pointer gets the moves and the release instead, and nothing is
+    // crossed until it lets go. That is what a browser does with a real mouse.
+    let leftSource = false;
+    let enteredDest = false;
+    for (let step = 1; step <= DRAG_STEPS; step += 1) {
+      now = lerp(from, to, step / DRAG_STEPS);
+      const holder = capture.holder();
+      if (null === holder && !leftSource && !crosses(sourceRect, now)) {
+        leftSource = true;
+        leaveSource(now, BUTTON_HELD);
+      }
+      if (
+        null === holder &&
+        leftSource &&
+        !enteredDest &&
+        destRect !== null &&
+        crosses(destRect, now)
+      ) {
+        enteredDest = true;
+        enterDest(now, BUTTON_HELD);
+      }
+      fireAt(holder ?? dest, 'pointermove', now, BUTTON_HELD, undefined, 0, input);
+      fireAt(holder ?? dest, 'mousemove', now, BUTTON_HELD, undefined, 0, input);
+      await nativeFrame();
+    }
+    now = to;
+    const holder = capture.holder();
+    // A short hop whose sampled steps never land inside the destination box still crossed into it;
+    // announce the arrival rather than silently skipping the pair.
+    if (null === holder && !enteredDest && destRect !== null) {
+      enteredDest = true;
+      enterDest(to, BUTTON_HELD);
+    }
+    buttons = BUTTON_RELEASED;
+    fireAt(holder ?? dest, 'pointerup', to, BUTTON_RELEASED, undefined, 0, input);
+    fireAt(holder ?? dest, 'mouseup', to, BUTTON_RELEASED, undefined, 0, input);
+    capture.release();
+    capture.holder();
+    if (holder !== null && !leftSource && !crosses(sourceRect, to)) {
+      leaveSource(to, BUTTON_RELEASED);
+    }
+    if (holder !== null && !enteredDest && destRect !== null) {
+      enterDest(to, BUTTON_RELEASED);
+    }
+  } finally {
+    capture.stop();
   }
-  // A short hop whose sampled steps never land inside the destination box still crossed into it;
-  // announce the arrival rather than silently skipping the pair.
-  if (!enteredDest && destRect !== null) {
-    fireAt(dest, 'pointerover', to, BUTTON_HELD, source, 0, input);
-    fireAt(dest, 'mouseover', to, BUTTON_HELD, source, 0, input);
-    fireAt(dest, 'pointerenter', to, BUTTON_HELD, source, 0, input);
-    fireAt(dest, 'mouseenter', to, BUTTON_HELD, source, 0, input);
-  }
-  fireAt(dest, 'pointerup', to, BUTTON_RELEASED, undefined, 0, input);
-  fireAt(dest, 'mouseup', to, BUTTON_RELEASED, undefined, 0, input);
 
   let dropPrevented = false;
   if ('function' === typeof DragEvent) {
