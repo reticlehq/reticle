@@ -206,8 +206,11 @@ const isNewView = (e: ReticleEvent): boolean =>
  * The window without the events of a page that the app has left (#2303).
  *
  * An event is from a page before when its document was replaced, or when it is older than the last
- * act and that act moved the app to a new view. An event from the act itself always stays: an app
- * that navigates before its write is answered shows a state that depends on that write.
+ * act and that act moved the app to a new view.
+ *
+ * When only the route changed, an event from the act itself stays. An app that navigates before its
+ * write is answered shows a state that depends on that write. When the document was replaced, no
+ * event from the old document stays, not even one from the act itself.
  *
  * Use this only for a check that HELD. For a check that did not hold, an open write is a reason to
  * answer `unknown`, and removing it here would turn that into a false `no`.
