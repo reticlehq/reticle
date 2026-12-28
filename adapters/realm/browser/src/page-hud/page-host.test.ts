@@ -95,4 +95,18 @@ describe('the page host of the control panel', () => {
     expect(h.panel.hud.state.session).toBe('paused');
     expect(document.querySelector('[data-hud-act="resume"]')).not.toBeNull();
   });
+
+  it('clears takeover on the panel when sharedDriver is turned on or the daemon resumes', () => {
+    const h = mount();
+    h.control({ kind: HumanControlKind.TAKEOVER });
+    expect(h.panel.hud.state.takeover).toBe(true);
+    h.setSharedDriver(true);
+    expect(h.panel.hud.state.takeover).toBe(false);
+
+    h.setSharedDriver(false);
+    h.control({ kind: HumanControlKind.TAKEOVER });
+    expect(h.panel.hud.state.takeover).toBe(true);
+    h.handlePush({ name: ReticleCommand.PRESENTER, args: { state: 'active' } });
+    expect(h.panel.hud.state.takeover).toBe(false);
+  });
 });

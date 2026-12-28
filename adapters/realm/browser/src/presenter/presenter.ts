@@ -273,6 +273,9 @@ export class Presenter {
   }
   /** Drive the panel's live-control visual state (server-push / agent path; never emits). */
   setState(state: SessionState, text?: string, tone?: PresenterTone): void {
+    if (SessionState.ACTIVE === state && this.#takeover.holding()) {
+      this.#takeover.release();
+    }
     this.#panel.setState(state, text, tone);
     this.#tip.follow(state, tone);
   }
@@ -783,6 +786,12 @@ export class Presenter {
       this.#root?.setAttribute(ELSEWHERE_ATTR, '1');
     } else {
       this.#root?.removeAttribute(ELSEWHERE_ATTR);
+    }
+  }
+  /** Another automation driver shares this tab: suppress takeover detection. */
+  setSharedDriver(shared: unknown): void {
+    if ('boolean' === typeof shared) {
+      this.#takeover.setSharedDriver(shared);
     }
   }
   /** Agent-tunable idle-end window (reticle_session). Floored so it can't be set uselessly small. */

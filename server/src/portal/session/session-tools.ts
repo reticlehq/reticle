@@ -5,6 +5,7 @@ import {
   HUD_MIN_SDK_VERSION,
   HUD_RELOAD_TO_RESTORE,
   ReticleCommand,
+  SHARED_DRIVER_ARG,
 } from '@reticlehq/core';
 import { ReticleTool } from '@reticlehq/core';
 import { asNumber, asString } from '@reticlehq/core';
@@ -13,7 +14,9 @@ import { idleMsSchema } from '@/surface/tools/args/numeric-bounds.js';
 import type { ToolDef, ToolDeps } from '@/surface/tools/tool-kit.js';
 
 function sdkPredatesHud(version: string | undefined): boolean {
-  if (version === undefined) return true;
+  if (version === undefined) {
+    return true;
+  }
   const order = compareVersions(version, HUD_MIN_SDK_VERSION);
   return order === undefined || order < 0;
 }
@@ -28,7 +31,7 @@ export const SESSION_TOOLS: ToolDef[] = [
   {
     name: ReticleTool.SESSION_TUNE,
     description:
-      'Tune the presenter session for this app. { idleEndMs } sets how long the session stays open after you go quiet before the panel shows the human you are WAITING (your turn). Default 5min — the SLOW backstop; signal handback IMMEDIATELY with reticle_session{action:"yield"} instead of waiting for this. Lower it for snappier auto-handback, raise it for a slow app where long gaps between your tool calls are normal. Enforced SERVER-SIDE (immune to background-tab throttling); it also fires if you (the MCP client) disconnect — so a forgotten or crashed session never leaves the HUD reading "live". Going quiet then acting again revives the session automatically. Also moves the HUD out of your way: { hud: "hidden" | "shown" | "removed" } (removed lasts until the page reloads), or a corner to move it to: { hud: "top-left" }. Use it when the HUD covers a control you must test; say so in your report. Returns { applied, idleEndMs, hud }.',
+      'Tune the presenter session for this app. { idleEndMs } sets how long the session stays open after you go quiet before the panel shows the human you are WAITING (your turn). Default 5min — the SLOW backstop; signal handback IMMEDIATELY with reticle_session{action:"yield"} instead of waiting for this. Lower it for snappier auto-handback, raise it for a slow app where long gaps between your tool calls are normal. Enforced SERVER-SIDE (immune to background-tab throttling); it also fires if you (the MCP client) disconnect — so a forgotten or crashed session never leaves the HUD reading "live". Going quiet then acting again revives the session automatically. Also moves the HUD out of your way: { hud: "hidden" | "shown" | "removed" } (removed lasts until the page reloads), or a corner to move it to: { hud: "top-left" }. Use it when the HUD covers a control you must test; say so in your report. Set { sharedDriver: true } when another automation tool (such as Playwright MCP) drives the same tab, so its trusted input does not trigger a human takeover pause. Returns { applied, idleEndMs, hud, sharedDriver }.',
     inputSchema: {
       idleEndMs: idleMsSchema
         .optional()
@@ -42,6 +45,7 @@ export const SESSION_TOOLS: ToolDef[] = [
         ])
         .optional()
         .describe('Hide, show or remove the HUD, or move it to a corner.'),
+      [SHARED_DRIVER_ARG]: z.boolean().optional(),
       sessionId: z
         .string()
         .optional()
@@ -53,13 +57,21 @@ export const SESSION_TOOLS: ToolDef[] = [
       applied: z.boolean(),
       idleEndMs: z.number().optional(),
       hud: z.array(z.string()).optional(),
+      [SHARED_DRIVER_ARG]: z.boolean().optional(),
     },
     handler: async (deps: ToolDeps, args) => {
       const session = deps.sessions.resolve(asString(args['sessionId']));
       const idleEndMs = asNumber(args['idleEndMs']);
+      const sharedDriver =
+        'boolean' === typeof args[SHARED_DRIVER_ARG] ? args[SHARED_DRIVER_ARG] : undefined;
       // Tune BOTH sides: the browser's foreground idle timer AND the server reaper (the throttle-proof
       // authority), so the agent-set window is honored even when the tab is backgrounded.
-      if (idleEndMs !== undefined) session.setIdleEndMs(idleEndMs);
+      if (idleEndMs !== undefined) {
+        session.setIdleEndMs(idleEndMs);
+      }
+      if (sharedDriver !== undefined) {
+        session.setSharedDriver(sharedDriver);
+      }
       // One parameter on the wire to the agent, two to the page: a corner moves it, anything else
       // shows, hides or removes it.
       const asked = asString(args['hud']);
@@ -70,8 +82,11 @@ export const SESSION_TOOLS: ToolDef[] = [
         ...(idleEndMs === undefined ? {} : { idleEndMs }),
         ...(hud === undefined ? {} : { hud }),
         ...(corner === undefined ? {} : { corner }),
+        ...(sharedDriver === undefined ? {} : { [SHARED_DRIVER_ARG]: sharedDriver }),
       });
-      if (!res.ok) throw new Error(res.error ?? 'session config failed');
+      if (!res.ok) {
+        throw new Error(res.error ?? 'session config failed');
+      }
       // Asked to move the HUD and the page says nothing about it: an SDK older than this daemon, or
       // no HUD mounted. Reported, never `applied: true`: an agent told the HUD moved would test a
       // control it is still covering.
@@ -95,7 +110,8 @@ export const SESSION_TOOLS: ToolDef[] = [
           );
         }
       }
-      return res.result ?? { applied: true };
+      const base = (res.result as Record<string, unknown> | undefined) ?? { applied: true };
+      return sharedDriver === undefined ? base : { ...base, [SHARED_DRIVER_ARG]: sharedDriver };
     },
   },
 ];

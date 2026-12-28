@@ -152,6 +152,8 @@ export class TakeoverCard {
   #askedAt = 0;
   /** "Keep going" keeps the card away until this time. */
   #quietUntil = 0;
+  /** Another automation driver shares this tab: trusted page input is not a person taking over. */
+  #sharedDriver = false;
   readonly #onInput = (ev: Event): void => this.#input(ev);
 
   constructor(options: TakeoverCardOptions) {
@@ -176,6 +178,9 @@ export class TakeoverCard {
   }
 
   #fromPerson(ev: Event): boolean {
+    if (this.#sharedDriver) {
+      return false;
+    }
     const trusted = this.#options.trusted ?? ((e: Event) => e.isTrusted);
     if (!trusted(ev) || isSyntheticInput()) {
       return false;
@@ -247,6 +252,13 @@ export class TakeoverCard {
   /** The panel handed the controls back itself: forget the takeover, and say nothing. */
   release(): void {
     this.#hide();
+  }
+  /** Another automation driver shares this tab: suppress takeover detection and dismiss any card. */
+  setSharedDriver(shared: boolean): void {
+    this.#sharedDriver = shared;
+    if (shared) {
+      this.#hide();
+    }
   }
   /** Whether a takeover card is on screen: nothing else speaks over it. */
   showing(): boolean {

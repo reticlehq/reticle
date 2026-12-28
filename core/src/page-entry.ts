@@ -138,6 +138,7 @@ export {
   HudToggle,
   HudView,
   HudVisibility,
+  SHARED_DRIVER_ARG,
   ScriptStatus,
 } from './wire/constants/hud-use.js';
 export { MatchArg } from './wire/constants/match-args.js';

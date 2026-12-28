@@ -243,7 +243,11 @@ export function reduceHud(state: HudState, event: HudEvent): HudState {
           seenEnd: run === undefined || 0 === run.steps.length,
         };
       }
-      return { ...state, session: event.state };
+      return {
+        ...state,
+        session: event.state,
+        ...(HudSession.ACTIVE === event.state ? { takeover: false } : {}),
+      };
     }
     case 'plan': {
       // An agent says its plan before its first step: the plan starts the run.

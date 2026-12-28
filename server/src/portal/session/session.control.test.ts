@@ -6,11 +6,13 @@ import {
   RETICLE_PROTOCOL_VERSION,
   ReticleCommand,
   MessageKind,
+  SHARED_DRIVER_ARG,
   SessionState,
   type CommandResult,
   type HelloMessage,
 } from '@reticlehq/core';
 import { Session } from './session.js';
+import { SessionManager } from './session-manager.js';
 
 const HELLO: HelloMessage = {
   kind: MessageKind.HELLO,
@@ -256,5 +258,77 @@ describe('Live-control unknown / invalid control via pushEvent', () => {
     const { session } = makeSession();
     session.pushEvent(controlEvent({ kind: 'message', text: 'check the date picker too' }));
     expect(session.drainInbox().map((m) => m.text)).toEqual(['check the date picker too']);
+  });
+});
+
+describe('Live-control sharedDriver — another automation tool on the same tab (#2783)', () => {
+  it('ignores takeover controls while sharedDriver is true, while keeping explicit human pause', () => {
+    const { session, presenterPushes } = makeSession();
+    session.setSharedDriver(true);
+    expect(session.sharedDriver()).toBe(true);
+
+    session.applyHumanControl({ kind: HumanControlKind.TAKEOVER });
+    expect(session.getState()).toBe(SessionState.ACTIVE);
+    expect(session.inboxSize()).toBe(0);
+    expect(presenterPushes()).toHaveLength(0);
+
+    // An explicit pause from the HUD panel still pauses the session.
+    session.applyHumanControl({ kind: HumanControlKind.PAUSE });
+    expect(session.getState()).toBe(SessionState.PAUSED);
+    expect(presenterPushes()).toHaveLength(1);
+  });
+
+  it('clears an active takeover pause when sharedDriver is turned on, but not an explicit human pause', () => {
+    const takeover = makeSession();
+    takeover.session.applyHumanControl({ kind: HumanControlKind.TAKEOVER });
+    expect(takeover.session.getState()).toBe(SessionState.PAUSED);
+
+    takeover.session.setSharedDriver(true);
+    expect(takeover.session.getState()).toBe(SessionState.ACTIVE);
+    expect(takeover.presenterPushes()).toHaveLength(2);
+    expect(takeover.presenterPushes()[1]?.args).toEqual({ state: SessionState.ACTIVE });
+
+    const humanPause = makeSession();
+    humanPause.session.applyHumanControl({ kind: HumanControlKind.PAUSE });
+    expect(humanPause.session.getState()).toBe(SessionState.PAUSED);
+
+    humanPause.session.setSharedDriver(true);
+    expect(humanPause.session.getState()).toBe(SessionState.PAUSED);
+    expect(humanPause.presenterPushes()).toHaveLength(1);
+  });
+
+  it('restores takeover pauses once sharedDriver is turned off again', () => {
+    const { session } = makeSession();
+    session.setSharedDriver(true);
+    session.setSharedDriver(false);
+    expect(session.sharedDriver()).toBe(false);
+
+    session.applyHumanControl({ kind: HumanControlKind.TAKEOVER });
+    expect(session.getState()).toBe(SessionState.PAUSED);
+  });
+
+  it('carries sharedDriver across a tab reload and pushes SESSION_CONFIG to the new page', () => {
+    const manager = new SessionManager();
+    const first = makeSession();
+    manager.add(first.session);
+    first.session.setSharedDriver(true);
+
+    // Reload where the old socket closed before the new page's HELLO arrived (departed path).
+    manager.remove(first.session);
+    const reloaded = makeSession();
+    manager.add(reloaded.session);
+
+    expect(reloaded.session.sharedDriver()).toBe(true);
+    const configPushes = reloaded.sent.filter((m) => m.name === ReticleCommand.SESSION_CONFIG);
+    expect(configPushes).toHaveLength(1);
+    expect(configPushes[0]?.args).toEqual({ [SHARED_DRIVER_ARG]: true });
+
+    // Reload where the new page's HELLO replaces the open session directly (previous path).
+    const replaced = makeSession();
+    manager.add(replaced.session);
+    expect(replaced.session.sharedDriver()).toBe(true);
+    const replacedPushes = replaced.sent.filter((m) => m.name === ReticleCommand.SESSION_CONFIG);
+    expect(replacedPushes).toHaveLength(1);
+    expect(replacedPushes[0]?.args).toEqual({ [SHARED_DRIVER_ARG]: true });
   });
 });

@@ -37,6 +37,7 @@ import {
   PresenterTone,
   SESSION_HEALTH,
   SESSION_LIFECYCLE,
+  SHARED_DRIVER_ARG,
   SessionState,
   type BrowserBrand,
   type CommandResult,
@@ -60,7 +61,6 @@ import { DepartureNote } from './facts/departure-note.js';
 import { recordBrowserLatency, recordSdkFailure } from '@/telemetry/session-metrics.js';
 import { noteHudTabClosed, noteHudTabHidden, reportHudUse } from '@/telemetry/hud-events.js';
 import { LiveControl, type InboxMessage } from './human/live-control.js';
-import { inboxEntryFor } from './human/human-input.js';
 export type { InboxMessage } from './human/live-control.js'; // moved; still part of Session's surface
 import { ReviewStore, type ReviewMark } from './human/review-store.js';
 import { buildSessionRecommendation } from './presence/session-recommendation.js';
@@ -880,17 +880,18 @@ export class Session implements HandshakeFacts {
     return this.#review.resolve(id);
   }
 
-  /**
-   * Apply a narrowed human control. LiveControl decides the transition; this applies it, so a real
-   * change pushes exactly one PRESENTER command and a no-op pushes none.
-   */
-  applyHumanControl(data: HumanControlData): void {
-    const next = this.#live.nextStateFor(data);
-    if (next !== undefined) this.setState(next);
-    const entry = inboxEntryFor(data); // a message, an answer, a takeover or a handback
-    if (entry !== undefined) {
-      this.pushMessage(entry.text, entry);
+  sharedDriver(): boolean {
+    return this.#live.sharedDriver();
+  }
+  setSharedDriver(shared: boolean, push = false): void {
+    this.#live.setSharedDriver(shared, this);
+    if (push) {
+      this.#send(ReticleCommand.SESSION_CONFIG, { [SHARED_DRIVER_ARG]: shared });
     }
+  }
+  /** Apply a narrowed human control; LiveControl decides the transition and this pushes PRESENTER. */
+  applyHumanControl(data: HumanControlData): void {
+    this.#live.applyControl(data, this);
   }
 
   /**

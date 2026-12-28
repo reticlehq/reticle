@@ -267,6 +267,7 @@ export class SessionManager {
     declareDrivenRedactionKeys(session.id, session.redactKeys);
     this.#attachment.attached(session.id);
     this.#carryDepartedNetwork(session, previous);
+    this.#carrySharedDriver(session, previous, departed);
     this.#tombstones.delete(session.id);
     this.#siblingsAtDeparture.delete(session.id);
     return previous;
@@ -284,6 +285,18 @@ export class SessionManager {
     this.#departedNetwork.delete(session.id);
     if (departed !== undefined) {
       carryOnNewDocument(session, departed);
+    }
+  }
+
+  /** Carry `sharedDriver` across a reload so another automation tool does not re-trigger takeover. */
+  #carrySharedDriver(
+    session: Session,
+    previous: Session | undefined,
+    departed: Session | undefined,
+  ): void {
+    const prior = previous !== undefined && previous !== session ? previous : departed;
+    if (true === prior?.sharedDriver?.()) {
+      session.setSharedDriver?.(true, true);
     }
   }
 

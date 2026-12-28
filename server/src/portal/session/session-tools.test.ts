@@ -21,14 +21,19 @@ function configEchoSession(
   session: Session;
   sent: Record<string, unknown>[];
   serverIdleEndMs: number[];
+  serverSharedDriver: boolean[];
 } {
   const sent: Record<string, unknown>[] = [];
   const serverIdleEndMs: number[] = [];
+  const serverSharedDriver: boolean[] = [];
   const stub: Partial<Session> = {
     id: overrides.id ?? 'demo',
     sdkVersion: overrides.sdkVersion,
     setIdleEndMs: (ms: number) => {
       serverIdleEndMs.push(ms);
+    },
+    setSharedDriver: (shared: boolean) => {
+      serverSharedDriver.push(shared);
     },
     command: (name, args = {}) => {
       if (name === ReticleCommand.SESSION_CONFIG) sent.push(args);
@@ -40,7 +45,7 @@ function configEchoSession(
       } as CommandResult);
     },
   };
-  return { session: stub as Session, sent, serverIdleEndMs };
+  return { session: stub as Session, sent, serverIdleEndMs, serverSharedDriver };
 }
 
 function tool(name: string) {
@@ -121,5 +126,32 @@ describe('reticle_session tool', () => {
     await expect(
       tool(ReticleTool.SESSION).handler(deps, { action: 'tune', hud: 'shown' }),
     ).rejects.toThrow('the HUD on session sess-789 was removed; reload the page to restore it.');
+  });
+
+  it('forwards sharedDriver to the browser AND updates server takeover handling', async () => {
+    const { session, sent, serverSharedDriver } = configEchoSession();
+    const sessions: Partial<SessionManager> = { resolve: () => session };
+    const deps = { sessions: sessions as SessionManager } as ToolDeps;
+
+    const r = (await tool(ReticleTool.SESSION).handler(deps, {
+      action: 'tune',
+      sharedDriver: true,
+    })) as {
+      applied: boolean;
+      sharedDriver?: boolean;
+    };
+    expect(sent).toEqual([{ sharedDriver: true }]);
+    expect(serverSharedDriver).toEqual([true]);
+    expect(r.applied).toBe(true);
+    expect(r.sharedDriver).toBe(true);
+  });
+
+  it('does not touch sharedDriver when omitted', async () => {
+    const { session, serverSharedDriver } = configEchoSession();
+    const sessions: Partial<SessionManager> = { resolve: () => session };
+    const deps = { sessions: sessions as SessionManager } as ToolDeps;
+
+    await tool(ReticleTool.SESSION).handler(deps, { action: 'tune' });
+    expect(serverSharedDriver).toEqual([]);
   });
 });

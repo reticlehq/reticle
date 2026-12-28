@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HumanControlKind, SessionState } from '@reticlehq/core';
+import { PAUSE_HINT } from '../control-envelope.js';
 import { inboxEntryFor } from './human-input.js';
 import { LiveControl } from './live-control.js';
 
@@ -33,7 +34,11 @@ describe('inboxEntryFor: what the agent is told when a person acts', () => {
   });
 
   it('tells the agent the person took over, so it waits instead of driving through them', () => {
-    expect(inboxEntryFor({ kind: HumanControlKind.TAKEOVER })?.text).toMatch(/took over/i);
+    const text = inboxEntryFor({ kind: HumanControlKind.TAKEOVER })?.text;
+    expect(text).toMatch(/took over/i);
+    expect(text).toContain('sharedDriver');
+    expect(PAUSE_HINT).toContain('resume');
+    expect(PAUSE_HINT).toContain('sharedDriver');
   });
 
   it('hands back with the list of changes, so the agent goes on from the new state', () => {

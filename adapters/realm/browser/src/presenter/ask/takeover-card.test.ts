@@ -221,4 +221,24 @@ describe('TakeoverCard: the person uses the page while the agent drives (design:
     expect(shown()).toBeNull();
     panel.remove();
   });
+
+  it('ignores trusted page input when another automation driver shares the tab', () => {
+    const sent = setup();
+    driving = true;
+    card?.setSharedDriver(true);
+    press(page);
+    clock = TAKEOVER_TIMING.SOFT_HOLD_MS + 1;
+    press(page);
+    expect(shown()).toBeNull();
+    expect(sent).toEqual([]);
+
+    // Turning sharedDriver off restores normal takeover detection.
+    card?.setSharedDriver(false);
+    press(page);
+    expect(shown()?.textContent).toContain('Pause agent');
+
+    // Turning sharedDriver back on dismisses an open card immediately.
+    card?.setSharedDriver(true);
+    expect(shown()).toBeNull();
+  });
 });

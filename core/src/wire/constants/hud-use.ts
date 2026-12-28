@@ -134,3 +134,9 @@ export interface PlanView {
  * or glow of its own. `true` to stand down, `false` to show them again.
  */
 export const HUD_ELSEWHERE_ARG = 'elsewhere';
+
+/**
+ * The `session_config` argument that says another automation driver shares this tab. While `true`,
+ * trusted page input does not trigger a human takeover pause.
+ */
+export const SHARED_DRIVER_ARG = 'sharedDriver';

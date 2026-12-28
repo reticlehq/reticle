@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server`, `@reticlehq/browser` — trusted input from another automation tool on the same tab triggered a human takeover pause.** When an agent drove a tab with another tool (such as Playwright MCP) and then checked it with Reticle, the takeover card treated that trusted input as a person taking over and paused the next action. `reticle_session { action: "tune", sharedDriver: true }` now disables automatic takeover pauses on both the page and the daemon (and clears an active takeover pause without overriding an explicit human pause), and takeover/pause messages now name both `resume` and `sharedDriver: true`. Closes [#2783](https://github.com/reticlehq/reticle/issues/2783).

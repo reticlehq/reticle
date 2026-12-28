@@ -1,4 +1,5 @@
 import { HumanControlKind, SessionState, type HumanControlData } from '@reticlehq/core';
+import { inboxEntryFor } from './human-input.js';
 
 /** Live-control: a human note queued for the agent, stamped with session-relative elapsed time. */
 /** A structured answer to an agent's ask, kept beside its guidance text. */
@@ -6,6 +7,12 @@ export interface InboxAnswer {
   askId: string;
   value?: string | string[];
   skipped?: boolean;
+}
+
+/** What LiveControl invokes on its owning session when a human control mutates state or inbox. */
+export interface ControlTarget {
+  setState(next: SessionState): void;
+  pushMessage(text: string, extra?: Pick<InboxMessage, 'answer' | 'changes'>): void;
 }
 
 export interface InboxMessage {
@@ -40,6 +47,8 @@ const HISTORY_CAP = 200;
 
 export class LiveControl {
   #state: SessionState = SessionState.ACTIVE;
+  #sharedDriver = false;
+  #pausedByTakeover = false;
   readonly #inbox: InboxMessage[] = [];
   /**
    * Everything the human has said this session, delivered or not.
@@ -69,7 +78,46 @@ export class LiveControl {
 
   /** Set the lifecycle state. Echoing it to the presenter is the caller's job (one push per change). */
   setState(next: SessionState): void {
+    if (SessionState.PAUSED !== next) {
+      this.#pausedByTakeover = false;
+    }
     this.#state = next;
+  }
+
+  /** Whether another automation driver shares this tab (ignores automatic takeover pauses). */
+  sharedDriver(): boolean {
+    return this.#sharedDriver;
+  }
+
+  /** Set whether another driver shares this tab; resumes via `target` if a takeover pause clears. */
+  setSharedDriver(shared: boolean, target?: Pick<ControlTarget, 'setState'>): void {
+    this.#sharedDriver = shared;
+    if (shared && this.#pausedByTakeover && this.isPaused()) {
+      this.#pausedByTakeover = false;
+      target?.setState(SessionState.ACTIVE);
+    }
+  }
+
+  /** True when a control must be dropped (takeover while another driver shares this tab). */
+  ignores(data: HumanControlData): boolean {
+    return this.#sharedDriver && HumanControlKind.TAKEOVER === data.kind;
+  }
+
+  /** Apply a human control: invoke `target` on a real state transition and on a queued note. */
+  applyControl(data: HumanControlData, target: ControlTarget): void {
+    if (this.ignores(data)) {
+      return;
+    }
+    const next = this.nextStateFor(data);
+    if (next !== undefined) {
+      this.#pausedByTakeover =
+        SessionState.PAUSED === next && HumanControlKind.TAKEOVER === data.kind;
+      target.setState(next);
+    }
+    const entry = inboxEntryFor(data);
+    if (entry !== undefined) {
+      target.pushMessage(entry.text, entry);
+    }
   }
 
   /** Queue a human note. Empty/whitespace-only text is ignored so a stray enter cannot spam the agent. */
@@ -129,7 +177,7 @@ export class LiveControl {
    * cannot emit a presenter push. `ended` is terminal — pause and resume after it do nothing.
    */
   nextStateFor(data: HumanControlData): SessionState | undefined {
-    if (this.isEnded()) {
+    if (this.isEnded() || this.ignores(data)) {
       return undefined;
     }
     switch (data.kind) {
