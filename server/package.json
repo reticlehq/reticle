@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/server",
-  "version": "4.3.0",
+  "version": "4.4.0",
   "mcpName": "io.github.reticlehq/reticle",
   "description": "Reticle CLI, bridge and MCP server: a coding agent drives your running web app from the inside and gets a verdict with evidence, for change verification, access control, accessibility, performance and SEO checks.",
   "type": "module",
@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "4.3 keeps long tasks on course. A drive that presses a key no longer pauses itself: the page read the agent's own keys as a person and stopped the run. A task passes only when every item it says to add shows on the page, and an action refused while paused types nothing. A new paste action sends clipboard data, an HTML5 drag starts from the element that is draggable, a replay waits for a control that mounts later and refuses a destructive step before it starts, and a crashed headless browser is replaced. A check with a timeout waits for text that loads hidden, a double-click reaches the label inside its target, \"accept it\" says yes to the confirm its sentence names, a sort by a quoted column clicks that column, and \"no checkbox is checked\" can be proved. The engine can also run a task that the platform plans in the apps of this computer.",
+    "changelog": "4.4 makes the computer realm and leased tabs easier to trust. A lease on a public site is ready about 10 s sooner, an upload to a leased tab takes files up to 50 MiB, and a timeout on a leased tab no longer asks a person to bring the tab to the front. The computer realm can ignore a covering window on Windows and Linux, scrolls a box in a web view without the pointer, and names the cause of each refusal instead of asking for a bug report. reticle_inspect reports media playback, reticle_network_mock sets response headers, drag moves by a pixel offset, reticle look returns an image src, and reticle init wires the web build of an Expo app. A check that held on a new page is no longer held open by a write from the page before, a flow suite waits for a tab that reconnects after a page load, a step that saved twice is reported as a double submit, and gate --since=main and --port=5000 are read instead of dropped.",
     "breakingChanges": []
   },
   "publishConfig": {
