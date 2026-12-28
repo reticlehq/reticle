@@ -19,7 +19,6 @@ import { positionAmongNamesakes } from '@/actions/action-report.js';
 import { isReticleOverlay } from '@/dom/dom-ignore.js';
 import { getCapabilities } from '@/registry/capabilities.js';
 import { pageLang } from '@/registry/declared-platform.js';
-import { INTERACTIVE } from '@/dom/snapshot.js';
 import { parentAcrossShadowBoundary } from '@/dom/shadow-registry.js';
 import { TOOLBAR_CSS, BTN_CSS, NAME_CSS, STATUS_CSS, MENU_CSS } from './recorder-styles.js';
 
@@ -121,24 +120,83 @@ export function anchorFor(el: Element): { anchor: FlowAnchor; degraded: boolean 
   return { anchor: { kind: AnchorKind.ROLE, role: DEGRADED_ANCHOR_ROLE }, degraded: true };
 }
 
+/** A click anywhere inside one of these is a click on it. */
+const NATIVE_CONTROLS = 'button, a[href], summary';
+/** Fields. A click on one is not a click on what is around it. */
+const FIELDS = 'input, select, textarea';
+/** ARIA controls that hold only their own label. A container role (tab, combobox) is not here. */
+const ARIA_CONTROL_ROLES: ReadonlySet<string> = new Set([
+  'button',
+  'link',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'switch',
+  'checkbox',
+  'radio',
+  'option',
+]);
+const PHRASING_TAGS: ReadonlySet<string> = new Set([
+  'span',
+  'i',
+  'b',
+  'em',
+  'strong',
+  'small',
+  'img',
+]);
+const DECORATIVE_ROLES: ReadonlySet<string> = new Set(['', 'img', 'none', 'presentation']);
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+/** A label does not forward a click on these, or in these, to its control. */
+const NOT_FORWARDED = [
+  NATIVE_CONTROLS,
+  FIELDS,
+  ...Array.from(ARIA_CONTROL_ROLES, (role) => `[role="${role}"]`),
+].join(', ');
+
+/** Text or an icon: part of a control's label, not a thing of its own. */
+function isLabelContent(el: Element): boolean {
+  return (
+    DECORATIVE_ROLES.has(el.getAttribute('role') ?? '') &&
+    (el.namespaceURI === SVG_NAMESPACE || PHRASING_TAGS.has(el.localName))
+  );
+}
+
 /**
- * The control a click on `target` was aimed at: the nearest interactive ancestor. A click lands on the
- * `<span>` or `<svg>` inside a button, and an anchor on that node is one no replay can find.
+ * The control a click on `target` was aimed at. A click lands on the `<span>` or `<svg>` inside a
+ * button, and an anchor on that node is one no replay can find.
  *
- * An element with its own test id is already findable, so it stays. A listbox holds its options, so
- * a click on it would not reach the one the person picked. With no control above, the target stays.
+ * A wrong, larger control replays something else and can pass. So the climb to an ARIA control goes
+ * only through text and icons. An element with its own test id is already findable, so it stays.
+ * With no control above, the target stays.
  */
 function clickedControl(target: Element): Element {
   if ((readTestId(target) ?? '') !== '') {
     return target;
   }
+  let onlyLabelContent = true;
   for (let node: Element | null = target; node !== null; node = parentAcrossShadowBoundary(node)) {
-    const role = getRole(node);
-    if ('listbox' !== role && INTERACTIVE.has(role)) {
+    if (node.matches(FIELDS)) {
+      break;
+    }
+    if (
+      node.matches(NATIVE_CONTROLS) ||
+      (onlyLabelContent && ARIA_CONTROL_ROLES.has(node.getAttribute('role') ?? ''))
+    ) {
       return node;
     }
+    onlyLabelContent = onlyLabelContent && isLabelContent(node);
   }
   return target;
+}
+
+/** The control the browser clicks next, when `target` is the text of its label. */
+function labelTarget(target: Element): Element | undefined {
+  const label = target.closest('label');
+  if (null === label || label.contains(target.closest(NOT_FORWARDED))) {
+    return undefined;
+  }
+  return label.control ?? undefined;
 }
 
 /**
@@ -156,6 +214,14 @@ const PICKED_VALUE_TYPES: ReadonlySet<string> = new Set([
   'color',
 ]);
 
+/** Code names that the shared field-name rule does not know. */
+const SECRET_CODE_NAME = /\b(?:pin|otp|security|verification) ?code\b/i;
+
+/** `userPin_code` reads as `user Pin code`, so a rule on words finds each word. */
+function inWords(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ');
+}
+
 /**
  * A secret in a number or date field. `isSensitiveField` reads the English key rule, which does not
  * know a PIN or a label. These fields use the field-name rule the server applies to a saved fill.
@@ -167,9 +233,10 @@ function holdsSecret(el: Element): boolean {
   if (!(el instanceof HTMLInputElement) || !PICKED_VALUE_TYPES.has(el.type)) {
     return false;
   }
-  return [readTestId(el), el.name, el.id, getAccessibleName(el)].some((name) =>
-    isCredentialFieldName(name ?? ''),
-  );
+  return [readTestId(el), el.name, el.id, getAccessibleName(el)].some((name) => {
+    const words = inWords(name ?? '');
+    return isCredentialFieldName(words) || SECRET_CODE_NAME.test(words);
+  });
 }
 
 /** A replay selects one option. Several (or none) keep their values and no `value`. */
@@ -440,9 +507,8 @@ class Recorder implements RecorderHandle {
       return;
     }
     const control = clickedControl(target);
-    const label = control === target ? target.closest('label') : null;
-    const forwardsTo = label?.control;
-    if (!forwardsTo || forwardsTo === control) {
+    const forwardsTo = labelTarget(target);
+    if (forwardsTo === undefined) {
       this.#track(ev);
     }
     this.#dropForwardedLabelClick(control);
@@ -461,7 +527,7 @@ class Recorder implements RecorderHandle {
     const step = buildStep(control, ActionType.CLICK);
     this.#steps.push(step);
     this.#click = { el: control, step };
-    if (forwardsTo && forwardsTo !== control) {
+    if (forwardsTo !== undefined) {
       this.#labelClick = { ev, control: forwardsTo, step };
     }
   }
@@ -502,7 +568,7 @@ class Recorder implements RecorderHandle {
     const click = this.#click;
     return (
       click !== undefined &&
-      (ev as SubmitEvent).submitter === click.el &&
+      true === (ev as SubmitEvent).submitter?.contains(click.el) &&
       this.#steps.at(-1) === click.step
     );
   }
