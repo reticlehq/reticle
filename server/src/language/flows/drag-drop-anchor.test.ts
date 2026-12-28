@@ -11,6 +11,7 @@ import {
   FlowFileSchema,
   QueryBy,
   ReticleCommand,
+  asRecord,
   asRef,
   asString,
   type CommandResult,
@@ -18,9 +19,10 @@ import {
   type FlowStep,
 } from '@reticlehq/core';
 import { waitForPredicate } from '@reticlehq/engine/question/predicate/predicate.js';
-import { compileActStep } from './replay.js';
+import { compileActStep, compileSequenceStep, resolveActionArgs } from './replay.js';
 import { recordedStepToFlowStep } from './flows.js';
 import { replayFlow, type FlowReplaySession } from './flow-replay.js';
+import { describeStepResult } from '@/surface/tools/act/act-sequence-retry.js';
 
 const FAST = 60;
 
@@ -103,5 +105,55 @@ describe('a recorded drag on a fresh page', () => {
 
     expect(steps[0]?.ok).toBe(true);
     expect(session.acts).toEqual([{ ref: 'e-card', action: ActionType.DRAG, args: { to } }]);
+  });
+});
+
+describe('a recorded drag inside an act_sequence', () => {
+  it('saves the drop anchor, not the recording page ref', () => {
+    const step = { ref: 'e1', action: ActionType.DRAG, args: { toRef: 'e2' } };
+    // The live tool describes every sub-step with describeStepResult before compiling.
+    const result = describeStepResult(step, { drop: { testid: 'bin' } });
+    const recorded = compileSequenceStep({ steps: [step] }, { steps: [result] });
+
+    const savedSteps = recorded.args['steps'] as Record<string, unknown>[];
+    expect(savedSteps).toHaveLength(1);
+    expect(JSON.stringify(recorded)).not.toContain('e2');
+    expect(asRecord(savedSteps[0]?.['args'])).toEqual({
+      toAnchor: { by: QueryBy.TESTID, value: 'bin' },
+    });
+  });
+
+  it('reports an ambiguous drop testid instead of silently using the first match', async () => {
+    const session = {
+      command: (name: string): Promise<CommandResult> => {
+        expect(name).toBe(ReticleCommand.QUERY);
+        return Promise.resolve({
+          kind: 'command_result',
+          id: 'q',
+          ok: true,
+          result: {
+            elements: ['e-bin', 'e-bin-2'].map((ref) => ({
+              ref: asRef(ref),
+              role: 'button',
+              name: 'bin',
+              states: [],
+              visible: true,
+            })),
+          },
+        });
+      },
+    };
+    const notes: string[] = [];
+
+    const args = await resolveActionArgs(
+      session,
+      { toAnchor: { by: QueryBy.TESTID, value: 'bin' } },
+      false,
+      undefined,
+      notes,
+    );
+
+    expect(args).toEqual({ toRef: 'e-bin' });
+    expect(notes).toEqual(["ambiguous testid 'bin', used first match"]);
   });
 });

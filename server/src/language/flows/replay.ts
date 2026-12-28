@@ -127,10 +127,9 @@ export function replayActionArgs(
 }
 
 /**
- * Replay args, with a drag's saved drop anchor turned back into a live `toRef`.
- *
- * The anchor was saved because the ref from the recording page does not exist after a reload. Only
- * a drag carries `toAnchor`; a recorded `to` point stays a point and is never read as an anchor.
+ * Replay args, with a drag's saved drop anchor turned back into a live `toRef`. An ambiguous match
+ * appends its note to `notes` (rule 11). The ref from the recording page does not exist after a
+ * reload, so only a drag carries `toAnchor`; a recorded `to` point is never read as an anchor.
  */
 export async function resolveActionArgs(
   session: {
@@ -143,6 +142,7 @@ export async function resolveActionArgs(
   value: unknown,
   confirmDangerous = false,
   field?: string,
+  notes?: string[],
 ): Promise<Record<string, unknown>> {
   const live = replayActionArgs(value, confirmDangerous, field);
   const anchor = live[DRAG_ANCHOR_ARG];
@@ -153,8 +153,10 @@ export async function resolveActionArgs(
   if (0 === resolved.ref.length) {
     throw new Error('drag target anchor did not resolve to an element');
   }
-  const next = { ...live };
-  delete next[DRAG_ANCHOR_ARG];
+  if (resolved.note !== undefined) {
+    notes?.push(resolved.note);
+  }
+  const { [DRAG_ANCHOR_ARG]: _anchor, ...next } = live;
   next[DRAG_TO_REF_ARG] = resolved.ref;
   return next;
 }
@@ -857,6 +859,7 @@ export async function replayProgram(
               sub['args'],
               confirmDangerous,
               recordedFieldName(sub),
+              notes,
             ),
           });
         }
@@ -869,6 +872,7 @@ export async function replayProgram(
         }
       } else {
         const { ref, note } = await resolveRef(session, step.args);
+        const notes = note === undefined ? [] : [note];
         session.beginAction(ReticleTool.REPLAY, { ref });
         let r;
         try {
@@ -880,12 +884,13 @@ export async function replayProgram(
               step.args['args'],
               confirmDangerous,
               recordedFieldName(step.args),
+              notes,
             ),
           });
         } finally {
           session.finishAction();
         }
-        results.push(buildResult(step.tool, r.ok, r.error, note !== undefined ? [note] : []));
+        results.push(buildResult(step.tool, r.ok, r.error, notes));
         if (!r.ok) {
           break;
         }
