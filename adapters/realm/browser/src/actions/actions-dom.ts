@@ -572,6 +572,7 @@ export async function dragElement(
     fireAt(holder ?? dest, 'pointerup', to, BUTTON_RELEASED, undefined, 0, input);
     fireAt(holder ?? dest, 'mouseup', to, BUTTON_RELEASED, undefined, 0, input);
     capture.release();
+    // Called for what it sends: `lostpointercapture`, to the element that held the pointer.
     capture.holder();
     if (holder !== null && !leftSource && !crosses(sourceRect, to)) {
       leaveSource(to, BUTTON_RELEASED);

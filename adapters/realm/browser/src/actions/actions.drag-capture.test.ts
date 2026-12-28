@@ -7,7 +7,9 @@
  * one Chromium 159 gives for a real mouse.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { nativeFrame } from '@/timers/native/native-timers.js';
 import { dragElement } from './actions-dom.js';
+import { capturePointer } from './synthetic/pointer-capture.js';
 
 const CAPTURE_METHODS = [
   'setPointerCapture',
@@ -171,6 +173,80 @@ describe('a drag follows pointer capture', () => {
     expect(native).toEqual(['setPointerCapture:7']);
     const now = CAPTURE_METHODS.map((name): unknown => Reflect.get(Element.prototype, name));
     expect(now).toEqual(stubs);
+  });
+
+  describe('when two drags overlap, as a retry after a timeout does', () => {
+    const native: string[] = [];
+    let stubs: unknown[];
+    const methods = (): unknown[] =>
+      CAPTURE_METHODS.map((name): unknown => Reflect.get(Element.prototype, name));
+
+    beforeEach(() => {
+      native.length = 0;
+      stubs = CAPTURE_METHODS.map((name) => {
+        const stub = (id: number): void => {
+          native.push(`${name}:${id}`);
+        };
+        Object.defineProperty(Element.prototype, name, {
+          value: stub,
+          configurable: true,
+          writable: true,
+        });
+        return stub;
+      });
+    });
+
+    it('puts the page methods back when the first drag ends first', async () => {
+      let x = 0;
+      source.addEventListener('pointerdown', (e) => {
+        source.setPointerCapture(e.pointerId);
+      });
+      source.addEventListener('pointermove', (e) => {
+        if (source.hasPointerCapture(e.pointerId)) {
+          x = e.clientX;
+        }
+      });
+      const ended: string[] = [];
+      const first = dragElement(source, dest, undefined).then(() => ended.push('first'));
+      await nativeFrame();
+      const by = { x: 50, y: 0 };
+      const second = dragElement(source, null, undefined, {}, undefined, by).then(() =>
+        ended.push('second'),
+      );
+      await Promise.all([first, second]);
+
+      expect(ended).toEqual(['first', 'second']);
+      expect(methods()).toEqual(stubs);
+      // 1 is the real mouse too, so the page must get its own method for it again.
+      source.setPointerCapture(1);
+      expect(native).toEqual(['setPointerCapture:1']);
+      // The first drag's end must not cut the second one short.
+      expect(x).toBe(70);
+    });
+
+    it('keeps answering for the first drag when the second ends first', () => {
+      const quiet = (): void => undefined;
+      const first = capturePointer(source, 1, quiet);
+      source.setPointerCapture(1);
+      const second = capturePointer(dest, 1, quiet);
+      dest.setPointerCapture(1);
+      expect([first.holder(), second.holder()]).toEqual([source, dest]);
+
+      second.stop();
+      expect(source.hasPointerCapture(1)).toBe(true);
+      expect(dest.hasPointerCapture(1)).toBe(false);
+      first.stop();
+      expect(methods()).toEqual(stubs);
+      expect(native).toEqual([]);
+    });
+
+    it('leaves a method alone that the page replaced during the drag', () => {
+      const drag = capturePointer(source, 1, () => undefined);
+      const replaced = (): void => undefined;
+      Element.prototype.setPointerCapture = replaced;
+      drag.stop();
+      expect(methods()).toEqual([replaced, ...stubs.slice(1)]);
+    });
   });
 
   it('follows a capture inside an iframe, which has its own Element', async () => {
