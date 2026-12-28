@@ -32,6 +32,8 @@ afterEach(async () => {
 });
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** The gap between an act command and the saves it causes; see sequenceThatSaves. */
+const SAVE_AFTER_ACT_MS = 5;
 
 /**
  * A tab that saved the same preferences shape twice. With `sequence`, a second action starts
@@ -171,7 +173,10 @@ async function sequenceThatSaves(savesPerStep: readonly number[]): Promise<Bridg
   const send = (message: Record<string, unknown>): void => socket.send(JSON.stringify(message));
   const testids = savesPerStep.map((_, i) => String.fromCharCode(97 + i));
   let saved = 0;
-  socket.on('message', (raw: Buffer) => {
+  // async: an act's saves go out a few ms after the act command arrives, and before its result.
+  // A real write needs a round trip after the click, so a save never shares the millisecond of its
+  // own step's start. Sent at once, it could, and its step was then a coin toss (#2804).
+  const answer = async (raw: Buffer): Promise<void> => {
     const message = JSON.parse(raw.toString()) as {
       id?: string;
       name?: string;
@@ -191,6 +196,7 @@ async function sequenceThatSaves(savesPerStep: readonly number[]): Promise<Bridg
       return;
     }
     if ('act' === message.name) {
+      await sleep(SAVE_AFTER_ACT_MS);
       const step = testids.indexOf((message.args?.ref ?? '').replace(/^r-/, ''));
       for (let i = 0; i < (savesPerStep[step] ?? 0); i += 1) {
         saved += 1;
@@ -222,6 +228,9 @@ async function sequenceThatSaves(savesPerStep: readonly number[]): Promise<Bridg
       ok: true,
       result: { ok: true, dispatched: true, settled: true },
     });
+  };
+  socket.on('message', (raw: Buffer) => {
+    void answer(raw);
   });
   send({
     kind: MessageKind.HELLO,
