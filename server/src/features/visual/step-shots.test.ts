@@ -379,6 +379,29 @@ describe('takeStepShot', () => {
     expect(second).toMatchObject({ limitations });
   });
 
+  it('names the picture it took, not the one it expected, when it waits until it is taken', async () => {
+    const dir = await mkdtemp(join(tmpdir(), RETICLE_CAPTURE_FILE_PREFIX));
+    dirs.push(dir);
+    const capturePath = join(dir, `${RETICLE_CAPTURE_FILE_PREFIX}1.png`);
+    await writeFile(capturePath, solidPng(8, 6));
+    let looks = 0;
+    const { deps, sessionId } = await setup({
+      // The browser answers the first look only. The next picture comes from the desktop shell.
+      browser: () => (1 === ++looks ? fakeJpeg(8, 6) : undefined),
+      commands: [ReticleCommand.CAPTURE],
+      capturePath,
+      runtime: COMPUTER_RUNTIME,
+    });
+    expect(await takeStepShot(deps, sessionId, 'reticle_act')).toMatchObject({
+      source: ScreenshotSource.BROWSER,
+    });
+
+    const shot = await takeStepShot(deps, sessionId, 'reticle_act', { untilTaken: true });
+
+    expect(shot).toMatchObject({ source: ScreenshotSource.DESKTOP, pending: true });
+    expect('path' in shot ? shot.path : '').toMatch(/0002-act\.png$/);
+  });
+
   it('files a replay step under the run being verified, with the step it belongs to', async () => {
     const { deps, root, sessionId } = await setup({ render: rendered(fakeJpeg(8, 6)) });
 

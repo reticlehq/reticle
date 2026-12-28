@@ -4,7 +4,7 @@
  * The first capture of a tab is waited for. Later ones answered with a path while the page was
  * still being drawn, so the next step could change the page first.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +23,14 @@ import { removeTempDir } from '@/machine/temp-dir.js';
 import { createNodeFileSystem } from '@/memory/project/fs/fs-port.js';
 import type { Session } from '@/portal/session/session.js';
 import type { SessionManager } from '@/portal/session/session-manager.js';
+import { takeStepShot } from '@/features/visual/step-shots.js';
 import { TOOLS, type ToolDeps } from './tools.js';
+
+/** The real capture, watched: a burst is checked by what it asks for, not by which click wins. */
+vi.mock('@/features/visual/step-shots.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/features/visual/step-shots.js')>();
+  return { ...real, takeStepShot: vi.fn(real.takeStepShot) };
+});
 
 /** How long the page takes to draw itself: longer than a step's own work. */
 const DRAW_MS = 150;
@@ -118,6 +125,14 @@ function countingSession(root: string): Session {
 }
 
 describe('the screenshot of a step in a sequence', () => {
+  beforeEach(() => {
+    vi.mocked(takeStepShot).mockClear();
+  });
+
+  /** For each step's screenshot, whether the step was told to wait until it is taken. */
+  const waits = (): (boolean | undefined)[] =>
+    vi.mocked(takeStepShot).mock.calls.map(([, , , opts]) => opts?.untilTaken);
+
   /** Three clicks in one call: which click each step's picture shows. */
   async function clicksShown(args: Record<string, unknown>): Promise<(number | undefined)[]> {
     const sequence = TOOLS.find((t) => t.name === ReticleTool.ACT_SEQUENCE);
@@ -154,10 +169,12 @@ describe('the screenshot of a step in a sequence', () => {
 
   it('shows the page before the next step changed it', async () => {
     expect(await clicksShown({})).toEqual([1, 2, 3]);
+    // No step follows the last one, so nothing can change the page under its picture.
+    expect(waits()).toEqual([true, true, false]);
   });
 
   it('does not hold back a burst, whose steps overlap on purpose', async () => {
-    // The first capture of a tab is always waited for. The second is still in flight at click 3.
-    expect(await clicksShown({ burst: 0 })).toEqual([1, 3, 3]);
+    await clicksShown({ burst: 0 });
+    expect(waits()).toEqual([false, false, false]);
   });
 });

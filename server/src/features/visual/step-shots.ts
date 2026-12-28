@@ -399,6 +399,11 @@ async function shoot(
   // The pixels only, never the disk. A capture that got nothing falls through to say why.
   const early = true === untilTaken ? await taken : undefined;
   if (predicted !== undefined && 'string' !== typeof early) {
+    if (early !== undefined) {
+      // The picture is in hand, so name what it is and not what the last one was.
+      const path = join(dir, name(early.ext));
+      return { path, ...screenshotSource(early.source), pending: true };
+    }
     return { path: predictedPath, ...screenshotSource(predicted), pending: true };
   }
   // Nothing worked last time: wait, and tell the truth either way.
