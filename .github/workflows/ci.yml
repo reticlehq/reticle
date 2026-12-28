@@ -443,9 +443,12 @@ jobs:
   # is not deleted; it now runs when Rust (or the workflow that runs it) changes. `gate` accepts a
   # skip, so an unrelated PR goes green without this ever starting.
   rust-macos:
+    # Not on macOS in the merge queue, for the reason the `macos` job gives: queued macOS jobs wait
+    # for a runner until they are cancelled, the gate fails, and the queue ejects good PRs (five
+    # times on 2026-12-27). The PR's own run and the push to main still run the macOS leg.
     runs-on: macos-latest
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.rust == 'true' && github.event_name != 'merge_group'
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1518,10 +1521,13 @@ jobs:
   launchers:
     needs: [changes]
     if: needs.changes.outputs.launchers == 'true'
+    # Not on macOS in the merge queue, for the reason the `macos` job gives: queued macOS jobs wait
+    # for a runner until they are cancelled, the gate fails, and the queue ejects good PRs (five
+    # times on 2026-12-27). The PR's own run and the push to main still run the macOS leg.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ github.event_name == 'merge_group' && fromJSON('["ubuntu-latest","windows-latest"]') || fromJSON('["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -1584,10 +1590,13 @@ jobs:
   early-gates:
     needs: [format-check, changes]
     if: needs.changes.outputs.break == 'true'
+    # Not on macOS in the merge queue, for the reason the `macos` job gives: queued macOS jobs wait
+    # for a runner until they are cancelled, the gate fails, and the queue ejects good PRs (five
+    # times on 2026-12-27). The PR's own run and the push to main still run the macOS leg.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ github.event_name == 'merge_group' && fromJSON('["ubuntu-latest","windows-latest"]') || fromJSON('["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -1624,10 +1633,13 @@ jobs:
   break-matrix:
     needs: [format-check, changes]
     if: needs.changes.outputs.break == 'true'
+    # Not on macOS in the merge queue, for the reason the `macos` job gives: queued macOS jobs wait
+    # for a runner until they are cancelled, the gate fails, and the queue ejects good PRs (five
+    # times on 2026-12-27). The PR's own run and the push to main still run the macOS leg.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ github.event_name == 'merge_group' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
