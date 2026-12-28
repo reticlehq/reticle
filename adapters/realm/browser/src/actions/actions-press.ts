@@ -215,7 +215,7 @@ const PUNCTUATION_CODES: Readonly<Record<string, string>> = {
   ')': 'Digit0',
 };
 
-/** A punctuation key named by its code (`Meta+Slash`): the character it types unshifted. */
+/** A key that types a character, named by its code (`Meta+Slash`, `Space`): that character. */
 const CODE_KEYS: Readonly<Record<string, string>> = {
   Slash: '/',
   Period: '.',
@@ -228,6 +228,7 @@ const CODE_KEYS: Readonly<Record<string, string>> = {
   Minus: '-',
   Equal: '=',
   Backquote: '`',
+  Space: ' ',
 };
 
 const ENTER_KEY = 'Enter';
