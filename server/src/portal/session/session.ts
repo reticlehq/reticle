@@ -694,8 +694,7 @@ export class Session implements HandshakeFacts {
     if (successor !== undefined) return successor.command(name, args, ms);
     const id = this.#pending.nextId(COMMAND_ID_PREFIX);
     const payload = commandPayload(id, this.id, name, args);
-    // The timeout message is built LAZILY: health can change while a command is in flight, and the
-    // diagnosis should describe the page as it was when the command actually gave up.
+    // Built lazily: the diagnosis describes the page as it was when the command gave up.
     const awaited = this.#pending.track(id, ms, () =>
       commandTimeoutMessage(name, ms, {
         url: this.url,
