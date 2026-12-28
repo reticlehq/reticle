@@ -1,4 +1,8 @@
-import { carryReticleIdentity, LEASE_ACQUIRE_TOOL } from './lease-tools.js';
+import {
+  carryReticleIdentity,
+  CONNECT_FAILURE_TRUNCATED_OUTPUT,
+  LEASE_ACQUIRE_TOOL,
+} from './lease-tools.js';
 import { z } from 'zod';
 import { navigateResult } from './act/navigation/navigate-result.js';
 import {
@@ -124,6 +128,7 @@ async function startSessionOn(deps: ToolDeps, url: string): Promise<Record<strin
     ready: boolean;
     zeroInstall?: boolean;
     hint?: string;
+    connectFailureTruncated?: true;
   };
   const sessionStarted: SessionStarted = {
     sessionId: leased.sessionId,
@@ -139,6 +144,8 @@ async function startSessionOn(deps: ToolDeps, url: string): Promise<Record<strin
     sessionId: leased.sessionId,
     sessionStarted,
     note,
+    // The note prints the hint, so it carries the hint's declared loss.
+    ...(true === leased.connectFailureTruncated ? { connectFailureTruncated: true } : {}),
   };
 }
 
@@ -206,6 +213,7 @@ export const BROWSER_TOOLS: ToolDef[] = [
       /** Present only when no session was connected and this call opened one on the URL. */
       sessionStarted: SessionStartedSchema.optional(),
       note: z.string().optional(),
+      connectFailureTruncated: CONNECT_FAILURE_TRUNCATED_OUTPUT,
       /** On a `hard` reload: whether the browser ignored its cache, or only the document was fetched again. */
       hardReload: z.nativeEnum(HardReload).optional(),
       /** On a history move: the direction it was sent. `url` is then where the tab arrived. */

@@ -222,6 +222,25 @@ export const READ_PATH = Object.freeze({
       'calls onWidened for each top document it changed, which the pool keeps and the lease result reports as cspWidenedFor',
     ],
   },
+  'server/src/portal/pool/connect-failure.ts': {
+    ConnectModuleFailure: [Declaration.NONE, 'the failure type itself'],
+    isConnectModuleUrl: [Declaration.NONE, 'predicate'],
+    connectFailureFromConsole: [
+      Declaration.REPORT,
+      'keeps the first line of the message; returns detailTruncated beside it, which the lease and navigate results report as connectFailureTruncated',
+    ],
+    connectFailureFromPageError: [
+      Declaration.REPORT,
+      'the same first line and the same detailTruncated, for a page error',
+    ],
+    recordConnectFailure: [
+      Declaration.SILENT,
+      'keeps the first failure of a document and drops later ones: the first is the cause to fix, and a new document clears it',
+    ],
+    watchConnectConsole: [Declaration.NONE, 'registration, reads nothing'],
+    connectFailureOf: [Declaration.NONE, 'returns the recorded failure unchanged'],
+    clearConnectFailure: [Declaration.NONE, 'drops a record that no longer describes the page'],
+  },
   'engine/src/bounded-list.ts': {
     DETAIL_LIST_LIMIT: [Declaration.NONE, 'the bound itself, a number'],
     DETAIL_LABEL_LIMIT: [Declaration.NONE, 'the bound on one name, a number'],
@@ -267,6 +286,7 @@ export const CONFORMANCE_TESTS = Object.freeze([
   'server/src/memory/journal/session-journal.lossy-conformance.test.ts',
   'server/src/portal/input/network-detail.lossy-conformance.test.ts',
   'server/src/portal/pool/csp-widen.test.ts',
+  'server/src/portal/pool/connect-failure.test.ts',
 ]);
 
 const IDENTIFIER = '[A-Za-z_$][\\w$]*';
