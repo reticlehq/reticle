@@ -20,7 +20,7 @@ import {
   bundledPlaywrightVersion,
 } from '@/command/cli/doctor/browser/chromium-hint.js';
 import type { Launcher, PooledBrowser, PooledContext, PooledPage } from './browser-pool.js';
-import type { PooledScreencast, ScreenshotOptions } from './pool-contract.js';
+import type { FrameCaptureRisk, PooledScreencast, ScreenshotOptions } from './pool-contract.js';
 import { installNetworkMocks } from '@/portal/input/network-mock.js';
 import {
   performGesture,
@@ -66,6 +66,214 @@ export const SCREENSHOT_DETERMINISM = {
 
 /** How long a popup's address is awaited: `window.open` starts at about:blank. */
 const POPUP_URL_WAIT_MS = 2000;
+
+const NON_COMMITTING_NAV_STATUSES = new Set([204, 205, 301, 302, 303, 307, 308]);
+const CONTENT_DISPOSITION_HEADER = 'content-disposition';
+const ATTACHMENT_DISPOSITION = 'attachment';
+
+export interface DocumentNavRequest {
+  isNavigationRequest(): boolean;
+  frame(): unknown;
+  url(): string;
+}
+
+export interface DocumentNavResponse {
+  request(): DocumentNavRequest;
+  status(): number;
+  headers(): Record<string, string>;
+}
+
+export interface DocumentNavDownload {
+  url(): string;
+}
+
+export interface DocumentNavPage {
+  mainFrame(): unknown;
+  on(event: 'response', listener: (response: DocumentNavResponse) => void): unknown;
+  on(event: 'download', listener: (download: DocumentNavDownload) => void): unknown;
+  on(event: 'framenavigated', listener: (frame: unknown) => void): unknown;
+}
+
+/**
+ * Invoke `handler` only when the main frame commits a new document — not on same-document
+ * navigations (`history.replaceState`, `pushState`, hash changes) that also emit `framenavigated`
+ * (#1241). Ignores responses that never commit a document (HTTP 204/205, 301/302/303/307/308
+ * redirects, downloads) and aborted navigations (no response). Guards `request.frame()`, which
+ * Playwright documents may throw when a navigation request is issued before its frame exists.
+ */
+export function watchDocumentNavigations(page: DocumentNavPage, handler: () => void): void {
+  const committing = new Set<DocumentNavRequest>();
+  const isMainFrameNav = (request: DocumentNavRequest): boolean => {
+    if (!request.isNavigationRequest()) {
+      return false;
+    }
+    try {
+      return request.frame() === page.mainFrame();
+    } catch {
+      return false;
+    }
+  };
+  page.on('response', (response) => {
+    const request = response.request();
+    if (!isMainFrameNav(request)) {
+      return;
+    }
+    const disposition = (response.headers()[CONTENT_DISPOSITION_HEADER] ?? '').toLowerCase();
+    if (
+      NON_COMMITTING_NAV_STATUSES.has(response.status()) ||
+      disposition.includes(ATTACHMENT_DISPOSITION)
+    ) {
+      return;
+    }
+    committing.add(request);
+  });
+  page.on('download', (download) => {
+    const url = download.url();
+    for (const request of committing) {
+      if (request.url() === url) {
+        committing.delete(request);
+      }
+    }
+  });
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame() && committing.size > 0) {
+      committing.clear();
+      handler();
+    }
+  });
+}
+/**
+ * Chromium can omit a cross-origin iframe outside the viewport in a full-page screenshot.
+ * Inspect frame geometry without scrolling or changing the page. The result is conservative.
+ */
+type Viewport = { width: number; height: number };
+type Position = { x: number; y: number };
+type FrameBox = Position & Viewport;
+type PageBounds = { viewport: Viewport; document: Viewport; scroll: Position };
+
+const MIN_RECOVERABLE_FRAME_EDGE = 8;
+
+function isViewport(value: unknown): value is Viewport {
+  return (
+    'object' === typeof value &&
+    null !== value &&
+    'width' in value &&
+    'height' in value &&
+    'number' === typeof value.width &&
+    'number' === typeof value.height
+  );
+}
+
+function isPageBounds(value: unknown): value is PageBounds {
+  return (
+    'object' === typeof value &&
+    null !== value &&
+    'viewport' in value &&
+    'document' in value &&
+    'scroll' in value &&
+    isViewport(value.viewport) &&
+    isViewport(value.document) &&
+    'object' === typeof value.scroll &&
+    null !== value.scroll &&
+    'x' in value.scroll &&
+    'y' in value.scroll &&
+    'number' === typeof value.scroll.x &&
+    'number' === typeof value.scroll.y
+  );
+}
+
+function outsideViewport(box: FrameBox, viewport: Viewport): boolean {
+  return (
+    box.x < 0 ||
+    box.y < 0 ||
+    box.x + box.width > viewport.width ||
+    box.y + box.height > viewport.height
+  );
+}
+
+function visibleDocumentBox(box: FrameBox, document: Viewport): FrameBox | undefined {
+  const x = Math.max(0, box.x);
+  const y = Math.max(0, box.y);
+  const width = Math.min(document.width, box.x + box.width) - x;
+  const height = Math.min(document.height, box.y + box.height) - y;
+  if (width < MIN_RECOVERABLE_FRAME_EDGE || height < MIN_RECOVERABLE_FRAME_EDGE) {
+    return undefined;
+  }
+  return { x, y, width, height };
+}
+
+async function originOf(frame: ReturnType<Page['mainFrame']>): Promise<string> {
+  const origin: unknown = await frame.evaluate('globalThis.origin');
+  if ('string' !== typeof origin) {
+    throw new Error('Could not read the frame origin');
+  }
+  // Do not return credentials, paths, queries or fragments from page-controlled values.
+  return 'null' === origin ? origin : new URL(origin).origin;
+}
+
+/**
+ * Chromium can omit a cross-origin iframe outside the viewport in a full-page screenshot.
+ * Inspect frame geometry without scrolling or changing the page. Frame indexes follow Playwright's
+ * frame list.
+ */
+export async function frameCaptureRisks(page: Page): Promise<FrameCaptureRisk[]> {
+  const main = page.mainFrame();
+  const frames = page.frames();
+  if (frames.length <= 1) {
+    return [];
+  }
+  const bounds: unknown = await page.evaluate(`(() => {
+    const viewport = { width: globalThis.innerWidth, height: globalThis.innerHeight };
+    const root = document.documentElement;
+    const body = document.body;
+    return {
+      viewport,
+      scroll: { x: globalThis.scrollX, y: globalThis.scrollY },
+      document: {
+        width: Math.max(root?.scrollWidth ?? 0, body?.scrollWidth ?? 0, viewport.width),
+        height: Math.max(root?.scrollHeight ?? 0, body?.scrollHeight ?? 0, viewport.height),
+      },
+    };
+  })()`);
+  if (!isPageBounds(bounds)) {
+    throw new Error('Could not read the page bounds');
+  }
+  const mainOrigin = await originOf(main);
+  const risks: FrameCaptureRisk[] = [];
+  for (const [index, frame] of frames.entries()) {
+    if (frame === main) {
+      continue;
+    }
+    const element = await frame.frameElement();
+    try {
+      const box = await element.boundingBox();
+      if (null === box) {
+        continue;
+      }
+      const visible = visibleDocumentBox(
+        { ...box, x: box.x + bounds.scroll.x, y: box.y + bounds.scroll.y },
+        bounds.document,
+      );
+      if (
+        visible === undefined ||
+        !outsideViewport(
+          { ...visible, x: visible.x - bounds.scroll.x, y: visible.y - bounds.scroll.y },
+          bounds.viewport,
+        )
+      ) {
+        continue;
+      }
+      const origin = await originOf(frame);
+      // Two opaque origins both serialize as "null", but are not necessarily the same origin.
+      if (origin !== mainOrigin || 'null' === origin) {
+        risks.push({ index, origin });
+      }
+    } finally {
+      await element.dispose();
+    }
+  }
+  return risks;
+}
 
 export function screenshotOptions(opts: ScreenshotOptions): {
   fullPage: boolean;
@@ -202,6 +410,7 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
             // Playwright returns a Buffer; Uint8Array is what the visual store and differ take.
             // Same determinism as the driven path's capturePage: without it a lease baseline caught
             // the HUD, its activity log and the toolbar, and a HUD change read as a regression (#1355).
+            frameCaptureRisks: () => frameCaptureRisks(page),
             screenshot: async (opts) => {
               const shoot = async (): Promise<Uint8Array> =>
                 new Uint8Array(await page.screenshot(screenshotOptions(opts ?? {})));
@@ -251,7 +460,11 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
             screencast: screencastOf(page),
             bringToFront: () => page.bringToFront(),
             onCrash: (handler) => page.on('crash', handler),
-            onConsole: (handler) => page.on('console', (msg) => handler(msg.text())),
+            onConsole: (handler) =>
+              page.on('console', (msg) => {
+                const locationUrl = msg.location().url;
+                handler(msg.text(), '' === locationUrl ? undefined : locationUrl);
+              }),
             // Playwright's `pageerror` carries the full exception even when the page's own window
             // listener never ran — the import-time throw that lands before any SDK is injected.
             onPageError: (handler) =>
@@ -295,6 +508,9 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
                   handler();
                 }
               }),
+            onDocumentNavigated: (handler) => {
+              watchDocumentNavigations(page, handler);
+            },
             onDialog: (handler) =>
               page.on('dialog', (dialog) =>
                 handler({

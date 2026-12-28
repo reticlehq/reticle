@@ -43,6 +43,7 @@ export {
   destructiveActionWord,
   isDangerousActionText,
   isDangerousNavigation,
+  isDeployedHostname,
   isInertHref,
   isLocalPage,
   isLoopbackHostname,

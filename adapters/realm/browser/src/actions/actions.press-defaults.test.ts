@@ -100,6 +100,16 @@ describe('Space', () => {
     expect(clicks()).toBe(1);
   });
 
+  it('is also named by its code, as Playwright names it', async () => {
+    document.body.innerHTML = '<button id="b" type="button">Go</button>';
+    const clicks = clicksOn(byId('b'));
+    const seen: [string, string][] = [];
+    byId('b').addEventListener('keydown', (e) => seen.push([e.key, e.code]));
+    await press(byId('b'), 'Space');
+    expect(seen).toEqual([[' ', 'Space']]);
+    expect(clicks()).toBe(1);
+  });
+
   it('toggles a checkbox', async () => {
     document.body.innerHTML = '<input id="c" type="checkbox">';
     await press(byId('c'), ' ');

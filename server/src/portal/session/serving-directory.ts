@@ -13,6 +13,7 @@ import {
   type DevServerEntry,
   isLocalhostSubdomain,
   isLoopbackHostname,
+  samePath,
 } from '@reticlehq/core';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -90,6 +91,31 @@ const liveIo: ServingDirectoryIo = {
   devProxy: readPortless,
 };
 
+function localUrl(origin: string): URL | undefined {
+  try {
+    const url = new URL(origin);
+    return isLoopbackHostname(url.hostname) || isLocalhostSubdomain(url.hostname) ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A backend can serve the page while a Vite server in another worktree supplies its scripts.
+ * The plugin sends the same root in HELLO and its announcement. Only use the local entry's path.
+ */
+export const artifactDirectories = {
+  servingDirectory: servingDirectoryOf,
+  assetDirectory(origin: string, projectId: string, projectRoot: string): string | undefined {
+    if (localUrl(origin) === undefined) {
+      return undefined;
+    }
+    return liveIo
+      .devServers()
+      .find((entry) => entry.projectId === projectId && samePath(entry.root, projectRoot))?.root;
+  },
+};
+
 /**
  * The directory of the dev server that served `origin`, or undefined when it cannot be observed.
  *
@@ -103,13 +129,8 @@ export function servingDirectoryOf(
   origin: string,
   io: ServingDirectoryIo = liveIo,
 ): string | undefined {
-  let url: URL;
-  try {
-    url = new URL(origin);
-  } catch {
-    return undefined;
-  }
-  if (!isLoopbackHostname(url.hostname) && !isLocalhostSubdomain(url.hostname)) {
+  const url = localUrl(origin);
+  if (url === undefined) {
     return undefined;
   }
   // Exact first: a dev proxy serves every worktree on one port, under the name it announced.

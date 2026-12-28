@@ -1,0 +1,3 @@
+### Added
+
+- **`@reticlehq/computer` — `allowOccluded: true` now works on Windows and Linux.** A floating overlay over a target answers the hit test, which caused clicks on Windows and Linux to be refused even with `allowOccluded: true`. The Windows UI Automation helper and the Linux AT-SPI helper now read the `occluded` flag and skip the reach refusal only when the top window at the element middle belongs to the target process or is a floating overlay (a topmost or tool window on Windows, or a non-normal overlay window type on X11). Both helpers still refuse a normal window of another application, and refuse when the window type is unknown or on Wayland. Closes [#2635](https://github.com/reticlehq/reticle/issues/2635).

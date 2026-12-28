@@ -34,7 +34,7 @@ import {
   sessionTarget,
   type ProjectTarget,
 } from '@/memory/project/session-root.js';
-import { isUnmatchedRoot } from '@/memory/project/dir/reticle-dir.js';
+import { FLOW_NAME_SEGMENT_MAX, isUnmatchedRoot } from '@/memory/project/dir/reticle-dir.js';
 import type { ProjectId } from '@reticlehq/core';
 import type { ToolDeps } from '@/surface/tools/tool-kit.js';
 
@@ -115,6 +115,12 @@ export function flowsForSavedRecording(
   }
 }
 
+/** What to do about a flow file the gate cannot read, by the reason it cannot. */
+const UNREADABLE_REMEDY: Partial<Record<string, string>> = {
+  [FlowErrorCode.WRONG_VERSION]: ' If this CLI is older than the flow file, run `reticle update`.',
+  [FlowErrorCode.INVALID_NAME]: ` A flow name uses letters, digits, "-" and "_", up to ${String(FLOW_NAME_SEGMENT_MAX)} characters for each "/" part. Rename the file in .reticle/flows/ to such a name, or delete it if the flow is not needed.`,
+};
+
 /** Every flow in `store` that `projectId` can see, with the ones it could not read listed apart. */
 export async function readFlowsIn(
   store: FlowStore,
@@ -132,11 +138,7 @@ export async function readFlowsIn(
     } else if (loaded.code !== FlowErrorCode.NOT_FOUND) {
       // NOT_FOUND is a file removed since the listing: that one really is gone.
       const reason = loaded.detail ?? loaded.code;
-      const remedy =
-        loaded.code === FlowErrorCode.WRONG_VERSION
-          ? ' If this CLI is older than the flow file, run `reticle update`.'
-          : '';
-      unreadable.push({ flow: name, error: `${reason}${remedy}` });
+      unreadable.push({ flow: name, error: `${reason}${UNREADABLE_REMEDY[loaded.code] ?? ''}` });
     }
   }
   return { flows, unreadable };

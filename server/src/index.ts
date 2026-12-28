@@ -13,7 +13,7 @@ import { attachCloudSync, flushWithin } from './memory/cloud/sync-daemon.js';
 import { wireHooks } from './hooks/hook-commands.js';
 import { currentDrivenBy } from './hooks/driven-by.js';
 import { artifactRootResolver } from './memory/project/artifact-root-resolver.js';
-import { liveCheckoutSource, servingDirectoryOf } from './portal/session/serving-directory.js';
+import { liveCheckoutSource, artifactDirectories } from './portal/session/serving-directory.js';
 import type { Server } from 'node:http';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
@@ -363,7 +363,7 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
       fs,
       reticleRoot,
       linkedCloud: linkedCloudPort(fs, reticleRoot, homedir(), process.env),
-      artifactRootFor: artifactRootResolver(reticleRoot, { servingDirectory: servingDirectoryOf }),
+      artifactRootFor: artifactRootResolver(reticleRoot, artifactDirectories),
       now,
       bridgePort: port,
       nonces: bridge.nonces,
@@ -666,7 +666,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     // daemon — the common case — so flows were listed, loaded and healed against wherever the
     // daemon happened to be launched. Wired in only one of the two places, a resolver is a resolver
     // that does not run.
-    artifactRootFor: artifactRootResolver(reticleRoot, { servingDirectory: servingDirectoryOf }),
+    artifactRootFor: artifactRootResolver(reticleRoot, artifactDirectories),
     now,
     bridgePort: port,
     nonces: bridge.nonces,

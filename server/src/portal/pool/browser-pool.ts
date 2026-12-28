@@ -28,6 +28,7 @@ import {
   widenLeaseCsp,
 } from './context-permissions.js';
 import type {
+  FrameCaptureRisk,
   InitScriptHandle,
   Launcher,
   PooledBrowser,
@@ -58,7 +59,6 @@ import {
   DEFAULT_LEASE_TTL_MS,
   DEFAULT_NAV_TIMEOUT_MS,
   INIT_SCRIPT_UNSUPPORTED,
-  MAX_REMEMBERED_REAPED_LEASES,
   NO_HEADED_BROWSER,
   ORPHANED_LEASE_GRACE_MS,
   navStatusOf,
@@ -66,12 +66,14 @@ import {
   throwOnSameSiteLanding,
   pageLoading,
   PoolAtCapacityError,
+  ReapedLeases,
   type AcquireOptions,
   type ActiveLease,
   type BrowserPoolOptions,
   type BrowserSlot,
   type Lease,
 } from './pool-lease.js';
+import { clearConnectFailure } from './connect-failure.js';
 import {
   closeLeaseListeners,
   listenOnLeasePage,
@@ -103,20 +105,8 @@ export class BrowserPool {
   readonly #headless: BrowserSlot;
   readonly #headed: BrowserSlot;
   #closed = false;
-  /** Leases reclaimed for going stale — see reapedLeaseCount(). */
-  #reapedLeases = 0;
-  /**
-   * The session ids of recently reaped leases, most recent last.
-   *
-   * The count above answers "has anything ever aged out", which is not a
-   * question any caller actually has: it latches true for the life of the
-   * daemon (#611). The ids answer the question the no-session diagnosis is
-   * really asking — was THIS session a lease that aged out — so a closed
-   * human tab is no longer blamed on an expired lease forever after.
-   *
-   * Bounded because a long-lived daemon reaps unboundedly many.
-   */
-  readonly #reapedLeaseIds: string[] = [];
+  /** Leases reclaimed for going stale — see wasReapedLease(). */
+  readonly #reaped = new ReapedLeases();
   readonly #active = new Map<string, ActiveLease>();
   /** Registered-session-id → lease id, for apps that keep their own session name. See `alias`. */
   readonly #aliases = new Map<string, string>();
@@ -302,18 +292,9 @@ export class BrowserPool {
   }
 
   /**
-   * Reclaim leases untouched for longer than the TTL — a hung/crashed agent never holds a slot
-   * forever. Returns the released sessionIds. This is the fault-tolerance backstop for the pool.
-   */
-  /**
    * Capture a leased page, or undefined when this session is not a lease or cannot be captured.
-   *
-   * A lease IS a real browser page, so the pixels were always available — the visual tools simply had
-   * no route to them and answered "no provider" for every context an agent can actually get. That
-   * made visual regression impossible on exactly the isolated contexts the pool exists to hand out.
-   *
-   * Touches the lease like any other tool call, so capturing keeps it alive rather than letting the
-   * reaper take it out from under a diff.
+   * Leases are real pages; without this route visual tools returned "no provider" for contexts the
+   * pool had just handed out. Touching the lease prevents the reaper from releasing it mid-capture.
    */
   async screenshotLease(
     sessionId: string,
@@ -335,6 +316,16 @@ export class BrowserPool {
     }
   }
 
+  /** Inspect a lease before accepting a full-page screenshot. Inspection errors propagate. */
+  async leaseFrameRisks(sessionId: string): Promise<FrameCaptureRisk[] | undefined> {
+    const lease = this.#active.get(this.#leaseIdOf(sessionId));
+    if (lease?.page.frameCaptureRisks === undefined) {
+      return undefined;
+    }
+    this.touch(sessionId);
+    return lease.page.frameCaptureRisks();
+  }
+
   /** The reason {@link screenshotLease} last failed for this session, if it did. */
   leaseCaptureError(sessionId: string): string | undefined {
     return this.#active.get(this.#leaseIdOf(sessionId))?.captureError;
@@ -351,6 +342,7 @@ export class BrowserPool {
    * connected session". False when this is not a lease or the page would not go.
    */
   async gotoLease(sessionId: string, url: string, timeoutMs?: number): Promise<boolean> {
+    clearConnectFailure(this.#leaseIdOf(sessionId));
     return this.#onLeasePage(sessionId, (page) =>
       page.goto(url, timeoutMs === undefined ? {} : { timeoutMs }),
     );
@@ -567,6 +559,7 @@ export class BrowserPool {
     return lease === undefined ? undefined : readNotificationPermission(lease.page);
   }
 
+  /** Reclaim hung or crashed leases after the TTL; this is the pool's fault-tolerance backstop. */
   async sweepExpired(): Promise<string[]> {
     const now = this.#now();
     const expired = [...this.#active.entries()]
@@ -579,13 +572,7 @@ export class BrowserPool {
     for (const sessionId of expired) {
       await this.#release(sessionId);
     }
-    this.#reapedLeases += expired.length;
-    for (const sessionId of expired) {
-      this.#reapedLeaseIds.push(sessionId);
-      if (this.#reapedLeaseIds.length > MAX_REMEMBERED_REAPED_LEASES) {
-        this.#reapedLeaseIds.shift();
-      }
-    }
+    this.#reaped.record(expired);
     return expired;
   }
 
@@ -597,7 +584,7 @@ export class BrowserPool {
    * answers about a specific session.
    */
   reapedLeaseCount(): number {
-    return this.#reapedLeases;
+    return this.#reaped.count;
   }
 
   /**
@@ -607,14 +594,10 @@ export class BrowserPool {
    * which meant that once any lease had ever aged out, every closed human tab for the rest of the
    * daemon's life was reported as an expired lease — and the recovery that followed
    * (`reticle_lease {acquire}`) would open an unauthenticated headless context and lose the app
-   * session (#611).
-   *
-   * Only the last {@link MAX_REMEMBERED_REAPED_LEASES} are remembered, so this answers `false` for
-   * a lease reaped long enough ago that thousands have followed. That direction is the safe one:
-   * it falls back to the generic "the tab was closed" wording rather than inventing a lease.
+   * session (#611). Only recent ones are remembered: see {@link ReapedLeases}.
    */
   wasReapedLease(sessionId: string): boolean {
-    return this.#reapedLeaseIds.includes(sessionId);
+    return this.#reaped.has(sessionId);
   }
 
   /**

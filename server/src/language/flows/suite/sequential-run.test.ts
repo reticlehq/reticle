@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { SuiteStopReason, SuiteVerdictStatus } from '@reticlehq/core';
-import { DEFAULT_SUITE_BUDGET_MS, runSequentially, withStop } from './sequential-run.js';
+import {
+  DEFAULT_SUITE_BUDGET_MS,
+  runSequentially,
+  sessionBack,
+  withStop,
+} from './sequential-run.js';
 
 /** A clock that only moves when a flow "takes time". */
 function fakeClock(): { now: () => number; advance: (ms: number) => void } {
@@ -116,5 +121,52 @@ describe('withStop', () => {
     expect(out.notRun).toEqual(['c', 'd']);
     expect(out.summary).toMatch(/^PARTIAL .*"b".*2 flow\(s\) did not run \(c, d\)/);
     expect(out.summary).toContain('all 2 flows pass');
+  });
+});
+
+// Agents saw a batch stop with "session lost" while the same session id came back in about
+// 100 ms: a flow that ends with a page load leaves the tab reconnecting when the suite probes it.
+describe('sessionBack', () => {
+  it('follows a session that reconnects inside the wait', async () => {
+    const clock = fakeClock();
+    let calls = 0;
+    const id = await sessionBack(
+      () => {
+        calls += 1;
+        if (calls < 3) {
+          throw new Error('no connected session');
+        }
+        return 'tab-2';
+      },
+      { sleep: (ms) => Promise.resolve(clock.advance(ms)), timeoutMs: 5000 },
+    );
+    expect(id).toBe('tab-2');
+  });
+
+  it('answers undefined for a session that stays gone past the wait', async () => {
+    const clock = fakeClock();
+    const id = await sessionBack(
+      () => {
+        throw new Error('no connected session');
+      },
+      { sleep: (ms) => Promise.resolve(clock.advance(ms)), timeoutMs: 5000 },
+    );
+    expect(id).toBeUndefined();
+    expect(clock.now()).toBeGreaterThanOrEqual(6000);
+  });
+
+  it('lets runSequentially wait for an async probe that says the session is back', async () => {
+    const ran: string[] = [];
+    const out = await runSequentially(['a', 'b'], {
+      now: () => 0,
+      budgetMs: DEFAULT_SUITE_BUDGET_MS,
+      sessionAlive: () => Promise.resolve(false),
+      run: (name) => {
+        ran.push(name);
+        return Promise.resolve(name);
+      },
+    });
+    expect(ran).toEqual(['a']);
+    expect(out.stopped?.reason).toBe(SuiteStopReason.SESSION_LOST);
   });
 });

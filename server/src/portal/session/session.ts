@@ -14,6 +14,7 @@ import { commandPayload } from './command-payload.js';
 import { LastAct } from './last-act.js';
 import { GapLedger } from '@reticlehq/engine/evidence/gap-ledger.js';
 import { commandTimeoutMessage, type PageRuntime } from './timing/command-timeout.js';
+import { LEASE_ID_PREFIX } from './session-successor.js';
 import { readHealthEvent, healthNotices, type SessionHealth } from './session-health.js';
 import { MIRRORED_COMMANDS, mirroredArgs, tellDesktops } from './presence/session-mirror.js';
 
@@ -700,6 +701,7 @@ export class Session implements HandshakeFacts {
         url: this.url,
         hidden: this.#hidden,
         lastSeenMs: this.lastSeenMs(),
+        leased: this.id.startsWith(LEASE_ID_PREFIX),
         ...(this.#runtime === undefined ? {} : { runtime: this.#runtime }),
       }),
     );

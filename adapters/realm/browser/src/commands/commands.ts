@@ -9,6 +9,7 @@ import {
   INSPECT_REVEAL_ARG,
   MatchArg,
   MediaStateField,
+  isDeployedHostname,
   ReticleCommand,
   SnapshotMode,
   SESSION_REF,
@@ -107,6 +108,10 @@ function queryFromArgs(args: Record<string, unknown>): ElementQuery {
 function sourceUnavailableReason(doc: Document): string {
   if (documentHasSourceStamps(doc)) {
     return 'This element has no source stamp. Others on the page do, so the stamping loader is running — the nearest stamped ancestor is out of range, or this element is rendered outside instrumented code.';
+  }
+  // A deployed site has no build here to add the plugin to. Say that once, with no remedy.
+  if (isDeployedHostname(doc.location.hostname)) {
+    return 'No element in this document carries a source stamp. This site is deployed, so it cannot be instrumented from here.';
   }
   return 'No element in this document carries a source stamp, so the stamping loader is not running: an older adapter, a bundler whose hook never ran, or a build the plugin was dropped from. Add @reticlehq/vite-plugin (or @reticlehq/babel-plugin) to the dev build and restart the dev server to get `file:line` back.';
 }

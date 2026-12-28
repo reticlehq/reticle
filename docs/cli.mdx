@@ -224,8 +224,9 @@ A bare `reticle` with no arguments is not help. In a project that `init` wired, 
   `reticle verify` works whether or not a daemon is running. With none, it starts its own browser on
   the bridge port. With one, it replays the saved flows (or answers `--expect`) through that daemon.
   Only `--headed` and `--storage-state` need their own browser, so with a daemon running those two
-  refuse and say so. Do not stop the daemon to get around it: that cuts your agent's MCP link. Point
-  `verify` at a free port with `--port N` instead.
+  refuse and say so. The exception is `--storage-state` with `--expect`: the daemon opens a new tab
+  seeded with the state and grades only that tab. Do not stop the daemon to get around it: that cuts
+  your agent's MCP link. Point `verify` at a free port with `--port N` instead.
 </Note>
 
 ## Verification

@@ -48,7 +48,7 @@ export interface PooledPage {
    * the pool record nothing, which is the correct degradation — an absent dial address must read as
    * "the page said nothing", never as "the page dialled correctly".
    */
-  onConsole?(handler: (text: string) => void): void;
+  onConsole?(handler: (text: string, locationUrl?: string) => void): void;
   /**
    * Fires for each error the page threw with no handler for it — an import-time module throw
    * included. OPTIONAL like `onConsole`: a fake without it makes the pool hear nothing, which
@@ -69,12 +69,19 @@ export interface PooledPage {
   /** Fires when the page itself goes to another address. OPTIONAL, like `onFileChooser`. */
   onNavigated?(handler: () => void): void;
   /**
+   * Fires when the main frame commits a new document (not a same-document history or hash
+   * change). OPTIONAL, like `onNavigated`.
+   */
+  onDocumentNavigated?(handler: () => void): void;
+  /**
    * Capture the page as a PNG, or a JPEG at `jpegQuality` (a live picture, where size matters more). OPTIONAL, like `onConsole`: a fake that does not implement it makes
    * the pool report "no provider", which is the correct degradation — an absent screenshotter must
    * read as "this context cannot be captured", never as a blank image that a visual diff would then
    * compare against and pass.
    */
   screenshot?(opts?: ScreenshotOptions): Promise<Uint8Array>;
+  /** Inspect offscreen cross-origin frames before accepting a full-page screenshot. */
+  frameCaptureRisks?(): Promise<FrameCaptureRisk[]>;
   /**
    * Move the real pointer to (x, y) so CSS `:hover` applies. OPTIONAL, like `screenshot`: a fake
    * that does not implement it makes hover refuse rather than dispatch a synthetic mouseover that
@@ -234,6 +241,7 @@ export interface PooledMockRule {
   status?: number;
   body?: string;
   contentType?: string;
+  headers?: Record<string, string>;
   delayMs?: number;
   abort?: boolean;
   /** Send the request on to this origin; the path and query stay (see network-mock.ts). */
@@ -282,6 +290,12 @@ export interface PooledBrowser {
 
 /** Produces a freshly launched browser. Injected so tests can supply a fake. */
 export type Launcher = () => Promise<PooledBrowser>;
+
+/** A frame that a full-page browser screenshot may omit. Origins exclude URL credentials and paths. */
+export interface FrameCaptureRisk {
+  index: number;
+  origin: string;
+}
 
 /** How a page is captured: the whole page or the viewport, and JPEG at a quality instead of PNG. */
 export interface ScreenshotOptions {
