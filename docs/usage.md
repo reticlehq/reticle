@@ -325,10 +325,11 @@ On a page Reticle drives (`reticle drive`) or a leased Playwright tab (`reticle_
 reticle_run({ tool: "reticle_network_mock", args: { mocks: [{ urlContains: "/api/pay", method: "POST", status: 500 }] } })
 → { applied: true, count: 1 }      // now the checkout POST returns 500; verify the failure UI
 reticle_run({ tool: "reticle_network_mock", args: { mocks: [{ urlContains: "/api/feed", abort: true }] } })   // simulate offline
+reticle_run({ tool: "reticle_network_mock", args: { mocks: [{ urlContains: "/api/pay", status: 429, headers: { "Retry-After": "30" } }] } })   // the app reads Retry-After
 reticle_run({ tool: "reticle_network_mock", args: { clear: true } }) // turn mocking off
 ```
 
-First matching rule wins (`urlContains` + optional case-insensitive `method`). Needs a driven or leased browser; without one it returns a `recommendation` pointing at `reticle drive`.
+First matching rule wins (`urlContains` + optional case-insensitive `method`). `contentType` wins over a `Content-Type` in `headers`. A rule cannot have both `headers` and `forwardTo`, because the real server answers a forwarded request. Needs a driven or leased browser; without one it returns a `recommendation` pointing at `reticle drive`.
 
 ### `reticle_viewport`: reproducible visual baselines (driven mode)
 

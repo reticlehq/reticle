@@ -234,6 +234,7 @@ export interface PooledMockRule {
   status?: number;
   body?: string;
   contentType?: string;
+  headers?: Record<string, string>;
   delayMs?: number;
   abort?: boolean;
   /** Send the request on to this origin; the path and query stay (see network-mock.ts). */
