@@ -180,6 +180,30 @@ export async function waitForLeasedSession(
 }
 
 /**
+ * True when no app SDK on `url` can connect, so a wait for one can only run out (#2148).
+ *
+ * The daemon refuses an app's own SDK from a public origin that it does not allow, so on such a site
+ * the reader can go in at once. A production-mode lease is excluded: its site carries an SDK that
+ * the activation ticket admits. A URL that does not parse keeps the wait.
+ */
+export function appSdkCannotDial(
+  url: string,
+  appOriginMayDial: (origin: string) => boolean,
+  productionMode: boolean,
+): boolean {
+  if (productionMode) {
+    return false;
+  }
+  let origin: string;
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    return false;
+  }
+  return !appOriginMayDial(origin);
+}
+
+/**
  * Wait for the leased tab to connect; if its app never does, hand it the zero-install reader.
  *
  * The decision is taken HERE, by the daemon, on the one fact that settles it: no HELLO arrived. A
@@ -197,13 +221,15 @@ export async function connectOrInject(
   isConnected: () => boolean,
   wait: (isConnected: () => boolean) => Promise<boolean> = waitForLeasedSession,
   graceRounds: number = LEASE_LOADING_GRACE_ROUNDS,
+  /** True when no app SDK on this page can connect (see appSdkCannotDial): skip the first wait. */
+  appCannotDial = false,
 ): Promise<{
   ready: boolean;
   zeroInstall: boolean;
   stillLoading?: true;
   readerFailure?: LeaseReaderFailure;
 }> {
-  if (await wait(isConnected)) {
+  if (!appCannotDial && (await wait(isConnected))) {
     return { ready: true, zeroInstall: false };
   }
   let injected: boolean;

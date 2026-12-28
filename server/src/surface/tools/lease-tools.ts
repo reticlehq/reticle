@@ -26,6 +26,7 @@ import { connectFailureOf, type ConnectModuleFailure } from '@/portal/pool/conne
 import {
   LEASE_READY_TIMEOUT_MS,
   awaitLeaseAnswering,
+  appSdkCannotDial,
   connectOrInject,
   connectWaitUntil,
   moveReusedLease,
@@ -737,7 +738,14 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         zeroInstall,
         stillLoading,
         readerFailure,
-      } = await connectOrInject(waited, isRegistered, connectWaitUntil(deadline, deps.now));
+      } = await connectOrInject(
+        waited,
+        isRegistered,
+        connectWaitUntil(deadline, deps.now),
+        undefined,
+        deps.appOriginMayDial !== undefined &&
+          appSdkCannotDial(url, deps.appOriginMayDial, activated !== undefined),
+      );
       // Connected is a row in the sessions map. Ready is a reply from it, so the next call works.
       const answerReason = connected
         ? await awaitLeaseAnswering(
