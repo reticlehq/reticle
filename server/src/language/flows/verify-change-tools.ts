@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { flowCheck } from './suite/flow-check.js';
+import { changeVerdictEffect } from './flow-result.js';
 import { sessionRoot } from '@/memory/project/session-root.js';
 import { verdictForSuite } from '@/judgement/outcome/verify-change-verdict.js';
 import { attributedFailures } from '@/judgement/outcome/attributed-failure.js';
@@ -42,7 +44,7 @@ interface SuiteResult {
   failures?: unknown[];
 }
 
-const VERIFY_CHANGE: ToolDef = {
+const VERIFY_CHANGE: ToolDef = flowCheck(changeVerdictEffect, {
   name: ReticleTool.VERIFY_CHANGE,
   description:
     'Did my change break anything? Give it the files you edited (or `since` for a git ref) and it works out which saved flows cover them, replays exactly those, and answers with one `verified` (yes|no|unknown) plus `because`. `unknown` when NO saved flow covers the change — that is the honest answer, never a green: nothing ran, so nothing was proved. Returns { verified, because, changedFiles, flowsRun, suite, unknownProvenance }.',
@@ -330,7 +332,7 @@ const VERIFY_CHANGE: ToolDef = {
       measured: extra.measured,
     };
   },
-};
+});
 
 /** Every answer carries the Reticle result block, under the verdict this tool decided. */
 export const VERIFY_CHANGE_TOOLS: ToolDef[] = [

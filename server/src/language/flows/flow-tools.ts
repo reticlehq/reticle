@@ -1,4 +1,6 @@
 import { CALL_SECRETS_ARG, callSecretsArg } from './fields/flow-secret-field.js';
+import { flowCheck } from './suite/flow-check.js';
+import { singleReplayEffect, suiteVerdictEffect } from './flow-result.js';
 import { REPLAYABILITY_OUTPUT, SKIP_WRITES_ARG } from './flow-replayable.js';
 import { HYDRATION_WAIT_OUTPUT, SUITE_HYDRATION_WAITS_OUTPUT } from './steps/hydration-wait.js';
 import { flowAuthor } from './flow-author.js';
@@ -397,7 +399,7 @@ export const FLOW_TOOLS: ToolDef[] = [
         });
     },
   },
-  {
+  flowCheck(singleReplayEffect, {
     name: ReticleTool.FLOW_REPLAY,
     description:
       "Replay a git-checked flow from .reticle/flows/<name>.json. RE-RESOLVES each step's semantic " +
@@ -546,8 +548,8 @@ export const FLOW_TOOLS: ToolDef[] = [
         aliasParam(args, 'flowName', ['flow']),
         leasableAppUrl(deps, asString(args['sessionId'])),
       ),
-  },
-  {
+  }),
+  flowCheck(suiteVerdictEffect, {
     name: ReticleTool.FLOW_VERIFY,
     description:
       'Replay EVERY saved flow (or a given subset) and return ONE consolidated suite verdict — the ' +
@@ -846,7 +848,7 @@ export const FLOW_TOOLS: ToolDef[] = [
           ...resultField(() => suiteResult(rootForTarget(deps, target), verdict, timed, runId)),
         };
       }),
-  },
+  }),
   {
     name: ReticleTool.FLOW_SAVE_RECORDED,
     description:
