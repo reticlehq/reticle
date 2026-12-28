@@ -22,7 +22,7 @@
 import { log } from '@/log.js';
 import { isAlive, reticleStateHome, spawnDaemon } from '@/command/daemon/daemon.js';
 import { readDaemonRegistry } from '@/command/daemon/daemon-resolve.js';
-import { LOOPBACK_HOST, STATUS_HOLD_MS } from '@reticlehq/core';
+import { STATUS_HOLD_MS } from '@reticlehq/core';
 import { probePresence, presenceIsUsable } from '@/command/daemon/binding/port-presence.js';
 import {
   daemonProcessAlive,
@@ -204,7 +204,7 @@ export function nodeRetireDeps(): RetireDeps {
  * just started idled out (`reticle_daemon_idle_exit`) while init was still waiting on it.
  */
 export function holdDaemon(port: number): () => void {
-  const renew = (): void => void fetchStatus(port, LOOPBACK_HOST, true);
+  const renew = (): void => void fetchStatus(port, undefined, true);
   renew();
   const timer = setInterval(renew, STATUS_HOLD_MS / 3);
   timer.unref();

@@ -806,7 +806,7 @@ const REACHES_FOR: Record<string, readonly string[]> = {
    * `tools`: `reticle computer` runs reticle-computer the way `reticle_open_realm` does
    * (`defaultComputerCommand`), so the command and the tool cannot start two different versions.
    */
-  lifecycle: ['binding', 'cli', 'daemon', 'lifetime', 'mcp', 'ports', 'tools'],
+  lifecycle: ['binding', 'cli', 'daemon', 'lifetime', 'mcp', 'tools'],
   lifetime: [],
   /**
    * Facts and chores about the computer this daemon is running on: the `process.platform` values
@@ -841,7 +841,8 @@ const REACHES_FOR: Record<string, readonly string[]> = {
    * because `init` promised it. Each is one command's human-facing answer, which is a different
    * job from doing the work and drifts if it lives next to it.
    */
-  answers: ['session'],
+  // `binding`: the MCP connection hint prints the host the daemon is configured to bind.
+  answers: ['binding', 'session'],
   /**
    * A command sent to the page: whether this page should be asked for it at all, and the
    * in-flight table that correlates the reply, times out the ones that never come back and

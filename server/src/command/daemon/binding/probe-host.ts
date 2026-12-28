@@ -26,6 +26,11 @@ export function resolveProbeHost(
   return trimmed;
 }
 
+/** The probe host as it goes in a URL: an IPv6 address needs brackets there. */
+export function probeUrlHost(host: string = resolveProbeHost()): string {
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+}
+
 /**
  * Return the other loopback address family when `host` is IPv4 or IPv6 loopback.
  */

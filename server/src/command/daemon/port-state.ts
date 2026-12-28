@@ -17,6 +17,23 @@ import { describePresence, PortPresence } from './binding/port-presence.js';
 import { isReticleDaemonCommand } from './daemon-argv.js';
 import { readPid } from './daemon.js';
 
+/** The command line of a process, and whether it is a Reticle daemon's. */
+export interface ProcessIdentity {
+  commandLine: string;
+  reticleDaemon: boolean;
+}
+
+/** What `pid` runs, or null when the lookup cannot answer. */
+export function identifyProcess(
+  pid: number,
+  exec: (command: string, args: readonly string[]) => string | null = captureLookup,
+): ProcessIdentity | null {
+  const commandLine = exec('ps', ['-o', 'command=', '-p', String(pid)]);
+  return null === commandLine
+    ? null
+    : { commandLine, reticleDaemon: isReticleDaemonCommand(commandLine) };
+}
+
 /** The listener on `port`, and whether its command line is a Reticle daemon's. */
 export function identifyPortHolder(
   port: number,
@@ -26,11 +43,7 @@ export function identifyPortHolder(
   if (null === holder) {
     return null;
   }
-  const commandLine = exec('ps', ['-o', 'command=', '-p', String(holder.pid)]);
-  return {
-    ...holder,
-    reticleDaemon: null !== commandLine && isReticleDaemonCommand(commandLine),
-  };
+  return { ...holder, reticleDaemon: true === identifyProcess(holder.pid, exec)?.reticleDaemon };
 }
 
 /** The sentence for the state of `port`, with the holder named when something holds it. */

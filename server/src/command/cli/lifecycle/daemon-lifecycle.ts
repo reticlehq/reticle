@@ -35,12 +35,10 @@ import {
 } from '@/command/daemon/daemon.js';
 import { readDaemonStartupCause } from '@/command/daemon/lifetime/startup-failure.js';
 import { PortPresence, probePresence } from '@/command/daemon/binding/port-presence.js';
-import { describePortState } from '@/command/daemon/port-state.js';
+import { describePortState, identifyProcess } from '@/command/daemon/port-state.js';
 import { daemonSpawnArgs } from '@/command/cli/daemon-start-options.js';
 import { fetchStatus } from '@/command/daemon/binding/daemon-status-probe.js';
 import { alternateLoopbackHost, resolveProbeHost } from '@/command/daemon/binding/probe-host.js';
-import { isReticleDaemonCommand } from '@/command/daemon/daemon-argv.js';
-import { captureLookup } from '@/command/cli/ports/port-holder.js';
 import { requestShutdown, runKill } from '@/command/cli/cli-kill.js';
 import { RETICLE_DEFAULT_PORT, ReticleEnv } from '@reticlehq/core';
 import { diagnoseBindTimeout } from './bind-timeout-diagnosis.js';
@@ -158,9 +156,7 @@ async function serveWithHonestExit(parsed: {
       const alternateFamilyAnswered =
         alternateFamilyHost !== undefined &&
         (await fetchStatus(parsed.port, alternateFamilyHost)) !== undefined;
-      const pidCommandLine = captureLookup('ps', ['-o', 'command=', '-p', String(childPid)]);
-      const pidIsReticleDaemon =
-        null === pidCommandLine ? undefined : isReticleDaemonCommand(pidCommandLine);
+      const recorded = identifyProcess(childPid);
       const settled = await probePresence(parsed.port, {
         tcpOpen: probeDaemon,
         status: fetchStatus,
@@ -173,8 +169,9 @@ async function serveWithHonestExit(parsed: {
         ...(configuredHost === undefined || 0 === configuredHost.length ? {} : { configuredHost }),
         ...(alternateFamilyHost === undefined ? {} : { alternateFamilyHost }),
         alternateFamilyAnswered,
-        ...(null === pidCommandLine ? {} : { pidCommandLine }),
-        ...(pidIsReticleDaemon === undefined ? {} : { pidIsReticleDaemon }),
+        ...(null === recorded
+          ? {}
+          : { pidCommandLine: recorded.commandLine, pidIsReticleDaemon: recorded.reticleDaemon }),
         presence: settled,
         portState: describePortState(settled, parsed.port),
       });

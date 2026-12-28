@@ -30,7 +30,8 @@
  */
 
 import * as http from 'node:http';
-import { DRIVE_PATH, LOOPBACK_HOST } from '@reticlehq/core';
+import { DRIVE_PATH } from '@reticlehq/core';
+import { resolveProbeHost } from '@/command/daemon/binding/probe-host.js';
 import { PortPresence } from '@/command/daemon/binding/port-presence.js';
 import { summarizeStatus } from '@/command/daemon/binding/daemon-status-probe.js';
 
@@ -381,7 +382,7 @@ function postJson(
   return new Promise((resolve, reject) => {
     const req = http.request(
       {
-        host: LOOPBACK_HOST,
+        host: resolveProbeHost(),
         port,
         path,
         method: 'POST',

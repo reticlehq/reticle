@@ -71,7 +71,8 @@ export function postToSession(
       const parsed = new URL(url);
       const bodyBuf = Buffer.from(body, 'utf8');
       const options: http.RequestOptions = {
-        host: parsed.hostname,
+        // `hostname` keeps an IPv6 address in brackets, and a socket cannot resolve that.
+        host: parsed.hostname.replace(/^\[|\]$/g, ''),
         port: parsed.port !== '' ? parseInt(parsed.port, 10) : 80,
         path: `${parsed.pathname}${parsed.search}`,
         method: 'POST',

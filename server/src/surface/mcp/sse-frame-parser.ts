@@ -1,4 +1,4 @@
-import { LOOPBACK_HOST } from '@reticlehq/core';
+import { probeUrlHost } from '@/command/daemon/binding/probe-host.js';
 
 /** One parsed Server-Sent-Events frame: the event name (defaulted to "message") and its data. */
 export interface SseFrame {
@@ -62,5 +62,5 @@ export function buildSessionUrl(rawData: string, port: number): string | null {
   if ('' === trimmed) {
     return null;
   }
-  return trimmed.startsWith('/') ? `http://${LOOPBACK_HOST}:${port}${trimmed}` : trimmed;
+  return trimmed.startsWith('/') ? `http://${probeUrlHost()}:${port}${trimmed}` : trimmed;
 }
