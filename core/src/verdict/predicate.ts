@@ -27,6 +27,9 @@ import {
 import { PredicateKind, SettledChannel } from '@/verdict/consequence.js';
 import { propertyAssertionSchema, type PropertyAssertion } from './property-assertion.js';
 
+/** An exact number of elements, or a range. A range names at least one end. */
+export type ElementCount = number | { min?: number; max?: number };
+
 export type Predicate =
   | {
       kind: typeof PredicateKind.ELEMENT;
@@ -34,7 +37,7 @@ export type Predicate =
       state?: ElementState;
       absent?: boolean;
       /** How many elements a person can see match (or in `state`). Zero means none. */
-      count?: number;
+      count?: ElementCount;
     }
   | {
       kind: typeof PredicateKind.TEXT;
@@ -583,6 +586,23 @@ function liftElementQuery(obj: Record<string, unknown>): Record<string, unknown>
   return out;
 }
 
+/** A range that no page can fail, or that no page can meet, is refused: it checks nothing. */
+const elementCountSchema = z.union([
+  z.number().int().nonnegative(),
+  z
+    .object({
+      min: z.number().int().nonnegative().optional(),
+      max: z.number().int().nonnegative().optional(),
+    })
+    .strict()
+    .refine(({ min, max }) => max !== undefined || 0 < (min ?? 0), {
+      message: 'a count range needs `max`, or a `min` of 1 or more',
+    })
+    .refine(({ min, max }) => max === undefined || (min ?? 0) <= max, {
+      message: 'the `min` of a count range is larger than its `max`',
+    }),
+]);
+
 /**
  * Strict on every branch. A key that is nobody's spelling is now a schema error naming it, instead of
  * a stripped field and a green — see predicate-strict.test.ts for the MCP session that found this.
@@ -602,8 +622,9 @@ function predicateUnion() {
         /**
          * How many elements match: "exactly two Delete buttons". It counts the elements a person
          * can see, unless `state` names another. Zero means none. Not with `absent`.
+         * `{ min, max }` accepts a range, and either end can be left out.
          */
-        count: z.number().int().nonnegative().optional(),
+        count: elementCountSchema.optional(),
       })
       .strict(),
     z

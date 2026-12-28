@@ -589,3 +589,92 @@ describe('a state negation on one mounted checkbox beside virtualized rows (#229
     }
   });
 });
+
+/**
+ * A count reads only the rows in the DOM, so a virtualized list can hold more (#1780). `count: 0`
+ * answered `yes` where the same question spelled `absent: true` answered `unknown`.
+ */
+describe('a count beside rows that are not in the DOM', () => {
+  const VIRTUALIZED = { [BlindSpotKind.VIRTUALIZED_UNMOUNTED]: 90 };
+
+  async function verdictOf(
+    found: number,
+    count: unknown,
+    options: { spots?: Record<string, number>; query?: object; proof?: boolean } = {},
+  ): Promise<Record<string, unknown>> {
+    const elements = Array.from({ length: found }, (_, i) => ({
+      ref: `e${String(i)}`,
+      role: 'row',
+      name: 'Order',
+      states: ['visible'],
+      visible: true,
+    }));
+    const session = createFakeSession({
+      bufferHealth: () => ({ total: 5, dropped: 0 }),
+      command: (_name, args) =>
+        Promise.resolve({
+          ok: true,
+          kind: 'command_result' as const,
+          id: 'match-1',
+          result: {
+            matched: found > 0,
+            count: found,
+            elements,
+            ...(true === options.proof && true === args?.['outsideVirtualized']
+              ? { outsideVirtualized: true }
+              : {}),
+          },
+        }),
+      blindSpots: () => options.spots ?? VIRTUALIZED,
+      elapsed: () => 1000,
+      health: () => ({ lastSeenMs: 5, throttled: false, focused: true, hidden: false }),
+    });
+    const sessions: Partial<SessionManager> = { resolve: () => session };
+    const deps = {
+      sessions: sessions as SessionManager,
+      recordings: new RecordingStore(),
+    } as unknown as ToolDeps;
+    const query = { role: 'row', name: 'Order', ...options.query };
+    return (await tool(ReticleTool.ASSERT).handler(deps, {
+      predicate: { kind: 'element', query, count },
+      timeout_ms: 0,
+    })) as Record<string, unknown>;
+  }
+
+  it.each([
+    ['exactly as many as asked', 3, 3],
+    ['none, asked as zero', 0, 0],
+    ['none, asked as a maximum of zero', 0, { max: 0 }],
+    ['inside a range', 3, { min: 2, max: 5 }],
+    ['under a maximum', 3, { max: 5 }],
+    ['fewer than asked', 3, 10],
+    ['fewer than a minimum', 3, { min: 10 }],
+  ])('is unknown when it found %s', async (_label, found, count) => {
+    const result = await verdictOf(found, count);
+    expect(result['verified']).toBe(Verified.UNKNOWN);
+    expect(result['verifiedReason']).toBe(VerifiedReason.ABSENCE_BLIND_SPOT);
+  });
+
+  it('is no when it found too many: a hidden row cannot make the number smaller', async () => {
+    for (const count of [2, 0, { max: 2 }, { min: 1, max: 2 }]) {
+      expect((await verdictOf(3, count))['verified']).toBe(Verified.NO);
+    }
+  });
+
+  it('is yes when the minimum is met and there is no maximum', async () => {
+    expect((await verdictOf(3, { min: 2 }))['verified']).toBe(Verified.YES);
+  });
+
+  it('is decided when the page has no unseen rows', async () => {
+    expect((await verdictOf(3, 3, { spots: {} }))['verified']).toBe(Verified.YES);
+    expect((await verdictOf(3, 10, { spots: {} }))['verified']).toBe(Verified.NO);
+  });
+
+  it('is decided when the page proves the scope is outside every virtualized list', async () => {
+    const options = { query: { scope: 'e9' }, proof: true };
+    expect((await verdictOf(3, 3, options))['verified']).toBe(Verified.YES);
+    expect((await verdictOf(3, 10, options))['verified']).toBe(Verified.NO);
+    const unproved = await verdictOf(3, 3, { query: { scope: 'e9' } });
+    expect(unproved['verified']).toBe(Verified.UNKNOWN);
+  });
+});

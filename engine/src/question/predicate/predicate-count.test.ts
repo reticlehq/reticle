@@ -74,3 +74,48 @@ describe('an element check with a count', () => {
     expect(both.inconclusive).toBeDefined();
   });
 });
+
+describe('an element check with a range of counts (#1780)', () => {
+  const between = { ...delete2, count: { min: 2, max: 3 } };
+
+  it.each([
+    [1, false],
+    [2, true],
+    [3, true],
+    [4, false],
+  ])('min 2, max 3, with %i on the page: %s', async (found, pass) => {
+    const result = await evaluatePredicate(page(found), between);
+    expect(result.pass).toBe(pass);
+    expect(result.inconclusive).toBeUndefined();
+  });
+
+  it('holds "at most" when none match, and fails when too many do', async () => {
+    const atMost = { ...delete2, count: { max: 2 } };
+    expect((await evaluatePredicate(page(0), atMost)).pass).toBe(true);
+    expect((await evaluatePredicate(page(3), atMost)).pass).toBe(false);
+  });
+
+  it('holds "at least" for any larger number', async () => {
+    const atLeast = { ...delete2, count: { min: 2 } };
+    expect((await evaluatePredicate(page(1), atLeast)).pass).toBe(false);
+    expect((await evaluatePredicate(page(9), atLeast)).pass).toBe(true);
+  });
+
+  it('names the range in the failure', async () => {
+    const result = await evaluatePredicate(page(4), between);
+    expect(result.expected).toContain('2 to 3');
+    expect(result.observed).toContain('4');
+  });
+
+  it('is not decided when a dialog covers the matches, also for "at most"', async () => {
+    const covered = page(1);
+    const command = covered.command.bind(covered);
+    covered.command = async (name, args) => {
+      const reply = await command(name, args);
+      return { ...reply, result: { ...(reply.result as object), coveredBy: 'Vite error overlay' } };
+    };
+    const result = await evaluatePredicate(covered, { ...delete2, count: { max: 3 } });
+    expect(result.pass).toBe(false);
+    expect(result.inconclusive).toBeDefined();
+  });
+});

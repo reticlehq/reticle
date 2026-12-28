@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { MeasureOp } from 'open-verification';
 import { PredicateKind } from './consequence.js';
-import type { Predicate } from './predicate.js';
+import { PredicateSchema, type ElementCount, type Predicate } from './predicate.js';
 import {
   checkIntent,
   expectSentence,
@@ -226,5 +226,47 @@ describe('a journey in one sentence, from what its steps expect', () => {
       ]),
     ).toBe('A POST request to /api/login is made, then the page moves to /home');
     expect(journeySentence([{ kind: PredicateKind.SETTLED }])).toBeUndefined();
+  });
+});
+
+describe('a count in words (#1780)', () => {
+  const rows = (count: ElementCount): Predicate => ({
+    kind: PredicateKind.ELEMENT,
+    query: { role: 'row', name: 'Order' },
+    count,
+  });
+
+  it.each<[ElementCount, string]>([
+    [2, ' 2 of '],
+    [{ min: 2, max: 5 }, ' 2 to 5 of '],
+    [{ min: 2 }, ' at least 2 of '],
+    [{ max: 5 }, ' at most 5 of '],
+  ])('says %j', (count, words) => {
+    expect(expectSentence(rows(count))).toContain(words);
+    expect(failureSentence(rows(count))).toContain(words);
+  });
+});
+
+describe('the count an element check accepts (#1780)', () => {
+  const parses = (count: unknown): boolean =>
+    PredicateSchema.safeParse({ kind: 'element', query: { role: 'row' }, count }).success;
+
+  it('takes a number, or a range with either end left out', () => {
+    for (const count of [0, 3, { min: 2, max: 5 }, { min: 1 }, { max: 0 }, { min: 3, max: 3 }]) {
+      expect(parses(count), JSON.stringify(count)).toBe(true);
+    }
+  });
+
+  it('refuses a range that checks nothing, or that nothing can meet', () => {
+    for (const count of [
+      {},
+      { min: 0 },
+      { min: 5, max: 2 },
+      { min: -1 },
+      { max: 1.5 },
+      { least: 2 },
+    ]) {
+      expect(parses(count), JSON.stringify(count)).toBe(false);
+    }
   });
 });

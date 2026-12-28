@@ -36,7 +36,7 @@ import { evalAnimationPredicate } from './predicate-animation.js';
 export { PredicateSchema, PredicateKind };
 export type { Predicate, EvalResult };
 import { withinBudget, type PredicateSession } from './predicate-session.js';
-import { evalElementCount } from './predicate-count.js';
+import { countAllowsNone, evalElementCount } from './predicate-count.js';
 import { ELEMENT_STATE_ASSERTION, unansweredRead, withoutReadError } from './predicate-eval-kit.js';
 export type { PredicateSession } from './predicate-session.js';
 
@@ -340,8 +340,8 @@ function failureRestsOnSeeing(predicate: Predicate): boolean {
   if ('absent' in predicate && true === predicate.absent) {
     return true;
   }
-  // `count: 0` is absence written as arithmetic, and fails the same way: by matching something.
-  return 'count' in predicate && 0 === predicate.count;
+  // A count that allows none is absence written as arithmetic, and fails by matching something.
+  return 'count' in predicate && countAllowsNone(predicate.count);
 }
 
 /**
@@ -689,9 +689,9 @@ function claimsAbsence(predicate: Predicate): boolean {
   if ('absent' in predicate && true === predicate.absent) {
     return true;
   }
-  // `count: 0` is absence written as arithmetic. Held only for COUNT_CONFIRM_MS, a request sent
+  // A count that allows none is absence written as arithmetic. Held only for COUNT_CONFIRM_MS, a request sent
   // 500 ms after the action passed a "no request" check.
-  return 'count' in predicate && 0 === predicate.count;
+  return 'count' in predicate && countAllowsNone(predicate.count);
 }
 
 /**

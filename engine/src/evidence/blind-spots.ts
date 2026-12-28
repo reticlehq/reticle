@@ -12,6 +12,11 @@ import { readStateRender, StateRender } from '../disagreement/contradictions.js'
 import type { ContradictionOptions } from '../disagreement/contradiction-types.js';
 import { ELEMENT_STATE_ASSERTION } from '@/question/predicate/predicate-eval-kit.js';
 import {
+  COUNTED_STATE,
+  countAllowsNone,
+  countBounds,
+} from '@/question/predicate/predicate-count.js';
+import {
   BlindSpotKind,
   ChannelId,
   EventType,
@@ -471,31 +476,97 @@ export function absenceBlindSpotNote(
     return undefined;
   }
 
-  const role =
-    predicate.query?.role ??
-    (QueryBy.ROLE === predicate.query?.by ? predicate.query.value : undefined);
+  const role = roleAsked(predicate.query);
   const virtualizedApplies =
     (undefined === role || !NEVER_VIRTUALIZED_ROLES.has(role)) &&
     !sawPageLevelTargetLeave(predicate.query, windowEvents) &&
     !mountedTargetOutsideVirtualized(predicate, evidence);
-  const relevant = spots.filter((spot) => {
-    if (spot.count <= 0) {
-      return false;
-    }
-    if (spot.kind === BlindSpotKind.CROSS_ORIGIN_IFRAME) {
-      return undefined !== predicate.query?.scope;
-    }
-    if (spot.kind === BlindSpotKind.VIRTUALIZED_UNMOUNTED) {
-      return virtualizedApplies;
-    }
-    return spot.kind === BlindSpotKind.CLOSED_SHADOW_ROOT;
-  });
+  const relevant = spotsHidingMatches(spots, predicate.query, virtualizedApplies);
   if (0 === relevant.length) {
     return undefined;
   }
 
   const statement = buildCoverageStatement(relevant);
   return `the absence assertion targeted a region Reticle could not observe (${statement.note ?? 'partial coverage'}), so a passing DOM check cannot prove absence`;
+}
+
+/** The blind spots that an element this query matches could be inside. */
+function spotsHidingMatches(
+  spots: readonly BlindSpot[],
+  query: AbsencePredicate['query'],
+  virtualizedApplies: boolean,
+): BlindSpot[] {
+  return spots.filter((spot) => {
+    if (spot.count <= 0) {
+      return false;
+    }
+    if (spot.kind === BlindSpotKind.CROSS_ORIGIN_IFRAME) {
+      return undefined !== query?.scope;
+    }
+    if (spot.kind === BlindSpotKind.VIRTUALIZED_UNMOUNTED) {
+      return virtualizedApplies;
+    }
+    return spot.kind === BlindSpotKind.CLOSED_SHADOW_ROOT;
+  });
+}
+
+/** The role a query asks for, in either spelling. */
+function roleAsked(query: AbsencePredicate['query']): string | undefined {
+  return query?.role ?? (QueryBy.ROLE === query?.by ? query.value : undefined);
+}
+
+/** What matches that Reticle could not see mean for a verdict. Both are inputs to `decideVerified`. */
+export interface UnseenMatches {
+  /** A pass that a match in an unseen region would undo. */
+  absenceBlindSpot?: string;
+  /** A count that failed on too few, which matches in an unseen region could make up. */
+  tooFewBlindSpot?: string;
+}
+
+/**
+ * Could elements that Reticle did not see change this answer (#1780)?
+ *
+ * An absence can be wrong by one unseen element. So can a count, in both directions: rows that a
+ * virtualized list did not render can push a passing count over its maximum, or bring a failing one
+ * up to its minimum. They cannot repair a count that already found too many, and they cannot undo a
+ * minimum that is met, so those two answers stand.
+ */
+export function unseenMatches(
+  predicate: Predicate,
+  spots: readonly BlindSpot[],
+  windowEvents: readonly ReticleEvent[],
+  evidence: unknown,
+): UnseenMatches {
+  if (PredicateKind.ELEMENT !== predicate.kind || predicate.count === undefined) {
+    const note = absenceBlindSpotNote(predicate, spots, windowEvents, evidence);
+    return note === undefined ? {} : { absenceBlindSpot: note };
+  }
+  const { max } = countBounds(predicate.count);
+  if (0 === max) {
+    const { query, state = COUNTED_STATE } = predicate;
+    const none = { kind: predicate.kind, query, state, absent: true };
+    const note = absenceBlindSpotNote(none, spots, windowEvents, evidence);
+    return note === undefined ? {} : { absenceBlindSpot: note };
+  }
+  const facts: Record<string, unknown> =
+    'object' === typeof evidence && null !== evidence ? { ...evidence } : {};
+  const tooFew = true === facts['fewerThanAsked'];
+  if (!tooFew && max === undefined) {
+    return {};
+  }
+  const role = roleAsked(predicate.query);
+  const virtualizedApplies =
+    true !== facts['outsideVirtualized'] &&
+    (undefined === role || !NEVER_VIRTUALIZED_ROLES.has(role));
+  const relevant = spotsHidingMatches(spots, predicate.query, virtualizedApplies);
+  if (0 === relevant.length) {
+    return {};
+  }
+  const unseen = buildCoverageStatement(relevant).note ?? 'partial coverage';
+  const note =
+    `the count covers only the elements Reticle could see (${unseen}), so more can match. Count the ` +
+    'data instead (a state or response check), or give a `scope` ref outside the unseen region';
+  return tooFew ? { tooFewBlindSpot: note } : { absenceBlindSpot: note };
 }
 
 /** The impeaching note for a transport gap, or undefined when the window was intact. */
@@ -533,7 +604,7 @@ export function isStateUnwatched(spots: readonly BlindSpot[]): boolean {
 export function restsOnCompleteWindow(predicate: {
   kind: string;
   absent?: boolean;
-  count?: number;
+  count?: Parameters<typeof countAllowsNone>[0];
   predicate?: unknown;
 }): boolean {
   if (PredicateKind.NOT === predicate.kind) {
@@ -548,10 +619,10 @@ export function restsOnCompleteWindow(predicate: {
   // graded `yes` over a window known to have lost scarce evidence — the exact false green the two
   // clauses above exist to prevent, reached by the one spelling they did not cover (#668).
   //
-  // Only zero. `count: 2` asserts calls were MADE and found them; events aged out elsewhere in the
+  // Only a count that allows zero. `count: 2` asserts calls were MADE and found them; events aged out elsewhere in the
   // buffer do not unmake a positive finding, which is the same reason a plain presence assertion is
   // left alone here.
-  if (0 === predicate.count) {
+  if (countAllowsNone(predicate.count)) {
     return true;
   }
   return true === predicate.absent;

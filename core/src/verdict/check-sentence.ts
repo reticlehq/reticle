@@ -9,7 +9,7 @@
  */
 import type { ElementQuery } from '@/wire/types.js';
 import { PredicateKind } from './consequence.js';
-import type { Predicate } from './predicate.js';
+import type { ElementCount, Predicate } from './predicate.js';
 import { describePropertyAssertion } from './property-assertion.js';
 
 /** Joins the parts of a conjunction in one sentence. */
@@ -109,7 +109,7 @@ function missed(predicate: Predicate, assertion?: string): string {
     case PredicateKind.ELEMENT: {
       const subject = elementNoun(predicate.query);
       if (predicate.count !== undefined) {
-        return `The page did not show ${String(predicate.count)} of ${subject}`;
+        return `The page did not show ${countWords(predicate.count)} of ${subject}`;
       }
       if (true === predicate.absent) return `${capital(subject)} appeared${SHOULD_NOT}`;
       if (predicate.state !== undefined) return `${capital(subject)} was not ${predicate.state}`;
@@ -222,7 +222,7 @@ export function expectSentence(predicate: Predicate): string {
           : 'The route changes';
     case PredicateKind.ELEMENT: {
       if (predicate.count !== undefined) {
-        return `The page shows ${String(predicate.count)} of ${elementNoun(predicate.query)}`;
+        return `The page shows ${countWords(predicate.count)} of ${elementNoun(predicate.query)}`;
       }
       const subject = capital(elementNoun(predicate.query));
       if (true === predicate.absent) return `${subject} does not appear`;
@@ -243,6 +243,18 @@ export function expectSentence(predicate: Predicate): string {
     default:
       return `${capital(noun(predicate))} holds`;
   }
+}
+
+/** `2`, `2 to 5`, `at least 2` or `at most 5`. */
+function countWords(count: ElementCount): string {
+  if ('number' === typeof count) {
+    return String(count);
+  }
+  const { min, max } = count;
+  if (max === undefined) {
+    return `at least ${String(min ?? 0)}`;
+  }
+  return min === undefined ? `at most ${String(max)}` : `${String(min)} to ${String(max)}`;
 }
 
 function joined(predicates: readonly Predicate[], gap: string): string {

@@ -202,6 +202,8 @@ interface VerifiedInputs {
   unsettled?: UnsettledWindow;
   /** A passing absence assertion targeted a region that the current capture could not observe. */
   absenceBlindSpot?: string;
+  /** A count failed on too few matches beside a region that could hold more. See `unseenMatches`. */
+  tooFewBlindSpot?: string;
   /** The green rested on matches that are all hidden; the sentence that says so. See `hiddenMatchNote`. */
   hiddenMatch?: string;
 }
@@ -444,6 +446,19 @@ export function decideVerified(inputs: VerifiedInputs): VerifiedVerdict {
       because:
         'the buffer evicted events this assertion needed, so the failure may be the ' +
         "buffer's, not the app's — re-check once the window is complete",
+    };
+  }
+
+  // Too few matches, and more could be where Reticle cannot look (#1780): the count is not known to be
+  // wrong. A contradiction that was observed is separate proof of a fault, so it keeps the `no`.
+  const observedFault = contradictions.some(
+    (c) => !isAdvisory(c.kind) && !isAbsenceDerived(c.kind),
+  );
+  if (false === pass && inputs.tooFewBlindSpot !== undefined && !observedFault) {
+    return {
+      verified: Verified.UNKNOWN,
+      verifiedReason: VerifiedReason.ABSENCE_BLIND_SPOT,
+      because: inputs.tooFewBlindSpot,
     };
   }
 
