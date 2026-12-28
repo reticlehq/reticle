@@ -28,6 +28,7 @@ import {
   widenLeaseCsp,
 } from './context-permissions.js';
 import type {
+  FrameCaptureRisk,
   InitScriptHandle,
   Launcher,
   PooledBrowser,
@@ -291,18 +292,9 @@ export class BrowserPool {
   }
 
   /**
-   * Reclaim leases untouched for longer than the TTL — a hung/crashed agent never holds a slot
-   * forever. Returns the released sessionIds. This is the fault-tolerance backstop for the pool.
-   */
-  /**
    * Capture a leased page, or undefined when this session is not a lease or cannot be captured.
-   *
-   * A lease IS a real browser page, so the pixels were always available — the visual tools simply had
-   * no route to them and answered "no provider" for every context an agent can actually get. That
-   * made visual regression impossible on exactly the isolated contexts the pool exists to hand out.
-   *
-   * Touches the lease like any other tool call, so capturing keeps it alive rather than letting the
-   * reaper take it out from under a diff.
+   * Leases are real pages; without this route visual tools returned "no provider" for contexts the
+   * pool had just handed out. Touching the lease prevents the reaper from releasing it mid-capture.
    */
   async screenshotLease(
     sessionId: string,
@@ -322,6 +314,16 @@ export class BrowserPool {
       lease.captureError = error instanceof Error ? error.message : String(error);
       return undefined;
     }
+  }
+
+  /** Inspect a lease before accepting a full-page screenshot. Inspection errors propagate. */
+  async leaseFrameRisks(sessionId: string): Promise<FrameCaptureRisk[] | undefined> {
+    const lease = this.#active.get(this.#leaseIdOf(sessionId));
+    if (lease?.page.frameCaptureRisks === undefined) {
+      return undefined;
+    }
+    this.touch(sessionId);
+    return lease.page.frameCaptureRisks();
   }
 
   /** The reason {@link screenshotLease} last failed for this session, if it did. */
@@ -557,6 +559,7 @@ export class BrowserPool {
     return lease === undefined ? undefined : readNotificationPermission(lease.page);
   }
 
+  /** Reclaim hung or crashed leases after the TTL; this is the pool's fault-tolerance backstop. */
   async sweepExpired(): Promise<string[]> {
     const now = this.#now();
     const expired = [...this.#active.entries()]

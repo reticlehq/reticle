@@ -20,7 +20,7 @@ import {
   bundledPlaywrightVersion,
 } from '@/command/cli/doctor/browser/chromium-hint.js';
 import type { Launcher, PooledBrowser, PooledContext, PooledPage } from './browser-pool.js';
-import type { PooledScreencast, ScreenshotOptions } from './pool-contract.js';
+import type { FrameCaptureRisk, PooledScreencast, ScreenshotOptions } from './pool-contract.js';
 import { installNetworkMocks } from '@/portal/input/network-mock.js';
 import {
   performGesture,
@@ -141,6 +141,138 @@ export function watchDocumentNavigations(page: DocumentNavPage, handler: () => v
       handler();
     }
   });
+}
+/**
+ * Chromium can omit a cross-origin iframe outside the viewport in a full-page screenshot.
+ * Inspect frame geometry without scrolling or changing the page. The result is conservative.
+ */
+type Viewport = { width: number; height: number };
+type Position = { x: number; y: number };
+type FrameBox = Position & Viewport;
+type PageBounds = { viewport: Viewport; document: Viewport; scroll: Position };
+
+const MIN_RECOVERABLE_FRAME_EDGE = 8;
+
+function isViewport(value: unknown): value is Viewport {
+  return (
+    'object' === typeof value &&
+    null !== value &&
+    'width' in value &&
+    'height' in value &&
+    'number' === typeof value.width &&
+    'number' === typeof value.height
+  );
+}
+
+function isPageBounds(value: unknown): value is PageBounds {
+  return (
+    'object' === typeof value &&
+    null !== value &&
+    'viewport' in value &&
+    'document' in value &&
+    'scroll' in value &&
+    isViewport(value.viewport) &&
+    isViewport(value.document) &&
+    'object' === typeof value.scroll &&
+    null !== value.scroll &&
+    'x' in value.scroll &&
+    'y' in value.scroll &&
+    'number' === typeof value.scroll.x &&
+    'number' === typeof value.scroll.y
+  );
+}
+
+function outsideViewport(box: FrameBox, viewport: Viewport): boolean {
+  return (
+    box.x < 0 ||
+    box.y < 0 ||
+    box.x + box.width > viewport.width ||
+    box.y + box.height > viewport.height
+  );
+}
+
+function visibleDocumentBox(box: FrameBox, document: Viewport): FrameBox | undefined {
+  const x = Math.max(0, box.x);
+  const y = Math.max(0, box.y);
+  const width = Math.min(document.width, box.x + box.width) - x;
+  const height = Math.min(document.height, box.y + box.height) - y;
+  if (width < MIN_RECOVERABLE_FRAME_EDGE || height < MIN_RECOVERABLE_FRAME_EDGE) {
+    return undefined;
+  }
+  return { x, y, width, height };
+}
+
+async function originOf(frame: ReturnType<Page['mainFrame']>): Promise<string> {
+  const origin: unknown = await frame.evaluate('globalThis.origin');
+  if ('string' !== typeof origin) {
+    throw new Error('Could not read the frame origin');
+  }
+  // Do not return credentials, paths, queries or fragments from page-controlled values.
+  return 'null' === origin ? origin : new URL(origin).origin;
+}
+
+/**
+ * Chromium can omit a cross-origin iframe outside the viewport in a full-page screenshot.
+ * Inspect frame geometry without scrolling or changing the page. Frame indexes follow Playwright's
+ * frame list.
+ */
+export async function frameCaptureRisks(page: Page): Promise<FrameCaptureRisk[]> {
+  const main = page.mainFrame();
+  const frames = page.frames();
+  if (frames.length <= 1) {
+    return [];
+  }
+  const bounds: unknown = await page.evaluate(`(() => {
+    const viewport = { width: globalThis.innerWidth, height: globalThis.innerHeight };
+    const root = document.documentElement;
+    const body = document.body;
+    return {
+      viewport,
+      scroll: { x: globalThis.scrollX, y: globalThis.scrollY },
+      document: {
+        width: Math.max(root?.scrollWidth ?? 0, body?.scrollWidth ?? 0, viewport.width),
+        height: Math.max(root?.scrollHeight ?? 0, body?.scrollHeight ?? 0, viewport.height),
+      },
+    };
+  })()`);
+  if (!isPageBounds(bounds)) {
+    throw new Error('Could not read the page bounds');
+  }
+  const mainOrigin = await originOf(main);
+  const risks: FrameCaptureRisk[] = [];
+  for (const [index, frame] of frames.entries()) {
+    if (frame === main) {
+      continue;
+    }
+    const element = await frame.frameElement();
+    try {
+      const box = await element.boundingBox();
+      if (null === box) {
+        continue;
+      }
+      const visible = visibleDocumentBox(
+        { ...box, x: box.x + bounds.scroll.x, y: box.y + bounds.scroll.y },
+        bounds.document,
+      );
+      if (
+        visible === undefined ||
+        !outsideViewport(
+          { ...visible, x: visible.x - bounds.scroll.x, y: visible.y - bounds.scroll.y },
+          bounds.viewport,
+        )
+      ) {
+        continue;
+      }
+      const origin = await originOf(frame);
+      // Two opaque origins both serialize as "null", but are not necessarily the same origin.
+      if (origin !== mainOrigin || 'null' === origin) {
+        risks.push({ index, origin });
+      }
+    } finally {
+      await element.dispose();
+    }
+  }
+  return risks;
 }
 
 export function screenshotOptions(opts: ScreenshotOptions): {
@@ -278,6 +410,7 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
             // Playwright returns a Buffer; Uint8Array is what the visual store and differ take.
             // Same determinism as the driven path's capturePage: without it a lease baseline caught
             // the HUD, its activity log and the toolbar, and a HUD change read as a regression (#1355).
+            frameCaptureRisks: () => frameCaptureRisks(page),
             screenshot: async (opts) => {
               const shoot = async (): Promise<Uint8Array> =>
                 new Uint8Array(await page.screenshot(screenshotOptions(opts ?? {})));
