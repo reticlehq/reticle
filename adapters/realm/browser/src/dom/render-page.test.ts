@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RETICLE_OVERLAY_SELECTOR } from '@reticlehq/core';
-import { cloneForRender, MASK } from './render-page.js';
+import { cloneForRender, MASK, newPass } from './render-page.js';
 
 /**
  * The rendered step screenshot leaves the machine with its run, so what the page DRAWS is what the
@@ -211,5 +211,105 @@ describe('cloneForRender', () => {
     const copy = cloneForRender(document).querySelector('img') as HTMLImageElement;
     expect(copy.src).toBe('data:image/png;base64,AAAA');
     expect([copy.width, copy.height]).toEqual([1200, 300]);
+  });
+});
+
+/** A frame inside an SVG image loads nothing, so each one is drawn or named here (#1947). */
+describe('cloneForRender: frames', () => {
+  const box = { left: 0, top: 0, right: 300, bottom: 160, width: 300, height: 160 } as DOMRect;
+
+  function addFrame(
+    html: string | null,
+    attributes: Record<string, string> = {},
+    rect = box,
+  ): { body: HTMLElement } {
+    const frame = document.createElement('iframe');
+    for (const [name, value] of Object.entries(attributes)) {
+      frame.setAttribute(name, value);
+    }
+    document.body.append(frame);
+    frame.getBoundingClientRect = () => rect;
+    const body = frame.contentDocument?.body ?? document.createElement('body');
+    if (null === html) {
+      Object.defineProperty(frame, 'contentDocument', { value: null });
+    } else {
+      body.innerHTML = html;
+    }
+    return { body };
+  }
+
+  function draw() {
+    const pass = newPass();
+    const clone = cloneForRender(document, pass);
+    const images = Array.from(clone.querySelectorAll('img')).map((img) =>
+      decodeURIComponent(img.src),
+    );
+    return { clone, images, undrawn: pass.undrawn };
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('draws a same-origin frame from its own document', () => {
+    addFrame('<table><tr><td>row 7</td></tr></table>');
+
+    const { clone, images, undrawn } = draw();
+
+    expect(clone.querySelector('iframe')).toBeNull();
+    expect(images).toHaveLength(1);
+    expect(images[0]).toContain('row 7');
+    expect(undrawn).toEqual([]);
+  });
+
+  it('masks a secret inside a frame, whose elements belong to another realm', () => {
+    const { body } = addFrame(
+      '<input id="pw" type="password"><input name="token"><input id="city">',
+    );
+    const values = ['hunter2', 'sk-live-123', 'Oslo'];
+    body.querySelectorAll('input').forEach((input, i) => {
+      input.value = values[i] ?? '';
+    });
+
+    const drawn = draw().images.join('');
+
+    expect(drawn).not.toContain('hunter2');
+    expect(drawn).not.toContain('sk-live-123');
+    expect(drawn).toContain(MASK);
+    expect(drawn).toContain('Oslo');
+  });
+
+  it('labels and names a frame it cannot read, without the path or query of its address', () => {
+    addFrame(null, { src: 'https://pay.example/embed/s3cret?token=abc', title: 'Pay <now>' });
+
+    const { images, undrawn } = draw();
+
+    expect(undrawn).toEqual(['Pay <now> (https://pay.example)']);
+    expect(images[0]).toContain('Frame not drawn: Pay &lt;now&gt; (https://pay.example)');
+    expect(images[0]).not.toMatch(/s3cret|token=abc/);
+  });
+
+  it('names an unreadable frame inside a readable one', () => {
+    const { body } = addFrame('<iframe title="Inner"></iframe>');
+    const inner = body.querySelector('iframe') as HTMLIFrameElement;
+    inner.getBoundingClientRect = () => box;
+    Object.defineProperty(inner, 'contentDocument', { value: null });
+
+    expect(draw().undrawn).toEqual(['Inner']);
+  });
+
+  it.each([
+    ['below the viewport', {}, { ...box, top: 9000, bottom: 9160 }],
+    ['with no size', {}, { ...box, right: 0, bottom: 0, width: 0, height: 0 }],
+    ['made transparent', { style: 'opacity: 0' }, box],
+    ['made invisible', { style: 'visibility: hidden' }, box],
+  ])('keeps the box of a frame %s, and does not name it', (_name, attributes, rect) => {
+    addFrame(null, attributes, rect);
+
+    const { clone, images, undrawn } = draw();
+
+    expect(undrawn).toEqual([]);
+    expect(images).toEqual(['']);
+    expect(clone.querySelector('img')?.style.visibility).toBe('hidden');
   });
 });

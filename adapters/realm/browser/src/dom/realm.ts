@@ -154,6 +154,13 @@ export const isLabel = (n: unknown): n is HTMLLabelElement =>
   );
 
 /** An `<iframe>`, or a `<frame>` of a frameset page: both hold a document of their own. */
+export const isOption = (n: unknown): n is HTMLOptionElement =>
+  isIn<HTMLOptionElement>(
+    n,
+    'HTMLOptionElement',
+    'undefined' === typeof HTMLOptionElement ? undefined : HTMLOptionElement,
+  );
+
 export const isFrame = (n: unknown): n is HTMLIFrameElement | HTMLFrameElement =>
   isIn<HTMLIFrameElement>(
     n,

@@ -81,10 +81,13 @@ export type ScreenshotField =
 /** The answer of `untilTaken` when the bound passed before the pixels came. */
 const LATE = Symbol('late');
 
-function screenshotSource(source: ScreenshotSource) {
-  return source === ScreenshotSource.RENDERED
-    ? { source, limitations: RENDERED_LIMITATIONS }
-    : { source };
+function screenshotSource(source: ScreenshotSource, undrawnFrames: readonly string[] = []) {
+  if (source !== ScreenshotSource.RENDERED) {
+    return { source };
+  }
+  const frames =
+    0 === undrawnFrames.length ? '' : ` Frames not drawn: ${undrawnFrames.join(', ')}.`;
+  return { source, limitations: `${RENDERED_LIMITATIONS}${frames}` };
 }
 
 const JPEG_EXT = '.jpg';
@@ -128,6 +131,8 @@ interface Pixels {
   height: number;
   /** `.jpg`, or `.png` for the desktop capture of an older page SDK. */
   ext: string;
+  /** The visible frames a page that drew itself could not read. */
+  undrawnFrames?: string[];
 }
 
 /** The PNG signature's first four bytes, and where the IHDR chunk keeps the width and height. */
@@ -211,7 +216,9 @@ async function browserPixels(deps: ToolDeps, session: Session): Promise<Uint8Arr
 }
 
 /** The page drawn by the SDK. The answer is base64 in chunks — see `ReticleCommand.RENDER`. */
-async function renderedPixels(session: Session): Promise<Uint8Array | string> {
+async function renderedPixels(
+  session: Session,
+): Promise<Pick<Pixels, 'bytes' | 'undrawnFrames'> | string> {
   const res = await session.command(ReticleCommand.RENDER, {});
   if (!res.ok) {
     return res.error ?? 'the page did not answer';
@@ -221,9 +228,13 @@ async function renderedPixels(session: Session): Promise<Uint8Array | string> {
     return 'string' === typeof r['reason'] ? r['reason'] : 'render failed';
   }
   const chunks = Array.isArray(r['chunks']) ? r['chunks'] : [];
-  return new Uint8Array(
-    Buffer.from(chunks.filter((c) => 'string' === typeof c).join(''), 'base64'),
-  );
+  const frames = Array.isArray(r['undrawnFrames']) ? r['undrawnFrames'] : [];
+  return {
+    bytes: new Uint8Array(
+      Buffer.from(chunks.filter((c) => 'string' === typeof c).join(''), 'base64'),
+    ),
+    undrawnFrames: frames.filter((f) => 'string' === typeof f),
+  };
 }
 
 /** Best source first; the first that yields a readable JPEG wins. Never throws. */
@@ -271,9 +282,9 @@ async function capture(deps: ToolDeps, session: Session): Promise<Pixels | strin
         reasons.push(behind);
       }
     } else {
-      const size = jpegSize(drawn);
+      const size = jpegSize(drawn.bytes);
       if (size !== undefined) {
-        return { bytes: drawn, source: ScreenshotSource.RENDERED, ext: JPEG_EXT, ...size };
+        return { ...drawn, source: ScreenshotSource.RENDERED, ext: JPEG_EXT, ...size };
       }
       reasons.push('the page drew something that is not a JPEG');
     }
@@ -415,7 +426,7 @@ async function shoot(
         ...(step === undefined ? {} : { step: step.slice(0, UPLOAD_TEXT_MAX) }),
         ...(true === verdict ? { verdict } : {}),
         ...(actionId === undefined ? {} : { actionId }),
-        ...screenshotSource(pixels.source),
+        ...screenshotSource(pixels.source, pixels.undrawnFrames),
         width: pixels.width,
         height: pixels.height,
         sha256: createHash('sha256').update(pixels.bytes).digest('hex'),
@@ -443,7 +454,11 @@ async function shoot(
     if (early !== undefined && early !== LATE) {
       // The picture is in hand, so name what it is and not what the last one was.
       const path = join(dir, name(early.ext));
-      return { path, ...screenshotSource(early.source), pending: true };
+      return {
+        path,
+        ...screenshotSource(early.source, early.undrawnFrames),
+        pending: true,
+      };
     }
     return { path: predictedPath, ...screenshotSource(predicted), pending: true };
   }
@@ -457,7 +472,10 @@ async function shoot(
   if (landed.unwritten !== undefined) {
     return { error: `no screenshot: the file could not be written (${landed.unwritten})` };
   }
-  return { path: join(dir, name(pixels.ext)), ...screenshotSource(pixels.source) };
+  return {
+    path: join(dir, name(pixels.ext)),
+    ...screenshotSource(pixels.source, pixels.undrawnFrames),
+  };
 }
 
 /** The replay hook that gives every reported flow step its screenshot, filed as `<flow>#<step>`. */

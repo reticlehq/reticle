@@ -149,7 +149,7 @@ const rendered = (bytes: Uint8Array) => () => ({
 });
 
 const limitations =
-  'Rendered screenshots omit cross-origin images, canvas pixels and shadow roots. Images that are not ready or exceed the size limit can also be missing.';
+  'Rendered screenshots omit cross-origin images and frames, canvas pixels and shadow roots. Images that are not ready or exceed the size limit can also be missing.';
 
 describe('takeStepShot', () => {
   it('names the path at once, then lands the file and its record under the drive run', async () => {
@@ -176,6 +176,20 @@ describe('takeStepShot', () => {
         height: 6,
         sha256: createHash('sha256').update(image).digest('hex'),
       },
+    ]);
+  });
+
+  it('names the frames the page could not draw, in the answer and in the run record', async () => {
+    const answer = { ...rendered(fakeJpeg(8, 6))(), undrawnFrames: ['Pay (https://pay.example)'] };
+    const { deps, root, sessionId } = await setup({ render: () => answer });
+    const named = `${limitations} Frames not drawn: Pay (https://pay.example).`;
+
+    expect(await takeStepShot(deps, sessionId, 'reticle_act')).toMatchObject({
+      limitations: named,
+    });
+    await shotsLanded(root, driveRunId(sessionId));
+    expect(await readStepShots(deps.fs, root, driveRunId(sessionId))).toMatchObject([
+      { limitations: named },
     ]);
   });
 
