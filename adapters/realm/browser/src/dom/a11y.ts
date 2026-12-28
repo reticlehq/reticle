@@ -433,7 +433,10 @@ export function getStates(el: Element, visible: boolean = isVisible(el)): Elemen
   if (true === ariaBool(el, 'aria-pressed')) {
     states.push(ElementState.PRESSED);
   }
-  if (el.ownerDocument.activeElement === el) {
+  // Read off the element's own root: for a control in a shadow root, `document.activeElement` is the
+  // host. The control then read as unfocused, and a press on it never used the real keyboard (#2790).
+  const root = el.getRootNode() as Document | ShadowRoot;
+  if (root.activeElement === el) {
     states.push(ElementState.FOCUSED);
   }
 
