@@ -47,7 +47,7 @@ export interface AcquireOptions {
   emulate?: LeaseEmulation;
   /** Start JS coverage before the page's first script, so load-time code is counted. */
   jsCoverage?: boolean;
-  /** Per-lease lifetime in ms, capped at `maxLeaseTtlMs`. Defaults to the pool's `leaseTtlMs`. */
+  /** Per-lease lifetime in ms, capped at `MAX_LEASE_TTL_MS`. Defaults to the pool's `leaseTtlMs`. */
   ttlMs?: number;
 }
 
@@ -134,8 +134,6 @@ export interface BrowserPoolOptions {
   now?: () => number;
   /** A lease untouched for longer than this is reclaimed by sweepExpired. */
   leaseTtlMs?: number;
-  /** Hard cap on per-lease lifetimes requested via acquire or renew. Defaults to MAX_LEASE_TTL_MS. */
-  maxLeaseTtlMs?: number;
   /** Per-lease navigation timeout — a page that won't load fails its own lease, never blocks a slot. */
   navTimeoutMs?: number;
   /**
@@ -226,7 +224,7 @@ export interface ActiveLease {
   owner?: string;
   /** Last time an agent touched this lease (acquire or any tool call); drives orphan reclaim. */
   touchedAt: number;
-  /** Effective lifetime for this lease in ms (capped at the pool's maxLeaseTtlMs). */
+  /** Effective lifetime for this lease in ms (capped at MAX_LEASE_TTL_MS). */
   ttlMs: number;
   /** When the connection that took it closed, until it is touched again. */
   detachedAt?: number;

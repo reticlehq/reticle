@@ -20,6 +20,8 @@ import { tellWatchers } from './lease-watchers.js';
  */
 export const leaseTtlMsSchema = z.number().finite().int().positive().max(MAX_LEASE_TTL_MS);
 
+const LEASE_RELEASE_CALL = 'reticle_lease{action:"release"}';
+
 export const POOL_UNAVAILABLE =
   'browser pool unavailable — the lease tools need the daemon-managed pool (start Reticle via `reticle mcp`).';
 
@@ -59,7 +61,7 @@ export const LEASE_RELEASE_TOOL: ToolDef = {
       }
       const held = pool.leasedSessionIds();
       throw new Error(
-        `reticle_lease{action:"release"}: no lease '${sessionId}' is held, so nothing was released. ` +
+        `${LEASE_RELEASE_CALL}: no lease '${sessionId}' is held, so nothing was released. ` +
           (0 === held.length ? 'No lease is held now.' : `Leases held now: ${held.join(', ')}.`),
       );
     }
@@ -81,7 +83,7 @@ const NO_OWN_LEASE =
 export function ownOnlyLease(
   deps: ToolDeps,
   pool: BrowserPool,
-  caller = 'reticle_lease{action:"release"}',
+  caller = LEASE_RELEASE_CALL,
 ): string | undefined {
   const own = pool.leasedSessionIds().filter((id) => pool.heldBy(id, deps.attachId));
   const [only] = own;

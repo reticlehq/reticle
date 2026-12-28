@@ -88,6 +88,9 @@ import {
   leaseTtlMsSchema,
 } from './lease-release.js';
 import { liveTabFor, PREFER_EXISTING_NOTE, tellWatchers } from './lease-watchers.js';
+
+const LEASE_ACQUIRE_CALL = 'reticle_lease{action:"acquire"}';
+
 export {
   sessionMutationPort,
   sessionPerturbationPort,
@@ -515,7 +518,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       const parsedTtl = leaseTtlMsSchema.safeParse(args['ttl_ms']);
       if (!parsedTtl.success) {
         throw new Error(
-          `reticle_lease{action:"acquire"}: ttl_ms must be a positive integer up to ${String(MAX_LEASE_TTL_MS)}.`,
+          `${LEASE_ACQUIRE_CALL}: ttl_ms must be a positive integer up to ${String(MAX_LEASE_TTL_MS)}.`,
         );
       }
       ttlMs = parsedTtl.data;
@@ -634,7 +637,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           pool.alias(resolved, existing);
           refuseRegrant(pool, existing, permissions);
           if (ttlMs !== undefined) {
-            pool.renew?.(existing, ttlMs);
+            pool.renew(existing, ttlMs);
           } else {
             pool.touch(existing);
           }

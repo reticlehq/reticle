@@ -107,7 +107,6 @@ export class BrowserPool {
   readonly #genId: () => string;
   readonly #now: () => number;
   readonly #ttl: number;
-  readonly #maxTtl: number;
   readonly #zeroInstall: ((url: string) => string | undefined) | undefined;
   readonly #daemonOrigin: string | undefined;
   readonly #pageErrorHooks: LeasePageErrorHooks | undefined;
@@ -143,7 +142,6 @@ export class BrowserPool {
     this.#genId = opts.genSessionId;
     this.#now = opts.now ?? ((): number => Date.now());
     this.#ttl = opts.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS;
-    this.#maxTtl = Math.max(opts.maxLeaseTtlMs ?? MAX_LEASE_TTL_MS, this.#ttl);
     this.#navTimeout = opts.navTimeoutMs ?? DEFAULT_NAV_TIMEOUT_MS;
     this.#zeroInstall = opts.zeroInstallScript;
     this.#daemonOrigin = opts.daemonOrigin;
@@ -155,11 +153,6 @@ export class BrowserPool {
     return sessionId === undefined
       ? this.#ttl
       : (this.#active.get(this.#leaseIdOf(sessionId))?.ttlMs ?? this.#ttl);
-  }
-
-  /** Hard cap on per-lease lifetimes requested via acquire or renew (#2316). */
-  maxLeaseTtlMs(): number {
-    return this.#maxTtl;
   }
 
   /** Max simultaneous leases — the ceiling the parallel suite sizes its concurrency to. */
@@ -272,7 +265,7 @@ export class BrowserPool {
     const lease = this.#active.get(this.#leaseIdOf(sessionId));
     return lease === undefined
       ? undefined
-      : renewActiveLease(lease, this.#now(), this.#maxTtl, ttlMs);
+      : renewActiveLease(lease, this.#now(), MAX_LEASE_TTL_MS, ttlMs);
   }
 
   /**
@@ -622,7 +615,7 @@ export class BrowserPool {
     if (this.#closed) {
       throw new Error('browser pool is shut down');
     }
-    const ttlMs = resolveLeaseTtl(opts.ttlMs, this.#ttl, this.#maxTtl);
+    const ttlMs = resolveLeaseTtl(opts.ttlMs, this.#ttl, MAX_LEASE_TTL_MS);
     const slot = true === opts.headed ? this.#headed : this.#headless;
     // Refused before a slot is claimed, so a refusal never holds one.
     if (slot.launch === undefined) {

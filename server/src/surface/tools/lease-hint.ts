@@ -373,7 +373,7 @@ export function keptLeaseAnswer(
     reload: HeldLeaseReload;
     notReadyReason?: LeaseNotReadyReason;
   },
-  pool: { leaseTtlMs(): number; activeCount(): number; queuedCount(): number },
+  pool: { leaseTtlMs(sessionId?: string): number; activeCount(): number; queuedCount(): number },
   cause: string,
 ): KeptLeaseAnswer {
   const reloaded = lease.reload === HeldLeaseReload.RELOADED;
@@ -386,7 +386,7 @@ export function keptLeaseAnswer(
     ready: false,
     notReadyReason: lease.notReadyReason ?? LeaseNotReadyReason.SDK_NEVER_DIALLED,
     reused: true,
-    expiresInMs: pool.leaseTtlMs(),
+    expiresInMs: pool.leaseTtlMs(lease.sessionId),
     leased: pool.activeCount(),
     queued: pool.queuedCount(),
     hint:

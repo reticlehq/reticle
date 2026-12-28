@@ -16,6 +16,8 @@ import {
 } from '@/portal/pool/browser-pool.js';
 import type { Session } from '@/portal/session/session.js';
 import { LEASE_TOOLS } from './lease-tools.js';
+import { keptLeaseAnswer } from './lease-hint.js';
+import { HeldLeaseReload } from './lease-readiness.js';
 import { TOOLS } from './tools.js';
 import type { ToolDeps } from './tool-kit.js';
 
@@ -117,7 +119,6 @@ describe('BrowserPool per-lease TTL and renewal (#2316)', () => {
       genSessionId: counterIds(),
       now: () => clock,
       leaseTtlMs: 1_000,
-      maxLeaseTtlMs: 5_000,
     });
 
     const defaultLease = await pool.acquire('http://localhost:3000/short');
@@ -140,7 +141,6 @@ describe('BrowserPool per-lease TTL and renewal (#2316)', () => {
       genSessionId: counterIds(),
       now: () => clock,
       leaseTtlMs: 1_000,
-      maxLeaseTtlMs: 5_000,
     });
 
     const lease = await pool.acquire('http://localhost:3000/');
@@ -159,17 +159,36 @@ describe('BrowserPool per-lease TTL and renewal (#2316)', () => {
       maxContexts: 1,
       genSessionId: counterIds(),
       leaseTtlMs: 1_000,
-      maxLeaseTtlMs: 2_000,
     });
 
-    await expect(pool.acquire('http://localhost:3000/', { ttlMs: 2_001 })).rejects.toThrow(
-      /ttlMs/i,
-    );
+    await expect(
+      pool.acquire('http://localhost:3000/', { ttlMs: MAX_LEASE_TTL_MS + 1 }),
+    ).rejects.toThrow(/ttlMs/i);
     await expect(pool.acquire('http://localhost:3000/', { ttlMs: 0 })).rejects.toThrow(/ttlMs/i);
     expect(pool.activeCount()).toBe(0);
 
     const lease = await pool.acquire('http://localhost:3000/');
-    expect(() => pool.renew(lease.sessionId, 2_001)).toThrow(/ttlMs/i);
+    expect(() => pool.renew(lease.sessionId, MAX_LEASE_TTL_MS + 1)).toThrow(/ttlMs/i);
+  });
+
+  it('reports a kept lease’s own lifetime in keptLeaseAnswer', async () => {
+    const pool = new BrowserPool(fakeLauncher(), {
+      maxContexts: 1,
+      genSessionId: counterIds(),
+      leaseTtlMs: 1_000,
+    });
+    const lease = await pool.acquire('http://localhost:3000/', { ttlMs: 12_000 });
+    const answer = keptLeaseAnswer(
+      {
+        sessionId: lease.sessionId,
+        origin: 'http://localhost:3000',
+        url: 'http://localhost:3000/',
+        reload: HeldLeaseReload.RELOADED,
+      },
+      pool,
+      'page did not connect',
+    );
+    expect(answer.expiresInMs).toBe(12_000);
   });
 });
 
