@@ -90,6 +90,7 @@ import { reportOnboardingStep } from './telemetry/onboarding-funnel.js';
 import { readRetainPolicy } from './memory/journal/on-disk/retain-policy.js';
 import type { RealInputProvider } from './portal/input/real-input.js';
 import { log } from './log.js';
+import { appOriginMayDial } from './portal/bridge/origin/app-origin.js';
 import {
   attachPageErrorJournal,
   attachHudOwner,
@@ -366,6 +367,7 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
       artifactRootFor: artifactRootResolver(reticleRoot, { servingDirectory: servingDirectoryOf }),
       now,
       bridgePort: port,
+      appOriginMayDial: (origin: string) => appOriginMayDial(origin, security.allowedOrigins),
       nonces: bridge.nonces,
       browserProbe: probeLaunchableChromium,
       portAccepts: portAcceptsConnection,
@@ -669,6 +671,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     artifactRootFor: artifactRootResolver(reticleRoot, { servingDirectory: servingDirectoryOf }),
     now,
     bridgePort: port,
+    appOriginMayDial: (origin: string) => appOriginMayDial(origin, security.allowedOrigins),
     nonces: bridge.nonces,
     browserProbe: probeLaunchableChromium,
     portAccepts: portAcceptsConnection,

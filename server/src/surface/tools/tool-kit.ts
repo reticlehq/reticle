@@ -163,6 +163,8 @@ export interface ToolDeps<Ext = unknown> {
    * ToolDeps keeps working; absent falls back to the default port.
    */
   bridgePort?: number;
+  /** Whether an app's own SDK on this origin could connect (Bridge.appOriginMayDial). */
+  appOriginMayDial?: (origin: string) => boolean;
   /**
    * The bridge's session-nonce registry. Local callers only: a production lease mints its nonce
    * here. Absent where no bridge runs in this process, and a production lease then refuses.
