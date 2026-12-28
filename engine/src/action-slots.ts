@@ -3,8 +3,10 @@
  *
  * Two clicks that each save once and one click that the app sends twice leave the same writes:
  * two landed requests of one shape. Only the action starts tell them apart. When they are known,
- * a write is attributed to the last action that started at or before it, and a double submit is
- * an action that landed two writes or more. A declared `net { count: N }` still reports a total
+ * a write is attributed to the last action that started before it, and a double submit is an
+ * action that landed two writes or more. A write at the exact millisecond an action started
+ * belongs to the action before: an action's own write needs a full round trip after its command,
+ * while the previous action's late write can land just before the next one starts (#2804). A declared `net { count: N }` still reports a total
  * past N.
  *
  * When the starts are not known, the window is one action and the declared count is the only
@@ -22,7 +24,7 @@ export function mostWritesInOneAction(
     let slot = 0;
     for (let i = 0; i < actionStarts.length; i++) {
       const start = actionStarts[i];
-      if (start !== undefined && start <= t) {
+      if (start !== undefined && start < t) {
         slot = i;
       }
     }
