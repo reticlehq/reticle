@@ -48,9 +48,8 @@ const TIMEOUT_MEANS_HELD = 'win32' !== process.platform;
  * Uses a plain TCP probe so we don't create a side-effectful SSE session
  * inside the daemon just to check reachability.
  *
- * `host` defaults to loopback, which is every caller's actual target — except `bootSession`
- * (reticlehq/reticle#1165 review), whose Bridge can bind a non-default host via `RETICLE_HOST`.
- * Hardcoding loopback here made that preflight check the wrong address.
+ * `host` defaults to the one the daemon is configured to bind: `RETICLE_HOST`, else loopback.
+ * `bootSession` passes its own (reticlehq/reticle#1165 review).
  */
 export function probeDaemon(port: number, host: string = resolveProbeHost()): Promise<boolean> {
   return new Promise((resolve) => {

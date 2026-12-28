@@ -31,6 +31,17 @@ export function probeUrlHost(host: string = resolveProbeHost()): string {
   return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
 }
 
+/** A URL's hostname as a socket takes it: `hostname` keeps the brackets of an IPv6 address. */
+export function socketHost(urlHostname: string): string {
+  return urlHostname.replace(/^\[|\]$/g, '');
+}
+
+/** Whether `urlHostname`, as the URL parser spells it, is the host dialed for the daemon. */
+export function isProbeUrlHostname(urlHostname: string): boolean {
+  const daemonUrl = `http://${probeUrlHost()}`;
+  return URL.canParse(daemonUrl) && new URL(daemonUrl).hostname === urlHostname;
+}
+
 /**
  * Return the other loopback address family when `host` is IPv4 or IPv6 loopback.
  */

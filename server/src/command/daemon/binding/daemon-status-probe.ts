@@ -2,6 +2,7 @@ import * as http from 'node:http';
 import { z } from 'zod';
 import { STATUS_HOLD_QUERY, STATUS_PATH } from '@reticlehq/core';
 import { loopbackAgent } from '@/surface/loopback-agent.js';
+import { daemonAuthHeaders } from './daemon-auth.js';
 import { resolveProbeHost } from './probe-host.js';
 
 /**
@@ -42,8 +43,16 @@ const ReticleStatusSchema = z
  */
 const STATUS_RETRY_TIMEOUT_MS = 5000;
 
-/** One `/status` request. `failed`: no answer (error or timeout); `body`: what an answer parsed to. */
-type StatusAttempt = { readonly failed: true } | { readonly failed: false; readonly body: unknown };
+/** What a daemon answers a request whose pairing token it does not accept. */
+const HTTP_UNAUTHORIZED = 401;
+
+/**
+ * One `/status` request. `failed`: no answer (error or timeout); `body`: what an answer parsed to;
+ * `refused`: the answer was a 401.
+ */
+type StatusAttempt =
+  | { readonly failed: true }
+  | { readonly failed: false; readonly body: unknown; readonly refused: boolean };
 
 function askStatus(
   port: number,
@@ -60,17 +69,19 @@ function askStatus(
         path: hold ? `${STATUS_PATH}?${STATUS_HOLD_QUERY}=1` : STATUS_PATH,
         timeout: timeoutMs,
         agent,
+        headers: daemonAuthHeaders(host),
       },
       (res) => {
+        const refused = HTTP_UNAUTHORIZED === res.statusCode;
         let body = '';
         res.setEncoding('utf8');
         res.on('data', (chunk: string) => (body += chunk));
         res.on('end', () => {
           try {
             const parsed = ReticleStatusSchema.safeParse(JSON.parse(body));
-            resolve({ failed: false, body: parsed.success ? parsed.data : undefined });
+            resolve({ failed: false, body: parsed.success ? parsed.data : undefined, refused });
           } catch {
-            resolve({ failed: false, body: undefined });
+            resolve({ failed: false, body: undefined, refused });
           }
         });
       },
@@ -94,9 +105,8 @@ function askStatus(
  * limit, or the request went out on a pooled keep-alive socket that a restarted daemon had closed.
  * A port that answers with a body that is not a daemon's is not asked again: that is a stranger.
  *
- * `host` defaults to loopback, which is every caller's actual target — except `bootSession`
- * (reticlehq/reticle#1165 review), whose Bridge can bind a non-default host via `RETICLE_HOST`.
- * Hardcoding loopback here made that preflight check the wrong address.
+ * `host` defaults to the one the daemon is configured to bind: `RETICLE_HOST`, else loopback.
+ * `bootSession` passes its own (reticlehq/reticle#1165 review).
  */
 export async function fetchStatus(
   port: number,
@@ -106,20 +116,39 @@ export async function fetchStatus(
   /** A longer limit, for a caller that must not mistake a busy daemon for a stuck one. */
   timeoutMs: number = STATUS_PROBE_TIMEOUT_MS,
 ): Promise<unknown> {
+  const answer = await askStatusTwice(port, host, hold, timeoutMs);
+  return answer.failed ? undefined : answer.body;
+}
+
+/**
+ * `fetchStatus`, with a 401 counted as an answer. For the caller that stops a stuck daemon: one that
+ * refuses this process's token is running, and other agents can be using it.
+ */
+export async function fetchStatusOrRefusal(
+  port: number,
+  host: string = resolveProbeHost(),
+  timeoutMs: number = STATUS_PROBE_TIMEOUT_MS,
+): Promise<unknown> {
+  const answer = await askStatusTwice(port, host, false, timeoutMs);
+  if (answer.failed) {
+    return undefined;
+  }
+  return answer.refused ? { refused: true } : answer.body;
+}
+
+async function askStatusTwice(
+  port: number,
+  host: string,
+  hold: boolean,
+  timeoutMs: number,
+): Promise<StatusAttempt> {
   // Shares the proxy's keep-alive agent: the proxy calls this on every reconnect, and a socket per
   // probe is the same churn the POST leg was fixed for. The second attempt does not.
   const first = await askStatus(port, host, hold, timeoutMs, loopbackAgent);
   if (!first.failed) {
-    return first.body;
+    return first;
   }
-  const second = await askStatus(
-    port,
-    host,
-    hold,
-    Math.max(timeoutMs, STATUS_RETRY_TIMEOUT_MS),
-    false,
-  );
-  return second.failed ? undefined : second.body;
+  return askStatus(port, host, hold, Math.max(timeoutMs, STATUS_RETRY_TIMEOUT_MS), false);
 }
 
 /**

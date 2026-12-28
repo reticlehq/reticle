@@ -772,7 +772,8 @@ const REACHES_FOR: Record<string, readonly string[]> = {
   // `terminal` all reached `launch` for that one function and nothing else) and added four, so the
   // sentence above — that these files import nothing at all — is no longer true of this one, and
   // the trade was worth making anyway.
-  binding: ['surface'],
+  // `bridge`: a client of a daemon bound beyond loopback shows it the stored pairing token.
+  binding: ['bridge', 'surface'],
   /**
    * How long a daemon lasts: the log event when the child cannot start, the pid of a predecessor
    * that died without exiting, the beat that turns silence in the log into evidence, whether this

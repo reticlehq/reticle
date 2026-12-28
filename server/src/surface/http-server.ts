@@ -147,8 +147,9 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
   const token = options.token;
 
   // The agent control plane (MCP transport) and /status carry the same trust as the browser WS: a
-  // loopback peer is trusted (the local stdio proxy and `reticle status` always dial 127.0.0.1), but any
-  // non-loopback peer must present the pairing token. Without this, binding the daemon beyond loopback
+  // loopback peer is trusted (the local stdio proxy and `reticle status` dial loopback unless
+  // RETICLE_HOST names another address, and then send the token), but any non-loopback peer must
+  // present the pairing token. Without this, binding the daemon beyond loopback
   // (RETICLE_HOST) would expose reticle_act/reticle_navigate and session enumeration to the whole network even
   // though the WS demanded a token. When no token is configured the bind is loopback-only anyway.
   //
