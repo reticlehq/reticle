@@ -9,11 +9,6 @@
       "count": 2
     }
   },
-  "src/auto-stores.test.ts": {
-    "curly": {
-      "count": 2
-    }
-  },
   "src/cdp-reader.test.ts": {
     "curly": {
       "count": 1
