@@ -21,7 +21,10 @@ import {
   type CodedRefusal,
 } from '@reticlehq/core';
 import { SELF_RECOVERING_MARKER } from '@/portal/session/no-session-diagnosis.js';
-import { DESKTOP_TIMEOUT_LEAD } from '@/portal/session/timing/command-timeout.js';
+import {
+  DESKTOP_TIMEOUT_LEAD,
+  LEASED_TIMEOUT_LEAD,
+} from '@/portal/session/timing/command-timeout.js';
 import {
   MSG_HARNESS_DISABLED,
   MSG_HARNESS_UNCLAIMED,
@@ -327,6 +330,27 @@ export const RECOVERY = {
     'The desktop app did not answer within the command window. Retry once: a first capture or a first ' +
     'read of a large window takes longer. If it repeats, look at the app: a dialog or a sheet that ' +
     'waits for the person, or a busy app. Do not lease a browser for it: a desktop app is not a tab.',
+  COMPUTER_BEHIND:
+    'The application is behind another application, so a person could not reach the control. ' +
+    'This is a deliberate refusal, not a defect. Bring the application to the front: the action ' +
+    '"focus" on its window with args { foreground: true }. Then act again.',
+  COMPUTER_NO_SUCH_ACTION:
+    'The computer realm has no action by that name, and the message lists the ones it has. It is ' +
+    'not a defect in Reticle. Retry with one of the listed actions: for example "scroll" with ' +
+    'args { fraction } or args { dy } in place of scrollIntoView.',
+  COMPUTER_REFUSED:
+    'The operating system refused the action, and the message says why. It is not a defect in ' +
+    'Reticle. Read the page again, then take the step the message names.',
+  COMPUTER_VALUE_CHANGED:
+    'The field holds other text than the text sent. On a Mac this is often the system changing ' +
+    'typed text: a capital first letter, or curly quotes in place of straight quotes. Read the ' +
+    'field. If only capitals or quotes differ, check for the text the field holds, or set the ' +
+    'value again with the action "fill".',
+  LEASED_TIMEOUT:
+    'Reticle owns this leased tab, so it is not throttled and no person can bring it forward. The ' +
+    'page\'s own code is busy or stopped. Read reticle_observe { action: "console" } for what it hit, ' +
+    'then retry once. If it times out again, release the lease and acquire a new one on the same ' +
+    'url: a crashed renderer does not come back.',
   COMMAND_TIMEOUT:
     'The page did not answer within the command window. That is a fact about the page, not a Reticle ' +
     'failure: check reticle_sessions for `throttled`/`stale` on this session — a backgrounded tab is ' +
@@ -402,6 +426,11 @@ const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
   SESSION_GONE: RefusalReason.NO_SESSION,
   THROTTLED: RefusalReason.NOT_READY,
   COMMAND_TIMEOUT: RefusalReason.NOT_READY,
+  LEASED_TIMEOUT: RefusalReason.NOT_READY,
+  COMPUTER_BEHIND: RefusalReason.UNSUPPORTED,
+  COMPUTER_NO_SUCH_ACTION: RefusalReason.BAD_ARGS,
+  COMPUTER_REFUSED: RefusalReason.UNSUPPORTED,
+  COMPUTER_VALUE_CHANGED: RefusalReason.UNSUPPORTED,
   DESKTOP_TIMEOUT: RefusalReason.NOT_READY,
   NO_POOL: RefusalReason.NOT_READY,
   CHROMIUM_PATH: RefusalReason.NOT_READY,
@@ -451,6 +480,11 @@ const DETAIL_OF: Record<keyof typeof RECOVERY, RefusalDetail> = {
   SESSION_GONE: RefusalDetail.SESSION_GONE,
   THROTTLED: RefusalDetail.THROTTLED,
   COMMAND_TIMEOUT: RefusalDetail.COMMAND_TIMEOUT,
+  LEASED_TIMEOUT: RefusalDetail.COMMAND_TIMEOUT,
+  COMPUTER_BEHIND: RefusalDetail.COVERED_TARGET,
+  COMPUTER_NO_SUCH_ACTION: RefusalDetail.BAD_ARGUMENTS,
+  COMPUTER_REFUSED: RefusalDetail.UNSUPPORTED_SURFACE,
+  COMPUTER_VALUE_CHANGED: RefusalDetail.NOT_EDITABLE,
   DESKTOP_TIMEOUT: RefusalDetail.COMMAND_TIMEOUT,
   NO_POOL: RefusalDetail.POOL_UNAVAILABLE,
   CHROMIUM_PATH: RefusalDetail.CHROMIUM_PATH,
@@ -555,6 +589,23 @@ const RULES: readonly RecoveryRule[] = [
   {
     match: new RegExp(`timed out after \\d+ms\\. ${escapeRegExp(DESKTOP_TIMEOUT_LEAD)}`),
     hint: RECOVERY.DESKTOP_TIMEOUT,
+  },
+  // The computer realm's own refusals (adapters/realm/computer/src/peer/act-effect.ts). Each one
+  // names its cause and its next step; without a rule each asked for a bug report.
+  // Checked before the covered-target rules: their `$` anchor misses this longer variant.
+  {
+    match: /^a person cannot reach .* is behind another application\./,
+    hint: RECOVERY.COMPUTER_BEHIND,
+  },
+  { match: / did not take the value: it holds /, hint: RECOVERY.COMPUTER_VALUE_CHANGED },
+  {
+    match: /^the computer realm does not have the action /,
+    hint: RECOVERY.COMPUTER_NO_SUCH_ACTION,
+  },
+  { match: / did not take the action: /, hint: RECOVERY.COMPUTER_REFUSED },
+  {
+    match: new RegExp(`timed out after \\d+ms\\. ${escapeRegExp(LEASED_TIMEOUT_LEAD)}`),
+    hint: RECOVERY.LEASED_TIMEOUT,
   },
   { match: /^command '[^']*' timed out after/i, hint: RECOVERY.COMMAND_TIMEOUT },
   // Flow replay: the recorded anchor is gone. Ordinary drift, and the tool that fixes it exists.
