@@ -28,6 +28,7 @@ import { withShotRun, defaultRunId } from '@/judgement/runs/default-run-id.js';
 import { resolveProjectCloud } from '@/memory/cloud/cloud-config.js';
 import { buildSuiteVerdict } from './decision.js';
 import * as Bounded from './suite/sequential-run.js';
+import { RELOAD_RECONNECT_TIMEOUT_MS } from '@/portal/session/session-reconnect.js';
 import { FLOW_ASSERTIONS_OUTPUT, classifyFlowAssertions } from './flow-classify.js';
 import { loadInvoked } from './flow-invoked.js';
 import { recordingBacktrackWarning } from './recording/recording-backtrack.js';
@@ -792,17 +793,24 @@ export const FLOW_TOOLS: ToolDef[] = [
         const stoppedEarly = await Bounded.runSequentially(requested, {
           now: deps.now,
           budgetMs: asNumber(args['budgetMs']) ?? Bounded.DEFAULT_SUITE_BUDGET_MS,
-          sessionAlive: () => {
-            try {
-              driven = deps.sessions.resolve(driven).id;
-              return true;
-            } catch {
+          sessionAlive: async () => {
+            const back = await Bounded.sessionBack(() => deps.sessions.resolve(driven).id, {
+              sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+              timeoutMs: RELOAD_RECONNECT_TIMEOUT_MS,
+            });
+            if (back === undefined) {
               return false;
             }
+            driven = back;
+            return true;
           },
           run: async (flowName) => {
             const start = deps.now();
-            const replay = await replayAndLearn(deps, { flowName, sessionId, ...confirmed });
+            const replay = await replayAndLearn(deps, {
+              flowName,
+              sessionId: driven,
+              ...confirmed,
+            });
             const loaded = await flowsForSession(deps, target)
               .flows.load(flowName, projectId)
               .catch(() => null);
