@@ -1,4 +1,12 @@
-import { renameSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readdirSync,
+  renameSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -26,6 +34,7 @@ interface DevServerLike {
   listen: () => Promise<unknown>;
   close: () => Promise<void>;
   httpServer?: { address(): string | { port: number } | null } | null;
+  config: { cacheDir: string };
 }
 type CreateServer = (inline: Record<string, unknown>) => Promise<DevServerLike>;
 
@@ -37,6 +46,8 @@ const BEFORE = 'Start IP Passport';
 const AFTER = 'Check my product';
 const MAX_FETCHES = 100;
 const FETCH_INTERVAL_MS = 100;
+const MAX_OPTIMIZER_POLLS = 200;
+const OPTIMIZER_POLL_MS = 50;
 
 beforeAll(async () => {
   const vite = (await import('vite')) as { createServer: CreateServer };
@@ -46,8 +57,37 @@ beforeAll(async () => {
 const dirs: string[] = [];
 const servers: DevServerLike[] = [];
 
+/**
+ * Closes a dev server once its dependency optimizer has written its result.
+ *
+ * The plugin asks Vite to pre-bundle the SDK, so every boot starts an optimize that writes into the
+ * app's `.vite` folder. `close()` cancels it but does not wait for the files it is writing. On
+ * Windows the cleanup then found the folder not empty and failed a test that passed (`ENOTEMPTY`,
+ * which also blocked the merge queue). `_metadata.json` is the last file an optimize commits.
+ */
+async function closeWhenOptimized(server: DevServerLike): Promise<void> {
+  const metadata = join(server.config.cacheDir, 'deps', '_metadata.json');
+  for (let poll = 0; poll < MAX_OPTIMIZER_POLLS && !existsSync(metadata); poll++) {
+    await new Promise((resolve) => setTimeout(resolve, OPTIMIZER_POLL_MS));
+  }
+  await server.close().catch(() => undefined);
+}
+
+/** Folders an optimize writes while it runs. One left after `close()` was still being written. */
+function inFlightOptimizerDirs(cacheDir: string): string[] {
+  return existsSync(cacheDir)
+    ? readdirSync(cacheDir).filter((name) => name.startsWith('deps_temp'))
+    : [];
+}
+
 afterEach(async () => {
-  for (const server of servers.splice(0)) await server.close().catch(() => undefined);
+  for (const server of servers.splice(0)) {
+    await closeWhenOptimized(server);
+    expect(
+      inFlightOptimizerDirs(server.config.cacheDir),
+      'an optimize was still writing at close',
+    ).toEqual([]);
+  }
   for (const dir of dirs.splice(0)) removeTempDirSync(dir);
 });
 

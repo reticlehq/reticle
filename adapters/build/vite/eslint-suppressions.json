@@ -51,7 +51,7 @@
   },
   "src/source-edit-freshness.integration.test.ts": {
     "curly": {
-      "count": 4
+      "count": 3
     }
   },
   "src/stamping.ts": {
