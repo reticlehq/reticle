@@ -12,6 +12,7 @@ import type {
   DownloadedUrl,
   PooledPage,
   PooledPageError,
+  ScreenshotOptions,
 } from './pool-contract.js';
 import type { LeaseDialogs } from './lease-dialogs.js';
 import type { SeedStorage } from '@reticlehq/core';
@@ -261,6 +262,62 @@ export async function pageLoading(page: Pick<PooledPage, 'evaluate'>): Promise<b
   }
   const state = await page.evaluate('document.readyState');
   return 'string' === typeof state && state !== 'complete';
+}
+
+/**
+ * Capture a leased page, keeping any failure message on `lease.captureError` while leaving the
+ * lease usable. Returns undefined when the lease is absent or its page has no screenshotter.
+ */
+export async function captureLeaseScreenshot(
+  lease: ActiveLease | undefined,
+  opts: ScreenshotOptions,
+  onTouch: () => void,
+): Promise<Uint8Array | undefined> {
+  if (lease === undefined || lease.page.screenshot === undefined) {
+    return undefined;
+  }
+  onTouch();
+  delete lease.captureError;
+  try {
+    return await lease.page.screenshot(opts);
+  } catch (error) {
+    // A capture that fails is not a broken lease. Keep the reason and leave the lease usable,
+    // so the screenshot error says why the browser capture failed.
+    lease.captureError = error instanceof Error ? error.message : String(error);
+    return undefined;
+  }
+}
+
+/**
+ * Drop every active lease belonging to a crashed browser slot, clear the slot, and return the
+ * updated occupied count while waking queued waiters to relaunch.
+ */
+export function reclaimCrashedSlot(
+  slot: BrowserSlot,
+  crashed: PooledBrowser,
+  active: Map<string, ActiveLease>,
+  occupied: number,
+  waiters: Array<() => void>,
+): number {
+  if (slot.browser !== crashed) {
+    return occupied;
+  } // a stale handler from a prior browser
+  slot.browser = undefined;
+  let freed = 0;
+  for (const [id, lease] of active) {
+    if (lease.headed !== slot.headed) {
+      continue;
+    }
+    active.delete(id);
+    freed += 1;
+  }
+  // A lease mid-acquire on the dead browser holds a slot too; it frees it in its own catch. When
+  // every lease belonged to this browser, nothing else can be holding one.
+  const nextOccupied = 0 === active.size ? 0 : Math.max(0, occupied - freed);
+  for (const waiter of waiters.splice(0)) {
+    waiter();
+  } // let them re-claim + relaunch
+  return nextOccupied;
 }
 
 /**

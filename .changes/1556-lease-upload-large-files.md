@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/browser`, `@reticlehq/server` — `upload` on a leased tab now supports files up to 50 MiB, and the SDK-only error no longer suggests `args.content`.** Every file upload previously crossed the JSON WebSocket bridge as base64 in one frame, so files larger than 576 KiB failed even on a Playwright lease. The error message also told the agent to pass `args.content`, which hit the same frame cap. On a leased tab, `upload` now stamps a temporary target marker onto the resolved `<input type="file">` and delivers the file through Playwright `setInputFiles` (or fills an open native file picker by path). On an SDK-only tab, the oversize error now directs the agent to `reticle_lease`. Closes [#1556](https://github.com/reticlehq/reticle/issues/1556).

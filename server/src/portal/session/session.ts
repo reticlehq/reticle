@@ -127,6 +127,7 @@ export class Session implements HandshakeFacts {
   title: string;
   adapters: string[];
   hasCapabilities: boolean;
+  leaseUpload: boolean;
   // What the page said at HELLO. `HandshakeFacts` holds the reasoning (`undefined` is never "no").
   versionSkew?: string;
   sdkVersion?: string | undefined;
@@ -201,6 +202,7 @@ export class Session implements HandshakeFacts {
     this.title = hello.title;
     this.adapters = hello.adapters;
     this.hasCapabilities = hello.hasCapabilities ?? false;
+    this.leaseUpload = true === hello.leaseUpload;
     this.sourceMapping = hello.sourceMapping;
     this.instrumentation = hello.instrumentation;
     this.redactKeys = hello.redactKeys ?? [];
