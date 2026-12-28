@@ -446,3 +446,232 @@ describe('compileRecording determinism', () => {
     expect(compileRecording('f', [], [], 1, '/dashboard')).not.toHaveProperty('startLang');
   });
 });
+
+/** Every recorded step as `ACTION anchor`, in order. */
+function recorded(): string[] {
+  return (handle?.steps() ?? []).map((step) => `${String(step.action)} ${placeOf(step.anchor)}`);
+}
+
+function placeOf(anchor: FlowStep['anchor']): string {
+  if (AnchorKind.TESTID === anchor.kind) {
+    return anchor.value;
+  }
+  return AnchorKind.ROLE === anchor.kind ? anchor.role : anchor.kind;
+}
+
+function query<T extends Element = HTMLElement>(selector: string): T {
+  const el = document.querySelector<T>(selector);
+  if (null === el) {
+    throw new Error(`no element ${selector}`);
+  }
+  return el;
+}
+
+/** Mount over `html` and start recording. */
+function record(html: string): void {
+  document.body.innerHTML = html;
+  mount(makeEmits().emit);
+  clickRecord();
+}
+
+/** jsdom does not submit a form to a server; the handler stops its "not implemented" report. */
+function stayOnPage(): void {
+  query('form').addEventListener('submit', (ev) => ev.preventDefault());
+}
+
+function type(selector: string, value: string): void {
+  const input = query<HTMLInputElement>(selector);
+  input.value = value;
+  fire(input, 'input');
+  fire(input, 'change');
+}
+
+describe('a click anchors the control the person clicked', () => {
+  it.each([
+    ['a span in a button', `<button data-testid="save"><span id="t">Save</span></button>`],
+    ['an svg path in a button', `<button data-testid="save"><svg><path id="t"/></svg></button>`],
+    ['an image in a button', `<button data-testid="save"><img id="t" alt="disk"></button>`],
+  ])('%s', (_name, html) => {
+    record(html);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual(['click save']);
+    expect(handle?.steps()[0]?.degraded).toBeUndefined();
+  });
+
+  it('keeps the test id of the clicked element itself', () => {
+    record(`<button data-testid="save"><span data-testid="label">Save</span></button>`);
+    fire(query('[data-testid="label"]'), 'click');
+    expect(recorded()).toEqual(['click label']);
+  });
+
+  it('does not climb to a listbox, which is a container of controls', () => {
+    record(`<div role="listbox" data-testid="list"><div id="t">One</div></div>`);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual([`click ${DEGRADED_ANCHOR_ROLE}`]);
+  });
+
+  it('leaves a click on a non-interactive element as it was', () => {
+    record(`<div data-testid="card"><span id="t">text</span></div>`);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual([`click ${DEGRADED_ANCHOR_ROLE}`]);
+  });
+
+  it('records one step for a click on the text of a checkbox label', () => {
+    record(`<label><input type="checkbox" data-testid="agree"><span id="t">Agree</span></label>`);
+    query('#t').click();
+    expect(recorded()).toEqual(['check agree']);
+  });
+
+  it('records the field for a click on the text of its label', () => {
+    record(`<label><span id="t">Name</span><input data-testid="name"></label>`);
+    query('#t').click();
+    expect(recorded()).toEqual(['click name']);
+  });
+
+  it('keeps a label click that the app stops', () => {
+    record(`<label data-testid="row"><input type="checkbox" data-testid="agree">Agree</label>`);
+    query('label').addEventListener('click', (ev) => ev.preventDefault());
+    query('label').click();
+    query('input').click();
+    expect(recorded()[0]).toBe('click row');
+  });
+});
+
+describe('a replay submits once for each submit the person made', () => {
+  const FORM = `<form data-testid="f"><input data-testid="q"><button data-testid="go">Go</button></form>`;
+
+  it('a mouse click on the submit button records only the click', () => {
+    record(FORM);
+    stayOnPage();
+    query('button').click();
+    expect(recorded()).toEqual(['click go']);
+  });
+
+  it('Enter with a submit button records the fill and the click the browser makes', () => {
+    record(FORM);
+    stayOnPage();
+    type('input', 'x');
+    // The browser answers Enter with a click on the default button.
+    query('button').click();
+    expect(recorded()).toEqual(['fill q', 'click go']);
+  });
+
+  it('Enter with no submit button records the fill and the submit', () => {
+    record(`<form data-testid="f"><input data-testid="q"></form>`);
+    stayOnPage();
+    type('input', 'x');
+    fire(query('form'), 'submit');
+    expect(recorded()).toEqual(['fill q', 'submit f']);
+  });
+
+  it('requestSubmit from the app with no recorded cause records the submit', () => {
+    record(FORM);
+    stayOnPage();
+    query<HTMLFormElement>('form').requestSubmit();
+    expect(recorded()).toEqual(['submit f']);
+  });
+
+  it('requestSubmit after an earlier click records the submit', () => {
+    record(`${FORM}<button data-testid="other" type="button">o</button>`);
+    stayOnPage();
+    query('[data-testid="other"]').click();
+    query<HTMLFormElement>('form').requestSubmit();
+    expect(recorded()).toEqual(['click other', 'submit f']);
+  });
+
+  it('a click stopped by validation records the click, and a later submit is kept', () => {
+    record(
+      `<form data-testid="f"><input data-testid="q" required><button data-testid="go">Go</button></form>`,
+    );
+    stayOnPage();
+    const button = query<HTMLButtonElement>('button');
+    button.click();
+    expect(recorded()).toEqual(['click go']);
+    query<HTMLInputElement>('input').value = 'x';
+    query<HTMLFormElement>('form').requestSubmit(button);
+    expect(recorded()).toEqual(['click go', 'submit f']);
+  });
+
+  it.each(['click', 'change', 'input'])(
+    'a %s handler that submits the form does not add a submit step',
+    (event) => {
+      record(
+        `<form data-testid="f"><input data-testid="q"></form><button type="button" data-testid="go">Go</button>`,
+      );
+      stayOnPage();
+      const source = query('click' === event ? 'button' : 'input');
+      source.addEventListener(event, () => query<HTMLFormElement>('form').requestSubmit());
+      fire(source, event);
+      clickStop();
+      expect(recorded().filter((s) => s.startsWith('submit'))).toEqual([]);
+      expect(recorded()).toHaveLength(1);
+    },
+  );
+
+  it('a checkbox that submits the form records only the check', () => {
+    record(`<form data-testid="f"><input type="checkbox" data-testid="c"></form>`);
+    stayOnPage();
+    query('input').addEventListener('click', () => query<HTMLFormElement>('form').requestSubmit());
+    query('input').click();
+    expect(recorded()).toEqual(['check c']);
+  });
+});
+
+describe('every typed input type is recorded', () => {
+  it.each([
+    ['number', '42'],
+    ['date', '2026-12-28'],
+    ['time', '13:45'],
+    ['datetime-local', '2026-12-28T13:45'],
+    ['month', '2026-12'],
+    ['week', '2026-W52'],
+    ['range', '70'],
+    ['color', '#ff0000'],
+  ])('%s', (kind, value) => {
+    record(`<input type="${kind}" data-testid="v">`);
+    type('input', value);
+    expect(recorded()).toEqual(['fill v']);
+    expect(handle?.steps()[0]?.args).toEqual({ value });
+  });
+
+  it.each([
+    `<input type="number" name="pin" data-testid="v">`,
+    `<label>PIN<input type="number" data-testid="v"></label>`,
+    `<input type="number" autocomplete="cc-csc" data-testid="v">`,
+  ])('does not save a secret number: %s', (html) => {
+    record(html);
+    type('input', '1234');
+    expect(handle?.steps()[0]?.args).toEqual({ value: '[REDACTED]' });
+  });
+});
+
+describe('a step that cannot hold what was done says so', () => {
+  it('records a file choice as an upload with no file', () => {
+    record(`<input type="file" data-testid="doc">`);
+    const input = query<HTMLInputElement>('input');
+    fire(input, 'click');
+    fire(input, 'change');
+    expect(recorded()).toEqual(['upload doc']);
+    expect(handle?.steps()[0]?.args).toBeUndefined();
+  });
+
+  const MANY = `<select multiple data-testid="m"><option value="a">a</option><option value="b">b</option></select>`;
+
+  it('records several selected options as values, with no single value', () => {
+    record(MANY);
+    for (const option of document.querySelectorAll('option')) {
+      option.selected = true;
+    }
+    fire(query('select'), 'change');
+    expect(handle?.steps()[0]?.args).toEqual({ values: ['a', 'b'] });
+  });
+
+  it('records one selected option of a multiple select as its value', () => {
+    record(MANY);
+    query<HTMLSelectElement>('select').value = 'b';
+    fire(query('option[value="b"]'), 'click');
+    fire(query('select'), 'change');
+    expect(recorded()).toEqual(['select m']);
+    expect(handle?.steps()[0]?.args).toEqual({ value: 'b' });
+  });
+});

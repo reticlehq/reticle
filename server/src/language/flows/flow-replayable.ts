@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import {
+  ActionType,
   AnchorKind,
   DEGRADED_ANCHOR_ROLE,
   MUTATING_METHODS,
@@ -258,6 +259,25 @@ function addressed(steps: readonly FlowStep[], prefix = ''): Addressed[] {
   });
 }
 
+/** The upload args a replay can make a file from. The daemon reads `path`. */
+const UPLOAD_FILE_ARGS = ['path', 'name', 'content', 'type', '__base64'];
+
+/**
+ * What a recorded step lacks that its replay needs. The recorder keeps such a step, so the loss is
+ * said here: a page does not give the path of a chosen file, and a replay selects one option.
+ */
+function missingInput(step: FlowStep): string | undefined {
+  const args = step.args ?? {};
+  if (ActionType.UPLOAD === step.action && !UPLOAD_FILE_ARGS.some((key) => key in args)) {
+    return 'uploads a file that the recording does not hold; add args.path to the step';
+  }
+  const values = args['values'];
+  if (ActionType.SELECT === step.action && Array.isArray(values) && !('value' in args)) {
+    return `selects ${String(values.length)} options, and a replay can select only one`;
+  }
+  return undefined;
+}
+
 /** Whether the flow can replay, and why not, by step. */
 export function replayability(flow: FlowFile): Replayability {
   const blocked: string[] = [];
@@ -287,6 +307,10 @@ export function replayability(flow: FlowFile): Replayability {
       blocked.push(
         `step ${at} anchors on test id '${anchor.value}', which ${String(anchor.of)} elements share`,
       );
+    }
+    const missing = own ? missingInput(step) : undefined;
+    if (missing !== undefined) {
+      blocked.push(`step ${at} ${missing}`);
     }
     if (
       own &&
@@ -330,5 +354,5 @@ export const REPLAYABILITY_OUTPUT = z
   .array(z.unknown())
   .optional()
   .describe(
-    'Each flow that cannot replay as saved: not_replayable (no starting page, an anchor no replay can find or several elements share) or data_bound (live data in an expect), writes when a step sends a write request, and relaxed when a text check accepts any number. A drift on such a flow is the flow, not the app; a pass on a relaxed step did not check its number.',
+    'Each flow that cannot replay as saved: not_replayable (no starting page, an anchor no replay can find or several elements share, a step without its input) or data_bound (live data in an expect), writes when a step sends a write request, and relaxed when a text check accepts any number. A drift on such a flow is the flow, not the app; a pass on a relaxed step did not check its number.',
   );

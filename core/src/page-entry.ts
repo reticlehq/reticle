@@ -190,6 +190,7 @@ export {
   setActiveRedactionPolicy,
   wireRedactionKeys,
   withoutReticleMarks,
+  isCredentialFieldName,
 } from './wire/redaction.js';
 export { capDepth, selectPath } from './wire/state-select.js';
 export { PresenterTone, isPresenterTone } from './words/notices.js';
