@@ -134,6 +134,15 @@ Two limits worth knowing before trusting a green run.
    **Publish through the workflow, not from a laptop.** The workflow supplies `RETICLE_ISSUER_PUBLIC_KEY`, which `server`'s `prepack` stamps into the built artifact; without it the tarball ships in eval mode, where every enterprise licence key activates nothing and neither runtime nor any gate reports it. A local `pnpm -r publish` now REFUSES rather than producing that artifact quietly — `RETICLE_ALLOW_EVAL_PUBLISH=1` is the deliberate override. `--dry-run` is unaffected and stays the authority it is described as above.
 
 8. `npm view @reticlehq/server version` to confirm, then post the release in Discord `#announcements` with the one-line "why you'd care".
+9. **Record the new bench baseline.** The bench gate compares every PR with the last row of `bench/history.jsonl`. During the release cycle that row stays the previous release, so each PR is measured against the last shipped version. After the release ships, record the most efficient main CI run of the cycle as the next row:
+
+   ```bash
+   git switch --detach <sha of that run>
+   gh run download <run id> -n bench-raw -D bench/raw     # CI's numbers; a local run scores differently
+   node bench/harness/record.mjs "<version>" "<run id and why this run>"
+   ```
+
+   Carry only the new `bench/history.jsonl` row to a branch from main, and open a PR. `record.mjs` refuses an `analysis.json` from another commit. No row was recorded for 4.0 to 4.3, so until 4.4.0 the gate compared every PR with 3.9.0, and PRs passed or failed on noise.
 
 If a release goes out broken: publish a patch. Never `npm unpublish` — installs in the wild break.
 
