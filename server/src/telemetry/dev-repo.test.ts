@@ -77,6 +77,17 @@ describe('loadDotEnv', () => {
     expect(Object.keys(env)).toEqual([]);
   });
 
+  // The opt-out compares the whole value, so `0 # off` left telemetry on.
+  it.each([
+    ['a comment after the value', 'RETICLE_TELEMETRY=0 # off'],
+    ['a comment after a quoted value', 'RETICLE_TELEMETRY="0" # off'],
+    ['`export`', 'export RETICLE_TELEMETRY=0'],
+  ])('reads an opt-out written with %s', (_name, line) => {
+    const env: NodeJS.ProcessEnv = {};
+    loadDotEnv(tree({ '.env': `${line}\n` }), env);
+    expect(env).toEqual({ RETICLE_TELEMETRY: '0' });
+  });
+
   it('tolerates a malformed line rather than failing the whole load', () => {
     const root = tree({ '.env': 'GOOD=1\nthis is not a pair\nALSO_GOOD=2\n' });
     const env: NodeJS.ProcessEnv = {};
