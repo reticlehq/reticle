@@ -500,19 +500,9 @@
       "count": 42
     }
   },
-  "src/presenter/presenter-config.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/presenter/presenter-controls.test.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/presenter/presenter-controls.ts": {
-    "curly": {
-      "count": 23
     }
   },
   "src/presenter/presenter-drag.ts": {
@@ -523,11 +513,6 @@
   "src/presenter/presenter-frame.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/presenter/presenter-glow.ts": {
-    "curly": {
-      "count": 6
     }
   },
   "src/presenter/presenter-harness-row.ts": {
@@ -612,11 +597,6 @@
   "src/presenter/presenter.test.ts": {
     "curly": {
       "count": 5
-    }
-  },
-  "src/presenter/presenter.ts": {
-    "no-nested-ternary": {
-      "count": 1
     }
   },
   "src/presenter/reticle-presenter.test.ts": {

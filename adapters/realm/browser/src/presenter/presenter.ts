@@ -41,8 +41,6 @@ import {
   DEFAULT_BORDER_MODE,
   DOCK_ATTR,
   HIDDEN_UNTIL_RESTART_ATTR,
-  DATA_BUSY,
-  BUSY_OFF,
   effectivePaceMs,
   IDLE_AFTER_MS,
   HEARTBEAT_MS,
@@ -68,7 +66,7 @@ import {
   rippleIfClick,
   pace,
 } from './chrome/presenter-effects.js';
-import { GlowController } from './presenter-glow.js';
+import { GlowController, glowHtml } from './presenter-glow.js';
 import { PresenterIcon, PRESENTER_ICON_SIZE, hiIcon } from './icons/presenter-icons.js';
 import { renderTally } from './chrome/presenter-tally.js';
 import {
@@ -207,6 +205,10 @@ export class Presenter {
       glowFadeMs: options.glowFadeMs ?? GLOW_FADE_MS,
       borderMode: this.#borderMode,
       setMode: (mode) => this.setMode(mode),
+      onVisible: () => {
+        this.#panel.sync();
+        this.#tickLiveness();
+      },
     });
     this.#logMax = clampLogMax(options.logMax);
     this.#onControl = options.onControl;
@@ -216,6 +218,7 @@ export class Presenter {
       logHuman: (text) => {
         this.log(LOG_KIND.HUMAN, text);
       },
+      now: this.#now,
       endedFadeMs: options.endedFadeMs ?? ENDED_FADE_MS,
       runState: () => this.runState(),
       clearRunLog: () => this.#clearRunLog(),
@@ -351,7 +354,7 @@ export class Presenter {
     const actStrip = `<div class="reticle-act-strip" data-liveness="idle"><span class="reticle-act-dot" aria-hidden="true"></span><span class="reticle-act" data-reticle-act-line>${ACT_STRIP.READY}</span>${CONTROLS_BANNER_HTML}<span class="reticle-chip" data-reticle-chip></span><div class="reticle-act-actions">${CONTROLS_STATUS_HTML}</div></div>`;
     root.innerHTML = trustedHtml(`
       ${blockerHtml()}
-      <div data-reticle-glow></div>
+      ${glowHtml()}
       <div data-reticle-cursor>${pointerHtml()}</div>
       <div data-reticle-ring></div>
       ${HudShell.dockHtml(actStrip, '', DATA_RETICLE_LOG, CONTROLS_MARKS_HTML, CONTROLS_FOOT_HTML)}`);
@@ -577,8 +580,8 @@ export class Presenter {
     this.#hud?.setAttribute(DATA_ON, GLOW_OFF);
     this.#shell.collapse();
     if (this.#borderMode === BorderMode.SESSION) {
-      this.#glow?.setAttribute(DATA_ON, GLOW_OFF);
-      this.#glow?.setAttribute(DATA_BUSY, BUSY_OFF);
+      this.#glowCtl.clear();
+      this.#panel.clearGlow();
     }
   }
   /**
@@ -613,12 +616,13 @@ export class Presenter {
       this.#chip.setAttribute('data-mode', mode);
       this.#chip.replaceChildren();
       if (label.length > 0) {
-        const icon =
-          mode === PresenterMode.READING
-            ? PresenterIcon.VIEW
-            : mode === PresenterMode.ACTING
-              ? PresenterIcon.POINTER
-              : undefined;
+        const iconMap: Partial<
+          Record<PresenterMode, typeof PresenterIcon.VIEW | typeof PresenterIcon.POINTER>
+        > = {
+          [PresenterMode.READING]: PresenterIcon.VIEW,
+          [PresenterMode.ACTING]: PresenterIcon.POINTER,
+        };
+        const icon = iconMap[mode];
         if (icon !== undefined) {
           this.#chip.appendChild(hiIcon(icon, PRESENTER_ICON_SIZE.CHIP));
         }
@@ -721,6 +725,8 @@ export class Presenter {
     // The one place the panel says nothing is coming. It says STOPPED rather than "idle", because
     // by this point it is not a pause — the session has ended.
     this.setState(SessionState.ENDED, `${ACT_STRIP.STOPPED_PREFIX}${humanDuration(idleMs)} quiet`);
+    this.#glowCtl.clear();
+    this.#panel.clearGlow();
     this.#paintActStrip(ACT_STRIP.STOPPED, false);
     this.#tip.clear(); // the run went quiet; nobody ended it, so the tip does not say "Run ended"
     if (this.#heartbeatTimer !== undefined) {

@@ -84,7 +84,9 @@ export function effectivePaceMs(
   requested: number | undefined,
   nav: Navigator | undefined = 'undefined' === typeof navigator ? undefined : navigator,
 ): number {
-  if (requested !== undefined) return requested;
+  if (requested !== undefined) {
+    return requested;
+  }
   return true === nav?.webdriver ? 0 : DEFAULT_PACE;
 }
 
@@ -145,6 +147,8 @@ export const GLOW_FADE_MS = 250;
 export const GLOW_ON = '1';
 export const GLOW_OFF = '0';
 export const DATA_ON = 'data-on';
+/** Corner label inside the viewport glow so the border reads as Reticle's, not the app's. */
+export const GLOW_LABEL_ATTR = 'data-reticle-glow-label';
 /** The overlay root's state attribute, which the shell styles resolve colour against. */
 export const STATE_ATTR = 'data-reticle-state';
 /**
