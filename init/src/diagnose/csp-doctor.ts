@@ -77,7 +77,9 @@ export const CSP_FILES: readonly string[] = [
  * Treating it as a document policy tells a working app to weaken a header that cannot block it.
  */
 function pagePolicySource(file: string, source: string): string {
-  if (!file.startsWith('next.config.')) return source;
+  if (!file.startsWith('next.config.')) {
+    return source;
+  }
   return source.replace(/contentSecurityPolicy\s*[:=]\s*(['\x22`])[\s\S]*?\1/g, '');
 }
 
@@ -103,7 +105,9 @@ export function diagnoseWebCsp(
   const findings: CspDiagnosis[] = [];
   for (const file of [...alsoCheck, ...CSP_FILES]) {
     const raw = read(file);
-    if (raw === undefined) continue;
+    if (raw === undefined) {
+      continue;
+    }
     const source = pagePolicySource(file, raw);
     // `script-src` first, because it is the earlier failure. A policy that blocks the inline
     // snippet means there is no SDK at all, so a `connect-src` finding on the same file would be
@@ -120,14 +124,21 @@ export function diagnoseWebCsp(
       continue;
     }
     const problem = cspConnectSrcProblem(source, port);
-    if (problem === undefined) continue;
+    if (problem === undefined) {
+      continue;
+    }
     findings.push({ file, problem, fix: devCspAddition(port), basis: CspBasis.PREDICTED });
   }
   return findings;
 }
 
-function observedFinding(policy: string, file: string, port: number): CspDiagnosis | undefined {
-  const inline = cspInlineScriptProblem(policy, port);
+function observedFinding(
+  policy: string,
+  file: string,
+  port: number,
+  options: WebCspOptions,
+): CspDiagnosis | undefined {
+  const inline = false === options.inlineSnippet ? undefined : cspInlineScriptProblem(policy, port);
   if (inline !== undefined) {
     return {
       file,
@@ -168,7 +179,9 @@ function withoutHtmlComments(html: string): string {
     }
     visible.push(html.slice(cursor, start));
     const end = html.indexOf('-->', start + 4);
-    if (-1 === end) break;
+    if (-1 === end) {
+      break;
+    }
     cursor = end + 3;
   }
   return visible.join('');
@@ -180,9 +193,13 @@ function metaPolicies(html: string): string[] {
   for (const match of withoutComments.matchAll(/<meta\b[^>]*>/gi)) {
     const tag = match[0];
     const equivalent = attributeValue(tag, 'http-equiv');
-    if (equivalent?.toLowerCase() !== 'content-security-policy') continue;
+    if (equivalent?.toLowerCase() !== 'content-security-policy') {
+      continue;
+    }
     const content = attributeValue(tag, 'content');
-    if (content !== undefined && content.length > 0) policies.push(content);
+    if (content !== undefined && content.length > 0) {
+      policies.push(content);
+    }
   }
   return policies;
 }
@@ -191,15 +208,20 @@ function metaPolicies(html: string): string[] {
 export function diagnoseObservedWebCsp(
   document: ObservedWebDocument,
   port: number,
+  options: WebCspOptions = {},
 ): CspDiagnosis[] {
   const findings: CspDiagnosis[] = [];
   for (const policy of document.headers) {
-    const found = observedFinding(policy, `response header at ${document.url}`, port);
-    if (found !== undefined) findings.push(found);
+    const found = observedFinding(policy, `response header at ${document.url}`, port, options);
+    if (found !== undefined) {
+      findings.push(found);
+    }
   }
   for (const policy of metaPolicies(document.html)) {
-    const found = observedFinding(policy, `<meta> in ${document.url}`, port);
-    if (found !== undefined) findings.push(found);
+    const found = observedFinding(policy, `<meta> in ${document.url}`, port, options);
+    if (found !== undefined) {
+      findings.push(found);
+    }
   }
   return findings;
 }
@@ -210,6 +232,8 @@ export function resolveWebCspFindings(input: {
   observed?: readonly CspDiagnosis[];
   connected: boolean;
 }): CspDiagnosis[] {
-  if (input.connected) return [];
+  if (input.connected) {
+    return [];
+  }
   return [...(input.observed ?? input.predicted)];
 }

@@ -487,6 +487,7 @@ export const VisualReason = {
   // about the window rather than a failure of the capture path. Electron's `capturePage()` returns
   // an empty image rather than an error in that state, so without a name of its own it arrived as
   // an unexplained no-image and read identically to a dead window and to a thrown error.
+  FRAME_CAPTURE_UNCERTAIN: 'frame-capture-uncertain',
   NOT_COMPOSITED: 'window-not-composited',
 } as const;
 export type VisualReason = (typeof VisualReason)[keyof typeof VisualReason];
@@ -943,5 +944,7 @@ export const LeaseNotReadyReason = {
   /** Non-HTML document; zero-install reader did not run. */
   NOT_HTML_DOCUMENT: 'not_html_document',
   READER_FAILED: 'reader_failed', // Zero-install reader failed.
+  /** The app's Reticle connect module failed to load or threw during import. */
+  CONNECT_MODULE_FAILED: 'connect_module_failed',
 } as const;
 export type LeaseNotReadyReason = (typeof LeaseNotReadyReason)[keyof typeof LeaseNotReadyReason];

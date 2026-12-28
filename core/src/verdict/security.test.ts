@@ -6,6 +6,7 @@ import {
   destructiveActionWord,
   isDangerousActionText,
   isDangerousNavigation,
+  isDeployedHostname,
   isLocalPage,
   isLoopbackHostname,
   isPaymentField,
@@ -38,6 +39,24 @@ describe('isLoopbackHostname', () => {
   it('rejects a .localhost subdomain', () => {
     expect(isLoopbackHostname('app.localhost')).toBe(false);
     expect(isLoopbackHostname('evil.localhost')).toBe(false);
+  });
+});
+
+describe('isDeployedHostname', () => {
+  it('reads a public name as deployed', () => {
+    expect(isDeployedHostname('app.example.com')).toBe(true);
+    expect(isDeployedHostname('API.Staging.Example.COM')).toBe(true);
+  });
+
+  it('reads local and bare names as not deployed', () => {
+    expect(isDeployedHostname('localhost')).toBe(false);
+    expect(isDeployedHostname('dev.localhost')).toBe(false);
+    expect(isDeployedHostname('127.0.0.1')).toBe(false);
+    expect(isDeployedHostname('192.168.1.5')).toBe(false);
+    expect(isDeployedHostname('myapp.local')).toBe(false);
+    expect(isDeployedHostname('service.internal')).toBe(false);
+    expect(isDeployedHostname('intranet')).toBe(false);
+    expect(isDeployedHostname('[::1]')).toBe(false);
   });
 });
 

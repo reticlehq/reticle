@@ -43,9 +43,6 @@ export type FlowResult<T> =
 export const safeProjectId = (projectId?: ProjectId): ProjectId | undefined =>
   projectId !== undefined && SAFE_SEGMENT_PATTERN.test(projectId) ? projectId : undefined;
 
-const INVALID_FLOW_NAME_MESSAGE =
-  'invalid flow name: use letters, digits, - and _, up to 64 characters for each / segment';
-
 /** Map a structured FlowErrorCode to a legible one-line message for the agent. */
 export function flowErrorMessage(code: FlowErrorCode, detail?: string): string {
   if (FlowErrorCode.PARSE_FAILED === code && undefined !== detail) {
@@ -57,7 +54,7 @@ export function flowErrorMessage(code: FlowErrorCode, detail?: string): string {
   }
   switch (code) {
     case FlowErrorCode.INVALID_NAME:
-      return INVALID_FLOW_NAME_MESSAGE;
+      return 'invalid flow name — use a single safe segment (letters/digits/-/_), no path separators';
     case FlowErrorCode.NOT_FOUND:
       return `${NO_SUCH_FLOW} — run reticle_flow{action:"list"} to see saved flows`;
     case FlowErrorCode.PARSE_FAILED:

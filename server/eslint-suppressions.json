@@ -422,11 +422,6 @@
       "count": 3
     }
   },
-  "src/command/setup/license-key.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
   "src/command/setup/probe/dev-port.test.ts": {
     "curly": {
       "count": 2
@@ -752,11 +747,6 @@
   "src/features/harness/with-timeout.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/features/license/license-env.ts": {
-    "curly": {
-      "count": 13
     }
   },
   "src/features/visual/drive-frame.test.ts": {
@@ -1246,6 +1236,11 @@
   "src/language/flows/change/flow-sources.ts": {
     "curly": {
       "count": 3
+    }
+  },
+  "src/language/flows/change/gate.ts": {
+    "curly": {
+      "count": 5
     }
   },
   "src/language/flows/document-key-press.test.ts": {
@@ -3045,17 +3040,7 @@
       "count": 4
     }
   },
-  "src/surface/tools/invoke-tool.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "src/surface/tools/lean-surface.test.ts": {
-    "curly": {
-      "count": 2
-    }
-  },
-  "src/surface/tools/lease-hint.ts": {
     "curly": {
       "count": 2
     }
@@ -3417,11 +3402,6 @@
   "src/telemetry/daemon-telemetry.ts": {
     "curly": {
       "count": 2
-    }
-  },
-  "src/telemetry/dev-repo.ts": {
-    "curly": {
-      "count": 7
     }
   },
   "src/telemetry/error-class.ts": {

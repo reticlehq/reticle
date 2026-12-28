@@ -31,6 +31,12 @@ import { desktopCapture } from './desktop-capture.js';
 import type { ElementBox, RealInputProvider, ScreenshotOpts } from '@/portal/input/real-input.js';
 import type { ToolDef, ToolDeps } from '@/surface/tools/tool-kit.js';
 
+const FRAME_CAPTURE_UNCERTAIN_RECOMMENDATION =
+  'For a baseline, scroll a listed frame into view and capture the viewport without fullPage.';
+
+const frameShape = z.object({ index: z.number(), origin: z.string() });
+type FrameCaptureRisk = z.infer<typeof frameShape>;
+
 const rectShape = z.object({
   x: z.number(),
   y: z.number(),
@@ -100,11 +106,30 @@ const noProvider = {
 function unavailable(
   reason: string | undefined,
   recommendation: string | undefined,
-): { ok: false; reason?: string | undefined; recommendation?: string } {
-  if (recommendation !== undefined) {
-    return { ok: false, reason, recommendation };
+  frames?: FrameCaptureRisk[],
+  error?: string,
+): {
+  ok: false;
+  reason?: string | undefined;
+  recommendation?: string;
+  frames?: FrameCaptureRisk[];
+  error?: string;
+} {
+  if (
+    reason === VisualReason.NO_PROVIDER &&
+    recommendation === undefined &&
+    frames === undefined &&
+    error === undefined
+  ) {
+    return noProvider;
   }
-  return reason === VisualReason.NO_PROVIDER ? noProvider : { ok: false, reason };
+  return {
+    ok: false,
+    reason,
+    ...(recommendation === undefined ? {} : { recommendation }),
+    ...(frames === undefined ? {} : { frames }),
+    ...(error === undefined ? {} : { error }),
+  };
 }
 
 function asBox(value: unknown): ElementBox | undefined {
@@ -221,6 +246,8 @@ async function capture(
   recommendation?: string;
   runtime?: string | undefined;
   words?: Awaited<ReturnType<typeof desktopCapture>>['words'];
+  frames?: FrameCaptureRisk[];
+  error?: string;
 }> {
   /*
    * Only a provider driving THIS session's page. A launched provider photographs the one page it
@@ -275,12 +302,30 @@ async function capture(
    * contexts the pool exists to hand out. Tried last: a CDP provider, when there is one, is driving
    * the page the caller means, and a lease is the fallback rather than a competitor.
    */
-  const leased =
-    sessionId === undefined
-      ? undefined
-      : // The same scope as the provider route: `clip` and `ref` were dropped here, so a scoped
-        // shot of a lease saved the whole viewport and answered `saved: true`.
-        await deps.pool?.screenshotLease(sessionId, await buildOpts(deps, sessionId, args));
+  let leased: Uint8Array | undefined;
+  if (sessionId !== undefined) {
+    const opts = await buildOpts(deps, sessionId, args);
+    if (true === opts.fullPage) {
+      try {
+        const frames = await deps.pool?.leaseFrameRisks?.(sessionId);
+        if (frames !== undefined && frames.length > 0) {
+          return {
+            reason: VisualReason.FRAME_CAPTURE_UNCERTAIN,
+            recommendation: FRAME_CAPTURE_UNCERTAIN_RECOMMENDATION,
+            frames,
+          };
+        }
+      } catch (error) {
+        // An uninspected full-page capture must not become a trusted baseline.
+        return {
+          reason: VisualReason.CAPTURE_FAILED,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    }
+    // A scoped shot of a lease must use the same clip as the provider route.
+    leased = await deps.pool?.screenshotLease(sessionId, opts);
+  }
   // A leased page is a real browser page, whatever the session is.
   if (leased !== undefined) {
     return { png: leased, runtime: AppRuntime.WEB };
@@ -317,6 +362,7 @@ function rectsFrom(value: unknown): VisualRect[] | undefined {
  * envelope (with a recommendation) instead of throwing when none is attached. Behavioral checks
  * stay the default; this is the complementary "does it look right" surface, never bundled in.
  */
+
 /** Said when `screen: true` is asked of a session that cannot take the screen. */
 const SCREEN_NEEDS_DESKTOP =
   'screen: true needs a desktop session (reticle-computer). Join the application, or leave out screen.';
@@ -326,7 +372,7 @@ export const VISUAL_TOOLS: ToolDef[] = [
     name: ReticleTool.SCREENSHOT,
     example: { name: 'home' },
     description:
-      "Capture a pixel screenshot of the DRIVEN page (needs `reticle drive`/RETICLE_CDP_URL — the SDK has no screenshotter) and save it as a visual baseline at .reticle/visual/<name>.png. { fullPage } for the whole scroll height, { ref } or { clip:{x,y,width,height} } for one element/region. Returns { saved:true, name, path, bytes } or { ok:false, reason } when no driven browser is attached. From a desktop session (Reticle's computer on macOS) it also gives `texts`: the words in the picture, each with its box {x,y,w,h} in the pixels of the picture, so a canvas with no elements can be clicked by `args.point` at the middle of a word.",
+      "Capture a pixel screenshot of the DRIVEN page (needs `reticle drive`/RETICLE_CDP_URL — the SDK has no screenshotter) and save it as a visual baseline at .reticle/visual/<name>.png. { fullPage } for the whole scroll height, { ref } or { clip:{x,y,width,height} } for one element/region. Returns { saved:true, name, path, bytes } or { ok:false, reason, recommendation?, frames?, error? }. From a desktop session (Reticle's computer on macOS) it also gives `texts`: the words in the picture, each with its box {x,y,w,h} in the pixels of the picture, so a canvas with no elements can be clicked by `args.point` at the middle of a word.",
     inputSchema: {
       name: z
         .string()
@@ -362,12 +408,18 @@ export const VISUAL_TOOLS: ToolDef[] = [
       bytes: z.number().optional(),
       reason: z.string().optional(),
       recommendation: z.string().optional(),
+      frames: z.array(frameShape).optional(),
+      error: z.string().optional(),
     },
     handler: async (deps: ToolDeps, args) => {
       const sessionId = await captureTarget(deps, args);
-      const { png, reason, recommendation, runtime, words } = await capture(deps, sessionId, args);
+      const { png, reason, recommendation, runtime, words, frames, error } = await capture(
+        deps,
+        sessionId,
+        args,
+      );
       if (png === undefined) {
-        return unavailable(reason, recommendation);
+        return unavailable(reason, recommendation, frames, error);
       }
       const name = asString(args['name']) ?? 'default';
       // Beside the app that was captured. The tool RETURNS this path to the agent, so a wrong root
@@ -393,7 +445,7 @@ export const VISUAL_TOOLS: ToolDef[] = [
     name: ReticleTool.VISUAL_DIFF,
     example: { baseline: 'home' },
     description:
-      'Perceptually diff the DRIVEN page against a saved visual baseline (see reticle_screenshot). { masks:[{x,y,width,height}] } neutralizes volatile regions; { maxRatio } sets the pass tolerance (default 0). Returns { matched, changedPixels, totalPixels, ratio, region?, diffPath, dimensionMismatch } — the overlay diff is written to .reticle/visual/<baseline>.diff.png — or { ok:false, reason } (no-provider / baseline-missing).',
+      'Perceptually diff the DRIVEN page against a saved visual baseline (see reticle_screenshot). { masks:[{x,y,width,height}] } neutralizes volatile regions; { maxRatio } sets the pass tolerance (default 0). On success, returns { matched, changedPixels, totalPixels, ratio, region?, diffPath, dimensionMismatch } — the overlay diff is written to .reticle/visual/<baseline>.diff.png. On failure, returns { ok:false, reason, recommendation?, frames?, error? }.',
     inputSchema: {
       baseline: z
         .string()
@@ -420,6 +472,9 @@ export const VISUAL_TOOLS: ToolDef[] = [
       dimensionMismatch: z.boolean().optional(),
       diffPath: z.string().optional(),
       reason: z.string().optional(),
+      recommendation: z.string().optional(),
+      frames: z.array(frameShape).optional(),
+      error: z.string().optional(),
     },
     handler: async (deps: ToolDeps, args) => {
       const baseline = asString(args['baseline']) ?? '';
@@ -434,7 +489,12 @@ export const VISUAL_TOOLS: ToolDef[] = [
       const captured = await capture(deps, sessionId, args);
       const { png: current, runtime } = captured;
       if (current === undefined) {
-        return unavailable(captured.reason, captured.recommendation);
+        return unavailable(
+          captured.reason,
+          captured.recommendation,
+          captured.frames,
+          captured.error,
+        );
       }
 
       // A baseline from another runtime is not missing by accident — it is a different rendering, and

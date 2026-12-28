@@ -907,6 +907,7 @@ export function handleVerify(
       case VerifyRoute.ADHOC: {
         const verdict = await runAdhocVerdict({
           port,
+          ...(parsed.storageState === undefined ? {} : { storageState: parsed.storageState }),
           ...(parsed.url !== undefined && '' !== parsed.url ? { url: parsed.url } : {}),
           predicate: expectation,
           // How long the expectation may take to come true (#1533).

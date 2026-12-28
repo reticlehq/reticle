@@ -567,18 +567,17 @@ export class Bridge {
 
         if (parsed.kind === MessageKind.HELLO) {
           if (session !== undefined) {
-            // A repeat hello on the SAME socket for the SAME session is an identity refresh, not a
-            // violation: the SDK re-announces when the app registers capabilities, which happens after
-            // connect by design. Closing the socket on it made `hasCapabilities` permanently false for
-            // every app that declared anything. A hello bearing a DIFFERENT session id is still a
-            // protocol violation — that is the case this guard exists for.
+            // The SDK can re-announce capabilities and project details for this session.
             if (parsed.sessionId !== session.id) {
               socket.close(...WS_CLOSE.HELLO_DUPLICATE);
               return;
             }
+            const root = session.projectRoot;
             refreshIdentity(session, parsed);
-            if (parsed.projectId !== undefined && session.adoptProject(parsed.projectId)) {
-              this.#servedProjects.add(parsed.projectId);
+            const adopted =
+              parsed.projectId !== undefined && session.adoptProject(parsed.projectId);
+            if (session.projectId !== undefined && (adopted || session.projectRoot !== root)) {
+              this.#servedProjects.add(session.projectId);
               fireEach(this.#onProjectAdopted, session);
             }
             return;
@@ -981,7 +980,7 @@ export class Bridge {
     this.#onSessionCreate.push(handler);
   }
 
-  /** Run `handler` when a session that connected without a project id names one in a later HELLO. */
+  /** Run `handler` when a later HELLO supplies the missing project id or root. */
   attachProjectAdopted(handler: (session: Session) => void): void {
     this.#onProjectAdopted.push(handler);
   }

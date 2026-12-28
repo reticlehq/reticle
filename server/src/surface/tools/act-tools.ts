@@ -111,7 +111,6 @@ import { screenRequestFindings, withAdvisories } from './act/screen-request.js';
 import { gradeOfPredicate } from './assert/assert-grade.js';
 import { readAlreadyTrueOrUnknown } from './act/already-true.js';
 import { engineBlindSpotsField, noteSourceSeen, sdkView } from '@/portal/session/recorded-gaps.js';
-
 /**
  * The action vocabulary, derived from ActionType — never retyped: a hand-copied list once omitted
  * blur, upload and drag. The schema refuses an unknown action before any session is resolved.
@@ -654,7 +653,8 @@ export const ACT_TOOLS: ToolDef[] = [
         const spots = [...blindSpotsFromState(session.blindSpots(), session.runtime), ...canvas];
         // The window's own counts, so sampling before it is not described as this window's (#1414).
         const windowSpots = blindSpotsFromState(session.blindSpots(since), session.runtime);
-        const coverage = buildCoverageStatement(spots, windowSpots);
+        const deployedOrigin = true === sdkView(session).facts.deployedOrigin;
+        const coverage = buildCoverageStatement(spots, windowSpots, { deployedOrigin });
         const absenceBlindSpot = absenceBlindSpotNote(until, spots, windowEvents, verdict.evidence);
         // A green resting on hidden matches says the node exists, not that it shows (#1408).
         const hiddenMatch = hiddenMatchNote(until, verdict.evidence);
