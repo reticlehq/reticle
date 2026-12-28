@@ -151,3 +151,69 @@ describe('Tab', () => {
     expect(document.activeElement?.id).toBe('a');
   });
 });
+
+/**
+ * `{ keys: ["Enter"] }` names the same key as `{ key: "Enter" }`. It sent the events and stopped
+ * there, so the press was accepted and the button did nothing (#2812).
+ */
+describe('the same keys, named in `keys`', () => {
+  const pressAll = (el: Element, keys: string[], extra: Record<string, unknown> = {}) =>
+    executeAction(refs.refFor(el), 'press', { keys, ...extra });
+
+  const button = (label = 'Go'): HTMLElement => {
+    document.body.innerHTML = `<button id="b" type="button">${label}</button>`;
+    return byId('b');
+  };
+
+  it.each(['Enter', 'Space', ' '])('%j activates a native button once', async (key) => {
+    const clicks = clicksOn(button());
+    await pressAll(byId('b'), [key]);
+    expect(clicks()).toBe(1);
+  });
+
+  it('sends the space bar for the name Space', async () => {
+    const b = button();
+    const seen: string[] = [];
+    b.addEventListener('keydown', (e) => seen.push(`${e.key}|${e.code}`));
+    await pressAll(b, ['Space']);
+    expect(seen).toEqual([' |Space']);
+  });
+
+  it.each(['Enter', 'Space'])('%s does nothing when the app cancels the keydown', async (key) => {
+    const b = button();
+    b.addEventListener('keydown', (e) => e.preventDefault());
+    const clicks = clicksOn(b);
+    await pressAll(b, [key]);
+    expect(clicks()).toBe(0);
+  });
+
+  it.each([
+    ['Control', 'Enter'],
+    ['Control', 'Space'],
+    ['Shift', 'Space'],
+  ])('%s with %s is a shortcut, so the button is not activated', async (modifier, key) => {
+    const clicks = clicksOn(button());
+    await pressAll(byId('b'), [modifier, key]);
+    expect(clicks()).toBe(0);
+  });
+
+  it('moves focus on Tab, and back on Shift with Tab', async () => {
+    document.body.innerHTML = '<input id="one" /><input id="two" />';
+    byId('one').focus();
+    await pressAll(byId('one'), ['Tab']);
+    expect(document.activeElement).toBe(byId('two'));
+    await pressAll(byId('two'), ['Shift', 'Tab']);
+    expect(document.activeElement).toBe(byId('one'));
+  });
+
+  it.each(['Enter', 'Space'])('%s is held to the destructive-action rule', async (key) => {
+    const clicks = clicksOn(button('Delete account'));
+    // `text` names another key. The guard must judge the keys that are pressed.
+    await expect(pressAll(byId('b'), [key], { text: 'a' })).rejects.toThrow(/destructive/);
+    expect(clicks()).toBe(0);
+  });
+
+  it('a shortcut that activates nothing is not held to that rule', async () => {
+    await expect(pressAll(button('Delete account'), ['Control', 'k'])).resolves.toBeDefined();
+  });
+});

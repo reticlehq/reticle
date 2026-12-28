@@ -307,7 +307,13 @@ export function isReflessDocumentPress(
  * case changes.
  */
 export function pressKeys(args: Record<string, unknown>): string[] {
-  return pressKeysFromArgs(args);
+  return pressKeysFromArgs(args).map((key) => CODE_KEYS[key] ?? key);
+}
+
+/** Every key this press strikes: the ones in `keys`, else the single one. */
+export function struckKeys(args: Record<string, unknown>): string[] {
+  const together = pressKeys(args);
+  return 0 < together.length ? together : [pressKey(args)];
 }
 
 /** How often a held key repeats. Browsers land near 30-35ms after the initial delay; this is that. */
@@ -457,12 +463,20 @@ export async function pressCombo(
   };
 
   let prevented = false;
+  // The keys whose keydown the app cancelled. Their keyup has no default either.
+  const cancelled = new Set<string>();
   for (const key of keys) {
     const flag = modifierFlagFor(key);
     if (flag !== undefined) pressFlag(flag);
     const ok = dispatch('keydown', key);
-    if (!ok) prevented = true;
-    if (ok) dispatchKeypress(el, key, pressCode({}, key), held);
+    if (ok) {
+      dispatchKeypress(el, key, pressCode({}, key), held);
+      // The defaults that a single press runs: one key in `keys` is the same key (#2812).
+      runKeydownDefault(el, key, held);
+    } else {
+      prevented = true;
+      cancelled.add(key);
+    }
     // The same default a single Escape gets: `keys: ["Escape"]` is the same key.
     closeModalOnEscape(el, key, ok);
   }
@@ -471,6 +485,9 @@ export async function pressCombo(
     const flag = modifierFlagFor(key);
     if (flag !== undefined) releaseFlag(flag);
     dispatch('keyup', key);
+    if (!cancelled.has(key)) {
+      runKeyupDefault(el, key, held);
+    }
   }
   return prevented;
 }

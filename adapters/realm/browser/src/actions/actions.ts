@@ -68,6 +68,7 @@ import {
   runKeydownDefault,
   runKeyupDefault,
   SPACE_KEY,
+  struckKeys,
 } from './actions-press.js';
 import {
   anchorOf,
@@ -207,14 +208,15 @@ function assertActionAllowed(
     // Read through the SAME resolver as the dispatch below. Reading a different argument here meant
     // the destructive-action guard classified the call by a key nobody had asked for.
     // Space too: it clicks a button now (runKeyupDefault), so it must not skip the guard.
-    (action === ActionType.PRESS && ('Enter' === pressKey(args) || SPACE_KEY === pressKey(args)));
+    (action === ActionType.PRESS &&
+      struckKeys(args).some((key) => 'Enter' === key || SPACE_KEY === key));
   // Same resolver as the dispatch below, so the destructive-action guard cannot classify a drag
   // by a target the dispatch will not use.
   const dragTarget = action === ActionType.DRAG ? refs.resolve(dragTargetRef(args)) : null;
   // Enter is judged by what it submits as well as by the field itself. Any OTHER key submits
   // nothing, so the form is none of its business.
   const submitter =
-    action === ActionType.PRESS && 'Enter' === pressKey(args) ? submitControlFor(el) : null;
+    action === ActionType.PRESS && struckKeys(args).includes('Enter') ? submitControlFor(el) : null;
   if (canTrigger) {
     assertOutwardAllowed([el, submitter, isActionTarget(dragTarget) ? dragTarget : null]);
   }
