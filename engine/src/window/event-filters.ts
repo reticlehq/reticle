@@ -7,7 +7,7 @@ import {
   urlForMatch,
   type ReticleEvent,
 } from '@reticlehq/core';
-import { asNumber, asString } from '@reticlehq/core';
+import { asNumber, asString, wasCancelled } from '@reticlehq/core';
 import { mergeNetworkDetail } from './network-detail-merge.js';
 
 /**
@@ -54,11 +54,30 @@ export function eventMatchesFilters(e: ReticleEvent, filters: readonly string[])
   return false;
 }
 
+const CANCELLED = 'cancelled';
+
+/** The outcome shown beside a request in a report. A cancellation has no HTTP status. */
+export function netOutcomeText(data: Readonly<Record<string, unknown>>): string | undefined {
+  if (wasCancelled(data)) {
+    return CANCELLED;
+  }
+  const status = data['status'];
+  return 'number' === typeof status ? String(status) : undefined;
+}
+
+/** A failed call counts in the error totals of a session and of each action. */
+export function isNetError(data: Readonly<Record<string, unknown>>): boolean {
+  const status = data['status'];
+  return (
+    !wasCancelled(data) && (false === data['ok'] || ('number' === typeof status && status >= 400))
+  );
+}
+
 /**
  * Match a net.request event against optional method/url/status/ok filters (reticle_network).
  *
  * `ok` is the filter the tool's own description points at for desktop IPC, whose 200/500 is derived
- * rather than sent by any server. A still-PENDING call never matches an `ok` filter in either
+ * rather than sent by any server. A pending or cancelled call never matches an `ok` filter in either
  * direction: unresolved is not the same as failed, and answering "yes, it failed" about a request
  * still in flight is the false green this whole surface exists to prevent.
  */
@@ -79,7 +98,7 @@ export function matchNet(
   if (status !== undefined && asNumber(d['status']) !== status) {
     return false;
   }
-  if (ok !== undefined && d['ok'] !== ok) {
+  if (ok !== undefined && (wasCancelled(d) || d['ok'] !== ok)) {
     return false;
   }
   return true;
@@ -156,6 +175,8 @@ interface NetCallView {
    * which is the reading that turns an unverifiable call into an assumed success.
    */
   oneWay?: boolean;
+  /** The page cancelled this call itself: `status: 0` here is not a failure (#2789). */
+  cancelled?: boolean;
   /**
    * The document before this one made this request, and the daemon carried it here (#1944). Its
    * place in the list is when this document connected, not when the request happened.
@@ -207,6 +228,9 @@ export function projectNetCall(e: ReticleEvent, includeBodies = true): NetCallVi
   }
   if (true === e.data['oneWay']) {
     view.oneWay = true;
+  }
+  if (wasCancelled(e.data)) {
+    view.cancelled = true;
   }
   if (true === e.data[DepartedNetField.FROM_DEPARTED_DOCUMENT]) {
     view.fromDepartedDocument = true;
@@ -299,6 +323,7 @@ interface NetCallSummary {
   method: string;
   url: string;
   status?: number;
+  cancelled?: true;
 }
 
 /**
@@ -319,7 +344,11 @@ export function netEmptyHint(allNet: ReticleEvent[]): NetEmptyHint {
     .map((e): NetCallSummary => {
       const status = asNumber(e.data['status']);
       const base = { method: asString(e.data['method']) ?? '', url: asString(e.data['url']) ?? '' };
-      return status === undefined ? base : { ...base, status };
+      return {
+        ...base,
+        ...(status === undefined ? {} : { status }),
+        ...(wasCancelled(e.data) ? { cancelled: true } : {}),
+      };
     });
   return { totalInWindow: allNet.length, present };
 }

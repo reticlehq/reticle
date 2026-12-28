@@ -134,14 +134,6 @@
       "count": 4
     }
   },
-  "src/verdict/check-sentence.ts": {
-    "curly": {
-      "count": 15
-    },
-    "no-nested-ternary": {
-      "count": 3
-    }
-  },
   "src/verdict/compare-source.ts": {
     "curly": {
       "count": 1
@@ -190,11 +182,6 @@
   "src/verdict/predicate-tree.ts": {
     "curly": {
       "count": 10
-    }
-  },
-  "src/verdict/predicate.ts": {
-    "curly": {
-      "count": 11
     }
   },
   "src/verdict/run-context.ts": {

@@ -34,6 +34,12 @@ describe('computeSegments', () => {
     expect(segs[1]?.net).toEqual({ total: 1, errors: 1 });
   });
 
+  it('does not count a request the page cancelled as an error (#2789)', () => {
+    const stopped = net(0, false);
+    const cancelled = { ...stopped, data: { ...stopped.data, cancelled: true } };
+    expect(computeSegments([cancelled, stopped])[0]?.net).toEqual({ total: 2, errors: 1 });
+  });
+
   it('counts console + uncaught errors and collects changed state paths', () => {
     const events = [
       e(EventType.CONSOLE_ERROR, { data: { message: 'boom' } }),

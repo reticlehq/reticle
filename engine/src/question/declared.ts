@@ -195,7 +195,7 @@ export function declaredExpectations(predicate: Predicate | undefined): Declared
         }
         const declaredFailure =
           false === p.ok || (p.status !== undefined && p.status >= FAILURE_STATUS_MIN);
-        if (!declaredFailure) {
+        if (true === p.cancelled || !declaredFailure) {
           return;
         }
         netFailures.push({

@@ -49,6 +49,19 @@ describe('stale response detection', () => {
     expect(found[0]?.counter).toContain('status=all');
   });
 
+  it('stays silent when the page cancelled the newer read, which brought no answer (#2789)', () => {
+    const stopped = settled(150, 'b');
+    expect(
+      findStaleResponses([
+        pending(0, '/api/shipments?status=all', 'a'),
+        pending(60, '/api/shipments?status=held', 'b'),
+        { ...stopped, data: { ...stopped.data, status: 0, cancelled: true } },
+        settled(700, 'a'),
+        applied(700),
+      ]),
+    ).toEqual([]);
+  });
+
   it('stays silent when the responses settled in order', () => {
     expect(
       findStaleResponses([

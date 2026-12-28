@@ -184,6 +184,21 @@ describe('a request the old document made before a full page load (#1944)', () =
     expect(signOutRecords(next).map((e) => e.data['id'])).toEqual(['n2', 'n2']);
   });
 
+  // The page aborted this one before it left, so its outcome is known (#2789).
+  it('carries a request the page cancelled as cancelled, not as page unloaded', () => {
+    const answer = answered('n2');
+    const { next } = departAndReturn({
+      after: [
+        pending('n2', 'POST', SIGN_OUT, NetInitiator.FETCH),
+        { ...answer, data: { ...answer.data, status: 0, ok: false, cancelled: true } },
+      ],
+    });
+    next.pushEvent(newDocumentLoad());
+    const [sent, outcome] = signOutRecords(next);
+    expect(sent?.data[DepartedNetField.PAGE_UNLOADED]).toBeUndefined();
+    expect(outcome?.data).toMatchObject({ status: 0, cancelled: true });
+  });
+
   // Driven against a POST that took 2 s: the server logged it, and the page recorded status 0
   // ("Failed to fetch") because the browser cancelled it on the way out.
   it('carries a status 0 failure as page unloaded, not as a failed request', () => {

@@ -332,6 +332,21 @@ export const NEXT_ACTION_HEADER = 'Next-Action';
 export const NEXT_ACTION_FIELD = 'nextAction';
 
 /**
+ * On a `NET_REQUEST` that the page cancelled itself: an aborted `AbortSignal`, or `xhr.abort()`.
+ *
+ * The record keeps `status: 0` and `ok: false`, because no answer arrived. This field says why, so a
+ * Stop button does not read as a failed write (#2789). A timeout (`AbortSignal.timeout`,
+ * `xhr.timeout`) is not a cancellation: the page still wanted the answer. An older SDK does not send
+ * this field, and its aborted requests read as they did before.
+ */
+export const NET_CANCELLED_FIELD = 'cancelled';
+
+/** Did the page cancel this request itself? Every reader that calls a request failed asks this. */
+export function wasCancelled(data: Readonly<Record<string, unknown>>): boolean {
+  return true === data[NET_CANCELLED_FIELD];
+}
+
+/**
  * Fields the daemon writes on a network record that the document BEFORE this one made (#1944).
  *
  * A click can send a request and then load a new document. The old document sends its records

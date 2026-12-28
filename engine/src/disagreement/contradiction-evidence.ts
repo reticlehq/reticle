@@ -29,6 +29,7 @@ import {
   isDevToolingUrl,
   isForeignTraffic,
   urlForMatch,
+  wasCancelled,
   type ReticleEvent,
 } from '@reticlehq/core';
 import { isReticleVoice, tiedReaction } from '../state-bookkeeping.js';
@@ -63,6 +64,7 @@ export interface NetCall {
 
 export function netCall(e: ReticleEvent): NetCall {
   const status = asNumber(e.data['status']);
+  const cancelled = wasCancelled(e.data);
   return {
     t: e.t,
     method: (asString(e.data['method']) ?? '').toUpperCase(),
@@ -70,9 +72,9 @@ export function netCall(e: ReticleEvent): NetCall {
     matchUrl: urlForMatch(e.data),
     status,
     // `ok` is authoritative when present (IPC sets it explicitly); status is the HTTP fallback.
-    // Neither present = no verdict was ever reported, which stays undefined all the way through.
+    // A cancelled call and a call with neither field have no verdict.
     ok:
-      e.data['ok'] === undefined && status === undefined
+      cancelled || (e.data['ok'] === undefined && status === undefined)
         ? undefined
         : true === e.data['ok'] || (e.data['ok'] === undefined && (status ?? 0) < 400),
     ...(true === e.data[DepartedNetField.FROM_DEPARTED_DOCUMENT] ? { departed: true } : {}),

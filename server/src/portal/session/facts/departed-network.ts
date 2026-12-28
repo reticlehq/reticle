@@ -34,6 +34,7 @@ import {
   EventType,
   NetInitiator,
   asString,
+  wasCancelled,
   type ReticleEvent,
 } from '@reticlehq/core';
 
@@ -73,10 +74,13 @@ export interface ArrivingSession {
  * error ("Failed to fetch"). The server can have received the request and answered it: driven
  * against a POST that took 2 s to answer, the server logged the POST while the page recorded
  * status 0. So the status 0 is not the server's answer. The record is left out, and its pending
- * half is carried as `pageUnloaded`: unknown, not failed.
+ * half is carried as `pageUnloaded`: unknown, not failed. A request the PAGE cancelled is not one of
+ * these: its outcome is known, so its record is carried (#2789).
  */
 function abortedByUnload(event: ReticleEvent): boolean {
-  return event.type === EventType.NET_REQUEST && 0 === event.data['status'];
+  return (
+    event.type === EventType.NET_REQUEST && 0 === event.data['status'] && !wasCancelled(event.data)
+  );
 }
 
 /**

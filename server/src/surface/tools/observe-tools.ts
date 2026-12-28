@@ -452,7 +452,7 @@ export const OBSERVE_TOOLS: ToolDef[] = [
         // is the most common thing an agent wants to assert. A field report reached us from an agent
         // that guessed `urlContains` on route (net's spelling) and got unrecognized_keys.
         'Predicate to evaluate. Kinds: { signal, name|dataMatches|count } ' +
-          '{ net, urlContains|method|status|count|bodyMatches|bodyContains|requestBodyContains|requestBodyMatches } ' +
+          '{ net, urlContains|method|status|cancelled|count|bodyMatches|bodyContains|requestBodyContains|requestBodyMatches } ' +
           '{ state, path|equals } { route, pathname (exact) | contains (path+query+hash) } ' +
           '{ element, testid|role|text } { text } { console, level|contains|absent } { animation, name } ' +
           '{ settled } { compare, left, right } — combine with { allOf | anyOf | not }. Prefer a signal/net/state consequence ' +
@@ -731,7 +731,7 @@ export const OBSERVE_TOOLS: ToolDef[] = [
         .boolean()
         .optional()
         .describe(
-          'Outcome filter: false keeps only calls that FAILED, true only those that succeeded. The filter to use for desktop IPC (`ipc://`), whose status code is derived. A still-pending call matches neither.',
+          'Outcome filter: false keeps only calls that FAILED, true only those that succeeded. The filter to use for desktop IPC (`ipc://`), whose status code is derived. Pending and cancelled calls match neither.',
         ),
       limit: countSchema
         .optional()
@@ -759,17 +759,17 @@ export const OBSERVE_TOOLS: ToolDef[] = [
         .optional()
         .describe('Total matches before `limit` — present only when capped.'),
       droppedOldest: z.number().optional().describe('How many older matches `limit` dropped.'),
-      /*
-       * `present` carries CALLS, not strings. Declared as `z.array(z.string())` it made the protocol
-       * layer reject the whole response — a dead tool call rather than a wrong answer, and only in
-       * the zero-match case this hint exists to serve. Kept in step with `netEmptyHint`, which is
-       * what actually builds it.
-       */
+      // A zero-match hint lists calls, including any that the page cancelled.
       hint: z
         .object({
           totalInWindow: z.number(),
           present: z.array(
-            z.object({ method: z.string(), url: z.string(), status: z.number().optional() }),
+            z.object({
+              method: z.string(),
+              url: z.string(),
+              status: z.number().optional(),
+              cancelled: z.boolean().optional(),
+            }),
           ),
         })
         .optional(),

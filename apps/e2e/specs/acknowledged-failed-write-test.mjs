@@ -9,6 +9,9 @@ import { TEST_BRIDGE_PORT } from '../gate-harness.mjs';
 // failure: a 401 with "Wrong email or password" there is `yes`. The same 401 while a plain element
 // says "Welcome back" and the store says `signedIn: true` stays `no`.
 //
+// A request that the page cancelled itself is not a failed write (#2789): a Stop button is `yes`,
+// and `net { cancelled: true }` proves it.
+//
 // Each direction also reads the session's own events, so a fixture that stops producing its shape
 // fails here instead of passing for free.
 import { chromium } from 'playwright';
@@ -199,6 +202,30 @@ if (welcomed !== undefined) {
     'the store says signed in, otherwise this proves nothing',
     stored.some((v) => true === v?.signedIn),
     JSON.stringify(stored),
+  );
+}
+
+console.log('\n=== a Stop button that aborts its own request ===');
+const GENERATING = { kind: 'text', contains: 'Generating' };
+const STOPPED = { kind: 'text', contains: 'Generation stopped' };
+await act('ack-pairs-generate', GENERATING);
+const stopped = await act('ack-pairs-stop', {
+  kind: 'allOf',
+  predicates: [
+    STOPPED,
+    { kind: 'net', method: 'POST', urlContains: `${API}/generate`, cancelled: true },
+  ],
+});
+if (stopped !== undefined) {
+  chk('the stopped request is yes', VERIFIED_YES === stopped.verified, why(stopped));
+  chk('no contradiction is reported', 0 === kindsOf(stopped).length, why(stopped));
+  const records = (await events(stopped.since))
+    .filter((e) => NET_REQUEST === e.type && String(e.data?.url ?? '').endsWith(`${API}/generate`))
+    .map((e) => e.data);
+  chk(
+    'the request was recorded once, as cancelled, otherwise this proves nothing',
+    1 === records.length && true === records[0].cancelled && 0 === records[0].status,
+    JSON.stringify(records),
   );
 }
 

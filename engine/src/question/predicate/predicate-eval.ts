@@ -1,6 +1,7 @@
 import {
   EventType,
   neverAnswered,
+  wasCancelled,
   PredicateKind,
   ResponseBodyReason,
   SettledChannel,
@@ -16,7 +17,11 @@ import { describeObserved } from './observed-in-window.js';
 import { netEvidence } from './net-evidence.js';
 import { truncatedBodyAdvice } from './truncated-body-advice.js';
 import { mergeNetworkDetail, withDownloadRequests } from '@/window/network-detail-merge.js';
-import { departedInWindow, mediaEntryBeforeWindow } from '@/window/event-filters.js';
+import {
+  departedInWindow,
+  mediaEntryBeforeWindow,
+  netOutcomeText,
+} from '@/window/event-filters.js';
 import {
   checkRequestBody,
   REMEDY_BODY_CAPTURE,
@@ -88,21 +93,11 @@ function callSucceeded(data: Record<string, unknown>): boolean {
   return status === undefined || status < 400;
 }
 
-/**
- * One call, as the failure report should name it: `POST /api/generate-script → 500`.
- *
- * The status used to be dropped here, which made the most common net failure unreadable. Asserting
- * `{status: 200}` against a call that returned 500 reported only `POST /api/generate-script` — the
- * very field the predicate filtered on was missing from the account of what was seen, so the agent
- * is told the call happened and left to guess why it did not match.
- *
- * The arrow is OMITTED when there is no status. An in-flight or aborted request genuinely has none,
- * and `→ undefined` would be a fabricated fact about the wire.
- */
+/** Show the status or cancellation. Omit the arrow for an open call. */
 function describeCall(e: ReticleEvent): string {
   const head = `${str(e.data['method']) ?? 'GET'} ${str(e.data['url']) ?? ''}`;
-  const status = num(e.data['status']);
-  return status === undefined ? head : `${head} → ${String(status)}`;
+  const outcome = netOutcomeText(e.data);
+  return outcome === undefined ? head : `${head} → ${outcome}`;
 }
 
 /**
@@ -353,7 +348,11 @@ export function evalNet(
         return false;
       }
     }
-    if (p.ok !== undefined && callSucceeded(d) !== p.ok) {
+    const cancelled = wasCancelled(d);
+    if (p.cancelled !== undefined && p.cancelled !== cancelled) {
+      return false;
+    }
+    if (p.ok !== undefined && (cancelled || callSucceeded(d) !== p.ok)) {
       return false;
     }
     if (!checkRequestBody(d, p, requestState)) {

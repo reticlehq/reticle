@@ -40,7 +40,7 @@ import { findStaleResponses } from './stale-response.js';
 import { findBodyFailures } from './body-failures.js';
 import { findEchoMismatches } from './echo-mismatch.js';
 import { findUnitMismatches } from './unit-mismatch.js';
-import { asString } from '@reticlehq/core';
+import { asString, wasCancelled } from '@reticlehq/core';
 import { declaredCountFor, isDeclaredRead, matchesDeclaredFailure } from '@/question/declared.js';
 import { runRegisteredFolds } from './contradiction-folds.js';
 import { boundedList, urlPrefix } from '../bounded-list.js';
@@ -164,7 +164,7 @@ function failureAcknowledged(events: readonly ReticleEvent[]): boolean {
   // an existing alert region after it sent the call. The patterns below are English-only.
   const errors = events
     .filter((e) => e.type === EventType.NET_REQUEST && e.data['ok'] !== true)
-    .map((e) => asString(e.data['error']))
+    .map((e) => (wasCancelled(e.data) ? undefined : asString(e.data['error'])))
     .filter((text): text is string => text !== undefined && text.length >= MIN_ECHOED_ERROR_LENGTH);
   // Where each event kind carries the text a user would read.
   const ECHO_FIELD: Partial<Record<string, string>> = {
@@ -779,7 +779,7 @@ function findWindowContradictions(
         continue;
       }
       const call = netCall(event);
-      if (!isMutating(call)) {
+      if (!isMutating(call) || wasCancelled(event.data)) {
         continue;
       }
       // Declared a read by the assertion itself (#1353): a repeat is the app reading twice.

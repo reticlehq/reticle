@@ -158,6 +158,24 @@ describe('compact projections (token leanness)', () => {
     expect(projectNetCall(e)).toEqual({ method: 'POST', url: '/api/x', status: 500, ms: 42 });
   });
 
+  it('projectNetCall says that the page cancelled the call (#2789)', () => {
+    const e = ev(EventType.NET_REQUEST, {
+      method: 'POST',
+      url: '/api/x',
+      status: 0,
+      ok: false,
+      cancelled: true,
+    });
+    expect(matchNet(e, undefined, undefined, undefined, false)).toBe(false);
+    expect(netEmptyHint([e]).present[0]).toMatchObject({ cancelled: true });
+    expect(projectNetCall(e)).toEqual({
+      method: 'POST',
+      url: '/api/x',
+      status: 0,
+      cancelled: true,
+    });
+  });
+
   it('projectNetCall includes bodies by default and drops them when includeBodies is false (#401)', () => {
     const e = ev(EventType.NET_REQUEST, {
       method: 'POST',

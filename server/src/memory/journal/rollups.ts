@@ -1,4 +1,5 @@
 import { EventType, StreamDirection, type ReticleEvent } from '@reticlehq/core';
+import { isNetError } from '@reticlehq/engine/window/event-filters.js';
 
 /**
  * A route-segment rollup: what happened between two ROUTE_CHANGE events. Aggregated, not raw — the
@@ -16,7 +17,7 @@ export interface SegmentRollup {
   durationMs: number;
   /** Distinct attributed actions observed in the segment. */
   actions: number;
-  /** Network request totals and error count (status >= 400 or ok === false). */
+  /** Network request totals and error count (status >= 400 or ok === false, not cancelled by the page). */
   net: { total: number; errors: number };
   /** console.error + uncaught errors/rejections. */
   consoleErrors: number;
@@ -70,11 +71,6 @@ function finalize(acc: SegmentAcc): SegmentRollup {
   };
 }
 
-function isNetError(event: ReticleEvent): boolean {
-  const status = event.data['status'];
-  return false === event.data['ok'] || ('number' === typeof status && status >= 400);
-}
-
 /**
  * Fold an ordered event list into route segments split at each ROUTE_CHANGE. Pure: no clock, no IO —
  * the events carry their own `t`. The events must be in journal order (seq/t ascending).
@@ -98,36 +94,52 @@ export function computeSegments(events: readonly ReticleEvent[]): SegmentRollup[
 
   for (const event of events) {
     if (event.type === EventType.ROUTE_CHANGE) {
-      if (acc !== undefined) segments.push(finalize(acc));
+      if (acc !== undefined) {
+        segments.push(finalize(acc));
+      }
       const pathname = event.data['pathname'];
       acc = open('string' === typeof pathname ? pathname : undefined, event.t);
       continue;
     }
-    if (acc === undefined) acc = open(undefined, event.t);
+    if (acc === undefined) {
+      acc = open(undefined, event.t);
+    }
     acc.to = event.t;
-    if ('string' === typeof event.actionId) acc.actionIds.add(event.actionId);
+    if ('string' === typeof event.actionId) {
+      acc.actionIds.add(event.actionId);
+    }
     if (event.type === EventType.NET_REQUEST) {
       acc.netTotal += 1;
-      if (isNetError(event)) acc.netErrors += 1;
+      if (isNetError(event.data)) {
+        acc.netErrors += 1;
+      }
     }
     if (event.type === EventType.CONSOLE_ERROR || event.type === EventType.ERROR_UNCAUGHT) {
       acc.consoleErrors += 1;
     }
     if (event.type === EventType.STATE_CHANGE) {
       const name = event.data['name'];
-      if ('string' === typeof name && !acc.statePaths.includes(name)) acc.statePaths.push(name);
+      if ('string' === typeof name && !acc.statePaths.includes(name)) {
+        acc.statePaths.push(name);
+      }
     }
     if (event.type === EventType.NET_STREAM) {
       acc.streams.frames += 1;
       const direction = event.data['direction'];
-      if (StreamDirection.OPEN === direction) acc.streams.opened += 1;
-      else if (StreamDirection.IN === direction) acc.streams.in += 1;
-      else if (StreamDirection.OUT === direction) acc.streams.out += 1;
+      if (StreamDirection.OPEN === direction) {
+        acc.streams.opened += 1;
+      } else if (StreamDirection.IN === direction) {
+        acc.streams.in += 1;
+      } else if (StreamDirection.OUT === direction) {
+        acc.streams.out += 1;
+      }
     }
     if (event.type === EventType.TRUNCATED || event.type === EventType.TRANSPORT_OVERFLOW) {
       acc.truncated = true;
     }
   }
-  if (acc !== undefined) segments.push(finalize(acc));
+  if (acc !== undefined) {
+    segments.push(finalize(acc));
+  }
   return segments;
 }

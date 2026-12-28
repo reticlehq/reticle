@@ -420,6 +420,9 @@ app.post('/api/ack-pairs/login-claimed', (_req, res) => {
   res.status(401).json({ message: 'bad credentials' });
 });
 
+// Leave the POST open until the page presses Stop (#2789).
+app.post('/api/ack-pairs/generate', () => undefined);
+
 server.listen(PORT, () => {
   // eslint-disable-next-line no-console -- server startup banner
   console.log(`[reticle-api] listening on http://localhost:${PORT} (reflect=${REFLECT_MS}ms)`);

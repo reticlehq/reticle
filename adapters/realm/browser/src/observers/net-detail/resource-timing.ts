@@ -23,6 +23,47 @@ export function absoluteUrl(raw: string): string {
   }
 }
 
+/** The timing fields we lift from a resource entry — TTFB is the perf signal a duration alone hides. */
+interface NetTiming {
+  ttfbMs?: number;
+  transferSize?: number;
+}
+
+/**
+ * Pure: derive TTFB + transfer size from a PerformanceResourceTiming entry. TTFB = responseStart -
+ * requestStart; cross-origin responses zero those (Timing-Allow-Origin), so we omit rather than report a
+ * bogus 0. Exported for unit testing (jsdom doesn't post real resource entries).
+ */
+export function extractTiming(entry: PerformanceResourceTiming | undefined): NetTiming {
+  if (entry === undefined) {
+    return {};
+  }
+  const timing: NetTiming = {};
+  if (entry.responseStart > 0 && entry.requestStart > 0) {
+    timing.ttfbMs = Math.round(entry.responseStart - entry.requestStart);
+  }
+  if (entry.transferSize > 0) {
+    timing.transferSize = entry.transferSize;
+  }
+  return timing;
+}
+
+/**
+ * Best-effort lookup of the resource-timing entry of the request that started at `start`. The browser
+ * names an entry by its absolute URL, so a relative URL found nothing. And it writes the entry only
+ * when the body ends, so the last entry for the URL was often an earlier call: its TTFB and size are
+ * wrong for this one. An entry that started before `start` is not this request, so it is not used.
+ */
+export function resourceTiming(rawUrl: string, start: number): NetTiming {
+  try {
+    const entries = performance.getEntriesByName(absoluteUrl(rawUrl), 'resource');
+    const own = entries.find((entry) => entry.startTime >= start);
+    return extractTiming(own as PerformanceResourceTiming | undefined);
+  } catch {
+    return {};
+  }
+}
+
 /** The status fields, only when the entry carries a readable one. 0 means "not readable". */
 function statusFields(entry: PerformanceResourceTiming, withOk: boolean): Record<string, unknown> {
   const status = entry.responseStatus ?? 0;

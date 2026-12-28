@@ -40,6 +40,25 @@ describe('proposeConsequences', () => {
     });
   });
 
+  it('proposes the cancellation of a request the page cancelled, not its status 0 (#2789)', () => {
+    const [proposal] = proposeConsequences([
+      e(EventType.NET_REQUEST, {
+        method: 'POST',
+        url: 'http://x/api/generate',
+        status: 0,
+        ok: false,
+        cancelled: true,
+      }),
+    ]);
+    expect(proposal?.predicate).toEqual({
+      kind: 'net',
+      method: 'POST',
+      urlContains: '/api/generate',
+      cancelled: true,
+    });
+    expect(PredicateSchema.safeParse(proposal?.predicate).success).toBe(true);
+  });
+
   it('flags a presence-only proposal as weak', () => {
     const proposals = proposeConsequences([e(EventType.DOM_ADDED, { role: 'button', name: 'OK' })]);
     expect(proposals).toHaveLength(1);

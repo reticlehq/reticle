@@ -422,6 +422,22 @@ describe('driveFailureBranches — only a failure that happened counts as driven
     expect(branches.unhandled).toEqual([]);
   });
 
+  it('does not credit a branch when the page cancelled the write itself (#2789)', async () => {
+    const { port } = scriptedApp(app, { start: 'start' });
+    const act: ExplorePort['act'] = async (...args) => {
+      const result = await port.act(...args);
+      const events = result.events.map((e) => ({
+        ...e,
+        data: { ...e.data, status: 0, cancelled: true },
+      }));
+      return { ...result, events };
+    };
+    const report = await explore({ ...port, act }, { maxActions: 20, fillValue: () => '2' });
+    expect(report.writes).toEqual([]);
+    const branches = await driveFailureBranches({ ...port, act }, [payWrite], { maxActions: 20 });
+    expect(branches.branched).toEqual([]);
+  });
+
   it('breaks only the target write, not the same request fired while setting up', async () => {
     const { port } = scriptedApp(app, { start: 'start' });
     const branches = await driveFailureBranches(port, [payWrite], { maxActions: 20 });
@@ -640,6 +656,14 @@ describe('noteDuplicateWrites — requests still in flight', () => {
     const anomalies: { kind: string; control: string; detail: string }[] = [];
     noteDuplicateWrites([pending('a'), pending('b')], 'button "Generate"', anomalies);
     expect(anomalies.map((a) => a.kind)).toEqual(['duplicate-request']);
+  });
+
+  it('ignores a cancelled attempt when the page sends the write again (#2789)', () => {
+    const anomalies: { kind: string; control: string; detail: string }[] = [];
+    const first = done('a');
+    const stopped = { ...first, data: { ...first.data, status: 0, cancelled: true } };
+    noteDuplicateWrites([pending('a'), stopped, pending('b')], 'button "Generate"', anomalies);
+    expect(anomalies).toEqual([]);
   });
 
   it('counts a send and its own answer once', () => {

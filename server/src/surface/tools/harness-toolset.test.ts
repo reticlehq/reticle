@@ -149,6 +149,8 @@ describe('a request the Harness declares', () => {
     ).toEqual({ until: { kind: 'net', method: 'POST', urlContains: '/api/login', ok: true } });
     const named = { until: { kind: 'net', method: 'POST', status: 401 } };
     expect(requestMustSucceed(named)).toEqual(named);
+    const stopped = { until: { kind: 'net', method: 'POST', cancelled: true } };
+    expect(requestMustSucceed(stopped)).toEqual(stopped);
     const text = { predicate: { kind: 'text', contains: 'Saved' } };
     expect(requestMustSucceed(text)).toEqual(text);
     expect(requestMustSucceed({ predicate: { kind: 'net', method: 'GET' } })).toEqual({

@@ -32,21 +32,28 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 
 /** The element a query names, as a noun: 'the button "Pay"', 'the element marked "x"', 'a dialog'. */
 function elementNoun(query: ElementQuery): string {
-  if (query.testid !== undefined) return `the element marked "${query.testid}"`;
+  if (query.testid !== undefined) {
+    return `the element marked "${query.testid}"`;
+  }
   const named = query.name ?? query.text ?? query.label ?? query.placeholder ?? query.alt;
-  if (query.role !== undefined)
+  if (query.role !== undefined) {
     return named === undefined ? `a ${query.role}` : `the ${query.role} "${named}"`;
-  if (named !== undefined) return `the element "${named}"`;
+  }
+  if (named !== undefined) {
+    return `the element "${named}"`;
+  }
   return `an element matching ${JSON.stringify(query)}`;
 }
 
 /** What a claim is about, as a noun: "a PATCH request to /assignee", 'the text "Saved"'. */
 function noun(predicate: Predicate): string {
   switch (predicate.kind) {
-    case PredicateKind.NET:
-      return `a ${predicate.method === undefined ? '' : `${predicate.method} `}request${
-        predicate.urlContains === undefined ? '' : ` to ${predicate.urlContains}`
-      }`;
+    case PredicateKind.NET: {
+      const cancelled = true === predicate.cancelled ? 'cancelled ' : '';
+      const method = predicate.method === undefined ? '' : `${predicate.method} `;
+      const target = predicate.urlContains === undefined ? '' : ` to ${predicate.urlContains}`;
+      return `a ${cancelled}${method}request${target}`;
+    }
     case PredicateKind.TEXT:
       if (predicate.contains !== undefined) {
         return `the text "${predicate.contains}"`;
@@ -58,11 +65,12 @@ function noun(predicate: Predicate): string {
     case PredicateKind.SIGNAL:
       return predicate.name === undefined ? 'a signal' : `the app reporting "${predicate.name}"`;
     case PredicateKind.ROUTE:
-      return predicate.pathname !== undefined
-        ? `a move to ${predicate.pathname}`
-        : predicate.contains !== undefined
-          ? `a move to an address holding "${predicate.contains}"`
-          : 'a route change';
+      if (predicate.pathname !== undefined) {
+        return `a move to ${predicate.pathname}`;
+      }
+      return predicate.contains !== undefined
+        ? `a move to an address holding "${predicate.contains}"`
+        : 'a route change';
     case PredicateKind.ELEMENT:
       return elementNoun(predicate.query);
     default:
@@ -72,15 +80,21 @@ function noun(predicate: Predicate): string {
 
 /** A net claim whose call was made: what it did not carry, else undefined. */
 function madeWithout(predicate: Predicate, assertion: string | undefined): string | undefined {
-  if (PredicateKind.NET !== predicate.kind || assertion === undefined) return undefined;
+  if (PredicateKind.NET !== predicate.kind || assertion === undefined) {
+    return undefined;
+  }
   const made = `${capital(noun(predicate))} was made, but`;
   if (REQUEST_BODY_MISS.has(assertion)) {
     const wanted = predicate.requestBodyMatches ?? predicate.requestBodyContains;
-    if (wanted !== undefined) return `${made} it did not carry ${JSON.stringify(wanted)}`;
+    if (wanted !== undefined) {
+      return `${made} it did not carry ${JSON.stringify(wanted)}`;
+    }
   }
   if (RESPONSE_BODY_MISS.has(assertion)) {
     const wanted = predicate.bodyMatches ?? predicate.bodyContains;
-    if (wanted !== undefined) return `${made} its answer did not carry ${JSON.stringify(wanted)}`;
+    if (wanted !== undefined) {
+      return `${made} its answer did not carry ${JSON.stringify(wanted)}`;
+    }
   }
   return undefined;
 }
@@ -101,18 +115,23 @@ function missed(predicate: Predicate, assertion?: string): string {
         ? 'The app reported no signal'
         : `The app never reported "${predicate.name}"`;
     case PredicateKind.ROUTE:
-      return predicate.pathname !== undefined
-        ? `The page never moved to ${predicate.pathname}`
-        : predicate.contains !== undefined
-          ? `The address never came to hold "${predicate.contains}"`
-          : 'The route never changed';
+      if (predicate.pathname !== undefined) {
+        return `The page never moved to ${predicate.pathname}`;
+      }
+      return predicate.contains !== undefined
+        ? `The address never came to hold "${predicate.contains}"`
+        : 'The route never changed';
     case PredicateKind.ELEMENT: {
       const subject = elementNoun(predicate.query);
       if (predicate.count !== undefined) {
         return `The page did not show ${String(predicate.count)} of ${subject}`;
       }
-      if (true === predicate.absent) return `${capital(subject)} appeared${SHOULD_NOT}`;
-      if (predicate.state !== undefined) return `${capital(subject)} was not ${predicate.state}`;
+      if (true === predicate.absent) {
+        return `${capital(subject)} appeared${SHOULD_NOT}`;
+      }
+      if (predicate.state !== undefined) {
+        return `${capital(subject)} was not ${predicate.state}`;
+      }
       return subject.startsWith('a ')
         ? `No ${subject.slice('a '.length)} appeared`
         : `${capital(subject)} never appeared`;
@@ -152,7 +171,9 @@ export function failureSentence(
 ): string {
   if (PredicateKind.ALL_OF === predicate.kind && failedPart !== undefined) {
     const part = predicate.predicates[failedPart];
-    if (part !== undefined) return failureSentence(part, undefined, assertion);
+    if (part !== undefined) {
+      return failureSentence(part, undefined, assertion);
+    }
   }
   return missed(predicate, assertion);
 }
@@ -163,9 +184,13 @@ export function failureSentence(
  * evaluation. Undefined for a pass, a leaf, an `anyOf` (every part failed) or evidence it cannot read.
  */
 export function failedPartOf(predicate: Predicate, evidence: unknown): number | undefined {
-  if (PredicateKind.ALL_OF !== predicate.kind || !Array.isArray(evidence)) return undefined;
+  if (PredicateKind.ALL_OF !== predicate.kind || !Array.isArray(evidence)) {
+    return undefined;
+  }
   const index = evidence.findIndex((part: unknown) => {
-    if ('object' !== typeof part || null === part) return false;
+    if ('object' !== typeof part || null === part) {
+      return false;
+    }
     return false === Reflect.get(part, 'pass') && undefined === Reflect.get(part, 'inconclusive');
   });
   return index < 0 ? undefined : index;
@@ -174,7 +199,9 @@ export function failedPartOf(predicate: Predicate, evidence: unknown): number | 
 /** The `assertion` a failed `allOf` part kept in the per-part results, if it kept one. */
 function partAssertion(evidence: unknown, failedPart: number): string | undefined {
   const part: unknown = Array.isArray(evidence) ? evidence[failedPart] : undefined;
-  if ('object' !== typeof part || null === part) return undefined;
+  if ('object' !== typeof part || null === part) {
+    return undefined;
+  }
   const assertion: unknown = Reflect.get(part, 'assertion');
   return 'string' === typeof assertion ? assertion : undefined;
 }
@@ -192,7 +219,9 @@ export function checkIntent(
   const { evidence, assertion } = verdict;
   const failedPart = failedPartOf(predicate, evidence);
   const part = failedPart === undefined ? {} : { failedPart };
-  if (given !== undefined && 0 < given.trim().length) return { intent: given, ...part };
+  if (given !== undefined && 0 < given.trim().length) {
+    return { intent: given, ...part };
+  }
   const asserted = failedPart === undefined ? assertion : partAssertion(evidence, failedPart);
   return {
     intent: failureSentence(predicate, failedPart, asserted),
@@ -215,17 +244,20 @@ export function expectSentence(predicate: Predicate): string {
         ? 'The app reports a signal'
         : `The app reports "${predicate.name}"`;
     case PredicateKind.ROUTE:
-      return predicate.pathname !== undefined
-        ? `The page moves to ${predicate.pathname}`
-        : predicate.contains !== undefined
-          ? `The address holds "${predicate.contains}"`
-          : 'The route changes';
+      if (predicate.pathname !== undefined) {
+        return `The page moves to ${predicate.pathname}`;
+      }
+      return predicate.contains !== undefined
+        ? `The address holds "${predicate.contains}"`
+        : 'The route changes';
     case PredicateKind.ELEMENT: {
       if (predicate.count !== undefined) {
         return `The page shows ${String(predicate.count)} of ${elementNoun(predicate.query)}`;
       }
       const subject = capital(elementNoun(predicate.query));
-      if (true === predicate.absent) return `${subject} does not appear`;
+      if (true === predicate.absent) {
+        return `${subject} does not appear`;
+      }
       return predicate.state === undefined
         ? `${subject} appears`
         : `${subject} is ${predicate.state}`;
@@ -261,6 +293,8 @@ const JOURNEY_CLAIMS = 2;
  */
 export function journeySentence(expects: readonly Predicate[]): string | undefined {
   const claims = expects.filter((p) => PredicateKind.SETTLED !== p.kind).slice(0, JOURNEY_CLAIMS);
-  if (0 === claims.length) return undefined;
+  if (0 === claims.length) {
+    return undefined;
+  }
   return joined(claims, ', then ');
 }
