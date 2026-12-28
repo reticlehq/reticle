@@ -32,7 +32,6 @@ import { homedir } from 'node:os';
 import { RETICLE_CONFIG_BASENAME } from '@/command/cli/ports/resolve/cli-port.js';
 import { sessionRoot } from '@/memory/project/session-root.js';
 import type { PooledFileChooser, PooledUploadPayload } from '@/portal/pool/pool-contract.js';
-import { UPLOAD_MARKER_PREFIX } from '@/portal/pool/pool-upload.js';
 import type { Session } from '@/portal/session/session.js';
 import type { ToolDeps } from './tool-kit.js';
 
@@ -307,8 +306,6 @@ const FORWARDED_UPLOAD_FLAGS = [
   HOLD_MS_ARG,
 ] as const;
 
-const FALLBACK_UPLOAD_MARKER = `${UPLOAD_MARKER_PREFIX}1`;
-
 async function leaseUploadPayload(
   fs: ToolDeps['fs'],
   resolved: ResolvedUploadFile,
@@ -357,7 +354,7 @@ export async function uploadViaLease(
     };
   }
 
-  const marker = nextMarker?.() ?? deps.pool.nextUploadMarker?.() ?? FALLBACK_UPLOAD_MARKER;
+  const marker = nextMarker?.() ?? deps.pool.nextUploadMarker();
   const markArgs: Record<string, unknown> = { [UPLOAD_LEASE_TARGET_ARG]: marker };
   for (const flag of FORWARDED_UPLOAD_FLAGS) {
     if (flag in rawInner) {

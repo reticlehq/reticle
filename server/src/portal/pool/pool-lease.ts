@@ -281,6 +281,8 @@ export async function captureLeaseScreenshot(
   try {
     return await lease.page.screenshot(opts);
   } catch (error) {
+    // A capture that fails is not a broken lease. Keep the reason and leave the lease usable,
+    // so the screenshot error says why the browser capture failed.
     lease.captureError = error instanceof Error ? error.message : String(error);
     return undefined;
   }
@@ -299,7 +301,7 @@ export function reclaimCrashedSlot(
 ): number {
   if (slot.browser !== crashed) {
     return occupied;
-  }
+  } // a stale handler from a prior browser
   slot.browser = undefined;
   let freed = 0;
   for (const [id, lease] of active) {
@@ -309,10 +311,12 @@ export function reclaimCrashedSlot(
     active.delete(id);
     freed += 1;
   }
+  // A lease mid-acquire on the dead browser holds a slot too; it frees it in its own catch. When
+  // every lease belonged to this browser, nothing else can be holding one.
   const nextOccupied = 0 === active.size ? 0 : Math.max(0, occupied - freed);
   for (const waiter of waiters.splice(0)) {
     waiter();
-  }
+  } // let them re-claim + relaunch
   return nextOccupied;
 }
 

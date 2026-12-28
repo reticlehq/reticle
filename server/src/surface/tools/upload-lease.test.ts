@@ -109,6 +109,7 @@ describe('leased-tab large file uploads (#1556)', () => {
 
     const pool: Partial<BrowserPool> = {
       hasFileUpload: (id) => 'lease-5mb' === id,
+      nextUploadMarker: () => 'reticle-up-5m',
       uploadLease: (_id, marker, files) => {
         uploaded.push({ marker, files });
         return Promise.resolve(true);
@@ -361,6 +362,7 @@ describe('leased-tab large file uploads (#1556)', () => {
 
     const pool: Partial<BrowserPool> = {
       hasFileUpload: () => true,
+      nextUploadMarker: () => 'reticle-up-test',
       uploadLease: (_id, _marker, files) => {
         uploaded.push(files);
         return Promise.resolve(true);
@@ -425,6 +427,7 @@ describe('leased-tab large file uploads (#1556)', () => {
 
     const pool: Partial<BrowserPool> = {
       hasFileUpload: () => true,
+      nextUploadMarker: () => 'reticle-up-test',
       uploadLease: (_id, _marker, files) => {
         uploaded.push(files);
         return Promise.resolve(true);
