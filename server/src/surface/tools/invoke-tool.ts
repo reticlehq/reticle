@@ -737,8 +737,10 @@ async function dispatchTool<Ext>(
           harnessOn: () => impactSnapshot(artifactRoot)?.harnessConfig?.harnessEnabled,
         })
       : undefined;
-  const platformLine =
-    platform === undefined ? nudge : nudge === undefined ? platform : `${platform}\n${nudge}`;
+  let platformLine = platform ?? nudge;
+  if (platform !== undefined && nudge !== undefined) {
+    platformLine = `${platform}\n${nudge}`;
+  }
   // The first call of this connection, in an unwired app with nothing attached: the offer the
   // plugin's SessionStart hook makes, which `/reload-plugins` never fires. Always taken, so a call
   // that already said it (the opened tab's notice, an empty list's `next_step`) still uses the once.
@@ -946,7 +948,7 @@ function unmatchedRootOf(
     if (target.origin !== undefined && isDeployedOrigin(target.origin)) {
       return undefined;
     }
-    const resolved = deps.artifactRootFor?.(target.projectId, target.origin);
+    const resolved = deps.artifactRootFor?.(target.projectId, target.origin, target.projectRoot);
     if (resolved === undefined || ArtifactRootReason.MATCHED_PROJECT === resolved.reason) {
       return undefined;
     }

@@ -16,6 +16,8 @@ import { claimedArtifactRoot } from './root-claims.js';
 export interface ProjectTarget {
   projectId: ProjectId | undefined;
   origin?: string | undefined;
+  /** The Vite plugin's root. Only a matching local dev server can confirm it. */
+  projectRoot?: string | undefined;
   /** The root whoever leased this session claimed for it (see `root-claims.ts`), which wins. */
   claimedRoot?: string | undefined;
 }
@@ -71,7 +73,10 @@ export function rootForTarget(deps: ToolDeps, target: ProjectTarget): string {
   if (target.claimedRoot !== undefined) {
     return target.claimedRoot;
   }
-  return deps.artifactRootFor?.(target.projectId, target.origin).root ?? deps.reticleRoot;
+  return (
+    deps.artifactRootFor?.(target.projectId, target.origin, target.projectRoot).root ??
+    deps.reticleRoot
+  );
 }
 
 /**
@@ -167,6 +172,7 @@ export function sessionTarget(deps: ToolDeps, sessionId: string | undefined): Pr
     return {
       projectId: session.projectId,
       origin: originOf(session.url),
+      projectRoot: session.projectRoot,
       ...(claimedRoot === undefined ? {} : { claimedRoot }),
     };
   } catch (cause) {

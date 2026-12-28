@@ -9,7 +9,7 @@
  */
 import { artifactRootResolver } from './memory/project/artifact-root-resolver.js';
 import { claimedArtifactRoot } from './memory/project/root-claims.js';
-import { servingDirectoryOf } from './portal/session/serving-directory.js';
+import { artifactDirectories } from './portal/session/serving-directory.js';
 import { originOf } from './portal/session/session-manager.js';
 import { Bridge } from './portal/bridge/bridge.js';
 import type { Session } from './portal/session/session.js';
@@ -68,9 +68,7 @@ export function attachJournal(
   const ambientStore = new AmbientStore(deps.fs, deps.reticleRoot);
   // Built once, not per session: the resolver walks config discovery and the user-level registry,
   // and neither changes between two tabs connecting a second apart.
-  const resolveArtifactRoot = artifactRootResolver(deps.reticleRoot, {
-    servingDirectory: servingDirectoryOf,
-  });
+  const resolveArtifactRoot = artifactRootResolver(deps.reticleRoot, artifactDirectories);
   const stampProject = (session: Session): void => {
     // Stamp the project's own `.reticle` before ANY counter fires for this session. Without it every
     // verdict is recorded against wherever the daemon was started, which is how one app's evidence
@@ -81,7 +79,7 @@ export function attachJournal(
     // resolver would send a page with no project id to `unmatched/`, which nothing syncs.
     session.artifactRoot =
       claimedArtifactRoot(session.id, session.url) ??
-      resolveArtifactRoot(session.projectId, originOf(session.url)).root;
+      resolveArtifactRoot(session.projectId, originOf(session.url), session.projectRoot).root;
     // The project's config sits beside its `.reticle/`, so the declaration is read from the tab's
     // own project rather than from wherever the daemon was started.
     session.background = readBackgroundTraffic(findProjectConfig(dirname(session.artifactRoot)));
@@ -105,8 +103,8 @@ export function attachJournal(
         .catch(() => undefined);
     }
   });
-  // A page that connected without a project and names one later (an app's own connect() ran before
-  // the build plugin's) is stamped again, so its evidence leaves the unmatched bucket from now on.
+  // An app can connect before the build plugin announces the project id or the worktree root.
+  // Stamp again when either arrives so that the journal follows the same checkout as the tools.
   bridge.attachProjectAdopted(stampProject);
   // Teardown: flush the journal tail to disk + persist what this session learned.
   const teardown = makeSessionEnd({
