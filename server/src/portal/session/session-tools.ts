@@ -45,7 +45,12 @@ export const SESSION_TOOLS: ToolDef[] = [
         ])
         .optional()
         .describe('Hide, show or remove the HUD, or move it to a corner.'),
-      [SHARED_DRIVER_ARG]: z.boolean().optional(),
+      [SHARED_DRIVER_ARG]: z
+        .boolean()
+        .optional()
+        .describe(
+          'No takeover. True when another automation tool shares this tab, so its input does not pause the session.',
+        ),
       sessionId: z
         .string()
         .optional()
