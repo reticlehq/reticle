@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { satisfiesProperty } from './property.js';
+import { numberOf, satisfiesProperty } from './property.js';
 
 /**
  * Asserting a PROPERTY of a value rather than its exact bytes.
@@ -85,5 +85,107 @@ describe('satisfiesProperty', () => {
     const r = satisfiesProperty('', { property: 'nonEmpty' });
     expect(r.ok).toBe(false);
     expect(r.because.length).toBeGreaterThan(10);
+  });
+});
+
+/**
+ * `numberOf` is the one reader behind `compare` as "number", `increased` and `decreased`.
+ *
+ * Two shapes were misread. A shortened number lost its scale: "1.2K" read as 1.2, so "$950K" to
+ * "$1.2M" passed a "decreased" check. A leading decimal point was dropped: "$.99" read as 99.
+ */
+describe('numberOf', () => {
+  const read = (value: unknown): number | string => {
+    const r = numberOf({ value });
+    return 'n' in r ? r.n : r.why;
+  };
+
+  describe('refuses a shortened number, because its exact value is unknown', () => {
+    it.each([
+      '1.2K',
+      '1.2k',
+      '$1.2M',
+      '3B',
+      '1T',
+      '2.5bn',
+      '999K views',
+      '-$4.5M',
+      '(1.2K)',
+      '34 million',
+      '34million',
+      '5 Thousand',
+      '1.5 BILLION',
+      '2 trillion',
+    ])('refuses %j', (text) => {
+      const r = numberOf({ value: text });
+      expect('why' in r).toBe(true);
+      const why = 'why' in r ? r.why : '';
+      expect(why).toContain(JSON.stringify(text));
+      expect(why).toContain('shortened');
+      expect(why).toContain('exact value is unknown');
+      expect(why).toContain('Assert');
+    });
+
+    it('refuses every compact number that Intl.NumberFormat writes for en-US', () => {
+      const compact = new Intl.NumberFormat('en-US', { notation: 'compact' });
+      const compactMoney = new Intl.NumberFormat('en-US', {
+        notation: 'compact',
+        style: 'currency',
+        currency: 'USD',
+      });
+      for (const n of [1_200, 34_000, 950_000, 1_200_000, 3_400_000_000, 2_000_000_000_000]) {
+        expect(read(compact.format(n))).toEqual(expect.stringContaining('shortened'));
+        expect(read(compactMoney.format(n))).toEqual(expect.stringContaining('shortened'));
+      }
+    });
+  });
+
+  describe('still reads a unit or a word after a number', () => {
+    it.each([
+      ['5 MB', 5],
+      ['5kg', 5],
+      ['5m', 5],
+      ['5 min', 5],
+      ['3rd', 3],
+      ['50%', 50],
+      ['12 Monday', 12],
+      ['5 Boxes', 5],
+      ['5Kb', 5],
+      ['5 K', 5],
+      ['10 thousandths', 10],
+      ['1 Billionaire', 1],
+    ])('reads %j as %d', (text, n) => {
+      expect(read(text)).toBe(n);
+    });
+  });
+
+  describe('reads a leading decimal point', () => {
+    it.each([
+      ['.99', 0.99],
+      ['$.99', 0.99],
+      ['-.5', -0.5],
+      ['-$.99', -0.99],
+      ['Total: .5', 0.5],
+      ['Fig.5', 5],
+      ['Loading...5', 5],
+    ])('reads %j as %d', (text, n) => {
+      expect(read(text)).toBe(n);
+    });
+
+    it('still refuses "1.2.3"', () => {
+      expect(read('1.2.3')).toEqual(expect.stringContaining('2 numbers'));
+    });
+  });
+
+  it('reads every plain and currency number that Intl.NumberFormat writes for en-US', () => {
+    const plain = new Intl.NumberFormat('en-US');
+    const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+    const values = [
+      0, 0.5, 0.99, 7, 12.34, 999, 1_000, 1_234.5, 950_000, 1_200_000, -0.99, -1_187.01,
+    ];
+    for (const n of values) {
+      expect(read(plain.format(n))).toBe(Number(plain.format(n).replace(/,/g, '')));
+      expect(read(money.format(n))).toBe(Number(money.format(n).replace(/[$,]/g, '')));
+    }
   });
 });

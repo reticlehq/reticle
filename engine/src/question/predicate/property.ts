@@ -16,8 +16,20 @@ export type { Delta, PropertyAssertion } from '@reticlehq/core';
  * A thousands-grouped number or a plain one, optionally preceded by a minus sign and/or a currency
  * symbol (`-$100`, `-₹1,187.01`). A comma counts as a separator only in groups of three, so `11,87`
  * (a decimal comma) reads as two numbers, not as 1187 — and two numbers are refused.
+ *
+ * A number can start with its decimal point (`.99`, `$.99`, `-.5`). The point counts only at the
+ * start of the text or after a space, a minus or a currency symbol, so `Fig.5` still reads as 5.
  */
-const NUMBER_TOKEN = /(?:-(?:[\p{Sc}]\s*)?|[\p{Sc}]\s*-?)?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/gu;
+const NUMBER_TOKEN =
+  /(?:-(?:[\p{Sc}]\s*)?|[\p{Sc}]\s*-?)?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|(?<![^\s\p{Sc}-])\.\d+)/gu;
+
+/**
+ * The scale after a shortened number, as Intl.NumberFormat writes it with notation "compact"
+ * ("1.2K", "$3.4B") or as a word ("34 million"). A letter or digit after the scale makes it a unit
+ * or another word, so "5 MB", "5kg" and "5 Thousandths" do not match.
+ */
+const SHORTENED_SCALE = /^(?:[KkMBT]|bn)(?![\p{L}\d])/u;
+const SHORTENED_WORD = /^\s*(?:thousand|million|billion|trillion)(?![\p{L}\d])/iu;
 
 /** What a verdict quotes of a reading: the slice when there is one, the value as it is otherwise. */
 export function quoted<T>(reading: { value: T; shown?: T }): T {
@@ -44,19 +56,27 @@ export function numberOf(reading: {
   }
   // U+2212 MINUS SIGN: Intl.NumberFormat writes it in sv, nb, fi, hr, sl and eu ("−5"), as does
   // typeset text ("−$11.87").
-  const tokens = value.replace(/−/g, '-').match(NUMBER_TOKEN) ?? [];
-  const [only] = tokens;
+  const text = value.replace(/−/g, '-');
+  const tokens = [...text.matchAll(NUMBER_TOKEN)];
+  const [first] = tokens;
   if (0 === tokens.length) {
     return { why: `holds no number in ${JSON.stringify(quoted(reading))}` };
   }
-  if (1 !== tokens.length || only === undefined) {
+  if (1 !== tokens.length || first === undefined) {
     return {
       why: `holds ${String(tokens.length)} numbers in ${JSON.stringify(quoted(reading))}, so which one was meant is a guess — narrow the scope to one value`,
     };
   }
+  const only = first[0];
+  const after = text.slice(first.index + only.length);
+  if (SHORTENED_SCALE.test(after) || SHORTENED_WORD.test(after)) {
+    return {
+      why: `holds the shortened number ${JSON.stringify(quoted(reading))}. A shortened number is rounded, so its exact value is unknown. Assert the full value, for example from the store or the response`,
+    };
+  }
   const isNegative = only.includes('-');
   const cleaned = only.replace(/,/g, '');
-  const digits = cleaned.match(/(?:\d+(?:\.\d+)?)/);
+  const digits = cleaned.match(/\d+(?:\.\d+)?|\.\d+/);
   if (null === digits) {
     return { why: `could not parse a number from ${JSON.stringify(value)}` };
   }

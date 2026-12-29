@@ -407,3 +407,23 @@ describe('number equality does not swallow a real difference', () => {
     expect((await evaluatePredicate(session, compare({ as: 'number' }))).pass).toBe(true);
   });
 });
+
+// "$1.2M" read as 1.2, so a page that showed a shortened total matched a server that answered 1.2.
+describe('compare refuses a shortened number', () => {
+  it('is inconclusive as "number" when a side is shortened', async () => {
+    const session = new PageSession([refundCall('{"refunded":1.2}')], { '#refunded': '$1.2M' });
+    const r = await evaluatePredicate(session, compare({ as: 'number' }));
+    expect(r.pass).toBe(false);
+    expect(r.inconclusive).toContain('shortened');
+  });
+
+  it('still passes two equal shortened texts without as "number"', async () => {
+    const session = new PageSession([refundCall('{"refunded":"1.2K"}')], { '#refunded': '1.2K' });
+    expect((await evaluatePredicate(session, compare({}))).pass).toBe(true);
+  });
+
+  it('reads "$.99" as 0.99', async () => {
+    const session = new PageSession([refundCall('{"refunded":0.99}')], { '#refunded': '$.99' });
+    expect((await evaluatePredicate(session, compare({ as: 'number' }))).pass).toBe(true);
+  });
+});

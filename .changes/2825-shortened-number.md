@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/engine` — `compare` as `"number"`, `increased` and `decreased` read "1.2K" as 1.2 and "$.99" as 99.** The reader dropped the scale of a shortened number, so a change from "$950K" to "$1.2M" passed a `decreased` check. It also dropped a leading decimal point, so "-.5" read as 5. A shortened number ("1.2K", "$3.4B", "34 million") is rounded, so its exact value is unknown. The reader now refuses it with a reason, and the check is inconclusive. ".99", "$.99", "-.5" and "-$.99" now read as 0.99, 0.99, -0.5 and -0.99. Units such as "5 MB", "5kg" and "5 min" read as before. Closes [#2825](https://github.com/reticlehq/reticle/issues/2825).
