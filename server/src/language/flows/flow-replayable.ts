@@ -269,8 +269,11 @@ function addressed(steps: readonly FlowStep[], prefix = ''): Addressed[] {
   });
 }
 
-/** The upload args a replay can make a file from. The daemon reads `path`. */
-const UPLOAD_FILE_ARGS = Object.values(UploadArg);
+/**
+ * The upload args that hold a file. The daemon reads `path`. With a name or a type alone, a replay
+ * uploads a placeholder body, not the file.
+ */
+const UPLOAD_FILE_ARGS = [UploadArg.PATH, UploadArg.CONTENT];
 
 /**
  * What a recorded step lacks that its replay needs. The recorder keeps such a step, so the loss is
@@ -278,7 +281,10 @@ const UPLOAD_FILE_ARGS = Object.values(UploadArg);
  */
 function missingInput(step: FlowStep): string | undefined {
   const args = step.args ?? {};
-  if (ActionType.UPLOAD === step.action && !UPLOAD_FILE_ARGS.some((key) => key in args)) {
+  if (
+    ActionType.UPLOAD === step.action &&
+    !UPLOAD_FILE_ARGS.some((key) => 'string' === typeof args[key])
+  ) {
     return 'uploads a file that the recording does not hold; add args.path to the step';
   }
   const values = args[SELECT_VALUES_ARG];

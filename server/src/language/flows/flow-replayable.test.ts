@@ -331,12 +331,28 @@ describe('a recorded step that cannot hold what the person did', () => {
     expect(report.why?.join(' ')).toMatch(/step 1 uploads a file .*args\.path/);
   });
 
-  it.each([{ path: 'a.txt' }, { name: 'a.txt', content: 'x' }])(
-    'can replay an upload that names its file: %o',
-    (args) => {
-      expect(replayability(flowOf([step('upload', args)])).status).toBe(Replayable.YES);
-    },
-  );
+  it.each([
+    { path: 'a.txt' },
+    { path: 'a.txt', name: 'b.txt', type: 'text/plain' },
+    { content: 'x' },
+    { name: 'a.txt', content: 'x' },
+    { name: 'empty.txt', content: '' },
+  ])('can replay an upload that holds its file: %o', (args) => {
+    expect(replayability(flowOf([step('upload', args)])).status).toBe(Replayable.YES);
+  });
+
+  it.each([
+    { name: 'a.txt' },
+    { type: 'text/plain' },
+    { name: 'a.txt', type: 'text/plain' },
+    { __base64: true },
+    { path: null },
+    { name: 'a.txt', content: null },
+  ])('cannot replay an upload that describes a file and does not hold it: %o', (args) => {
+    const report = replayability(flowOf([step('upload', args)]));
+    expect(report.status).toBe(Replayable.NO);
+    expect(report.why?.join(' ')).toMatch(/step 1 uploads a file .*args\.path/);
+  });
 
   it('cannot replay a choice of several options', () => {
     const report = replayability(flowOf([step('select', { values: ['a', 'b'] })]));
