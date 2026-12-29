@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/server",
-  "version": "4.4.0",
+  "version": "4.4.1",
   "mcpName": "io.github.reticlehq/reticle",
   "description": "Reticle CLI, bridge and MCP server: a coding agent drives your running web app from the inside and gets a verdict with evidence, for change verification, access control, accessibility, performance and SEO checks.",
   "type": "module",
@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "4.4 makes the computer realm and leased tabs easier to trust. A lease on a public site is ready about 10 s sooner, an upload to a leased tab takes files up to 50 MiB, and a timeout on a leased tab no longer asks a person to bring the tab to the front. The computer realm can ignore a covering window on Windows and Linux, scrolls a box in a web view without the pointer, and names the cause of each refusal instead of asking for a bug report. reticle_inspect reports media playback, reticle_network_mock sets response headers, drag moves by a pixel offset, reticle look returns an image src, and reticle init wires the web build of an Expo app. A check that held on a new page is no longer held open by a write from the page before, a flow suite waits for a tab that reconnects after a page load, a step that saved twice is reported as a double submit, and gate --since=main and --port=5000 are read instead of dropped.",
+    "changelog": "4.4.1 makes verdicts harder to fool. A session no longer ends proved after a flow suite or a replay of it failed. In a sequence, each save is given to the act that caused it, so a double submit is neither missed nor invented when a save and the next step start in the same millisecond. An act target with a non-string name or label is refused instead of clicking any matching element. Act results are smaller for the agent. A step screenshot is taken before the next step starts, a press in a shadow root uses the real keyboard, an auto-detected store that cannot be read is skipped, and the presenter glow clears when a session goes idle or the tab returns.",
     "breakingChanges": []
   },
   "publishConfig": {
