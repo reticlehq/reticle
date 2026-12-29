@@ -461,7 +461,7 @@ function unknownKeys(args: unknown, allowed?: ReadonlySet<string>): string[] {
   if (allowed === undefined || typeof args !== 'object' || null === args) {
     return [];
   }
-  return Object.keys(args as Record<string, unknown>).filter((key) => !allowed.has(key));
+  return Object.keys(args).filter((key) => !allowed.has(key));
 }
 
 export function installFriendlyArgErrors(

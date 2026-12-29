@@ -35,7 +35,7 @@ import {
 } from '@reticlehq/core';
 import { installNetworkMocks, type MockRule } from './network-mock.js';
 import { attachNetworkDetail, type NetworkDetail } from './network-detail.js';
-import { attachDownloadCapture, type CdpLike } from './download-capture.js';
+import { attachDownloadCapture } from './download-capture.js';
 import { injectedConnectArgs } from '@/portal/pool/zero-install.js';
 import { EARLY_CAPTURE_ARG, queueEarlyConsole } from '@/portal/pool/lease-page-error.js';
 import { DrivenPageLoading, type DrivenLoadingProbe } from './driven-page-loading.js';
@@ -731,7 +731,7 @@ export class LaunchedRealInputProvider implements OwnedRealInputProvider {
       await page
         .context()
         .newCDPSession(page)
-        .then((cdp) => attachDownloadCapture(cdp as unknown as CdpLike, sink, () => page.url()))
+        .then((cdp) => attachDownloadCapture(cdp, sink, () => page.url()))
         .catch(() => undefined);
     }
     await gotoDriveUrl(page, this.#driveUrl);
