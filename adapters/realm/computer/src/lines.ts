@@ -84,8 +84,7 @@ export interface Written {
 export function writeWindows(root: UiNode, refs: RefTable, under?: string, max?: number): Written {
   const { shown, omitted, outOfView } = placeShown(root);
   const scoped = under === undefined ? shown : subtreeOf(shown, under);
-  const top = scoped[0]?.depth ?? 0;
-  const placed = scoped.map((p) => ({ ...p, depth: p.depth - top }));
+  const placed = shownDepths(scoped);
   const kept = max === undefined ? placed : placed.slice(0, max);
   const inTree = new Set(kept.map((p) => p.key));
   // Each part that was not entered gets a ref, also a group with no name: `scope` takes any ref.
@@ -101,6 +100,23 @@ export function writeWindows(root: UiNode, refs: RefTable, under?: string, max?:
     truncated: kept.length < placed.length,
     unread,
   };
+}
+
+/**
+ * Each element at one level below the nearest element written above it. A left-out element (a group
+ * with no place) gave its children one more level, so a heading read as inside the button before it.
+ * `placed` is in document order, and a key starts with the key of each element it is inside.
+ */
+function shownDepths(placed: readonly Placed[]): Placed[] {
+  const open: string[] = [];
+  return placed.map((p) => {
+    while (open.length > 0 && !p.key.startsWith(`${open[open.length - 1] ?? ''}/`)) {
+      open.pop();
+    }
+    const depth = open.length;
+    open.push(p.key);
+    return { ...p, depth };
+  });
 }
 
 export function writeLines(root: UiNode, refs: RefTable): string {
