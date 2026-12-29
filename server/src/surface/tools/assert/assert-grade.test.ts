@@ -45,6 +45,8 @@ describe('isPresenceOnlyAssertion', () => {
     ElementState.CHECKED,
     ElementState.EXPANDED,
     ElementState.PRESSED,
+    ElementState.SELECTED,
+    ElementState.CURRENT,
     ElementState.DISABLED,
     ElementState.ENABLED,
     ElementState.IN_VIEWPORT,

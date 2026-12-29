@@ -1,0 +1,3 @@
+### Added
+
+- **`@reticlehq/core`, `@reticlehq/browser`, `@reticlehq/engine` — new element states `selected` and `current`.** Agents could not assert which tab, `<option>`, or navigation item was active, so they fell back to `pressed` or URL checks. `state: "selected"` is true when an element has `aria-selected="true"` or is a selected native `<option>`. `state: "current"` is true when an element has `aria-current` with a non-empty value other than `false`. A page whose SDK is older than `4.4.0` cannot answer either state, so a check on it is inconclusive instead of a false pass. Closes [#2472](https://github.com/reticlehq/reticle/issues/2472).

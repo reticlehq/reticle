@@ -82,6 +82,13 @@ export const isSelect = (n: unknown): n is HTMLSelectElement =>
     'undefined' === typeof HTMLSelectElement ? undefined : HTMLSelectElement,
   );
 
+export const isOption = (n: unknown): n is HTMLOptionElement =>
+  isIn<HTMLOptionElement>(
+    n,
+    'HTMLOptionElement',
+    'undefined' === typeof HTMLOptionElement ? undefined : HTMLOptionElement,
+  );
+
 export const isButton = (n: unknown): n is HTMLButtonElement =>
   isIn<HTMLButtonElement>(
     n,

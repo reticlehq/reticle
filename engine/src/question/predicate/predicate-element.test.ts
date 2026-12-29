@@ -80,6 +80,34 @@ it('is inconclusive for painted on a page SDK older than 3.10.0', async () => {
   expect(result.inconclusive).toContain('3.10.0');
 });
 
+it('is inconclusive for selected on a page SDK older than 4.4.0', async () => {
+  const old: PredicateSession = { ...session, sdkVersion: '4.3.0' };
+  const result = await evalElement(
+    old,
+    { role: 'tab', name: 'Overview' },
+    ElementState.SELECTED,
+    true,
+    true,
+  );
+  expect(result.pass).toBe(false);
+  expect(result.inconclusive).toContain('selected');
+  expect(result.inconclusive).toContain('4.4.0');
+});
+
+it('is inconclusive for current on a page SDK older than 4.4.0', async () => {
+  const old: PredicateSession = { ...session, sdkVersion: '4.3.0' };
+  const result = await evalElement(
+    old,
+    { role: 'link', name: 'Home' },
+    ElementState.CURRENT,
+    true,
+    true,
+  );
+  expect(result.pass).toBe(false);
+  expect(result.inconclusive).toContain('current');
+  expect(result.inconclusive).toContain('4.4.0');
+});
+
 it('asks the page when its SDK knows the state, or when no version was reported', async () => {
   for (const sdkVersion of ['3.4.0', '3.4.0-rc.1', undefined]) {
     let asked = false;
