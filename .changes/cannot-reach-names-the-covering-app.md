@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/computer`, `@reticlehq/server` — "a person cannot reach" now names the app whose window covers the target.** When the target's own app was the front window but a window of another app covered the target, the refusal read "a AXGroup of Dia; front window: Reticle "Reticle" is over it". It offered `allowOccluded`, as if the app's own window were in the way. It now says "a window of Dia is over it, although Reticle is the front window", and tells the agent to move that window or bring the app to the front. The server gives it the bring-to-front recovery, not a bug-report ask. (#2830)

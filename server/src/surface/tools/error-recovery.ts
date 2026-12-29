@@ -597,9 +597,9 @@ const RULES: readonly RecoveryRule[] = [
   },
   // The computer realm's own refusals (adapters/realm/computer/src/peer/act-effect.ts). Each one
   // names its cause and its next step; without a rule each asked for a bug report.
-  // Checked before the covered-target rules: their `$` anchor misses this longer variant.
+  // Checked before the covered-target rules: their `$` anchor misses these longer variants (#2830).
   {
-    match: /^a person cannot reach .* is behind another application\./,
+    match: /^a person cannot reach .*(is behind another application|is the front window)\./,
     hint: RECOVERY.COMPUTER_BEHIND,
   },
   { match: / did not take the value: it holds /, hint: RECOVERY.COMPUTER_VALUE_CHANGED },
