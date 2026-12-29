@@ -559,8 +559,8 @@ export class Reticle {
         }
         if (this.#pendingHud !== undefined) {
           panel.placeHud(this.#pendingHud, undefined);
+          this.#pendingHud = undefined;
         }
-        this.#pendingHud = undefined;
         panel.setSharedDriver(this.#pendingSharedDriver);
         /*
          * The first-run tour, once, over the app the person just wired up.
@@ -888,9 +888,7 @@ export class Reticle {
         placed = presenter.placeHud(hud, corner);
       } else {
         const early = hudWithoutPanel(hud);
-        if (early.remember !== undefined) {
-          this.#pendingHud = early.remember;
-        }
+        this.#pendingHud = early.remember ?? this.#pendingHud;
         placed = early.placed;
       }
       return {
@@ -899,6 +897,7 @@ export class Reticle {
           applied: this.#presenter !== undefined,
           idleEndMs,
           ...(0 < placed.length ? { hud: placed } : {}),
+          ...('boolean' === typeof sharedDriver ? { [SHARED_DRIVER_ARG]: sharedDriver } : {}),
         },
       };
     }

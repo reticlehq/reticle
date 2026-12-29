@@ -107,6 +107,7 @@ export const CAPSULE_WORDS = {
   NOTHING_PROVED: 'Nothing proved',
   IN: (app: string) => `in ${app}`,
   PINNED: (n: number) => `${String(n)} pinned`,
+  SHARED_DRIVER: 'Person detection off',
   OTHERS: (n: number) => `+${String(n)} agent${1 === n ? '' : 's'}`,
   PANEL: 'Open the Reticle panel',
   PAUSE: 'Pause the agent',
@@ -226,7 +227,12 @@ export function capsuleView(state: HudState): CapsuleView {
   const view = oneRun(state);
   const others = othersLive(state);
   // Another agent works too: said, so a person knows this verdict is one agent's of several.
-  return 0 < others ? { ...view, meta: [...view.meta, CAPSULE_WORDS.OTHERS(others)] } : view;
+  // Shared driver: person detection is off, so show it on the capsule beside the run state.
+  const extra = [
+    ...(state.sharedDriver ? [CAPSULE_WORDS.SHARED_DRIVER] : []),
+    ...(0 < others ? [CAPSULE_WORDS.OTHERS(others)] : []),
+  ];
+  return 0 < extra.length ? { ...view, meta: [...view.meta, ...extra] } : view;
 }
 
 function oneRun(state: HudState): CapsuleView {

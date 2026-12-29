@@ -33,12 +33,12 @@ describe('inboxEntryFor: what the agent is told when a person acts', () => {
     expect(entry?.text).toMatch(/filled the field/);
   });
 
-  it('tells the agent the person took over, so it waits instead of driving through them', () => {
+  it('tells the agent the person took over without hinting at sharedDriver', () => {
     const text = inboxEntryFor({ kind: HumanControlKind.TAKEOVER })?.text;
     expect(text).toMatch(/took over/i);
-    expect(text).toContain('sharedDriver');
+    expect(text).not.toContain('sharedDriver');
     expect(PAUSE_HINT).toContain('resume');
-    expect(PAUSE_HINT).toContain('sharedDriver');
+    expect(PAUSE_HINT).not.toContain('sharedDriver');
   });
 
   it('hands back with the list of changes, so the agent goes on from the new state', () => {

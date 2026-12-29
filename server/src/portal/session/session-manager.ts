@@ -288,7 +288,7 @@ export class SessionManager {
     }
   }
 
-  /** Carry `sharedDriver` across a reload so another automation tool does not re-trigger takeover. */
+  /** Carry `sharedDriver` (and its sticky limitation) across a reload. */
   #carrySharedDriver(
     session: Session,
     previous: Session | undefined,
@@ -297,6 +297,10 @@ export class SessionManager {
     const prior = previous !== undefined && previous !== session ? previous : departed;
     if (true === prior?.sharedDriver?.()) {
       session.setSharedDriver?.(true, true);
+    } else if (true === prior?.usedSharedDriver?.()) {
+      // Turned off before reload, but person detection was off earlier in this run (rule 11).
+      session.setSharedDriver?.(true, false);
+      session.setSharedDriver?.(false, false);
     }
   }
 

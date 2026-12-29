@@ -128,22 +128,43 @@ describe('reticle_session tool', () => {
     ).rejects.toThrow('the HUD on session sess-789 was removed; reload the page to restore it.');
   });
 
-  it('forwards sharedDriver to the browser AND updates server takeover handling', async () => {
-    const { session, sent, serverSharedDriver } = configEchoSession();
-    const sessions: Partial<SessionManager> = { resolve: () => session };
-    const deps = { sessions: sessions as SessionManager } as ToolDeps;
+  it('returns sharedDriver and updates server state only when the page confirms it', async () => {
+    const confirmed = configEchoSession({
+      commandResult: { applied: true, sharedDriver: true },
+    });
+    const confirmedDeps = {
+      sessions: { resolve: () => confirmed.session } as Partial<SessionManager> as SessionManager,
+    } as ToolDeps;
 
-    const r = (await tool(ReticleTool.SESSION).handler(deps, {
+    const r = (await tool(ReticleTool.SESSION).handler(confirmedDeps, {
       action: 'tune',
       sharedDriver: true,
     })) as {
       applied: boolean;
       sharedDriver?: boolean;
     };
-    expect(sent).toEqual([{ sharedDriver: true }]);
-    expect(serverSharedDriver).toEqual([true]);
+    expect(confirmed.sent).toEqual([{ sharedDriver: true }]);
+    expect(confirmed.serverSharedDriver).toEqual([true]);
     expect(r.applied).toBe(true);
     expect(r.sharedDriver).toBe(true);
+
+    // An older page SDK that ignores sharedDriver does not confirm it: neither returned nor recorded.
+    const unconfirmed = configEchoSession({ commandResult: { applied: true } });
+    const unconfirmedDeps = {
+      sessions: { resolve: () => unconfirmed.session } as Partial<SessionManager> as SessionManager,
+    } as ToolDeps;
+
+    const old = (await tool(ReticleTool.SESSION).handler(unconfirmedDeps, {
+      action: 'tune',
+      sharedDriver: true,
+    })) as {
+      applied: boolean;
+      sharedDriver?: boolean;
+    };
+    expect(unconfirmed.sent).toEqual([{ sharedDriver: true }]);
+    expect(unconfirmed.serverSharedDriver).toEqual([]);
+    expect(old.applied).toBe(true);
+    expect('sharedDriver' in old).toBe(false);
   });
 
   it('does not touch sharedDriver when omitted', async () => {

@@ -164,4 +164,14 @@ describe('capsuleView: one line, the person first, then the run, then rest', () 
       text: 'Cannot reach Reticle on :4400',
     });
   });
+
+  it('shows Person detection off on the capsule while sharedDriver is on', () => {
+    expect(at([...working, { type: 'sharedDriver', on: true }]).meta).toContain(
+      'Person detection off',
+    );
+    expect(
+      at([...working, { type: 'sharedDriver', on: true }, { type: 'sharedDriver', on: false }])
+        .meta,
+    ).not.toContain('Person detection off');
+  });
 });

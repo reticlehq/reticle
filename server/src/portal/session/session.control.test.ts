@@ -262,31 +262,32 @@ describe('Live-control unknown / invalid control via pushEvent', () => {
 });
 
 describe('Live-control sharedDriver — another automation tool on the same tab (#2783)', () => {
-  it('ignores takeover controls while sharedDriver is true, while keeping explicit human pause', () => {
+  it('still honors explicit Pause agent (TAKEOVER) while sharedDriver is true', () => {
     const { session, presenterPushes } = makeSession();
     session.setSharedDriver(true);
     expect(session.sharedDriver()).toBe(true);
+    expect(session.usedSharedDriver()).toBe(true);
 
+    // Pressing "Pause agent" on the ask card sends TAKEOVER and must still pause the session.
     session.applyHumanControl({ kind: HumanControlKind.TAKEOVER });
-    expect(session.getState()).toBe(SessionState.ACTIVE);
-    expect(session.inboxSize()).toBe(0);
-    expect(presenterPushes()).toHaveLength(0);
-
-    // An explicit pause from the HUD panel still pauses the session.
-    session.applyHumanControl({ kind: HumanControlKind.PAUSE });
     expect(session.getState()).toBe(SessionState.PAUSED);
+    expect(session.inboxSize()).toBe(1);
     expect(presenterPushes()).toHaveLength(1);
   });
 
-  it('clears an active takeover pause when sharedDriver is turned on, but not an explicit human pause', () => {
+  it('does not resume an active takeover or human pause when sharedDriver is turned on', () => {
     const takeover = makeSession();
     takeover.session.applyHumanControl({ kind: HumanControlKind.TAKEOVER });
     expect(takeover.session.getState()).toBe(SessionState.PAUSED);
 
     takeover.session.setSharedDriver(true);
+    expect(takeover.session.getState()).toBe(SessionState.PAUSED);
+    expect(takeover.presenterPushes()).toHaveLength(1);
+
+    // Handback from the person resumes the session.
+    takeover.session.applyHumanControl({ kind: HumanControlKind.HANDBACK });
     expect(takeover.session.getState()).toBe(SessionState.ACTIVE);
     expect(takeover.presenterPushes()).toHaveLength(2);
-    expect(takeover.presenterPushes()[1]?.args).toEqual({ state: SessionState.ACTIVE });
 
     const humanPause = makeSession();
     humanPause.session.applyHumanControl({ kind: HumanControlKind.PAUSE });
@@ -297,17 +298,18 @@ describe('Live-control sharedDriver — another automation tool on the same tab 
     expect(humanPause.presenterPushes()).toHaveLength(1);
   });
 
-  it('restores takeover pauses once sharedDriver is turned off again', () => {
+  it('keeps usedSharedDriver sticky until reset after session end, and carries it across reload', () => {
     const { session } = makeSession();
     session.setSharedDriver(true);
     session.setSharedDriver(false);
     expect(session.sharedDriver()).toBe(false);
+    expect(session.usedSharedDriver()).toBe(true);
 
-    session.applyHumanControl({ kind: HumanControlKind.TAKEOVER });
-    expect(session.getState()).toBe(SessionState.PAUSED);
+    session.resetSharedDriverUsed();
+    expect(session.usedSharedDriver()).toBe(false);
   });
 
-  it('carries sharedDriver across a tab reload and pushes SESSION_CONFIG to the new page', () => {
+  it('carries sharedDriver and sticky limitation across a tab reload', () => {
     const manager = new SessionManager();
     const first = makeSession();
     manager.add(first.session);
@@ -319,16 +321,17 @@ describe('Live-control sharedDriver — another automation tool on the same tab 
     manager.add(reloaded.session);
 
     expect(reloaded.session.sharedDriver()).toBe(true);
+    expect(reloaded.session.usedSharedDriver()).toBe(true);
     const configPushes = reloaded.sent.filter((m) => m.name === ReticleCommand.SESSION_CONFIG);
     expect(configPushes).toHaveLength(1);
     expect(configPushes[0]?.args).toEqual({ [SHARED_DRIVER_ARG]: true });
 
-    // Reload where the new page's HELLO replaces the open session directly (previous path).
+    // Turning sharedDriver off before the next reload still carries usedSharedDriver (rule 11).
+    reloaded.session.setSharedDriver(false);
     const replaced = makeSession();
     manager.add(replaced.session);
-    expect(replaced.session.sharedDriver()).toBe(true);
-    const replacedPushes = replaced.sent.filter((m) => m.name === ReticleCommand.SESSION_CONFIG);
-    expect(replacedPushes).toHaveLength(1);
-    expect(replacedPushes[0]?.args).toEqual({ [SHARED_DRIVER_ARG]: true });
+    expect(replaced.session.sharedDriver()).toBe(false);
+    expect(replaced.session.usedSharedDriver()).toBe(true);
+    expect(replaced.sent.filter((m) => m.name === ReticleCommand.SESSION_CONFIG)).toHaveLength(0);
   });
 });

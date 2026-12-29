@@ -219,8 +219,8 @@ export class PageHost {
 
   setSharedDriver(shared: unknown): void {
     this.#presenter.setSharedDriver(shared);
-    if (true === shared) {
-      this.#panel.hud.dispatch({ type: 'takeover', holding: false });
+    if ('boolean' === typeof shared) {
+      this.#panel.hud.dispatch({ type: 'sharedDriver', on: shared });
     }
   }
 

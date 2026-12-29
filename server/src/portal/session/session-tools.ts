@@ -31,12 +31,12 @@ export const SESSION_TOOLS: ToolDef[] = [
   {
     name: ReticleTool.SESSION_TUNE,
     description:
-      'Tune the presenter session for this app. { idleEndMs } sets how long the session stays open after you go quiet before the panel shows the human you are WAITING (your turn). Default 5min — the SLOW backstop; signal handback IMMEDIATELY with reticle_session{action:"yield"} instead of waiting for this. Lower it for snappier auto-handback, raise it for a slow app where long gaps between your tool calls are normal. Enforced SERVER-SIDE (immune to background-tab throttling); it also fires if you (the MCP client) disconnect — so a forgotten or crashed session never leaves the HUD reading "live". Going quiet then acting again revives the session automatically. Also moves the HUD out of your way: { hud: "hidden" | "shown" | "removed" } (removed lasts until the page reloads), or a corner to move it to: { hud: "top-left" }. Use it when the HUD covers a control you must test; say so in your report. Set { sharedDriver: true } when another automation tool (such as Playwright MCP) drives the same tab, so its trusted input does not trigger a human takeover pause. Returns { applied, idleEndMs, hud, sharedDriver }.',
+      'Tune the presenter session for this app. { idleEndMs } sets how long the session stays open after you go quiet before the panel shows the human you are WAITING (your turn). Default 5min — the SLOW backstop; signal handback IMMEDIATELY with reticle_session{action:"yield"} instead of waiting for this. Lower it for snappier auto-handback, raise it for a slow app where long gaps between your tool calls are normal. Enforced SERVER-SIDE (immune to background-tab throttling); it also fires if you (the MCP client) disconnect — so a forgotten or crashed session never leaves the HUD reading "live". Going quiet then acting again revives the session automatically. Also moves the HUD out of your way: { hud: "hidden" | "shown" | "removed" } (removed lasts until the page reloads), or a corner to move it to: { hud: "top-left" }. Use it when the HUD covers a control you must test; say so in your report. Set { sharedDriver: true } when another automation tool (such as Playwright MCP) drives the same tab, so its trusted input stops automatic takeover pauses (the ask card stays, the HUD marks person detection off, and the run records a limitation). Returns { applied, idleEndMs, hud, sharedDriver }.',
     inputSchema: {
       idleEndMs: idleMsSchema
         .optional()
         .describe(
-          'Idle ms before the panel shows your turn. Default: 300000 (5 min) — the slow backstop; prefer reticle_session{action:"yield"}. Raise for slow apps.',
+          'Idle ms before your turn. Default: 300000 (5 min) — the slow backstop; prefer reticle_session{action:"yield"}. Raise for slow apps.',
         ),
       hud: z
         .enum([
@@ -44,19 +44,17 @@ export const SESSION_TOOLS: ToolDef[] = [
           ...Object.values(HudCorner),
         ])
         .optional()
-        .describe('Hide, show or remove the HUD, or move it to a corner.'),
+        .describe('Show, hide, remove, or move HUD.'),
       [SHARED_DRIVER_ARG]: z
         .boolean()
         .optional()
         .describe(
-          'No takeover. True when another automation tool shares this tab, so its input does not pause the session.',
+          'Stop auto-pause. True when another automation tool shares this tab (keeps ask card, marks HUD, records run limitation).',
         ),
       sessionId: z
         .string()
         .optional()
-        .describe(
-          'Active session ID from reticle_sessions. Omit when only one browser session is open.',
-        ),
+        .describe('Session ID from reticle_sessions. Omit when only one browser session is open.'),
     },
     outputSchema: {
       applied: z.boolean(),
@@ -73,9 +71,6 @@ export const SESSION_TOOLS: ToolDef[] = [
       // authority), so the agent-set window is honored even when the tab is backgrounded.
       if (idleEndMs !== undefined) {
         session.setIdleEndMs(idleEndMs);
-      }
-      if (sharedDriver !== undefined) {
-        session.setSharedDriver(sharedDriver);
       }
       // One parameter on the wire to the agent, two to the page: a corner moves it, anything else
       // shows, hides or removes it.
@@ -115,8 +110,14 @@ export const SESSION_TOOLS: ToolDef[] = [
           );
         }
       }
-      const base = (res.result as Record<string, unknown> | undefined) ?? { applied: true };
-      return sharedDriver === undefined ? base : { ...base, [SHARED_DRIVER_ARG]: sharedDriver };
+      // Mirror `hud`: record and return `sharedDriver` only when the page confirmed it.
+      const confirmedShared = (res.result as Record<string, unknown> | undefined)?.[
+        SHARED_DRIVER_ARG
+      ];
+      if (sharedDriver !== undefined && 'boolean' === typeof confirmedShared) {
+        session.setSharedDriver(confirmedShared);
+      }
+      return res.result ?? { applied: true };
     },
   },
 ];

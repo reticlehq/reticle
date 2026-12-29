@@ -222,23 +222,46 @@ describe('TakeoverCard: the person uses the page while the agent drives (design:
     panel.remove();
   });
 
-  it('ignores trusted page input when another automation driver shares the tab', () => {
+  it('stops only automatic pause after the soft hold when sharedDriver is on, keeping the ask card and active pause', () => {
     const sent = setup();
     driving = true;
     card?.setSharedDriver(true);
     press(page);
+    // The ask card still appears so a person can pause manually.
+    expect(shown()?.textContent).toContain('Pause agent');
+    expect(shown()?.textContent).toContain('Person detection is off');
+
+    // Continued input past the soft hold does NOT auto-pause.
     clock = TAKEOVER_TIMING.SOFT_HOLD_MS + 1;
     press(page);
-    expect(shown()).toBeNull();
     expect(sent).toEqual([]);
-
-    // Turning sharedDriver off restores normal takeover detection.
-    card?.setSharedDriver(false);
-    press(page);
+    expect(card?.holding()).toBe(false);
     expect(shown()?.textContent).toContain('Pause agent');
 
-    // Turning sharedDriver back on dismisses an open card immediately.
+    // A person can still click "Pause agent" explicitly to take over.
+    shown()?.querySelector<HTMLButtonElement>('[data-reticle-takeover-btn="pause"]')?.click();
+    expect(sent).toEqual([{ kind: HumanControlKind.TAKEOVER }]);
+    expect(card?.holding()).toBe(true);
+    expect(shown()?.textContent).toContain('You have the controls');
+
+    // Turning sharedDriver on/off again while paused does NOT release or hide the takeover card.
+    card?.setSharedDriver(false);
     card?.setSharedDriver(true);
-    expect(shown()).toBeNull();
+    expect(card?.holding()).toBe(true);
+    expect(shown()?.textContent).toContain('You have the controls');
+
+    // Turning sharedDriver off after handback restores automatic soft-hold pause.
+    card?.handBack();
+    card?.setSharedDriver(false);
+    driving = true;
+    clock += 1000;
+    press(page);
+    clock += TAKEOVER_TIMING.SOFT_HOLD_MS;
+    press(page);
+    expect(sent).toEqual([
+      { kind: HumanControlKind.TAKEOVER },
+      { kind: HumanControlKind.HANDBACK },
+      { kind: HumanControlKind.TAKEOVER },
+    ]);
   });
 });

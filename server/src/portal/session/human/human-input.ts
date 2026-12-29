@@ -16,7 +16,7 @@ const TEXT = {
     `The person answered ${askId} privately and Reticle filled the field. You never see the value.`,
   TYPED: (askId: string) => `The person typed the answer to ${askId} into the app themselves.`,
   TAKEOVER:
-    'The person took over the app. Your actions wait until they hand back; do not drive through them. If another automation tool shares this tab, call reticle_session{action:"tune",sharedDriver:true}.',
+    'The person took over the app. Your actions wait until they hand back; do not drive through them.',
   HANDBACK: 'The person gave the controls back.',
   HANDBACK_CHANGES: (changes: string[]) =>
     ` They changed: ${changes.join('; ')}. Go on from this state.`,

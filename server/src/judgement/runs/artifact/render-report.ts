@@ -90,6 +90,13 @@ export function renderRunReport(run: ReticleVerificationRun): string {
     for (const r of run.risks) out.push(riskLine(r));
   }
 
+  if (run.limitations !== undefined && run.limitations.length > 0) {
+    out.push('', 'Limitations:');
+    for (const note of run.limitations) {
+      out.push(`  - ${note}`);
+    }
+  }
+
   const packets = run.repair?.failurePackets ?? [];
   if (packets.length > 0) {
     out.push('', 'How to fix:');

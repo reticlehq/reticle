@@ -34,7 +34,7 @@ function structureOf(
  * recovery path (address the guidance, then reticle_session{action:"resume"}) lives here in exactly one place.
  */
 export const PAUSE_HINT =
-  'Paused by the human. Address the guidance, then call reticle_session{action:"resume"} (or wait for the human to resume). If another automation tool shares this tab, call reticle_session{action:"tune",sharedDriver:true}.';
+  'Paused by the human. Address the guidance, then call reticle_session{action:"resume"} (or wait for the human to resume).';
 
 /**
  * `because` for the verdict a paused verification returns. Nothing was driven and nothing was

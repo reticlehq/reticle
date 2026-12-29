@@ -66,6 +66,7 @@ const Said = {
   NOT_DECIDED: 'Not decided',
   METRICS: 'Metrics',
   EVIDENCE: 'Evidence',
+  LIMITATIONS: 'Limitations',
   RUN_LINK: 'Run on the dashboard',
   DASHBOARD: 'On the dashboard',
   SYNCED: 'Saved: the daemon syncs this run to the Reticle platform',
@@ -89,6 +90,8 @@ export interface ResultFacts {
   journeysDriven?: number;
   wallMs?: number;
   screenshots?: readonly string[];
+  /** Conditions that weakened what this run could rule out (rule 11). */
+  limitations?: readonly string[];
   /** From `platformLine`. */
   platform: string;
 }
@@ -164,6 +167,9 @@ export function buildReticleResult(f: ResultFacts): string {
       : []),
     ...(0 === metrics.length ? [] : [`- ${Said.METRICS}: ${metrics.join(SEP)}`]),
     ...evidenceLine(f.screenshots ?? []),
+    ...(0 < (f.limitations?.length ?? 0)
+      ? [`- ${Said.LIMITATIONS}: ${(f.limitations ?? []).join('; ')}`]
+      : []),
     f.platform,
   ].join('\n');
 }
@@ -418,6 +424,7 @@ export function sessionResult(
   actions: readonly JournalAction[],
   wallMs: number | undefined,
   runId: string = driveRunId(sessionId),
+  limitations?: readonly string[],
 ): string {
   const gap = gapSummary(actions);
   const held = [
@@ -447,6 +454,7 @@ export function sessionResult(
     notDecided: capped([...new Set(notDecided)], COVERED_SHOWN),
     ...(wallMs === undefined ? {} : { wallMs }),
     screenshots: shotsOf(root, runId),
+    ...(limitations === undefined || 0 === limitations.length ? {} : { limitations }),
     platform: platformLine(root, process.env, 0 < gap.claims ? runId : undefined),
   });
 }
@@ -460,8 +468,9 @@ export function endedAgentSession(
   actions: readonly JournalAction[],
   at: number | undefined,
   claim?: VerdictStatus,
+  limitations?: readonly string[],
 ): { actions: JournalAction[]; runId: string; wallMs?: number } {
-  return endAgentSession(sessionId, actions, at, claim);
+  return endAgentSession(sessionId, actions, at, claim, limitations);
 }
 
 /**
