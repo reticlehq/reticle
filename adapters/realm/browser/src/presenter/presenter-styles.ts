@@ -1,4 +1,5 @@
 import { Z_OVERLAY } from './chrome/layers.js';
+import { GLOW_LABEL_ATTR } from './presenter-config.js';
 import { POINTER_CSS } from './chrome/presenter-effects.js';
 import { LOG_CSS } from './chrome/presenter-log.js';
 import { CONTROLS_CSS } from './presenter-controls.js';
@@ -38,6 +39,8 @@ ${PRESENTER_DESIGN_TOKENS_CSS}
     inset 0 0 22px 4px color-mix(in srgb,var(--reticle-glow) 26%,transparent);}
 [data-reticle-glow][data-on="1"]{opacity:1;animation:reticle-pulse 2.4s ease-in-out infinite;}
 [data-reticle-glow][data-on="1"][data-busy="1"]{animation:reticle-shimmer 1.1s ease-in-out infinite;}
+[${GLOW_LABEL_ATTR}]{display:none;position:absolute;top:var(--reticle-hud-space-2);left:var(--reticle-hud-space-2);align-items:center;padding:var(--reticle-hud-space-1) var(--reticle-hud-space-2);border-radius:var(--reticle-hud-radius-sm);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid color-mix(in srgb,var(--reticle-glow) 60%,transparent);font-family:var(--reticle-hud-font-sans);font-size:var(--reticle-hud-size-xs);line-height:1;pointer-events:none;user-select:none;}
+[data-reticle-glow][data-on="1"] [${GLOW_LABEL_ATTR}]{display:inline-flex;}
 @keyframes reticle-pulse{
   0%,100%{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--reticle-glow) 60%,transparent),
     inset 0 0 18px 3px color-mix(in srgb,var(--reticle-glow) 18%,transparent)}
