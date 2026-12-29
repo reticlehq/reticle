@@ -219,7 +219,8 @@ const PICKED_VALUE_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /** Code names that the shared field-name rule does not know. */
-const SECRET_CODE_NAME = /\b(?:pin|otp|security|verification) ?code\b/i;
+const SECRET_CODE_NAME =
+  /\b(?:pin|otp|one time|2 ?fa|mfa|authentication|security|verification|recovery|backup) ?code\b/i;
 
 /** `userPin_code` reads as `user Pin code`, so a rule on words finds each word. */
 function inWords(name: string): string {

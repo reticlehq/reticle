@@ -970,6 +970,13 @@ describe('secrets in text fields', () => {
     `<label>Security code<input type="text"></label>`,
     `<input name="otpCode">`,
     `<textarea name="pin_code"></textarea>`,
+    `<label>One-time code<input></label>`,
+    `<input name="oneTimeCode">`,
+    `<label>2FA code<input></label>`,
+    `<label>MFA code<input></label>`,
+    `<label>Authentication code<input></label>`,
+    `<label>Recovery code<input></label>`,
+    `<label>Backup code<input></label>`,
   ])('redacts %s', (html) => {
     record(html);
     type('input, textarea', '1234');
