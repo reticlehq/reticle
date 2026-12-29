@@ -2,6 +2,7 @@ import {
   ACT_SEQ_FIELD,
   DepartedNetField,
   EventType,
+  FRAME_URL_FIELD,
   NetInitiator,
   URL_RAW,
   urlForMatch,
@@ -163,6 +164,8 @@ interface NetCallView {
   fromDepartedDocument?: boolean;
   /** Its page unloaded before the answer arrived: the outcome is unknown, not failed (#1944). */
   pageUnloaded?: boolean;
+  /** The same-origin frame that made this request. Absent for the page's own (#1717). */
+  frameUrl?: string;
 }
 export function projectNetCall(e: ReticleEvent, includeBodies = true): NetCallView {
   const status = e.data['status'];
@@ -213,6 +216,10 @@ export function projectNetCall(e: ReticleEvent, includeBodies = true): NetCallVi
   }
   if (true === e.data[DepartedNetField.PAGE_UNLOADED]) {
     view.pageUnloaded = true;
+  }
+  const frameUrl = asString(e.data[FRAME_URL_FIELD]);
+  if (frameUrl !== undefined) {
+    view.frameUrl = frameUrl;
   }
   const headers = e.data['headers'];
   if (headers !== null && 'object' === typeof headers) {

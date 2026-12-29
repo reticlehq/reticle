@@ -216,8 +216,12 @@ const MAX_FILES_IMPORTING_CORE = 47;
  *
  * `describePropertyAssertion` formats a property assertion for claims and wait phrases.
  * Sharing it avoids duplicating the property wording logic between core and engine.
+ *
+ * 76 -> 77 for `FRAME_URL_FIELD` (#1717). The browser writes the field and `projectNetCall` reads it
+ * into the network listing. It crosses the wire, so its name lives in core. It joins an import that
+ * `event-filters.ts` already has, so the file count is unmoved.
  */
-const MAX_DISTINCT_SYMBOLS = 76;
+const MAX_DISTINCT_SYMBOLS = 77;
 
 /*
  * `node:path`'s dirname, not a hand-rolled one.

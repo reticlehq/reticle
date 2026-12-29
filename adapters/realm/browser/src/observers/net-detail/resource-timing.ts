@@ -4,6 +4,7 @@
  * One question: which loads did the patched transports not see?
  */
 import { EventType } from '@reticlehq/core/page';
+import type { Realm } from '@/dom/realm.js';
 import { netUrlFields } from './network-redact.js';
 
 type EmitNet = (type: EventType, data: Record<string, unknown>) => void;
@@ -15,9 +16,10 @@ const RESOURCE_CAP = 200;
  * The URL as resource timing names it: absolute. A patched call can name `/api/ping`, and its
  * entry names `https://app.test/api/ping`; the two must compare equal.
  */
-export function absoluteUrl(raw: string): string {
+export function absoluteUrl(raw: string, realm: Realm): string {
   try {
-    return new URL(raw, location.href).href;
+    // `baseURI`, not `location.href`: an `about:srcdoc` frame resolves against its parent's URL.
+    return new URL(raw, realm.document.baseURI).href;
   } catch {
     return raw;
   }
@@ -33,8 +35,10 @@ function statusFields(entry: PerformanceResourceTiming, withOk: boolean): Record
 }
 
 export interface ResourceTimingInput {
+  /** The window whose loads are reported. Each window has its own timeline. */
+  realm: Realm;
   emit: EmitNet;
-  /** `performance.now()` when the patches were installed. */
+  /** That window's `performance.now()` when the patches were installed. */
   installedAt: number;
   nextId: () => string;
   /** URLs some record already reported, as the patched transports wrote them. */
@@ -66,8 +70,8 @@ export interface ResourceTimingInput {
  * case is seen.
  */
 export function observeResourceTiming(input: ResourceTimingInput): PerformanceObserver | undefined {
-  const { emit, installedAt, nextId, reportedNetUrls, patchedNetUrls } = input;
-  if ('undefined' === typeof PerformanceObserver) {
+  const { realm, emit, installedAt, nextId, reportedNetUrls, patchedNetUrls } = input;
+  if ('function' !== typeof realm.PerformanceObserver) {
     return undefined;
   }
   let subresourceEvents = 0;
@@ -77,7 +81,7 @@ export function observeResourceTiming(input: ResourceTimingInput): PerformanceOb
     const rawUrl = entry.name;
     const patched = 'fetch' === type || 'xmlhttprequest' === type;
     if (patched && entry.startTime >= installedAt) {
-      if (patchedNetUrls.has(absoluteUrl(rawUrl)) || unpatchedEvents >= RESOURCE_CAP) {
+      if (patchedNetUrls.has(absoluteUrl(rawUrl, realm)) || unpatchedEvents >= RESOURCE_CAP) {
         return;
       }
       unpatchedEvents += 1;
@@ -108,7 +112,7 @@ export function observeResourceTiming(input: ResourceTimingInput): PerformanceOb
     });
   };
   try {
-    const observer = new PerformanceObserver((list) => {
+    const observer = new realm.PerformanceObserver((list) => {
       for (const raw of list.getEntries()) {
         onEntry(raw as PerformanceResourceTiming);
       }

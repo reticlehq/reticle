@@ -249,9 +249,10 @@ export const BlindSpotKind = {
   /**
    * A SAME-ORIGIN frame, whose DOM is observed but whose NETWORK is not.
    *
-   * A frame's `fetch`/`XMLHttpRequest` live in the frame's own realm, and the top realm's patch never
-   * sees them. Declared rather than half-instrumented: a request channel that is partly seen produces
-   * a `settled` that can be true while a frame request is still in flight, which is a false green.
+   * A frame's `fetch`/`XMLHttpRequest` live in the frame's own realm. The SDK patches each same-origin
+   * frame it can reach, so this counts only the frames it could not patch. Declared, because a
+   * request channel that is partly seen produces a `settled` that can be true while a frame request
+   * is still in flight, which is a false green.
    */
   UNINSTRUMENTED_FRAME: 'uninstrumented-frame',
   VIRTUALIZED_UNMOUNTED: 'virtualized-unmounted',

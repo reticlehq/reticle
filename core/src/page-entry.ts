@@ -170,6 +170,7 @@ export { isGlobalPress, pressKeyFromArgs, pressKeysFromArgs } from './wire/globa
 export { clampHoldMs } from './wire/hold.js';
 export {
   ACT_SEQ_FIELD,
+  FRAME_URL_FIELD,
   IPC_URL_SCHEME,
   IpcStatus,
   NEXT_ACTION_FIELD,

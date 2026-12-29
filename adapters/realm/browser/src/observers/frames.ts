@@ -13,16 +13,15 @@ import { isFrame } from '@/dom/realm.js';
  * A MutationObserver CAN observe a node in another same-origin document, so the fix is to hand it the
  * frame bodies. Cross-origin frames stay unreachable and keep their existing blind-spot declaration.
  *
- * Network is NOT covered here. A frame's `fetch` lives in the frame's own realm and the top realm's
- * patch never sees it, so requests it makes are invisible — declared as a blind spot rather than
- * partially instrumented, because a half-seen request channel is worse than an admitted one.
+ * Network is not covered here: a frame's `fetch` lives in the frame's own realm, which gets patches of
+ * its own. See `frame-network.ts`.
  */
 
 /** An `<iframe>`, or a `<frame>` of a frameset page. */
 export const FRAME_SELECTOR = 'iframe, frame';
 
 /** Frames-inside-frames, bounded. Real embeds nest once, occasionally twice. */
-const DEPTH_MAX = 3;
+export const FRAME_DEPTH_MAX = 3;
 
 function bodyOf(frame: HTMLIFrameElement | HTMLFrameElement): HTMLElement | null {
   try {
@@ -36,7 +35,7 @@ function bodyOf(frame: HTMLIFrameElement | HTMLFrameElement): HTMLElement | null
 export function sameOriginFrameBodies(root: ParentNode): HTMLElement[] {
   const found: HTMLElement[] = [];
   const walk = (node: ParentNode, depth: number): void => {
-    if (depth >= DEPTH_MAX) return;
+    if (depth >= FRAME_DEPTH_MAX) return;
     for (const frame of node.querySelectorAll<HTMLIFrameElement | HTMLFrameElement>(
       FRAME_SELECTOR,
     )) {

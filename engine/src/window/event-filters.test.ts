@@ -158,6 +158,16 @@ describe('compact projections (token leanness)', () => {
     expect(projectNetCall(e)).toEqual({ method: 'POST', url: '/api/x', status: 500, ms: 42 });
   });
 
+  it('projectNetCall names the frame that sent a request (#1717)', () => {
+    const e = ev(EventType.NET_REQUEST, {
+      method: 'POST',
+      url: 'api/save',
+      status: 200,
+      frameUrl: 'http://localhost/editor.html',
+    });
+    expect(projectNetCall(e).frameUrl).toBe('http://localhost/editor.html');
+  });
+
   it('projectNetCall includes bodies by default and drops them when includeBodies is false (#401)', () => {
     const e = ev(EventType.NET_REQUEST, {
       method: 'POST',

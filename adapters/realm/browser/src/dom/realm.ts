@@ -14,8 +14,37 @@
  * against its own realm. Same-realm nodes behave exactly as `instanceof` did.
  */
 
-interface Realm {
+interface RealmGlobals {
   readonly [name: string]: unknown;
+}
+
+/** A window with the globals of its own realm: the page's, or a same-origin frame's. */
+export type Realm = Window & typeof globalThis;
+
+/** The platform classes an app can hand a patched transport, from its own realm or another. */
+interface PlatformTypes {
+  ArrayBuffer: ArrayBuffer;
+  FormData: FormData;
+  Request: Request;
+  URL: URL;
+  URLSearchParams: URLSearchParams;
+}
+
+/**
+ * `value instanceof <name>`, true for an instance from ANY realm.
+ *
+ * These have no owner document to read a realm from, so another realm's instance is recognised by
+ * the class name the platform puts on its prototype.
+ */
+export function isPlatform<K extends keyof PlatformTypes>(
+  value: unknown,
+  name: K,
+): value is PlatformTypes[K] {
+  const ctor: unknown = (globalThis as unknown as RealmGlobals)[name];
+  if ('function' === typeof ctor && value instanceof (ctor as new () => unknown)) {
+    return true;
+  }
+  return `[object ${name}]` === Object.prototype.toString.call(value);
 }
 
 /** The constructor named `name` in the realm that owns `node`, or undefined if there isn't one. */
@@ -25,7 +54,7 @@ function ctorIn(node: unknown, name: string): unknown {
   const doc = (node as Node).ownerDocument ?? (node as Node);
   const view: unknown = (doc as Document).defaultView;
   if (null === view || view === undefined) return undefined;
-  return (view as unknown as Realm)[name];
+  return (view as unknown as RealmGlobals)[name];
 }
 
 /**

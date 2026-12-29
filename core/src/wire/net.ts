@@ -332,6 +332,15 @@ export const NEXT_ACTION_HEADER = 'Next-Action';
 export const NEXT_ACTION_FIELD = 'nextAction';
 
 /**
+ * The document URL of the same-origin frame that sent a request, redacted like every other URL.
+ *
+ * On each network record from a frame, and absent from the page's own. A frame resolves a relative
+ * URL against its own document, so `api/save` alone does not say which document sent it or where it
+ * went (#1717).
+ */
+export const FRAME_URL_FIELD = 'frameUrl';
+
+/**
  * Fields the daemon writes on a network record that the document BEFORE this one made (#1944).
  *
  * A click can send a request and then load a new document. The old document sends its records

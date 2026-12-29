@@ -26,6 +26,7 @@ import { watchStreamedBody } from './network-stream.js';
 import { frameFields, isBridgeSocket } from './net-detail/network-frames.js';
 import { requireCapturedMethod } from '@/util/captured-method.js';
 import { absoluteUrl, observeResourceTiming } from './net-detail/resource-timing.js';
+import { isPlatform, type Realm } from '@/dom/realm.js';
 import { errorText } from '@/util/error-text.js';
 
 // Redaction lives in its own module; re-exported so callers keep importing it from here.
@@ -45,7 +46,7 @@ type NetResponseReinterpreter = (
   header: (name: string) => string | null,
 ) => Record<string, unknown> | undefined;
 
-interface NetworkOptions {
+export interface NetworkOptions {
   /** Capture request/response bodies (text-like content only, redacted, per-body capped). */
   captureBodies?: boolean;
   /** Retain the response body of a FAILED request even with `captureBodies` off. Default true (#800). */
@@ -60,6 +61,8 @@ interface NetworkOptions {
    * rather than imported, so the knowledge stays in the IPC observer.
    */
   ignore?: (url: string) => boolean;
+  /** Put before each request id, so the ids of two patched windows never collide. Default none. */
+  idPrefix?: string;
 }
 
 /**
@@ -160,7 +163,7 @@ function hasControlCharacter(text: string): boolean {
 function textOfBytes(body: unknown): string | undefined {
   // Bounded before decoding: a large upload is not walked, scanned and parsed on the page's thread
   // just to fingerprint it, and keeps the unknown-identity marker instead.
-  if (!(body instanceof ArrayBuffer || ArrayBuffer.isView(body))) {
+  if (!(isPlatform(body, 'ArrayBuffer') || ArrayBuffer.isView(body))) {
     return undefined;
   }
   if (body.byteLength > MAX_DECODED_BODY_BYTES) {
@@ -220,7 +223,7 @@ function projectRequestBody(body: unknown, captureBodies: boolean): Record<strin
     if (text.length > 0) {
       shape = fingerprintBody(jsonShape(text), text.length);
     }
-  } else if (typeof FormData !== 'undefined' && body instanceof FormData) {
+  } else if (isPlatform(body, 'FormData')) {
     // Read synchronously and never kept: names and kinds only, so it separates distinct uploads to
     // one endpoint without carrying any value (#1347).
     const form = formShape(body);
@@ -228,7 +231,7 @@ function projectRequestBody(body: unknown, captureBodies: boolean): Record<strin
       ...(form === undefined ? {} : { [REQUEST_SHAPE_FIELD]: form }),
       ...(captureBodies ? { requestBodyType: typeOf() } : {}),
     };
-  } else if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+  } else if (isPlatform(body, 'URLSearchParams')) {
     text = body.toString();
     contentType = 'application/x-www-form-urlencoded';
     if (text.length > 0) {
@@ -306,7 +309,7 @@ function urlOf(input: RequestInfo | URL): string {
   if ('string' === typeof input) {
     return input;
   }
-  if (input instanceof URL) {
+  if (isPlatform(input, 'URL')) {
     return input.href;
   }
   return input.url;
@@ -316,7 +319,7 @@ function methodOf(input: RequestInfo | URL, init: RequestInit | undefined): stri
   if (init?.method !== undefined) {
     return init.method.toUpperCase();
   }
-  if (input instanceof Request) {
+  if (isPlatform(input, 'Request')) {
     return input.method.toUpperCase();
   }
   return 'GET';
@@ -339,7 +342,7 @@ function nextActionOf(input: RequestInfo | URL, init: RequestInit | undefined): 
   if (init !== undefined && init.headers !== undefined) {
     return observeValue(() => new Headers(init.headers).get(NEXT_ACTION_HEADER)) ?? undefined;
   }
-  if (input instanceof Request) {
+  if (isPlatform(input, 'Request')) {
     return observeValue(() => input.headers.get(NEXT_ACTION_HEADER)) ?? undefined;
   }
   return undefined;
@@ -431,9 +434,9 @@ export function extractTiming(entry: PerformanceResourceTiming | undefined): Net
  * when the body ends, so the last entry for the URL was often an earlier call: its TTFB and size are
  * wrong for this one. An entry that started before `start` is not this request, so it is not used.
  */
-function resourceTiming(rawUrl: string, start: number): NetTiming {
+function resourceTiming(realm: Realm, rawUrl: string, start: number): NetTiming {
   try {
-    const entries = performance.getEntriesByName(absoluteUrl(rawUrl), 'resource');
+    const entries = realm.performance.getEntriesByName(absoluteUrl(rawUrl, realm), 'resource');
     const own = entries.find((entry) => entry.startTime >= start);
     return extractTiming(own as PerformanceResourceTiming | undefined);
   } catch {
@@ -441,7 +444,6 @@ function resourceTiming(rawUrl: string, start: number): NetTiming {
   }
 }
 
-/** Patch fetch + XMLHttpRequest to emit net.request events. Fully reversible. */
 /**
  * Whether a function is the platform's own fetch rather than someone's wrapper.
  *
@@ -465,8 +467,19 @@ function isNativeFetch(fn: typeof window.fetch): boolean {
   }
 }
 
-/** Wrappers this module installed, so a re-install does not report itself as a foreign wrapper. */
-const OURS = new WeakSet<typeof window.fetch>();
+/**
+ * On every wrapper Reticle installs: whether a foreign wrapper sits below it.
+ *
+ * `Symbol.for`, so another copy of the SDK can read it. A same-origin frame that runs its own SDK is
+ * patched by the page's copy too, and each copy found the other's wrapper and blamed the app for it.
+ */
+const FOREIGN_BELOW = Symbol.for('reticle.network.foreign-below');
+
+/** Is there a wrapper that is not Reticle's at or below `fn`? */
+function hasForeignWrapper(fn: typeof window.fetch): boolean {
+  const below = (fn as unknown as Record<symbol, unknown>)[FOREIGN_BELOW];
+  return 'boolean' === typeof below ? below : !isNativeFetch(fn);
+}
 
 /**
  * The page-wide mark of an installed network capture, shared by every copy of this module on the page.
@@ -479,6 +492,7 @@ const OURS = new WeakSet<typeof window.fetch>();
 const PAGE_CAPTURE = Symbol.for('reticle.network');
 const pageSlots = (): Record<symbol, unknown> => window as unknown as Record<symbol, unknown>;
 
+/** Patch this page's fetch + XMLHttpRequest to emit net.request events. Fully reversible. */
 export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown {
   // Another capture already owns this page: a second wrapper would only record every request twice.
   if (undefined !== pageSlots()[PAGE_CAPTURE]) {
@@ -486,6 +500,23 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
   }
   const owner = {};
   pageSlots()[PAGE_CAPTURE] = owner;
+  const unpatch = patchNetwork(window, emit, opts);
+  return () => {
+    if (pageSlots()[PAGE_CAPTURE] === owner) {
+      delete pageSlots()[PAGE_CAPTURE];
+    }
+    unpatch();
+  };
+}
+
+/**
+ * The patches themselves, on one window: the page's, or a same-origin frame's (frame-network.ts).
+ *
+ * Every global is read from `realm`. A frame has its own transports, and also its own clock and its
+ * own resource timeline, so a time or a URL read from the page's would be wrong for its requests.
+ */
+export function patchNetwork(realm: Realm, emit: Emit, opts: NetworkOptions): Teardown {
+  const { performance } = realm;
   // Requests that started before this are not seen by the patches below. See the resource observer.
   const installedAt = performance.now();
   const captureBodies = true === opts.captureBodies;
@@ -497,8 +528,8 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
   const reinterpret = opts.reinterpret;
   // Keep the true original for teardown identity, plus a window-bound copy to invoke
   // (fetch throws "Illegal invocation" if called with the wrong `this`).
-  const origFetch = requireCapturedMethod<typeof window.fetch>(window, 'fetch');
-  const callFetch = origFetch.bind(window);
+  const origFetch = requireCapturedMethod<typeof realm.fetch>(realm, 'fetch');
+  const callFetch = origFetch.bind(realm);
 
   // Declare it if we are not the first to wrap fetch.
   //
@@ -509,9 +540,9 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
   // racing for outermost loses to whatever loads after us.
   //
   // So it is reported rather than hidden, on the same contract as the cross-origin-iframe sensor —
-  // say what we cannot see, so a green verdict never implies we saw it. `isOurs` keeps a re-install
-  // from blaming the app for Reticle's own wrapper.
-  if (!isNativeFetch(origFetch) && !OURS.has(origFetch)) {
+  // say what we cannot see, so a green verdict never implies we saw it.
+  const foreignBelow = hasForeignWrapper(origFetch);
+  if (foreignBelow) {
     emit(EventType.BLIND_SPOT, { kind: BlindSpotKind.WRAPPED_NETWORK, count: 1 });
   }
 
@@ -520,15 +551,15 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
   // that is how a hung/in-flight request becomes observable (it never resolves, so the old
   // completion-only emit saw nothing).
   let seq = 0;
-  const nextId = (): string => `n${++seq}`;
+  const nextId = (): string => `${opts.idPrefix ?? ''}n${++seq}`;
   // URLs some record reported, so resource timing does not report them again.
   const reportedNetUrls = new Set<string>();
   // Absolute URLs a patched transport saw start. Filled before the request leaves; see resource-timing.
   const patchedNetUrls = new Set<string>();
 
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  realm.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const rawUrl = urlOf(input);
-    patchedNetUrls.add(absoluteUrl(rawUrl));
+    patchedNetUrls.add(absoluteUrl(rawUrl, realm));
     // Reticle's own call: pass it straight through, observed by nobody. Emitting even the PENDING
     // half would be wrong twice over — it lands in the agent's network evidence, and `settle` would
     // wait on the SDK's own screenshot as if the app had a request in flight.
@@ -588,7 +619,7 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
             durationMs: Math.round(headersAt - start),
             initiator: 'fetch',
             ...initiatorFields,
-            ...resourceTiming(rawUrl, start),
+            ...resourceTiming(realm, rawUrl, start),
             ...netResponseMeta(res.statusText, contentType, res.headers.get('content-length')),
             ...bodyFields,
             ...nextActionFields,
@@ -657,13 +688,13 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
       throw error;
     }
   };
-  // Remember it, so a later install recognises Reticle's own wrapper instead of reporting the app.
   // Reticle's own wrapper, read the same way — it is a value we stored a line ago, not a method call.
-  const patchedFetch = requireCapturedMethod<typeof window.fetch>(window, 'fetch');
-  OURS.add(patchedFetch);
+  const patchedFetch = requireCapturedMethod<typeof realm.fetch>(realm, 'fetch');
+  // Marked, so a later install recognises Reticle's own wrapper instead of reporting the app.
+  Object.defineProperty(patchedFetch, FOREIGN_BELOW, { value: foreignBelow });
 
   const meta = new WeakMap<XMLHttpRequest, XhrMeta>();
-  const proto = XMLHttpRequest.prototype;
+  const proto = realm.XMLHttpRequest.prototype;
   const origOpen = captureMethod(proto, 'open');
   const origSend = captureMethod(proto, 'send');
   const callOpen = origOpen as (this: XMLHttpRequest, ...args: unknown[]) => void;
@@ -682,7 +713,7 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
         rawUrl: String(url),
         start: 0,
       });
-      patchedNetUrls.add(absoluteUrl(String(url)));
+      patchedNetUrls.add(absoluteUrl(String(url), realm));
     });
     callOpen.call(this, method, url, ...rest);
   };
@@ -769,7 +800,7 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
                 durationMs: Math.round(performance.now() - cur.start),
                 initiator: 'xhr',
                 ...(cur.initiatorStack === undefined ? {} : { initiatorStack: cur.initiatorStack }),
-                ...resourceTiming(cur.rawUrl, cur.start),
+                ...resourceTiming(realm, cur.rawUrl, cur.start),
                 ...netResponseMeta(
                   this.statusText,
                   xhrContentType,
@@ -789,12 +820,12 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
 
   // SSE + WebSocket frame capture — gated behind body capture, since a chatty stream is the
   // high-volume case. Subclass the native constructors so the app's own usage is unchanged.
-  const origEventSource = window.EventSource;
-  const origWebSocket = window.WebSocket;
-  let patchedEventSource: typeof window.EventSource | undefined;
-  let patchedWebSocket: typeof window.WebSocket | undefined;
+  const origEventSource = realm.EventSource;
+  const origWebSocket = realm.WebSocket;
+  let patchedEventSource: typeof realm.EventSource | undefined;
+  let patchedWebSocket: typeof realm.WebSocket | undefined;
   if (captureBodies && 'function' === typeof origEventSource) {
-    window.EventSource = class extends origEventSource {
+    realm.EventSource = class extends origEventSource {
       constructor(u: string | URL, init?: EventSourceInit) {
         super(u, init);
         // `new EventSource(...)` is the app's constructor call — observation may not make it throw.
@@ -818,10 +849,10 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
         });
       }
     };
-    patchedEventSource = window.EventSource;
+    patchedEventSource = realm.EventSource;
   }
   if (captureBodies && 'function' === typeof origWebSocket) {
-    window.WebSocket = class extends origWebSocket {
+    realm.WebSocket = class extends origWebSocket {
       /** Reticle's own bridge socket is never observed — see isBridgeSocket. */
       readonly #isBridge: boolean;
       constructor(u: string | URL, protocols?: string | string[]) {
@@ -873,7 +904,7 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
         });
       }
     };
-    patchedWebSocket = window.WebSocket;
+    patchedWebSocket = realm.WebSocket;
   }
 
   // navigator.sendBeacon — fire-and-forget analytics/telemetry, invisible to fetch/XHR wrapping. A page
@@ -881,7 +912,7 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
   // getPrototypeOf, robust whether or not the Navigator global exists); the descriptor read avoids an
   // unbound-method access; the send is synchronous so we emit one completed NET_REQUEST with its result.
   const navProto = (
-    typeof navigator !== 'undefined' ? Object.getPrototypeOf(navigator) : null
+    realm.navigator === undefined ? null : Object.getPrototypeOf(realm.navigator)
   ) as Navigator | null;
   const origBeacon = (
     null === navProto ? undefined : Object.getOwnPropertyDescriptor(navProto, 'sendBeacon')?.value
@@ -892,7 +923,7 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
       const id = nextId();
       // Resource timing names the beacon by its absolute URL. Record it so that entry is not a second record.
       observeSafely(() => {
-        reportedNetUrls.add(absoluteUrl(String(url)));
+        reportedNetUrls.add(absoluteUrl(String(url), realm));
       });
       const urlFields = observeValue(() => netUrlFields(String(url)));
       const initiatorStack = observeValue(() => initiatorFrame());
@@ -925,6 +956,7 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
 
   // The browser's own record of each load, for the loads the patches above never see.
   const subresourceObserver = observeResourceTiming({
+    realm,
     emit,
     installedAt,
     nextId,
@@ -933,17 +965,14 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
   });
 
   return () => {
-    if (pageSlots()[PAGE_CAPTURE] === owner) {
-      delete pageSlots()[PAGE_CAPTURE];
-    }
     bodyCapture.abort();
     subresourceObserver?.disconnect();
     // Restore each slot ONLY if it still holds OUR wrapper. Between connect() and disconnect() the app
     // (or Sentry/analytics/a router) may have wrapped fetch/XHR/EventSource/WebSocket/sendBeacon ON TOP
     // of ours; blindly writing the original back would silently uninstall their instrumentation — the
     // dev-only SDK breaking the app it only meant to observe.
-    if (window.fetch === patchedFetch) {
-      window.fetch = origFetch;
+    if (realm.fetch === patchedFetch) {
+      realm.fetch = origFetch;
     }
     if (captureMethod(proto, 'open') === patchedOpen) {
       proto.open = origOpen;
@@ -951,11 +980,11 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
     if (captureMethod(proto, 'send') === patchedSend) {
       proto.send = origSend;
     }
-    if (patchedEventSource !== undefined && window.EventSource === patchedEventSource) {
-      window.EventSource = origEventSource;
+    if (patchedEventSource !== undefined && realm.EventSource === patchedEventSource) {
+      realm.EventSource = origEventSource;
     }
-    if (patchedWebSocket !== undefined && window.WebSocket === patchedWebSocket) {
-      window.WebSocket = origWebSocket;
+    if (patchedWebSocket !== undefined && realm.WebSocket === patchedWebSocket) {
+      realm.WebSocket = origWebSocket;
     }
     if (navProto !== null && origBeacon !== undefined && navProto.sendBeacon === patchedBeacon) {
       navProto.sendBeacon = origBeacon;

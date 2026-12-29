@@ -180,6 +180,16 @@ describe('predicate engine', () => {
     expect(result.inconclusive).toContain('does not expose its status');
   });
 
+  it.each([true, false])('net ok:%s over a record with no outcome is unknown', async (ok) => {
+    // A same-origin frame unloaded before the answer (#1717): sent, and nobody saw what came back.
+    const session = new FakeSession([
+      ev(EventType.NET_REQUEST, { method: 'POST', url: '/api/save', initiator: 'fetch' }),
+    ]);
+    const result = await evaluatePredicate(session, { kind: 'net', urlContains: '/api/save', ok });
+    expect(result.pass).toBe(false);
+    expect(result.inconclusive).toBeDefined();
+  });
+
   it('net status still fails plainly when the status IS readable and differs', async () => {
     const session = new FakeSession([
       ev(EventType.NET_REQUEST, { method: 'GET', url: '/api/data', status: 500 }),

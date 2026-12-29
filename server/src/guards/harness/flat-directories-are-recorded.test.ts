@@ -81,7 +81,9 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // +1: project-attrs.ts, the attribute projection split out of query.ts at the max-lines cap (#2295).
   'adapters/realm/browser/src/dom': 24,
   // +1: error-repeats.ts, the limiter every uncaught-error path in console.ts goes through (#986).
-  'adapters/realm/browser/src/observers': 28,
+  // +1: frame-network.ts, the network patches in each same-origin frame; it sits beside network.ts,
+  // whose patches it installs, and frames.ts, whose depth limit it shares (#1717).
+  'adapters/realm/browser/src/observers': 29,
   // 17 since the HUD's position primitives left `presenter-drag.ts` for their own leaf: the drag
   // gesture re-syncs the dock layout, and the dock layout reads the HUD's position, so the two files
   // needed each other over primitives that belong to neither.
