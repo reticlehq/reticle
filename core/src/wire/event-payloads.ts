@@ -16,7 +16,7 @@ import { ResponseBodyReason } from './constants/response-body-reason.js';
 import { BlindSpotKind } from '@/verdict/verified-constants.js';
 import { BrowserBrand } from '@/browser-brand.js';
 import { HudUseDataSchema, HumanControlDataSchema, HumanMarkDataSchema } from './messages.js';
-import { DepartedNetField, NEXT_ACTION_FIELD, REQUEST_SHAPE_FIELD } from './net.js';
+import { ACT_SEQ_FIELD, DepartedNetField, NEXT_ACTION_FIELD, REQUEST_SHAPE_FIELD } from './net.js';
 
 export { INSIDE_FIELD } from './constants/event-types.js';
 
@@ -122,6 +122,7 @@ const netRequestSchema = z
     urlRaw: z.string().optional(),
     [NEXT_ACTION_FIELD]: z.string().optional(),
     [REQUEST_SHAPE_FIELD]: z.string().optional(),
+    [ACT_SEQ_FIELD]: z.number().int().nonnegative().optional(),
     [DepartedNetField.FROM_DEPARTED_DOCUMENT]: z.boolean().optional(),
   })
   .passthrough();

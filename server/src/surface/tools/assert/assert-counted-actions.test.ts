@@ -11,6 +11,7 @@ import { WebSocket } from 'ws';
 import {
   ContradictionKind,
   MessageKind,
+  ACT_SEQ_FIELD,
   REQUEST_SHAPE_FIELD,
   RETICLE_WS_PATH,
   ReticleTool,
@@ -195,9 +196,11 @@ async function sequenceThatSaves(savesPerStep: readonly number[]): Promise<Bridg
       });
       return;
     }
+    let acted: number | undefined;
     if ('act' === message.name) {
       await sleep(SAVE_AFTER_ACT_MS);
       const step = testids.indexOf((message.args?.ref ?? '').replace(/^r-/, ''));
+      acted = step + 1;
       for (let i = 0; i < (savesPerStep[step] ?? 0); i += 1) {
         saved += 1;
         send({
@@ -213,6 +216,8 @@ async function sequenceThatSaves(savesPerStep: readonly number[]): Promise<Bridg
               status: 200,
               ok: true,
               [REQUEST_SHAPE_FIELD]: 'q1q2q3q4',
+              // As the SDK does: the act the page ran last when the request was sent (#2818).
+              [ACT_SEQ_FIELD]: step + 1,
             },
           },
         });
@@ -226,7 +231,12 @@ async function sequenceThatSaves(savesPerStep: readonly number[]): Promise<Bridg
       kind: MessageKind.COMMAND_RESULT,
       id: message.id,
       ok: true,
-      result: { ok: true, dispatched: true, settled: true },
+      result: {
+        ok: true,
+        dispatched: true,
+        settled: true,
+        ...(acted === undefined ? {} : { [ACT_SEQ_FIELD]: acted }),
+      },
     });
   };
   socket.on('message', (raw: Buffer) => {
@@ -266,6 +276,12 @@ describe('a real two-step reticle_act_sequence, then reticle_assert with count: 
     const out = await assertNet(await sequenceThatSaves([1, 1]), { count: 2 });
     expect(kinds(out)).not.toContain(ContradictionKind.DUPLICATE_REQUEST);
     expect(out.verified).toBe('yes');
+  });
+
+  // #2818: the act number each step reported reaches the engine, so writes group by act.
+  it('keeps the act number the page reported for each step', async () => {
+    const bridge = await sequenceThatSaves([1, 1]);
+    expect(bridge.sessions.resolve('saves').lastAct.actionActs()).toEqual([1, 2]);
   });
 
   it('is a duplicate-request when the first step saved twice and the second not at all', async () => {

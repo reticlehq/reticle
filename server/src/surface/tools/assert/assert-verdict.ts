@@ -197,7 +197,11 @@ export async function assertVerdict(
     repeatableNetUrls: declared.repeatableNetUrls,
     ...provedConsequences(declared, pass),
     ...(actCursor !== undefined && actCursor >= since
-      ? { actionSince: actCursor, actionStarts: session.lastAct.actionStarts() }
+      ? {
+          actionSince: actCursor,
+          actionStarts: session.lastAct.actionStarts(),
+          actionActs: session.lastAct.actionActs(),
+        }
       : {}),
   });
   // Only a spot that IMPEACHES the capture downgrades a general verdict. Structural boundaries are

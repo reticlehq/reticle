@@ -100,6 +100,12 @@ export interface ContradictionOptions {
    */
   actionStarts?: readonly number[] | undefined;
   /**
+   * The act number the page reported for each action of the window, in `actionStarts` order, or
+   * undefined when any action did not report one (#2818). When present, `duplicate-request` groups
+   * the landed writes by the act each was stamped with (`ACT_SEQ_FIELD`) instead of by send time.
+   */
+  actionActs?: readonly number[] | undefined;
+  /**
    * DOM mutations observed INSIDE the target's own subtree, as the act tool measured them.
    *
    * The no-effect check used to require a completely empty window, which is a statement about the

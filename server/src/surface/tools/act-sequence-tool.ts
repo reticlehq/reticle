@@ -36,7 +36,7 @@ import {
   pausedOutputShape,
   withControl,
 } from '@/portal/session/control-envelope.js';
-import { asRecord, asString, isAbsenceDerived, isAdvisory } from '@reticlehq/core';
+import { ACT_SEQ_FIELD, asRecord, asString, isAbsenceDerived, isAdvisory } from '@reticlehq/core';
 import { couldNotEvaluate } from '@reticlehq/engine/evidence/verified.js';
 import { sessionIdFromArgs } from './tools-helpers.js';
 import {
@@ -339,6 +339,8 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
           : DeviationMode.HALT;
       let stalledAt: number | undefined;
       const stepStarts: number[] = [];
+      // The act number the page reported for each step, so writes group by act, not by clock (#2818).
+      const stepActs: (number | undefined)[] = [];
       let stoppedAt: number | undefined;
 
       // DIVERGENCE: live sends N individual ACT commands (for per-step timeout + progress);
@@ -454,6 +456,7 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
             });
             break;
           }
+          stepActs[i] = actNumberOf(outcome.result);
           /*
            * The SAME effect record a replayed step carries, from the same builder.
            *
@@ -611,7 +614,10 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
       const completed = halted === undefined ? (stalledAt ?? inputSteps.length) : halted + 1;
       if (completed > 0) {
         session.lastAct.markActed(since, undefined, undefined);
-        session.lastAct.markActionStarts(stepStarts.slice(0, completed));
+        session.lastAct.markActionStarts(
+          stepStarts.slice(0, completed),
+          stepActs.slice(0, completed),
+        );
       }
       // Same as captureAct: no `active()` gate, so a sequence driven with nothing open still lands
       // in the ambient tape. A stalled plan keeps only the prefix whose steps actually ran.
@@ -711,3 +717,9 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
     }
   },
 };
+
+/** The act number a step's result reported (`ACT_SEQ_FIELD`), or undefined: real input, older SDK. */
+function actNumberOf(result: unknown): number | undefined {
+  const act = asRecord(result)[ACT_SEQ_FIELD];
+  return 'number' === typeof act ? act : undefined;
+}

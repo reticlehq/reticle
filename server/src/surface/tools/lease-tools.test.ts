@@ -2253,7 +2253,12 @@ describe('reticle_lease with seedStorage', () => {
         blindSpots: () => ({}),
         queryEvents: () => Promise.resolve([]),
         lostSince: () => false,
-        lastAct: { cursor: () => 0, source: () => undefined, actionStarts: () => undefined },
+        lastAct: {
+          cursor: () => 0,
+          source: () => undefined,
+          actionStarts: () => undefined,
+          actionActs: () => undefined,
+        },
         hasCapabilities: true,
         command: () =>
           Promise.resolve({ ok: true, result: { matched: false, count: 0, elements: [] } }),
@@ -2316,7 +2321,12 @@ describe('reticle_lease with seedStorage', () => {
         blindSpots: () => ({}),
         queryEvents: () => Promise.resolve([]),
         lostSince: () => false,
-        lastAct: { cursor: () => 0, source: () => undefined, actionStarts: () => undefined },
+        lastAct: {
+          cursor: () => 0,
+          source: () => undefined,
+          actionStarts: () => undefined,
+          actionActs: () => undefined,
+        },
         hasCapabilities: true,
         command: () =>
           Promise.resolve({ ok: true, result: { matched: false, count: 0, elements: [] } }),

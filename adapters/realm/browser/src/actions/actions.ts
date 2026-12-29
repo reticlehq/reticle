@@ -19,6 +19,7 @@ import { isHiddenNativeOption } from '@/dom/query-finders.js';
 import { isReticleUi, isUnobserved } from '@/dom/dom-ignore.js';
 
 import { asSyntheticInput } from './synthetic/synthetic-input.js';
+import { beginAct } from '@/observers/act-seq.js';
 import { actionConsent } from '@/observers/dialogs.js';
 import { echoRef, refs } from '@/dom/addressing/refs.js';
 import {
@@ -756,6 +757,7 @@ export async function executeAction(
   action: string,
   args: Record<string, unknown> = {},
 ): Promise<ActionResult> {
+  beginAct();
   const named = 0 < ref.length;
   const pointProblem = actPointProblem(action, args);
   if (pointProblem !== undefined) {
