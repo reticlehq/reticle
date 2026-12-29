@@ -1,4 +1,5 @@
 import {
+  ACT_SEQ_FIELD,
   DepartedNetField,
   EventType,
   NetInitiator,
@@ -111,11 +112,12 @@ export function reconcileNet(events: ReticleEvent[]): ReticleEvent[] {
 }
 
 /**
- * Strip the grader-only raw URL before an event is rendered to the agent.
+ * Strip the grader-only fields before an event is rendered to the agent.
  *
  * `urlRaw` exists so `urlContains` can match a path redaction rewrote. It is a secret-bearing field
  * by construction (the whole reason `url` was redacted) and must never appear in observe, evidence,
- * or a network listing.
+ * or a network listing. `actSeq` exists so `duplicate-request` groups a sequence's writes by the act
+ * that caused them (#2818); an agent never acts on it, and on every request it costs tokens.
  */
 export function withoutUrlRaw(event: unknown): unknown {
   if (typeof event !== 'object' || null === event) {
@@ -123,10 +125,10 @@ export function withoutUrlRaw(event: unknown): unknown {
   }
   const rec = event as Record<string, unknown>;
   const data = rec['data'];
-  if (typeof data !== 'object' || null === data || !(URL_RAW in data)) {
+  if (typeof data !== 'object' || null === data || !(URL_RAW in data || ACT_SEQ_FIELD in data)) {
     return event;
   }
-  const { [URL_RAW]: _raw, ...rest } = data as Record<string, unknown>;
+  const { [URL_RAW]: _raw, [ACT_SEQ_FIELD]: _act, ...rest } = data as Record<string, unknown>;
   return { ...rec, data: rest };
 }
 
