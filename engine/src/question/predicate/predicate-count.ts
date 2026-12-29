@@ -3,7 +3,7 @@
  * elements a person can see, unless the check names another state, so a hidden template row is not a
  * button that is left.
  */
-import { ElementState, type ElementQuery } from '@reticlehq/core';
+import { ElementState, type ElementCount, type ElementQuery } from '@reticlehq/core';
 
 import { evalElement, matchOnce } from './predicate-element.js';
 import type { EvalResult } from './predicate-eval-kit.js';
@@ -14,10 +14,17 @@ export const ELEMENT_COUNT_ASSERTION = 'element.count';
 /** The state a count reads when the check names none. */
 export const COUNTED_STATE = ElementState.VISIBLE;
 
-type Count = number | { min?: number; max?: number };
+/** The facts a count check adds to its evidence, for the rule that asks if unseen matches matter. */
+export const CountFact = {
+  /** The check failed because too few matched, so matches that were not seen could change it. */
+  FEWER_THAN_ASKED: 'fewerThanAsked',
+  /** The page proved that the scope and every match are outside each virtualized list. */
+  OUTSIDE_VIRTUALIZED: 'outsideVirtualized',
+} as const;
+type CountFact = (typeof CountFact)[keyof typeof CountFact];
 
 /** The smallest and largest number a count accepts. No `max` means no upper end. */
-export function countBounds(count: Count): { min: number; max?: number } {
+export function countBounds(count: ElementCount): { min: number; max?: number } {
   if ('number' === typeof count) {
     return { min: count, max: count };
   }
@@ -28,10 +35,11 @@ export function countBounds(count: Count): { min: number; max?: number } {
  * Does this count hold when nothing matches? `count: 0` and "at most 3" both do, so both are true on
  * a page that has not rendered yet, and both can only fail by matching something.
  */
-export function countAllowsNone(count: Count | undefined): boolean {
+export function countAllowsNone(count: ElementCount | undefined): boolean {
   return count !== undefined && 0 === countBounds(count).min;
 }
 
+/** The words that core's `countWords` puts in the sentence of the check. A test holds them equal. */
 function describeBounds({ min, max }: { min: number; max?: number }): string {
   if (max === undefined) {
     return `at least ${String(min)}`;
@@ -42,16 +50,8 @@ function describeBounds({ min, max }: { min: number; max?: number }): string {
   return 0 === min ? `at most ${String(max)}` : `${String(min)} to ${String(max)}`;
 }
 
-/** What a count check adds to its evidence, for the rule that asks if unseen matches matter. */
-interface CountEvidence {
-  /** The check failed because too few matched, so matches that were not seen could change it. */
-  fewerThanAsked?: true;
-  /** The page proved that the scope and every match are outside each virtualized list. */
-  outsideVirtualized?: true;
-}
-
 /** `found` as a record, so that a fact about the count can stand beside the matched elements. */
-function withFacts(found: unknown, facts: CountEvidence): unknown {
+function withFacts(found: unknown, facts: Partial<Record<CountFact, true>>): unknown {
   if (0 === Object.keys(facts).length) {
     return found;
   }
@@ -78,7 +78,7 @@ export async function evalElementCount(
   query: ElementQuery,
   state: ElementState | undefined,
   absent: boolean,
-  count: Count,
+  count: ElementCount,
   diagnose: boolean,
 ): Promise<EvalResult> {
   const subject = JSON.stringify(query);
@@ -105,8 +105,8 @@ export async function evalElementCount(
   // The extra trip only serves the final verdict, so a wait does not make it on each recheck.
   const outside = diagnose && !final && (await provedOutside(session, query, seen));
   const evidence = withFacts(found.evidence, {
-    ...(tooFew ? { fewerThanAsked: true } : {}),
-    ...(outside ? { outsideVirtualized: true } : {}),
+    ...(tooFew ? { [CountFact.FEWER_THAN_ASKED]: true } : {}),
+    ...(outside ? { [CountFact.OUTSIDE_VIRTUALIZED]: true } : {}),
   });
   if (!tooFew && !tooMany) {
     return { pass: true, evidence, matched };

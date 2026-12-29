@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ElementState, PredicateKind, type ElementDescriptor } from '@reticlehq/core';
+import {
+  ElementState,
+  PredicateKind,
+  countWords,
+  type ElementCount,
+  type ElementDescriptor,
+} from '@reticlehq/core';
 
 import { evaluatePredicate } from './predicate.js';
 import type { PredicateSession } from './predicate-session.js';
@@ -117,5 +123,20 @@ describe('an element check with a range of counts (#1780)', () => {
     const result = await evaluatePredicate(covered, { ...delete2, count: { max: 3 } });
     expect(result.pass).toBe(false);
     expect(result.inconclusive).toBeDefined();
+  });
+});
+
+describe('the words for a count', () => {
+  it.each<[ElementCount]>([[1], [{ min: 4, max: 4 }], [{ min: 4 }], [{ min: 4, max: 6 }]])(
+    'are the same in the failure and in the sentence of the check: %j',
+    async (count) => {
+      const failed = await evaluatePredicate(page(3), { ...delete2, count });
+      expect(failed.expected).toContain(`${countWords(count)} element(s)`);
+    },
+  );
+
+  it('are the same for a maximum', async () => {
+    const failed = await evaluatePredicate(page(3), { ...delete2, count: { max: 2 } });
+    expect(failed.expected).toContain(`${countWords({ max: 2 })} element(s)`);
   });
 });

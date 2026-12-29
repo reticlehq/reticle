@@ -32,11 +32,16 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 
 /** The element a query names, as a noun: 'the button "Pay"', 'the element marked "x"', 'a dialog'. */
 function elementNoun(query: ElementQuery): string {
-  if (query.testid !== undefined) return `the element marked "${query.testid}"`;
+  if (query.testid !== undefined) {
+    return `the element marked "${query.testid}"`;
+  }
   const named = query.name ?? query.text ?? query.label ?? query.placeholder ?? query.alt;
-  if (query.role !== undefined)
+  if (query.role !== undefined) {
     return named === undefined ? `a ${query.role}` : `the ${query.role} "${named}"`;
-  if (named !== undefined) return `the element "${named}"`;
+  }
+  if (named !== undefined) {
+    return `the element "${named}"`;
+  }
   return `an element matching ${JSON.stringify(query)}`;
 }
 
@@ -72,15 +77,21 @@ function noun(predicate: Predicate): string {
 
 /** A net claim whose call was made: what it did not carry, else undefined. */
 function madeWithout(predicate: Predicate, assertion: string | undefined): string | undefined {
-  if (PredicateKind.NET !== predicate.kind || assertion === undefined) return undefined;
+  if (PredicateKind.NET !== predicate.kind || assertion === undefined) {
+    return undefined;
+  }
   const made = `${capital(noun(predicate))} was made, but`;
   if (REQUEST_BODY_MISS.has(assertion)) {
     const wanted = predicate.requestBodyMatches ?? predicate.requestBodyContains;
-    if (wanted !== undefined) return `${made} it did not carry ${JSON.stringify(wanted)}`;
+    if (wanted !== undefined) {
+      return `${made} it did not carry ${JSON.stringify(wanted)}`;
+    }
   }
   if (RESPONSE_BODY_MISS.has(assertion)) {
     const wanted = predicate.bodyMatches ?? predicate.bodyContains;
-    if (wanted !== undefined) return `${made} its answer did not carry ${JSON.stringify(wanted)}`;
+    if (wanted !== undefined) {
+      return `${made} its answer did not carry ${JSON.stringify(wanted)}`;
+    }
   }
   return undefined;
 }
@@ -111,8 +122,12 @@ function missed(predicate: Predicate, assertion?: string): string {
       if (predicate.count !== undefined) {
         return `The page did not show ${countWords(predicate.count)} of ${subject}`;
       }
-      if (true === predicate.absent) return `${capital(subject)} appeared${SHOULD_NOT}`;
-      if (predicate.state !== undefined) return `${capital(subject)} was not ${predicate.state}`;
+      if (true === predicate.absent) {
+        return `${capital(subject)} appeared${SHOULD_NOT}`;
+      }
+      if (predicate.state !== undefined) {
+        return `${capital(subject)} was not ${predicate.state}`;
+      }
       return subject.startsWith('a ')
         ? `No ${subject.slice('a '.length)} appeared`
         : `${capital(subject)} never appeared`;
@@ -152,7 +167,9 @@ export function failureSentence(
 ): string {
   if (PredicateKind.ALL_OF === predicate.kind && failedPart !== undefined) {
     const part = predicate.predicates[failedPart];
-    if (part !== undefined) return failureSentence(part, undefined, assertion);
+    if (part !== undefined) {
+      return failureSentence(part, undefined, assertion);
+    }
   }
   return missed(predicate, assertion);
 }
@@ -163,9 +180,13 @@ export function failureSentence(
  * evaluation. Undefined for a pass, a leaf, an `anyOf` (every part failed) or evidence it cannot read.
  */
 export function failedPartOf(predicate: Predicate, evidence: unknown): number | undefined {
-  if (PredicateKind.ALL_OF !== predicate.kind || !Array.isArray(evidence)) return undefined;
+  if (PredicateKind.ALL_OF !== predicate.kind || !Array.isArray(evidence)) {
+    return undefined;
+  }
   const index = evidence.findIndex((part: unknown) => {
-    if ('object' !== typeof part || null === part) return false;
+    if ('object' !== typeof part || null === part) {
+      return false;
+    }
     return false === Reflect.get(part, 'pass') && undefined === Reflect.get(part, 'inconclusive');
   });
   return index < 0 ? undefined : index;
@@ -174,7 +195,9 @@ export function failedPartOf(predicate: Predicate, evidence: unknown): number | 
 /** The `assertion` a failed `allOf` part kept in the per-part results, if it kept one. */
 function partAssertion(evidence: unknown, failedPart: number): string | undefined {
   const part: unknown = Array.isArray(evidence) ? evidence[failedPart] : undefined;
-  if ('object' !== typeof part || null === part) return undefined;
+  if ('object' !== typeof part || null === part) {
+    return undefined;
+  }
   const assertion: unknown = Reflect.get(part, 'assertion');
   return 'string' === typeof assertion ? assertion : undefined;
 }
@@ -192,7 +215,9 @@ export function checkIntent(
   const { evidence, assertion } = verdict;
   const failedPart = failedPartOf(predicate, evidence);
   const part = failedPart === undefined ? {} : { failedPart };
-  if (given !== undefined && 0 < given.trim().length) return { intent: given, ...part };
+  if (given !== undefined && 0 < given.trim().length) {
+    return { intent: given, ...part };
+  }
   const asserted = failedPart === undefined ? assertion : partAssertion(evidence, failedPart);
   return {
     intent: failureSentence(predicate, failedPart, asserted),
@@ -225,7 +250,9 @@ export function expectSentence(predicate: Predicate): string {
         return `The page shows ${countWords(predicate.count)} of ${elementNoun(predicate.query)}`;
       }
       const subject = capital(elementNoun(predicate.query));
-      if (true === predicate.absent) return `${subject} does not appear`;
+      if (true === predicate.absent) {
+        return `${subject} does not appear`;
+      }
       return predicate.state === undefined
         ? `${subject} appears`
         : `${subject} is ${predicate.state}`;
@@ -245,16 +272,16 @@ export function expectSentence(predicate: Predicate): string {
   }
 }
 
-/** `2`, `2 to 5`, `at least 2` or `at most 5`. */
-function countWords(count: ElementCount): string {
-  if ('number' === typeof count) {
-    return String(count);
-  }
-  const { min, max } = count;
+/** `exactly 2`, `2 to 5`, `at least 2` or `at most 5`. The engine's failure uses the same words. */
+export function countWords(count: ElementCount): string {
+  const { min = 0, max } = 'number' === typeof count ? { min: count, max: count } : count;
   if (max === undefined) {
-    return `at least ${String(min ?? 0)}`;
+    return `at least ${String(min)}`;
   }
-  return min === undefined ? `at most ${String(max)}` : `${String(min)} to ${String(max)}`;
+  if (min === max) {
+    return `exactly ${String(min)}`;
+  }
+  return 0 === min ? `at most ${String(max)}` : `${String(min)} to ${String(max)}`;
 }
 
 function joined(predicates: readonly Predicate[], gap: string): string {
@@ -273,6 +300,8 @@ const JOURNEY_CLAIMS = 2;
  */
 export function journeySentence(expects: readonly Predicate[]): string | undefined {
   const claims = expects.filter((p) => PredicateKind.SETTLED !== p.kind).slice(0, JOURNEY_CLAIMS);
-  if (0 === claims.length) return undefined;
+  if (0 === claims.length) {
+    return undefined;
+  }
   return joined(claims, ', then ');
 }

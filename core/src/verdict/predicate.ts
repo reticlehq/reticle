@@ -234,7 +234,9 @@ function renameKindSpelling(obj: Record<string, unknown>): Record<string, unknow
   if (aliased !== undefined) {
     return { ...obj, kind: aliased };
   }
-  if (obj['kind'] !== undefined || 'string' !== typeof obj[KIND_SPELLING]) return obj;
+  if (obj['kind'] !== undefined || 'string' !== typeof obj[KIND_SPELLING]) {
+    return obj;
+  }
   const out: Record<string, unknown> = { ...obj, kind: obj[KIND_SPELLING] };
   delete out[KIND_SPELLING];
   return out;
@@ -522,11 +524,15 @@ export function predicateAliasesUsed(input: unknown, depth = 0): string[] {
   const obj = withKind(given);
   const kind = 'string' === typeof obj['kind'] ? obj['kind'] : '';
   for (const [from, to] of Object.entries(PREDICATE_ALIASES[kind] ?? {})) {
-    if (obj[from] !== undefined && obj[to] === undefined) used.push(`${kind}.${from} → ${to}`);
+    if (obj[from] !== undefined && obj[to] === undefined) {
+      used.push(`${kind}.${from} → ${to}`);
+    }
   }
   if (PredicateKind.ELEMENT === kind && obj['query'] === undefined) {
     for (const field of ELEMENT_QUERY_FIELDS) {
-      if (obj[field] !== undefined) used.push(`element.${field} → query.${field}`);
+      if (obj[field] !== undefined) {
+        used.push(`element.${field} → query.${field}`);
+      }
     }
   }
   for (const field of ['predicates', 'of', 'predicate', 'allOf', 'anyOf', 'not']) {
@@ -559,8 +565,12 @@ function applyPredicateAliases(input: unknown, ctx: z.RefinementCtx): unknown {
   if (aliases !== undefined) {
     out = { ...obj };
     for (const [from, to] of Object.entries(aliases)) {
-      if (out[from] === undefined) continue;
-      if (out[to] === undefined) out[to] = out[from];
+      if (out[from] === undefined) {
+        continue;
+      }
+      if (out[to] === undefined) {
+        out[to] = out[from];
+      }
       delete out[from];
     }
   }
@@ -573,9 +583,13 @@ function applyPredicateAliases(input: unknown, ctx: z.RefinementCtx): unknown {
  * only that the element exists. The strict schema refuses the flat field instead, by name.
  */
 function liftElementQuery(obj: Record<string, unknown>): Record<string, unknown> {
-  if (obj['query'] !== undefined) return obj;
+  if (obj['query'] !== undefined) {
+    return obj;
+  }
   const loose = ELEMENT_QUERY_FIELDS.filter((field) => obj[field] !== undefined);
-  if (0 === loose.length) return obj;
+  if (0 === loose.length) {
+    return obj;
+  }
   const out = { ...obj };
   const query: Record<string, unknown> = {};
   for (const field of loose) {
@@ -851,7 +865,9 @@ function checkPredicateShape(predicate: unknown, ctx: z.RefinementCtx): void {
   // Structural and narrowed HERE, not in the signature: the refinement runs on the union zod
   // inferred, whose optional fields are spelled `| undefined`, and naming any concrete type in the
   // parameter makes the overload unresolvable. Only the fields this reads are looked at.
-  if ('object' !== typeof predicate || null === predicate) return;
+  if ('object' !== typeof predicate || null === predicate) {
+    return;
+  }
   const p = predicate as {
     kind?: unknown;
     contains?: unknown;
@@ -868,7 +884,9 @@ function checkPredicateShape(predicate: unknown, ctx: z.RefinementCtx): void {
     checkCompareShape(predicate as Extract<Predicate, { kind: typeof PredicateKind.COMPARE }>, ctx);
     return;
   }
-  if (PredicateKind.TEXT !== p.kind) return;
+  if (PredicateKind.TEXT !== p.kind) {
+    return;
+  }
   if (undefined === p.contains && undefined === p.satisfies) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -899,8 +917,12 @@ function checkRepeatableShape(
   urlContains: unknown,
   ctx: z.RefinementCtx,
 ): void {
-  if (true !== repeatable) return;
-  if ('string' === typeof urlContains && urlContains.trim().length > 0) return;
+  if (true !== repeatable) {
+    return;
+  }
+  if ('string' === typeof urlContains && urlContains.trim().length > 0) {
+    return;
+  }
   ctx.addIssue({
     code: z.ZodIssueCode.custom,
     message:

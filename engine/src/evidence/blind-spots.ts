@@ -13,6 +13,7 @@ import type { ContradictionOptions } from '../disagreement/contradiction-types.j
 import { ELEMENT_STATE_ASSERTION } from '@/question/predicate/predicate-eval-kit.js';
 import {
   COUNTED_STATE,
+  CountFact,
   countAllowsNone,
   countBounds,
 } from '@/question/predicate/predicate-count.js';
@@ -28,6 +29,7 @@ import {
   channelsReadBy,
   isDesktopBlindSpot,
   realmOf,
+  type ElementCount,
   type Predicate,
   type ReticleEvent,
 } from '@reticlehq/core';
@@ -550,13 +552,13 @@ export function unseenMatches(
   }
   const facts: Record<string, unknown> =
     'object' === typeof evidence && null !== evidence ? { ...evidence } : {};
-  const tooFew = true === facts['fewerThanAsked'];
+  const tooFew = true === facts[CountFact.FEWER_THAN_ASKED];
   if (!tooFew && max === undefined) {
     return {};
   }
   const role = roleAsked(predicate.query);
   const virtualizedApplies =
-    true !== facts['outsideVirtualized'] &&
+    true !== facts[CountFact.OUTSIDE_VIRTUALIZED] &&
     (undefined === role || !NEVER_VIRTUALIZED_ROLES.has(role));
   const relevant = spotsHidingMatches(spots, predicate.query, virtualizedApplies);
   if (0 === relevant.length) {
@@ -604,7 +606,7 @@ export function isStateUnwatched(spots: readonly BlindSpot[]): boolean {
 export function restsOnCompleteWindow(predicate: {
   kind: string;
   absent?: boolean;
-  count?: Parameters<typeof countAllowsNone>[0];
+  count?: ElementCount;
   predicate?: unknown;
 }): boolean {
   if (PredicateKind.NOT === predicate.kind) {

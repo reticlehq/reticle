@@ -90,8 +90,10 @@ describe('a check in words, when the agent gave none', () => {
       query: { role: 'button', name: 'Delete' },
       count: 2,
     } as const;
-    expect(failureSentence(twoDeletes)).toBe('The page did not show 2 of the button "Delete"');
-    expect(expectSentence(twoDeletes)).toBe('The page shows 2 of the button "Delete"');
+    expect(failureSentence(twoDeletes)).toBe(
+      'The page did not show exactly 2 of the button "Delete"',
+    );
+    expect(expectSentence(twoDeletes)).toBe('The page shows exactly 2 of the button "Delete"');
   });
 
   it('says what happened that should not have, for an absence', () => {
@@ -237,7 +239,9 @@ describe('a count in words (#1780)', () => {
   });
 
   it.each<[ElementCount, string]>([
-    [2, ' 2 of '],
+    [2, ' exactly 2 of '],
+    [{ min: 3, max: 3 }, ' exactly 3 of '],
+    [{ min: 0, max: 5 }, ' at most 5 of '],
     [{ min: 2, max: 5 }, ' 2 to 5 of '],
     [{ min: 2 }, ' at least 2 of '],
     [{ max: 5 }, ' at most 5 of '],
