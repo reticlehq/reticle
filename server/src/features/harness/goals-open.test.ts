@@ -46,3 +46,23 @@ describe('a quoted thing the task opens', () => {
     ).toEqual(['£53.74']);
   });
 });
+
+/*
+ * Reticle Desktop, Check mode: "Check that https://example.com says Example Domain" was "Not
+ * proved: nothing was checked". The full stop in "example.com" read as the end of a sentence, so the
+ * unquoted check found no goal, and no run of the task could be proved.
+ */
+describe('an unquoted check with the address in it', () => {
+  it('finds the goal after the address', () => {
+    expect(parseGoals('Check that https://example.com says Example Domain')).toEqual([
+      { text: 'Example Domain' },
+    ]);
+    expect(
+      parseGoals('Verify that https://shop.example.co.uk/cart?id=3.5 shows Your cart is empty'),
+    ).toEqual([{ text: 'Your cart is empty' }]);
+  });
+
+  it('still stops at the end of a sentence', () => {
+    expect(parseGoals('Check the cart. The page says Hello')).toEqual([]);
+  });
+});
