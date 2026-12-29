@@ -78,4 +78,22 @@ describe('the packed content of a package already on npm', () => {
     put(local, 'package.json', JSON.stringify({ ...MANIFEST, sideEffects: false }));
     expect(contentDifferences(npm, local)).toEqual(['package.json: changed']);
   });
+
+  // A publish re-run stopped here: the Windows panel program rebuilt from the same source
+  // had other bytes (the MSVC linker writes a time into each .exe), so the check refused a package
+  // that had not changed, and the MCP Registry step never ran. A built program is compared by
+  // presence only; its source files in the package are still compared by bytes.
+  it('compares a built native program by presence only, and its source by bytes', () => {
+    const npm = packageDir();
+    const local = packageDir();
+    put(npm, 'native/panel/build/reticle-panel-win32-x64.exe', 'MZ built at 10:00');
+    put(local, 'native/panel/build/reticle-panel-win32-x64.exe', 'MZ built at 11:00');
+    put(npm, 'native/mac/hud.swift', 'let a = 1\n');
+    put(local, 'native/mac/hud.swift', 'let a = 2\n');
+    put(local, 'native/mac/build/reticle-ax', 'new program');
+    expect(contentDifferences(npm, local)).toEqual([
+      'native/mac/build/reticle-ax: only in this tree',
+      'native/mac/hud.swift: changed',
+    ]);
+  });
 });
