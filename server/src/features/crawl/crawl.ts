@@ -292,6 +292,45 @@ function sourceFromConsoleError(event: ReticleEvent): string | undefined {
     : `${file}:${String(directLine)}`;
 }
 
+/** The indent and the role of a snapshot line. */
+const TREE_ROW = /^( *)- (\S+)/;
+/** How much deeper the snapshot writes a child than its parent. */
+const CHILD_INDENT = 2;
+const SELECT_ROLE = 'combobox';
+const OPTION_ROLE = 'option';
+
+/**
+ * The controls of a snapshot, with a native `<select>` as one control and its options left out.
+ *
+ * A script click on an option of a closed `<select>` does not select it. As steps, the options
+ * spent the budget of the page's own controls, and each one was reported as dead (#1131). Only an
+ * option written directly under a `combobox` line is a native one. A custom list puts a `listbox`
+ * line between the two, or writes its options somewhere else, and a click on those is a real choice.
+ *
+ * Limit: `<select multiple>` is a `listbox` line, the same as a custom list, so its options are
+ * still steps. The snapshot must name native lists before the two can be told apart.
+ */
+function controlsIn(tree: string): ReturnType<typeof parseInteractive> {
+  let selectIndent: number | undefined;
+  const rows = tree.split('\n').filter((line) => {
+    const row = TREE_ROW.exec(line);
+    if (null === row) {
+      return true;
+    }
+    const indent = (row[1] ?? '').length;
+    if (selectIndent !== undefined && indent <= selectIndent) {
+      selectIndent = undefined;
+    }
+    if (SELECT_ROLE === row[2]) {
+      selectIndent = indent;
+    }
+    return (
+      OPTION_ROLE !== row[2] || selectIndent === undefined || indent !== selectIndent + CHILD_INDENT
+    );
+  });
+  return parseInteractive(rows.join('\n'));
+}
+
 /**
  * How many interactive controls exist now that did not exist when the crawl enumerated.
  *
@@ -314,7 +353,7 @@ async function revealedItems(
   }
   const tree = ((snap.result ?? {}) as { tree?: string }).tree ?? '';
   const known = new Set(before.map((i) => (i.ref !== '' ? i.ref : i.desc)));
-  return parseInteractive(tree).filter((i) => !known.has(i.ref !== '' ? i.ref : i.desc));
+  return controlsIn(tree).filter((i) => !known.has(i.ref !== '' ? i.ref : i.desc));
 }
 
 /**
@@ -378,7 +417,7 @@ export async function crawl(
   });
   const snapshot = snap.ok ? ((snap.result ?? {}) as { tree?: string; truncated?: boolean }) : {};
   const tree = snapshot.tree ?? '';
-  const items = parseInteractive(tree);
+  const items = controlsIn(tree);
   // The snapshot walk stops at its node cap and returns a DOCUMENT-ORDER PREFIX, so on a large page
   // the controls it never reached are not merely unclicked — they were never seen. Reporting
   // `interactiveFound` without this would state a control count that is really a cap, and
