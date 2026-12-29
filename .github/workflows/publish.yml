@@ -169,17 +169,6 @@ jobs:
       # tarball would reach npm with an empty key and no step having failed. Without the secret the
       # publish still succeeds and ships an eval-mode build, so a release that must activate enterprise
       # keys needs this set. The public key can only verify licenses, never mint them.
-      # `pnpm -r publish` skips a version already on npm, so a package whose content changed under an
-      # unchanged version is silently left at its old build. 3.8.1 shipped broken that way: see
-      # scripts/check-unbumped-packages.mjs.
-      - name: Refuse a package that changed under a published version
-        run: node scripts/check-unbumped-packages.mjs
-        # The check packs each package already on npm and compares its files with npm's. It must pack
-        # as the publish step below does: @reticlehq/server's `prepack` stamps this key into
-        # license.js. Without it here, a re-run of a publish (every version already on npm) compared
-        # an unstamped server with npm's stamped one and refused 3.10.4's re-run.
-        env:
-          RETICLE_ISSUER_PUBLIC_KEY: ${{ secrets.RETICLE_ISSUER_PUBLIC_KEY }}
       # The Mac programs from the mac-programs job. The package's `files` names them; an artifact
       # loses the mode of a file, so they are made executable again, and the step fails when one
       # is missing rather than publishing a package without it.
@@ -207,6 +196,19 @@ jobs:
             test -s "$file" || { echo "missing $file"; exit 1; }
             chmod +x "$file"
           done
+      # `pnpm -r publish` skips a version already on npm, so a package whose content changed under an
+      # unchanged version is silently left at its old build. 3.8.1 shipped broken that way: see
+      # scripts/check-unbumped-packages.mjs.
+      - name: Refuse a package that changed under a published version
+        run: node scripts/check-unbumped-packages.mjs
+        # The check packs each package already on npm and compares its files with npm's. It must pack
+        # as the publish step below does: @reticlehq/server's `prepack` stamps this key into
+        # license.js. Without it here, a re-run of a publish (every version already on npm) compared
+        # an unstamped server with npm's stamped one and refused 3.10.4's re-run. It runs after the
+        # native programs are put into @reticlehq/computer for the same reason: before them, a re-run
+        # compared a computer package with no programs against npm's complete one and refused 4.4.1's.
+        env:
+          RETICLE_ISSUER_PUBLIC_KEY: ${{ secrets.RETICLE_ISSUER_PUBLIC_KEY }}
       - name: Publish public packages
         run: pnpm -r publish --access public --no-git-checks
         env:
