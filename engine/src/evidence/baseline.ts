@@ -18,7 +18,8 @@ import type { Predicate } from '@/question/predicate/predicate.js';
 import type { Baseline } from '@/question/predicate/property.js';
 export type { Baselines } from '@/question/predicate/predicate.js';
 import type { PredicateSession } from '@/question/predicate/predicate-session.js';
-import { matchOnce, textPredicateQuery } from '@/question/predicate/predicate-element.js';
+import { matchOnce } from '@/question/predicate/predicate-element.js';
+import { textPredicateQuery } from '@/question/predicate/text-predicate.js';
 
 /** The properties that mean nothing without a before-reading. Mirrors `RELATIVE` in property.ts. */
 const NEEDS_BASELINE: ReadonlySet<string> = new Set([

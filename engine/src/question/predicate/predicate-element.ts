@@ -37,6 +37,7 @@ import { describeTestidMiss } from './testid-near-miss.js';
 import { describeCaseMiss, describeSplitTextMiss } from './split-text-miss.js';
 import { satisfiesProperty, type Baseline, type PropertyAssertion } from './property.js';
 import { describeNameNearMiss } from './name-near-miss.js';
+import { textCountVerdict } from './text-predicate.js';
 
 export const ARIA_HIDDEN_NOTE =
   'text is inside an aria-hidden subtree — drawn on screen but excluded from the accessible tree';
@@ -406,9 +407,6 @@ async function mountedIgnoringState(
   return { elements: kept, count: kept.length, outsideVirtualized };
 }
 
-/** The first SDK release whose element query accepts `matchCase`; an older page refuses the query. */
-const MATCH_CASE_SINCE = '3.7.0';
-
 export async function evalElement(
   session: PredicateSession,
   query: ElementQuery,
@@ -419,6 +417,8 @@ export async function evalElement(
   fullText = false,
   /** For an absence: only an element whose text satisfies this fails it. See `absentUnlessSatisfied`. */
   unlessText?: PropertyAssertion,
+  /** Exactly this many matches: a text `count` of one or more. See `textCountVerdict`. */
+  count?: number,
 ): Promise<EvalResult> {
   const tooOld = stateTheSdkPredates(session.sdkVersion, state);
   if (tooOld !== undefined) {
@@ -558,6 +558,11 @@ export async function evalElement(
       assertion: 'element.present',
       evidence: { scopeMissing: true },
     };
+  }
+  // A count that holds goes on to the presence checks below: a covered or unreadable copy is no pass.
+  const counted = textCountVerdict(count, match, subject, session.sdkVersion);
+  if (counted !== undefined) {
+    return counted;
   }
   const announced = substantiveMatches(query, match.elements);
   if (match.matched && (announced.length > 0 || 0 === match.elements.length)) {
@@ -966,34 +971,4 @@ async function nearestByName(
     }
   }
   return [];
-}
-
-/**
- * The element query a text predicate is evaluated through — one builder for the verdict and its
- * baseline, so the two cannot disagree about what text was asked for.
- *
- * `matchCase` unless the predicate opts out: a check that matched "Saved Priya" against "Saved
- * priya" could never catch a capitalisation defect. An undefined `contains` must not reach the query
- * as `text: undefined` — that is a locator asking for the empty string.
- */
-export function textPredicateQuery(
-  predicate: {
-    contains?: string | undefined;
-    ignoreCase?: boolean | undefined;
-    scope?: string | undefined;
-    self?: boolean | undefined;
-  },
-  /** The page SDK's version. A page older than MATCH_CASE_SINCE rejects the field outright. */
-  sdkVersion?: string,
-): ElementQuery {
-  // ponytail: an older page compares case-blind, as the engine did before it sent the field; update the SDK for case-exact checks.
-  const matchCase = true !== predicate.ignoreCase && !sdkPredates(sdkVersion, MATCH_CASE_SINCE);
-  return {
-    ...(undefined === predicate.contains
-      ? {}
-      : { text: predicate.contains, ...(matchCase ? { matchCase: true } : {}) }),
-    ...(undefined === predicate.scope
-      ? {}
-      : { scope: predicate.scope, ...(true === predicate.self ? { self: true } : {}) }),
-  };
 }
