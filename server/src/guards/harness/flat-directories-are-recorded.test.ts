@@ -79,7 +79,8 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // +1: screen-redaction.ts, the blur a recorded run puts on private elements; it reads the DOM
   // with the same isSensitiveField rule as a11y.ts beside it.
   // +1: project-attrs.ts, the attribute projection split out of query.ts at the max-lines cap (#2295).
-  'adapters/realm/browser/src/dom': 24,
+  // +1: geometry.ts, the geometry predicates' own module (#1539).
+  'adapters/realm/browser/src/dom': 25,
   // +1: error-repeats.ts, the limiter every uncaught-error path in console.ts goes through (#986).
   'adapters/realm/browser/src/observers': 28,
   // 17 since the HUD's position primitives left `presenter-drag.ts` for their own leaf: the drag
@@ -245,7 +246,11 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // page's SDK version (#2031), split from `predicate-eval.ts` at its line cap for the same reason.
   // 25 with `predicate-animation.ts`, split from `predicate.ts` so the live-animation snapshot
   // fallback can stay beside the other predicate evaluators without growing the dispatcher.
-  'engine/src/question/predicate': 26,
+  // +1: predicate-geometry.ts, the geometry grading split out of predicate-element.ts at the
+  // 1000-line cap (#1539).
+  // +1: predicate-text.ts, the text cluster split out of predicate-element.ts at the same cap
+  // when the merge with main took that file past 1000 lines.
+  'engine/src/question/predicate': 28,
   /*
    * Crossed ten when the fast-drive budget and a portable byte counter landed. The guard asks for
    * grouping rather than recording at this moment, and grouping is the wrong move HERE specifically:

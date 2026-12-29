@@ -110,6 +110,9 @@ const PINNED: readonly PublicSurface[] = [
       'question/predicate/predicate-element.ts',
       'question/predicate/predicate-eval-kit.ts',
       'question/predicate/predicate-eval.ts',
+      // The geometry grading for element predicates, split from predicate-element.ts at its
+      // line cap (#1539).
+      'question/predicate/predicate-geometry.ts',
       'question/predicate/predicate-parse.ts',
       'question/predicate/predicate-precheck.ts',
       'question/predicate/predicate-request-body.ts',
@@ -119,6 +122,10 @@ const PINNED: readonly PublicSurface[] = [
       // Not a new promise, a moved one: the state evaluator left `predicate.ts` when that file
       // crossed the line cap, with the same symbols on the same code path.
       'question/predicate/predicate-state.ts',
+      // The text cluster for element predicates, split from predicate-element.ts at its line cap
+      // when the merge with main took that file past 1000 lines; its exports stay on
+      // predicate-element.ts by re-export.
+      'question/predicate/predicate-text.ts',
       'question/predicate/predicate-to-links.ts',
       'question/predicate/predicate.ts',
       'question/predicate/property.ts',

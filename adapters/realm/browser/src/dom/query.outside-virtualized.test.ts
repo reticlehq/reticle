@@ -70,9 +70,9 @@ function only(root: ParentNode, selector: string): HTMLElement {
   return found;
 }
 
-/** The 4th to 6th arguments are wholePhrase, diagnose and fullText. The proof is the 7th. */
+/** The 4th to 6th arguments are wholePhrase, diagnose and fullText. Geometry is the 7th; the proof is the 8th. */
 const prove = (query: ElementQuery): ReturnType<typeof matchQuery> =>
-  matchQuery(query, undefined, undefined, undefined, undefined, false, true);
+  matchQuery(query, undefined, undefined, undefined, undefined, false, undefined, true);
 
 beforeEach(() => {
   document.body.innerHTML = '';
@@ -227,6 +227,7 @@ suite('matchQuery proves that a ref scope beside a virtualized list is clear of 
       undefined,
       undefined,
       false,
+      undefined,
       true,
     );
     expect(result.count).toBe(0);

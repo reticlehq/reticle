@@ -513,6 +513,13 @@ export function createCommandRegistry(): Map<string, CommandHandler> {
       undefined,
       true === args['diagnose'],
       true === args[MatchArg.FULL_TEXT],
+      true === args[MatchArg.GEOMETRY] || args[MatchArg.OVERLAPS_QUERY] !== undefined
+        ? {
+            ...(args[MatchArg.OVERLAPS_QUERY] === undefined
+              ? {}
+              : { overlaps: elementQueryOf(args[MatchArg.OVERLAPS_QUERY]) }),
+          }
+        : undefined,
       true === args[MatchArg.OUTSIDE_VIRTUALIZED],
     ),
   );
