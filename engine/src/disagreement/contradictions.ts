@@ -34,7 +34,7 @@ import {
   successClaims,
   UNNAMED_SIGNAL,
 } from './contradiction-evidence.js';
-import { groupByIdentity, identityOf, type WriteIdentity } from '../write-identity.js';
+import { groupByIdentity } from '../write-identity.js';
 import { answersWrites, movesUi } from '../write-answer.js';
 import { findStaleResponses } from './stale-response.js';
 import { findBodyFailures } from './body-failures.js';
@@ -45,7 +45,8 @@ import { declaredCountFor, isDeclaredRead, matchesDeclaredFailure } from '@/ques
 import { runRegisteredFolds } from './contradiction-folds.js';
 import { boundedList, urlPrefix } from '../bounded-list.js';
 import { isMeaningfulStateChange } from '../state-bookkeeping.js';
-import { doubleSubmitClaim, isDoubleSubmit, sendTimes, sentAt } from '../action-slots.js';
+import { doubleSubmitClaim, isDoubleSubmit, landedActsOf, sendTimes } from '../action-slots.js';
+import { writeCallOf, type WriteCall } from '../action-slots.js';
 import type {
   Contradiction,
   OwnContradiction,
@@ -766,10 +767,7 @@ function findWindowContradictions(
     const navigatedAt = events.find(
       (e) => EventType.ROUTE_CHANGE === e.type && e.t >= actionSince,
     )?.t;
-    const writes = new Map<
-      string,
-      { t: number; sent: number; landed: boolean; identity: WriteIdentity | undefined }[]
-    >();
+    const writes = new Map<string, WriteCall[]>();
     const sent = sendTimes(events);
     // How many calls the assertion declared for each endpoint, keyed like `writes`.
     const declaredCount = new Map<string, number>();
@@ -792,12 +790,7 @@ function findWindowContradictions(
       const calls = writes.get(label) ?? [];
       // `landed` is tracked per call rather than counted here, because the claim is about what
       // APPLIED and a group is only formed once the identities are known.
-      calls.push({
-        t: event.t,
-        sent: sentAt(event, sent),
-        landed: false !== call.ok,
-        identity: identityOf(event),
-      });
+      calls.push(writeCallOf(event, false !== call.ok, sent));
       writes.set(label, calls);
       declaredCount.set(label, declaredCountFor(call, options.repeatableNetUrls));
     }
@@ -837,7 +830,8 @@ function findWindowContradictions(
         // The assertion's `net { count: N }` excuses up to N landed writes, and the action starts
         // tell two clicks that each saved once from one click sent twice (#2273).
         const declared = declaredCount.get(label) ?? 0;
-        if (!isDoubleSubmit(landedTimes, declared, options.actionStarts)) {
+        const landedActs = landedActsOf(group, options.actionActs);
+        if (!isDoubleSubmit(landedTimes, declared, options.actionStarts, landedActs)) {
           continue;
         }
         // A steady cadence is a POLL, and a poll is not a double submit. An app that polls could not

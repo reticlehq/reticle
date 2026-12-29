@@ -10,6 +10,7 @@ import {
   StreamDirection,
   fnv1a,
 } from '@reticlehq/core/page';
+import { stampAct } from './act-seq.js';
 import { captureMethod } from '@/patching/capture-method.js';
 import { observeSafely, observeValue, type Emit, type Teardown } from './types.js';
 import {
@@ -542,7 +543,9 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
     const nextAction = nextActionOf(input, init);
     const nextActionFields = nextAction === undefined ? {} : { [NEXT_ACTION_FIELD]: nextAction };
     // The body too: a buffer or form the app edits while the request is pending is not what it sent.
-    const bodyFields = observeValue(() => projectRequestBody(init?.body, captureBodies)) ?? {};
+    const bodyFields = stampAct(
+      observeValue(() => projectRequestBody(init?.body, captureBodies)) ?? {},
+    );
     const urlFields = netUrlFields(rawUrl);
     const url = urlFields.url;
     const initiatorStack = observeValue(() => initiatorFrame());
@@ -701,7 +704,9 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
       const m = meta.get(this);
       if (m !== undefined) {
         m.start = performance.now();
-        m.reqFields = observeValue(() => projectRequestBody(body ?? null, captureBodies)) ?? {};
+        m.reqFields = stampAct(
+          observeValue(() => projectRequestBody(body ?? null, captureBodies)) ?? {},
+        );
         m.initiatorStack = initiatorFrame(); // the app's xhr.send call site
         const initiatorFields =
           m.initiatorStack === undefined ? {} : { initiatorStack: m.initiatorStack };
@@ -910,7 +915,7 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
           // `duplicate-request` most often sees, and it needs to tell two of them apart. Body
           // capture stays off for this transport whatever the option says — nothing asks to read a
           // beacon's contents, and `false` here is what keeps the answer to that from drifting.
-          ...projectRequestBody(data, false),
+          ...stampAct(projectRequestBody(data, false)),
         });
       });
       return sent;

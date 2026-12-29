@@ -18,6 +18,8 @@ import {
   selectPath,
   capDepth,
 } from '@reticlehq/core/page';
+import { ACT_SEQ_FIELD } from '@reticlehq/core/page';
+import { currentAct } from '@/observers/act-seq.js';
 import { buildSnapshot } from '@/dom/snapshot.js';
 import { paintContextOf } from '@/dom/paint-context.js';
 import { embeddedRootsUnder, matchQuery, runQuery } from '@/dom/query.js';
@@ -515,11 +517,13 @@ export function createCommandRegistry(): Map<string, CommandHandler> {
     ),
   );
   // Each act ends with a canvas sample, before it answers, so the frame it drew is tied to it.
+  // The act's number goes back with its result: the server keeps it per step, and the engine groups
+  // the step's writes by the same number, stamped on each request when it was sent (#2818).
   reg.set(ReticleCommand.ACT, async (args) => {
     const action = str(args['action']) ?? '';
     const result = await executeAction(str(args['ref']) ?? '', action, record(args['args']));
     canvasAfterAct();
-    return result;
+    return { ...result, [ACT_SEQ_FIELD]: currentAct() };
   });
   reg.set(ReticleCommand.ACT_SEQUENCE, async (args) => {
     const result = await executeSequence(

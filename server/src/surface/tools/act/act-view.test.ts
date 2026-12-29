@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ACT_SEQ_FIELD } from '@reticlehq/core';
 import { leanActResult } from './act-view.js';
 
 describe('leanActResult', () => {
@@ -72,6 +73,11 @@ describe('leanActResult', () => {
     };
     expect(leanActResult(raw)).toEqual({ ok: true, component: 'TodoItem', role: 'button' });
     expect(raw.componentNth, 'the recorder still reads the raw result').toBe(2);
+  });
+
+  // #2818: the act number is for the sequence tool and the engine; the agent never sends it back.
+  it('leaves the act number out of the copy the agent reads', () => {
+    expect(leanActResult({ ok: true, [ACT_SEQ_FIELD]: 4 })).toEqual({ ok: true });
   });
 
   it('passes non-objects and effect-less results through unchanged', () => {

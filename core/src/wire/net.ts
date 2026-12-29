@@ -291,6 +291,18 @@ export function urlForMatch(data: Record<string, unknown>): string {
 export const REQUEST_SHAPE_FIELD = 'requestShape';
 
 /**
+ * Which act the page had run last when it SENT a request, in a `NET_REQUEST`'s data (#2818).
+ *
+ * The page counts the acts it runs (`executeAction`) and stamps each request with the count when the
+ * request is sent; the act result carries the same count. The page runs one thread, so a request an
+ * act causes is created after the page ran that act, and a late request of the act before is created
+ * earlier. A millisecond comparison of send time and act start is not exact at a tie; this is. Absent
+ * from an older SDK, and from acts the page did not run itself (real input): the engine then keeps
+ * the time rule.
+ */
+export const ACT_SEQ_FIELD = 'actSeq';
+
+/**
  * The fingerprint of a request that carried NO body.
  *
  * A KNOWN discriminator, not a missing one: two bodyless POSTs to one URL are indistinguishable to

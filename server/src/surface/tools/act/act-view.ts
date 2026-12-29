@@ -1,3 +1,5 @@
+import { ACT_SEQ_FIELD } from '@reticlehq/core';
+
 /**
  * Display-only leaning of an act result's `effect` block. The post-action effect carries the
  * consequence signal (domMutatedWithin, a non-null focusMoved, …) plus many fields that are
@@ -38,7 +40,7 @@ function leanEffect(effect: Record<string, unknown>): Record<string, unknown> {
  * made, and an agent never sends these back: the element's position among the elements its component
  * anchor matches (#2092). Shown to the agent they cost ~20 tokens on every act (#2815).
  */
-const RECORDER_ONLY = new Set(['componentNth', 'componentOf']);
+const RECORDER_ONLY = new Set(['componentNth', 'componentOf', ACT_SEQ_FIELD]);
 
 /**
  * Return a copy of an act command result for the agent: its `effect` block leaned, and the
