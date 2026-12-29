@@ -33,12 +33,28 @@ function leanEffect(effect: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-/** Return a copy of an act command result with its `effect` block leaned. Non-objects pass through. */
+/**
+ * Result keys only the flow recorder reads. `captureAct` records the RAW result, before this copy is
+ * made, and an agent never sends these back: the element's position among the elements its component
+ * anchor matches (#2092). Shown to the agent they cost ~20 tokens on every act (#2815).
+ */
+const RECORDER_ONLY = new Set(['componentNth', 'componentOf']);
+
+/**
+ * Return a copy of an act command result for the agent: its `effect` block leaned, and the
+ * recorder-only keys left out. Non-objects pass through.
+ */
 export function leanActResult(result: unknown): unknown {
-  if (null === result || typeof result !== 'object') return result;
-  const r = result as Record<string, unknown>;
+  if (null === result || typeof result !== 'object') {
+    return result;
+  }
+  const r = Object.fromEntries(
+    Object.entries(result as Record<string, unknown>).filter(([k]) => !RECORDER_ONLY.has(k)),
+  );
   const effect = r['effect'];
-  if (null === effect || typeof effect !== 'object') return result;
+  if (null === effect || typeof effect !== 'object') {
+    return r;
+  }
   return { ...r, effect: leanEffect(effect as Record<string, unknown>) };
 }
 
