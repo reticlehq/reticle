@@ -227,15 +227,12 @@ function inWords(name: string): string {
 }
 
 /**
- * A secret in a number or date field. `isSensitiveField` reads the English key rule, which does not
- * know a PIN or a label. These fields use the field-name rule the server applies to a saved fill.
+ * A field that a person types a secret in. `isSensitiveField` reads the English key rule, which does
+ * not know a PIN or a label. So this also uses the field-name rule the server applies to a saved fill.
  */
-function holdsSecret(el: Element): boolean {
+function holdsSecret(el: HTMLInputElement | HTMLTextAreaElement): boolean {
   if (isSensitiveField(el)) {
     return true;
-  }
-  if (!(el instanceof HTMLInputElement) || !PICKED_VALUE_TYPES.has(el.type)) {
-    return false;
   }
   return [readTestId(el), el.name, el.id, getAccessibleName(el)].some((name) => {
     const words = inWords(name ?? '');
@@ -400,7 +397,7 @@ function anchorToElement(anchor: FlowAnchor): { testid?: string; role?: string; 
 }
 
 interface PendingFill {
-  el: Element;
+  el: HTMLInputElement | HTMLTextAreaElement;
   value: string;
 }
 

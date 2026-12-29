@@ -959,3 +959,39 @@ describe('secrets in number fields', () => {
     expect(handle?.steps()[0]?.args).toEqual({ values: ['[REDACTED]', '[REDACTED]'] });
   });
 });
+
+describe('secrets in text fields', () => {
+  it.each([
+    `<input name="otp">`,
+    `<input id="pin">`,
+    `<input type="tel" data-testid="user-pin">`,
+    `<input inputmode="numeric" aria-label="PIN">`,
+    `<label>Verification code<input></label>`,
+    `<label>Security code<input type="text"></label>`,
+    `<input name="otpCode">`,
+    `<textarea name="pin_code"></textarea>`,
+  ])('redacts %s', (html) => {
+    record(html);
+    type('input, textarea', '1234');
+    expect(handle?.steps()[0]?.args).toEqual({ value: '[REDACTED]' });
+  });
+
+  it.each([
+    'shipping',
+    'shippingAddress',
+    'pinned',
+    'pinnedNote',
+    'spinner',
+    'opinion',
+    'Pinterest',
+    'postalCode',
+    'promo_code',
+    'country-code',
+    'email',
+    'search',
+  ])('keeps the value of %s', (name) => {
+    record(`<input name="${name}" data-testid="${name}">`);
+    type('input', 'abc');
+    expect(handle?.steps()[0]?.args).toEqual({ value: 'abc' });
+  });
+});
