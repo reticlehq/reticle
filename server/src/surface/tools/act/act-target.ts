@@ -26,6 +26,7 @@ import {
   emptyQueryRefusal,
   normalizeQueryArgs,
   roleTextRefusal,
+  targetFieldTypeRefusal,
 } from '@/surface/tools/read/query-shape.js';
 import { resolveTargetRef, type TargetResolution } from './resolve-target.js';
 import { asRecord, asString, asNumber } from '@reticlehq/core';
@@ -96,6 +97,12 @@ export async function resolveActTarget(
   // A ref from a look, given as the target. It is the agent's own explicit ref, not a guess.
   if ('string' === typeof target && SESSION_REF.test(target)) {
     return { kind: 'ref', ref: target };
+  }
+  // Every query field on `target` must be a string; a serialized regex (`{}`) or number would be
+  // dropped by the query and match more elements than the caller asked for (#1777).
+  const nonStringField = targetFieldTypeRefusal(target);
+  if (nonStringField !== undefined) {
+    return { kind: 'error', message: nonStringField.message };
   }
   // Checked before normalizing, which turns `{ role, text }` into a text search (#2326).
   const roleText = roleTextRefusal(asRecord(target));

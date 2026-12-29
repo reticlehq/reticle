@@ -18,7 +18,11 @@ import { refusedKeyRedirect, sharedParamShort } from './shared-params.js';
 import { buildDynamicTools, descriptionOf } from '@/surface/tools/dynamic-tools.js';
 import { runTool } from '@/surface/tools/invoke-tool.js';
 import { sessionEnvelopeShape, newSnapshotCache, type ToolCall } from '@/surface/tools/tool-kit.js';
-import { buildErrorPayload, codedRefusalOf } from '@/surface/tools/error-recovery.js';
+import {
+  buildErrorPayload,
+  codedRefusalOf,
+  targetFieldTypeRefusal,
+} from '@/surface/tools/error-recovery.js';
 import { withRepeatHint } from '@/surface/tools/repeat-hint.js';
 import { connectionSkew, takeVersionSkewOnto } from '@/command/version/version-nudge.js';
 import { resultIsError } from './faults/mcp-is-error.js';
@@ -522,6 +526,17 @@ export function installFriendlyArgErrors(
         example === undefined
           ? ` Call reticle_tools { names: ["${toolName}"] } for its parameters.`
           : ` A valid call looks like: ${toolName} ${example}`;
+      // A non-string query field on `target` (for example a serialized regex `{}`) fails the
+      // `z.record(z.string(), z.string())` schema before the handler runs; name the field directly
+      // instead of returning a raw zod issue list (#1777).
+      const targetHelp = targetFieldTypeRefusal(
+        'object' === typeof args && null !== args
+          ? (args as Record<string, unknown>)['target']
+          : undefined,
+      );
+      if (targetHelp !== undefined) {
+        throw new McpError(ErrorCode.InvalidParams, `${targetHelp.message}.${help}`);
+      }
       throw new McpError(ErrorCode.InvalidParams, `${detail}${help}`);
     }
   };

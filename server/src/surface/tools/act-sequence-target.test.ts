@@ -107,7 +107,9 @@ function fakeDeps(session: Session): ToolDeps {
 
 function tool(name: string) {
   const found = TOOLS.find((t) => t.name === name);
-  if (found === undefined) throw new Error(`no ${name} tool`);
+  if (found === undefined) {
+    throw new Error(`no ${name} tool`);
+  }
   return found;
 }
 
@@ -203,5 +205,56 @@ describe('act_sequence steps that name a target', () => {
     expect(looks, 'must look more than once').toBeGreaterThan(1);
     expect(result.steps?.[0]?.error, 'the late element is found, not refused').toBeUndefined();
     expect(asString(calls.find((c) => 'act' === c.name)?.args['ref'])).toBe('e99');
+  });
+});
+
+describe('non-string target fields are refused across act, act_and_wait, and steps (#1777)', () => {
+  it('refuses reticle_act when target.name is an object and sends no command', async () => {
+    const { session, calls } = sessionThatResolvesTargets({ link: [{ ref: 'e1' }] });
+    await expect(
+      tool(ReticleTool.ACT).handler(fakeDeps(session), {
+        target: { role: 'link', name: {} },
+        action: 'click',
+      }),
+    ).rejects.toThrow('`target.name` must be a string');
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses reticle_act_and_wait when target.name is a number and sends no command', async () => {
+    const { session, calls } = sessionThatResolvesTargets({ link: [{ ref: 'e1' }] });
+    await expect(
+      tool(ReticleTool.ACT_AND_WAIT).handler(fakeDeps(session), {
+        target: { role: 'link', name: 42 },
+        action: 'click',
+      }),
+    ).rejects.toThrow('`target.name` must be a string');
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses reticle_act_sequence before step 0 runs when step 1 has an array target.name', async () => {
+    const { session, calls } = sessionThatResolvesTargets({ Email: [{ ref: 'e12' }] });
+    await expect(
+      tool(ReticleTool.ACT_SEQUENCE).handler(fakeDeps(session), {
+        steps: [
+          { target: { label: 'Email' }, action: 'click' },
+          { target: { role: 'link', name: ['Learn'] }, action: 'click' },
+        ],
+      }),
+    ).rejects.toThrow(/step 1: `target\.name` must be a string/);
+    expect(calls).toEqual([]);
+  });
+
+  it('rejects non-string target values in the act and act_and_wait input schemas', () => {
+    for (const toolName of [ReticleTool.ACT, ReticleTool.ACT_AND_WAIT]) {
+      const schema = tool(toolName).inputSchema['target'];
+      expect(schema).toBeDefined();
+      if (schema === undefined) {
+        return;
+      }
+      for (const bad of [{}, 42, ['Learn']]) {
+        expect(schema.safeParse({ role: 'link', name: bad }).success).toBe(false);
+      }
+      expect(schema.safeParse({ role: 'link', name: 'Learn' }).success).toBe(true);
+    }
   });
 });
