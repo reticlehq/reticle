@@ -35,13 +35,13 @@ const QUOTED =
 const NEGATED_BEFORE = /(?:\b(?:not|never|no|nor|without|no longer)|n't)\b[^"“”.,;!?]{0,40}$/i;
 
 /**
- * A check that quotes nothing: "check that the page says <text>", "verify the list shows <text>".
- * Group 1 is the clause up to the verb (it can negate); group 2 is the text, up to the end of its
- * sentence, a ";" or ",", or an "and"/"then" that starts the next step. Read only when the persona
- * quotes nothing: "the button that says Next" has no check word, so it names a control, not a goal.
+ * A check that quotes nothing: "check that the page says <text>". Group 1 is the clause up to the
+ * verb (it can negate); group 2 is the text, up to its sentence end, a ";" or ",", or "and"/"then".
+ * Read only when the persona quotes nothing ("the button that says Next" names a control). A "." or
+ * "?" with no space after it is in an address ("check that example.com says"), not a sentence end.
  */
 const UNQUOTED_CHECK =
-  /\b(?:check|verify|confirm|make sure|ensure)\b([^.;!?"“”]{0,60}?)\b(?:say|show|display|read|contain)s?\s+([^\n"“”]{1,200}?)\s*(?=[.!?](?:\s|$)|[;,]\s|\s(?:and|then)\s|$)/gi;
+  /\b(?:check|verify|confirm|make sure|ensure)\b((?:[^.;!?"“”]|[.?](?=\S)){0,120}?)\b(?:say|show|display|read|contain)s?\s+([^\n"“”]{1,200}?)\s*(?=[.!?](?:\s|$)|[;,]\s|\s(?:and|then)\s|$)/gi;
 
 /**
  * A verb that acts on a control, just before a quote: `click "Click for JS Confirm"`, `press the
