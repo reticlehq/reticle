@@ -768,6 +768,89 @@ describe('the control a click climbs to', () => {
     expect(handle?.steps()[0]?.degraded).toBe(true);
   });
 
+  it.each([
+    [
+      'an ARIA button in a link',
+      `<a href="#a" data-testid="item"><div role="button" data-testid="like"><div id="t">x</div></div></a>`,
+    ],
+    [
+      'an ARIA switch in a native button',
+      `<button data-testid="item"><div role="switch" data-testid="like"><div id="t">x</div></div></button>`,
+    ],
+    [
+      'an ARIA checkbox in a summary',
+      `<details><summary data-testid="item"><div role="checkbox"><div id="t">x</div></div></summary></details>`,
+    ],
+    [
+      'an ARIA radio item of a menu in a link',
+      `<a href="#a" data-testid="item"><div role="menuitemradio"><div id="t">x</div></div></a>`,
+    ],
+    [
+      'a combobox in a link',
+      `<a href="#a" data-testid="item"><div role="combobox"><span id="t">x</span></div></a>`,
+    ],
+    [
+      'a tab in a link',
+      `<a href="#a" data-testid="item"><div role="tab"><span id="t">x</span></div></a>`,
+    ],
+  ])('does not climb past %s', (_name, html) => {
+    record(html);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual([`click ${DEGRADED_ANCHOR_ROLE}`]);
+    expect(handle?.steps()[0]?.degraded).toBe(true);
+  });
+
+  it('keeps a click on a tab in a link as the tab', () => {
+    record(`<a href="#a" data-testid="item"><div role="tab" id="t">One</div></a>`);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual(['click tab']);
+  });
+
+  it.each([
+    [
+      'text of an ARIA button in a link',
+      `<a href="#a" data-testid="item"><div role="button" data-testid="c"><span id="t">x</span></div></a>`,
+    ],
+    [
+      'an icon of an ARIA button in a link',
+      `<a href="#a" data-testid="item"><div role="button" data-testid="c"><svg><path id="t"/></svg></div></a>`,
+    ],
+    [
+      'a div in a native button in a link',
+      `<a href="#a" data-testid="item"><button data-testid="c"><div id="t">x</div></button></a>`,
+    ],
+    [
+      'a div beside an ARIA button in a link',
+      `<a href="#a" data-testid="c"><div id="t">x</div><div role="button">y</div></a>`,
+    ],
+    ...['cell', 'gridcell', 'listitem', 'heading', 'group', 'status'].map((role) => [
+      `a ${role} in a link, which is not a control`,
+      `<a href="#a" data-testid="c"><div role="${role}"><div id="t">x</div></div></a>`,
+    ]),
+  ])('still climbs from %s', (_name, html) => {
+    record(html);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual(['click c']);
+    expect(handle?.steps()[0]?.degraded).toBeUndefined();
+  });
+
+  it('records the checkbox for a click on its label in an ARIA option in a link', () => {
+    record(
+      `<a href="#a"><div role="option"><label><div id="t">Agree</div><input type="checkbox" data-testid="agree"></label></div></a>`,
+    );
+    query('#t').click();
+    expect(recorded()).toEqual(['check agree']);
+  });
+
+  it('records no second submit for a click in an ARIA control in the submit button', () => {
+    record(
+      `<form data-testid="f"><button data-testid="go"><div role="switch"><div id="t">x</div></div></button></form>`,
+    );
+    stayOnPage();
+    query('#t').click();
+    expect(recorded()).toEqual([`click ${DEGRADED_ANCHOR_ROLE}`]);
+  });
+
   it('keeps a tab inside an ARIA button as the tab', () => {
     record(`<div role="button" data-testid="c"><span role="tab" id="t">x</span></div>`);
     fire(query('#t'), 'click');

@@ -17,6 +17,7 @@ import { sourceFromDom } from '@/dom/addressing/source.js';
 import { getAccessibleName, getRole, isSensitiveField } from '@/dom/a11y.js';
 import { positionAmongNamesakes } from '@/actions/action-report.js';
 import { isReticleOverlay } from '@/dom/dom-ignore.js';
+import { INTERACTIVE } from '@/dom/snapshot.js';
 import { getCapabilities } from '@/registry/capabilities.js';
 import { pageLang } from '@/registry/declared-platform.js';
 import { parentAcrossShadowBoundary } from '@/dom/shadow-registry.js';
@@ -167,8 +168,9 @@ function isLabelContent(el: Element): boolean {
  * button, and an anchor on that node is one no replay can find.
  *
  * A wrong, larger control replays something else and can pass. So the climb to an ARIA control goes
- * only through text and icons. An element with its own test id is already findable, so it stays.
- * With no control above, the target stays.
+ * only through text and icons, and no climb goes past an ARIA control to a link or button around it.
+ * An element with its own test id is already findable, so it stays. With no control above, the
+ * target stays.
  */
 function clickedControl(target: Element): Element {
   if ((readTestId(target) ?? '') !== '') {
@@ -179,11 +181,12 @@ function clickedControl(target: Element): Element {
     if (node.matches(FIELDS)) {
       break;
     }
-    if (
-      node.matches(NATIVE_CONTROLS) ||
-      (onlyLabelContent && ARIA_CONTROL_ROLES.has(node.getAttribute('role') ?? ''))
-    ) {
+    const role = node.getAttribute('role') ?? '';
+    if (node.matches(NATIVE_CONTROLS) || (onlyLabelContent && ARIA_CONTROL_ROLES.has(role))) {
       return node;
+    }
+    if (ARIA_CONTROL_ROLES.has(role) || INTERACTIVE.has(role)) {
+      break;
     }
     onlyLabelContent = onlyLabelContent && isLabelContent(node);
   }
