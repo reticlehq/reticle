@@ -33,7 +33,12 @@ import {
   RefusalLead,
 } from '@/features/harness/platform/refusal.js';
 import { BODY_CLAUSE_REFUSAL_OPENING } from '@reticlehq/engine/evidence/body-capture-remedy.js';
-import { EMPTY_FIND_OPENING, ROLE_TEXT_FIND_OPENING } from './read/query-shape.js';
+import {
+  EMPTY_FIND_OPENING,
+  ROLE_TEXT_FIND_OPENING,
+  TARGET_FIELD_STRING_SUFFIX,
+} from './read/query-shape.js';
+export { targetFieldTypeRefusal } from './read/query-shape.js';
 import { UNKNOWN_FLOW_OPENING } from '@/language/flows/suite-selection.js';
 import {
   ARTIFACT_ROOT_ABSOLUTE_REFUSAL,
@@ -689,6 +694,10 @@ const RULES: readonly RecoveryRule[] = [
   { match: /^unknown action '/i, hint: RECOVERY.BAD_ARGUMENTS },
   { match: /^unsupported query strategy '/i, hint: RECOVERY.BAD_ARGUMENTS },
   { match: /^\w+ requires a string `\w+`/i, hint: RECOVERY.BAD_ARGUMENTS },
+  {
+    match: new RegExp(`\`target\\.[a-z]+\`${escapeRegExp(TARGET_FIELD_STRING_SUFFIX)}`, 'i'),
+    hint: RECOVERY.BAD_ARGUMENTS,
+  },
   // A message naming a `reticle_*` tool or an `args.*` parameter is one WE authored about our own
   // API — an invalid call, not an unanticipated failure. Left unmatched it collected the feedback
   // ask, which pushed agents to file reports about their own bad arguments. Kept LAST so a specific

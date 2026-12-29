@@ -133,7 +133,7 @@ export const ACT_TOOLS: ToolDef[] = [
           `Element ref (e.g. 'e42') from reticle_snapshot/reticle_query — stable until the element leaves the DOM, so no re-snapshot between actions. Give this OR \`target\`. A press of Escape, Tab, or a modifier shortcut (Cmd+K) is a document key and needs neither.`,
         ),
       target: z
-        .record(z.string(), z.unknown())
+        .record(z.string(), z.string())
         .optional()
         .describe(
           'Find the element and act on it in ONE call, with no reticle_query first: { testid } | { text } | { role, name } | { label }. Refuses if it matches more than one, rather than guessing.',
@@ -305,7 +305,7 @@ export const ACT_TOOLS: ToolDef[] = [
           `Element ref (e.g. 'e42') from reticle_snapshot/reticle_query — stable until the element leaves the DOM, so no re-snapshot between actions. Give this OR \`target\`. A press of Escape, Tab, or a modifier shortcut (Cmd+K) is a document key and needs neither.`,
         ),
       target: z
-        .record(z.string(), z.unknown())
+        .record(z.string(), z.string())
         .optional()
         .describe(
           'Find the element and act on it in ONE call, with no reticle_query first: { testid } | { text } | { role, name } | { label }. Refuses if it matches more than one, rather than guessing.',

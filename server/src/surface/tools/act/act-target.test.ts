@@ -65,7 +65,9 @@ describe('resolveActTarget — a document-key press needs no locator', () => {
     ]) {
       const r = await resolveActTarget(session, args);
       expect(r.kind, JSON.stringify(args)).toBe('error');
-      if ('error' !== r.kind) return;
+      if ('error' !== r.kind) {
+        return;
+      }
       expect(r.message).toMatch(/`ref`/);
       expect(r.message).toMatch(/`target`/);
       expect(r.message, 'names the exception so the next call can omit the locator').toMatch(
@@ -169,6 +171,50 @@ describe('resolveActTarget — a ref inside the target object', () => {
     });
     expect(r.kind).toBe('error');
     expect('error' === r.kind ? r.message : '').toContain('is not a ref Reticle issued');
+    expect(command).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * `reticle_act { target: { role: "link", name: /Learn/ } }` serializes the regex as `{}`. The
+ * query ignored non-string fields and matched every link, clicking the wrong element when one link
+ * existed or failing with a misleading ambiguity error when several did (#1777).
+ */
+describe('resolveActTarget — non-string target fields (#1777)', () => {
+  it.each([
+    ['object', {}],
+    ['number', 42],
+    ['array', ['Learn']],
+    ['null', null],
+    ['boolean', true],
+  ])('refuses a %s in target.name without querying the page', async (_label, bad) => {
+    const { session, command } = sessionThatMustNotBeQueried();
+    const r = await resolveActTarget(session, {
+      target: { role: 'link', name: bad },
+      action: ActionType.CLICK,
+    });
+    expect(r).toEqual({ kind: 'error', message: '`target.name` must be a string' });
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['testid', 123],
+    ['label', {}],
+    ['placeholder', ['Email']],
+    ['alt', 0],
+    ['text', {}],
+    ['role', ['button']],
+    ['by', 1],
+    ['value', {}],
+    ['scope', ['#main']],
+    ['ref', 12],
+  ])('refuses non-string target.%s and names the field', async (field, bad) => {
+    const { session, command } = sessionThatMustNotBeQueried();
+    const r = await resolveActTarget(session, {
+      target: { role: 'button', [field]: bad },
+      action: ActionType.CLICK,
+    });
+    expect(r).toEqual({ kind: 'error', message: `\`target.${field}\` must be a string` });
     expect(command).not.toHaveBeenCalled();
   });
 });

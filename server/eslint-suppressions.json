@@ -2649,11 +2649,6 @@
       "count": 4
     }
   },
-  "src/surface/tools/act-sequence-target.test.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/surface/tools/act-state-already-true.test.ts": {
     "curly": {
       "count": 1
@@ -2687,11 +2682,6 @@
   "src/surface/tools/act/act-observation.ts": {
     "curly": {
       "count": 9
-    }
-  },
-  "src/surface/tools/act/act-target.test.ts": {
-    "curly": {
-      "count": 1
     }
   },
   "src/surface/tools/act/act-view.ts": {
@@ -2900,11 +2890,6 @@
     }
   },
   "src/surface/tools/envelope-keys-declared.test.ts": {
-    "curly": {
-      "count": 2
-    }
-  },
-  "src/surface/tools/error-recovery.test.ts": {
     "curly": {
       "count": 2
     }
@@ -3171,11 +3156,6 @@
   "src/surface/tools/read/query-paginate.ts": {
     "curly": {
       "count": 3
-    }
-  },
-  "src/surface/tools/read/query-shape.ts": {
-    "curly": {
-      "count": 2
     }
   },
   "src/surface/tools/read/query-windowed.ts": {

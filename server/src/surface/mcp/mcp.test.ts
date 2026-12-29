@@ -374,6 +374,42 @@ describe('a wrong-shaped call is answered with a correct one', () => {
     expect(failure).toContain(ReticleTool.ACT);
     await close();
   });
+
+  // #1777: over real MCP, `target: z.record(z.string(), z.string())` fails inside the SDK validator
+  // before the handler runs; the refusal must still name the bad field clearly, not dump raw zod JSON.
+  it.each([
+    ['object', {}],
+    ['number', 42],
+    ['array', ['Learn']],
+  ])('names `target.name` over MCP when reticle_act gets a %s', async (_label, bad) => {
+    const { client, close } = await openServer();
+    const result = await client.callTool({
+      name: ReticleTool.ACT,
+      arguments: { action: 'click', target: { role: 'link', name: bad } },
+    });
+    const failure = errorText(result);
+    expect(result.isError).toBe(true);
+    expect(failure).toContain('`target.name` must be a string');
+    expect(failure).not.toContain('invalid_type');
+    await close();
+  });
+
+  it('names `target.name` over MCP when reticle_act_and_wait gets an object', async () => {
+    const { client, close } = await openServer();
+    const result = await client.callTool({
+      name: ReticleTool.ACT_AND_WAIT,
+      arguments: {
+        action: 'click',
+        target: { role: 'link', name: {} },
+        until: { kind: 'settled' },
+      },
+    });
+    const failure = errorText(result);
+    expect(result.isError).toBe(true);
+    expect(failure).toContain('`target.name` must be a string');
+    expect(failure).not.toContain('invalid_type');
+    await close();
+  });
 });
 
 /**

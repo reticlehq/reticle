@@ -112,17 +112,19 @@ describe('recoveryFor — every known error carries an actionable next move', ()
       'Reticle Harness is locked. Connect your app first, then run it again.',
       'Harness is locked. Setup score: 75%. Harness needs 80%. Missing: File and line.',
       'Any wording the platform chooses tomorrow.',
-    ])
+    ]) {
       expect(
         recoveryFor(
           refusalSentence({ code: PlatformRefusalCode.HARNESS_LOCKED, message: words }, 403),
         ),
       ).toBe(RECOVERY.HARNESS_LOCKED);
+    }
     // The off switch and a spent card wall the same way: by code.
-    for (const code of [PlatformRefusalCode.HARNESS_OFF, PlatformRefusalCode.NEEDS_CARD])
+    for (const code of [PlatformRefusalCode.HARNESS_OFF, PlatformRefusalCode.NEEDS_CARD]) {
       expect(recoveryFor(refusalSentence({ code, message: 'whatever it says' }, 402))).toBe(
         RECOVERY.HARNESS_OFF,
       );
+    }
   });
 
   it('answers an unlinked explore with "link it or drive it yourself", not "your call was invalid"', () => {
@@ -1119,5 +1121,17 @@ describe('a desktop app that did not answer in time', () => {
     );
     expect(payload.recovery).toBe(RECOVERY.DESKTOP_TIMEOUT);
     expect(payload.recovery).not.toContain('backgrounded tab');
+  });
+});
+
+describe('a non-string field inside target is a bad-arguments refusal (#1777)', () => {
+  it.each([
+    '`target.name` must be a string',
+    'step 1: `target.name` must be a string. Nothing was acted on.',
+  ])('maps %s to BAD_ARGUMENTS and RefusalReason.BAD_ARGS', (message) => {
+    const payload = buildErrorPayload(message);
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toBe(RECOVERY.BAD_ARGUMENTS);
+    expect(refusalReasonFor(message)).toBe(RefusalReason.BAD_ARGS);
   });
 });
