@@ -6,7 +6,7 @@
  * says `cancelled: true` for an abort the page asked for, and only for that.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EventType, NET_CANCELLED_FIELD, ResponseBodyReason } from '@reticlehq/core';
+import { EventType, NET_CANCELLED_FIELD, ResponseBodyReason, URL_RAW } from '@reticlehq/core';
 import { installNetwork } from './network.js';
 import type { Teardown } from './types.js';
 import { captureMethod } from '@/patching/capture-method.js';
@@ -62,6 +62,20 @@ afterEach(() => {
 });
 
 describe('a fetch the page aborts', () => {
+  it('keeps the raw url, so a retry of a redacted endpoint matches it', async () => {
+    install();
+    const stop = new AbortController();
+    const request = window.fetch('/auth/token/refresh-context', {
+      method: 'POST',
+      signal: stop.signal,
+    });
+    stop.abort();
+    expect(await recordOf(request)).toMatchObject({
+      url: '/auth/token/[REDACTED]',
+      [URL_RAW]: '/auth/token/refresh-context',
+    });
+  });
+
   it('is recorded as cancelled', async () => {
     install();
     const stop = new AbortController();

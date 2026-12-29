@@ -28,7 +28,7 @@ import {
 } from './net-detail/network-response-body.js';
 import { redactUrl, netUrlFields } from './net-detail/network-redact.js';
 import { watchStreamedBody } from './network-stream.js';
-import { cancelledFields, signalOf } from './net-detail/cancellation.js';
+import { cancelledFields, signalOf, xhrRunning } from './net-detail/cancellation.js';
 import { frameFields, isBridgeSocket } from './net-detail/network-frames.js';
 import { requireCapturedMethod } from '@/util/captured-method.js';
 import {
@@ -269,11 +269,6 @@ interface XhrMeta {
   reqFields?: Record<string, unknown>;
   /** The record to write if the `abort()` call that is running now ends this send. */
   aborted?: Record<string, unknown> | undefined;
-}
-
-/** OPENED to LOADING. A request that ended is DONE, or UNSENT again after `abort()`. */
-function xhrRunning(xhr: XMLHttpRequest): boolean {
-  return xhr.readyState >= 1 && xhr.readyState <= 3;
 }
 
 /**
@@ -593,7 +588,7 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
         emit(EventType.NET_REQUEST, {
           id,
           method,
-          url,
+          ...urlFields,
           status: 0,
           ok: false,
           // Each reads the app's own abort reason, and a getter there can throw.

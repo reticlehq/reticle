@@ -52,3 +52,8 @@ export function cancelledFields(
   const byPage = Object.is(error, signal.reason) || AbortName.ABORT === nameOf(error);
   return byPage ? { [NET_CANCELLED_FIELD]: true } : {};
 }
+
+/** OPENED to LOADING. A request that ended is DONE, or UNSENT again after `abort()`. */
+export function xhrRunning(xhr: XMLHttpRequest): boolean {
+  return xhr.readyState >= 1 && xhr.readyState <= 3;
+}

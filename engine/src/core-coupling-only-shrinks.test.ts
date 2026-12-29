@@ -216,8 +216,11 @@ const MAX_FILES_IMPORTING_CORE = 47;
  *
  * `describePropertyAssertion` formats a property assertion for claims and wait phrases.
  * Sharing it avoids duplicating the property wording logic between core and engine.
+ *
+ * 76 -> 77 for `wasCancelled` (#2789). The browser marks a cancellation on the wire.
+ * Sharing the check keeps the field name in core and every reader in agreement.
  */
-const MAX_DISTINCT_SYMBOLS = 76;
+const MAX_DISTINCT_SYMBOLS = 77;
 
 /*
  * `node:path`'s dirname, not a hand-rolled one.

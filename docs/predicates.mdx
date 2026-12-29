@@ -123,7 +123,11 @@ To check that a Stop button cancelled a request, use this predicate.
 { "kind": "net", "method": "POST", "urlContains": "/api/generate", "cancelled": true }
 ```
 
-A request that the page cancels with an `AbortController` or `xhr.abort()` before the response headers arrive does not contradict a verdict. It matches neither `ok: true` nor `ok: false`. These still count as failures: a dropped connection, a 500, `window.stop()`, `xhr.timeout`, `AbortSignal.timeout()` and an abort reason with code `ETIMEDOUT`.
+Reticle marks a request as cancelled when the page calls `AbortController.abort()` or `xhr.abort()` before the response headers arrive. The request matches neither `ok: true` nor `ok: false`. A cancellation stays out of error counts and the `ui-advanced-*` rules.
+
+If the app cancels a write and fires a success signal such as `order:saved`, Reticle reports `signal-contradicted`. A later successful retry of the same write clears the contradiction. A signal that announces the cancellation, such as `generate:stopped`, is not a contradiction. A cancelled read does not contradict a success signal.
+
+These still count as failures: a dropped connection, a 500, `window.stop()`, `xhr.timeout`, `AbortSignal.timeout()` and an abort reason with code `ETIMEDOUT`.
 
 A cancel after the response headers arrive keeps the response status, so `cancelled: true` does not match. An example is a Stop button during a streamed answer. A saved check that uses `ok: false` for a Stop button now fails: use `cancelled: true`.
 
