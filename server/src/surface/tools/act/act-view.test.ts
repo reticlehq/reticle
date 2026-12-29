@@ -59,6 +59,21 @@ describe('leanActResult', () => {
     });
   });
 
+  // #2815: #2092 added an element's position among its component anchor's matches to the act
+  // result. The flow recorder needs it (captureAct reads the raw result); the agent never sends it
+  // back, and it cost ~20 tokens on every observe cell of the benchmark.
+  it('leaves the recorder-only component position out of the copy the agent reads', () => {
+    const raw = {
+      ok: true,
+      component: 'TodoItem',
+      componentNth: 2,
+      componentOf: 5,
+      role: 'button',
+    };
+    expect(leanActResult(raw)).toEqual({ ok: true, component: 'TodoItem', role: 'button' });
+    expect(raw.componentNth, 'the recorder still reads the raw result').toBe(2);
+  });
+
   it('passes non-objects and effect-less results through unchanged', () => {
     expect(leanActResult(null)).toBeNull();
     expect(leanActResult('x')).toBe('x');
