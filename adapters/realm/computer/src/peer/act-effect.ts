@@ -173,6 +173,8 @@ export function quitNote(app: string): string {
 
 /** The application of the window in front, as the helper names it in an unreachable detail. */
 const FRONT_WINDOW = /front window: (.+?)(?: "|$)/;
+/** The application of the element over the target, as the helper names it: `a AXGroup of Dia; …`. */
+const COVER_APP = / of ([^;"]+?); front window:/;
 
 /**
  * The error for an outcome, or undefined when the action ran. `quit`: the action asked the
@@ -207,6 +209,13 @@ export function refusalWords(
     const over = outcome.detail ?? 'another view or window';
     // The window in front is of another application: the app is behind it, as after an open.
     const front = FRONT_WINDOW.exec(over)?.[1];
+    // The app is in front, but a window of another app covers this point (#2830): no overlay of the
+    // app is in the way, so allowOccluded is the wrong advice, and "<detail> is over it" read as if
+    // the app's own window were.
+    const cover = COVER_APP.exec(over)?.[1];
+    if (front === app && cover !== undefined && cover !== app) {
+      return `a person cannot reach ${what}: a window of ${cover} is over it, although ${app} is the front window. Move the window of ${cover}, or bring ${app} to the front: the action "focus" on its window, with args { foreground: true }. Then act again.`;
+    }
     if (front !== undefined && front !== app) {
       return `a person cannot reach ${what}: ${over} is over it. ${app} is behind another application. Bring ${app} to the front first: the action "focus" on its window, with args { foreground: true }. Then act again.`;
     }

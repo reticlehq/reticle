@@ -52,6 +52,26 @@ describe('the words of a refused action', () => {
     expect(words).not.toContain('allowOccluded');
   });
 
+  // #2830: Reticle Desktop was the front window, and a Dia window covered its text field. The words
+  // read "a AXGroup of Dia; front window: Reticle \"Reticle\" is over it" and offered allowOccluded,
+  // as if Reticle's own window were in the way.
+  it('names the app whose window covers the target, even when the target app is the front window', () => {
+    const words = refusalWords(
+      outcome({
+        refused: ActRefusal.UNREACHABLE,
+        detail: 'a AXGroup of Dia; front window: Reticle "Reticle"',
+      }),
+      ActKind.CLICK,
+      target,
+      'e21',
+      'Reticle',
+    );
+    expect(words).toContain('a window of Dia is over it');
+    expect(words).toContain('"focus"');
+    expect(words).not.toContain('allowOccluded');
+    expect(words).not.toContain('front window:');
+  });
+
   it('keeps the allowOccluded hint when the window over it is of the same app', () => {
     const words = refusalWords(
       outcome({
