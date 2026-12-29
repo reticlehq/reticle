@@ -1,4 +1,4 @@
-import { ActionType, type FlowFile, type FlowStep } from '@reticlehq/core';
+import { ActionType, UploadArg, type FlowFile, type FlowStep } from '@reticlehq/core';
 import {
   LEASE_UPLOAD_MAX_BYTES,
   resolveUploadFile,
@@ -35,14 +35,14 @@ export async function resolveFlowUploads(
   ): Promise<Record<string, unknown>> => {
     if (true === deps.leaseUpload) {
       const resolved = await resolveUploadFile(deps, rawArgs, LEASE_UPLOAD_MAX_BYTES);
-      return resolved === undefined ? rawArgs : { ...rawArgs, path: resolved.realPath };
+      return resolved === undefined ? rawArgs : { ...rawArgs, [UploadArg.PATH]: resolved.realPath };
     }
     return rewriteUploadArgs(deps, ActionType.UPLOAD, rawArgs);
   };
   const resolveStep = async (step: FlowStep): Promise<FlowStep> => {
     const nested = step.steps;
     const steps = nested === undefined ? undefined : await Promise.all(nested.map(resolveStep));
-    const isUpload = step.action === ActionType.UPLOAD && step.args?.['path'] !== undefined;
+    const isUpload = step.action === ActionType.UPLOAD && step.args?.[UploadArg.PATH] !== undefined;
     const args = isUpload ? await resolveStepArgs(step.args ?? {}) : step.args;
     return {
       ...step,
@@ -52,16 +52,14 @@ export async function resolveFlowUploads(
   };
   // Untouched flows are returned as-is so the common journey allocates nothing and the on-disk file
   // and the replayed one stay the same object to compare.
-  if (!hasUpload(flow.steps)) {
-    return flow;
-  }
+  if (!hasUpload(flow.steps)) return flow;
   return { ...flow, steps: await Promise.all(flow.steps.map(resolveStep)) };
 }
 
 function hasUpload(steps: readonly FlowStep[]): boolean {
   return steps.some(
     (s) =>
-      (s.action === ActionType.UPLOAD && s.args?.['path'] !== undefined) ||
+      (s.action === ActionType.UPLOAD && s.args?.[UploadArg.PATH] !== undefined) ||
       (s.steps !== undefined && hasUpload(s.steps)),
   );
 }

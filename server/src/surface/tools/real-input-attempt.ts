@@ -34,6 +34,7 @@ import {
   InputMode,
   InputModeReason,
   ReticleCommand,
+  UploadArg,
 } from '@reticlehq/core';
 import type { Session } from '@/portal/session/session.js';
 import type { ElementBox, RealInputArgs } from '@/portal/input/real-input.js';
@@ -637,7 +638,7 @@ async function sequenceWithRealPresses(
     const step = asRecord(sub);
     const isLeaseUpload =
       ActionType.UPLOAD === step['action'] &&
-      asString(asRecord(step['args'])['path']) !== undefined &&
+      asString(asRecord(step['args'])[UploadArg.PATH]) !== undefined &&
       true === deps.pool?.hasFileUpload?.(session.id);
     if (isLeaseUpload) {
       if (!(await flush())) {
@@ -696,7 +697,7 @@ export function withLeaseKeyboard(deps: ToolDeps, session: Session): Session {
     return (
       canUpload &&
       ActionType.UPLOAD === s['action'] &&
-      asString(asRecord(s['args'])['path']) !== undefined
+      asString(asRecord(s['args'])[UploadArg.PATH]) !== undefined
     );
   };
   const command: Session['command'] = async (name, args = {}, timeoutMs) => {
@@ -708,7 +709,7 @@ export function withLeaseKeyboard(deps: ToolDeps, session: Session): Session {
       canUpload &&
       ReticleCommand.ACT === name &&
       ActionType.UPLOAD === args['action'] &&
-      asString(asRecord(args['args'])['path']) !== undefined
+      asString(asRecord(args['args'])[UploadArg.PATH]) !== undefined
     ) {
       return await uploadViaLease(deps, session, ReticleCommand.ACT, args, timeoutMs);
     }

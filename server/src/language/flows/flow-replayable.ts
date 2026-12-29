@@ -16,6 +16,8 @@ import {
   DEGRADED_ANCHOR_ROLE,
   MUTATING_METHODS,
   PredicateKind,
+  SELECT_VALUES_ARG,
+  UploadArg,
   type FlowFile,
   type FlowStep,
   type Predicate,
@@ -268,7 +270,7 @@ function addressed(steps: readonly FlowStep[], prefix = ''): Addressed[] {
 }
 
 /** The upload args a replay can make a file from. The daemon reads `path`. */
-const UPLOAD_FILE_ARGS = ['path', 'name', 'content', 'type', '__base64'];
+const UPLOAD_FILE_ARGS = Object.values(UploadArg);
 
 /**
  * What a recorded step lacks that its replay needs. The recorder keeps such a step, so the loss is
@@ -279,7 +281,7 @@ function missingInput(step: FlowStep): string | undefined {
   if (ActionType.UPLOAD === step.action && !UPLOAD_FILE_ARGS.some((key) => key in args)) {
     return 'uploads a file that the recording does not hold; add args.path to the step';
   }
-  const values = args['values'];
+  const values = args[SELECT_VALUES_ARG];
   if (ActionType.SELECT === step.action && Array.isArray(values) && !('value' in args)) {
     return `selects ${String(values.length)} options, and a replay can select only one`;
   }

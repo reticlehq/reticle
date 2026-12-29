@@ -1,4 +1,4 @@
-import { UPLOAD_LEASE_TARGET_ARG, UPLOAD_LEASE_TARGET_ATTR } from '@reticlehq/core/page';
+import { UPLOAD_LEASE_TARGET_ARG, UPLOAD_LEASE_TARGET_ATTR, UploadArg } from '@reticlehq/core/page';
 import { parentAcrossShadowBoundary } from '@/dom/shadow-registry.js';
 import { type ActionTarget, isForm, isInput, isLabel } from '@/dom/realm.js';
 
@@ -162,9 +162,9 @@ export function deliverUpload(input: HTMLInputElement, args: Record<string, unkn
   // serialisation across the bridge. Decode back to binary before handing to the File API.
   // Without this the browser would treat the base64 string as UTF-16 text, and the app
   // would receive garbled bytes — correct name and type, wrong payload, still a false green.
-  const rawContent = argString(args['content'], 'reticle test file');
+  const rawContent = argString(args[UploadArg.CONTENT], 'reticle test file');
   let fileBody: BlobPart = rawContent;
-  if (true === args['__base64']) {
+  if (true === args[UploadArg.BASE64]) {
     const bin = atob(rawContent);
     const arr = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) {
@@ -175,8 +175,8 @@ export function deliverUpload(input: HTMLInputElement, args: Record<string, unkn
     // ArrayBuffer and avoids the type assertion the linter would flag.
     fileBody = arr.buffer.slice(0);
   }
-  const file = new File([fileBody], argString(args['name'], 'file.txt'), {
-    type: argString(args['type'], 'text/plain'),
+  const file = new File([fileBody], argString(args[UploadArg.NAME], 'file.txt'), {
+    type: argString(args[UploadArg.TYPE], 'text/plain'),
   });
   const dt = new DataTransfer();
   dt.items.add(file);

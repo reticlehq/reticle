@@ -86,3 +86,21 @@ export const ActionType = {
   WINDOW: 'window',
 } as const;
 export type ActionType = (typeof ActionType)[keyof typeof ActionType];
+
+/** The keys of `args` that describe the file of an `upload`. */
+export const UploadArg = {
+  /** A file on disk. Only the daemon can read it. It sends the bytes to the page as `CONTENT`. */
+  PATH: 'path',
+  /** The body of the file. An empty string is an empty file. */
+  CONTENT: 'content',
+  NAME: 'name',
+  TYPE: 'type',
+  /** True when `CONTENT` is base64. The daemon sets it. */
+  BASE64: '__base64',
+} as const;
+
+/**
+ * The key of `args` that holds the options of a recorded `select` when a person selected several, or
+ * none. A replay selects only the one option in `value`.
+ */
+export const SELECT_VALUES_ARG = 'values';

@@ -22,6 +22,7 @@ import {
   NATIVE_INPUT_ARG,
   TRANSPORT_LIMITS,
   UPLOAD_LEASE_TARGET_ARG,
+  UploadArg,
   asRecord,
   asString,
   type CommandResult,
@@ -211,7 +212,7 @@ export async function resolveUploadFile(
   maxBytes: number,
   home: string = homedir(),
 ): Promise<ResolvedUploadFile | undefined> {
-  const rawPath = asString(innerArgs['path']);
+  const rawPath = asString(innerArgs[UploadArg.PATH]);
   if (rawPath === undefined) {
     return undefined;
   }
@@ -226,8 +227,8 @@ export async function resolveUploadFile(
   if (fileStat.size > maxBytes) {
     throw new Error(oversizeMessage(rawPath, fileStat.size, maxBytes));
   }
-  const callerName = asString(innerArgs['name']);
-  const callerType = asString(innerArgs['type']);
+  const callerName = asString(innerArgs[UploadArg.NAME]);
+  const callerType = asString(innerArgs[UploadArg.TYPE]);
   return {
     rawPath,
     realPath,
@@ -265,8 +266,19 @@ export async function rewriteUploadArgs(
     return innerArgs;
   }
   const content = (await readUploadBytes(deps.fs, resolved)).toString('base64');
-  const { path: _dropped, name: _n, type: _t, ...rest } = innerArgs;
-  return { ...rest, content, name: resolved.name, type: resolved.type, __base64: true };
+  const {
+    [UploadArg.PATH]: _dropped,
+    [UploadArg.NAME]: _n,
+    [UploadArg.TYPE]: _t,
+    ...rest
+  } = innerArgs;
+  return {
+    ...rest,
+    [UploadArg.CONTENT]: content,
+    [UploadArg.NAME]: resolved.name,
+    [UploadArg.TYPE]: resolved.type,
+    [UploadArg.BASE64]: true,
+  };
 }
 
 /** Fill an open native file picker from either a disk path (up to 50 MiB) or inline bytes. */
@@ -285,12 +297,12 @@ export async function fillPendingFileChooser(
     await chooser.setFiles([{ name: resolved.name, mimeType: resolved.type, buffer }]);
     return;
   }
-  const content = asString(innerArgs['content']) ?? '';
-  const buffer = Buffer.from(content, true === innerArgs['__base64'] ? 'base64' : 'utf8');
+  const content = asString(innerArgs[UploadArg.CONTENT]) ?? '';
+  const buffer = Buffer.from(content, true === innerArgs[UploadArg.BASE64] ? 'base64' : 'utf8');
   await chooser.setFiles([
     {
-      name: asString(innerArgs['name']) ?? 'file',
-      mimeType: asString(innerArgs['type']) ?? 'application/octet-stream',
+      name: asString(innerArgs[UploadArg.NAME]) ?? 'file',
+      mimeType: asString(innerArgs[UploadArg.TYPE]) ?? 'application/octet-stream',
       buffer,
     },
   ]);

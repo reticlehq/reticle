@@ -10,6 +10,7 @@ import {
   ACT_STEP_TOOL,
   RecorderPhase,
   PredicateKind,
+  SELECT_VALUES_ARG,
   isCredentialFieldName,
 } from '@reticlehq/core/page';
 import { REDACTED_VALUE } from '@reticlehq/core/page';
@@ -248,7 +249,9 @@ function selectArgs(el: HTMLSelectElement): Record<string, unknown> {
     return { value: el.value };
   }
   const values = Array.from(el.selectedOptions, (option) => option.value);
-  return { values: isSensitiveField(el) ? values.map(() => REDACTED_VALUE) : values };
+  return {
+    [SELECT_VALUES_ARG]: isSensitiveField(el) ? values.map(() => REDACTED_VALUE) : values,
+  };
 }
 
 function isTextbox(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
