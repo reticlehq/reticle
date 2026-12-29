@@ -18,18 +18,27 @@ export type { Delta, PropertyAssertion } from '@reticlehq/core';
  * (a decimal comma) reads as two numbers, not as 1187 — and two numbers are refused.
  *
  * A number can start with its decimal point (`.99`, `$.99`, `-.5`). The point counts only at the
- * start of the text or after a space, a minus or a currency symbol, so `Fig.5` still reads as 5.
+ * start of the text or after a space, a sign, a currency symbol, `(`, `:` or `=`, so `Fig.5` still
+ * reads as 5.
  */
 const NUMBER_TOKEN =
-  /(?:-(?:[\p{Sc}]\s*)?|[\p{Sc}]\s*-?)?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|(?<![^\s\p{Sc}-])\.\d+)/gu;
+  /(?:-(?:[\p{Sc}]\s*)?|[\p{Sc}]\s*-?)?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|(?<![^\s\p{Sc}(+:=-])\.\d+)/gu;
 
 /**
  * The scale after a shortened number, as Intl.NumberFormat writes it with notation "compact"
- * ("1.2K", "$3.4B") or as a word ("34 million"). A letter or digit after the scale makes it a unit
- * or another word, so "5 MB", "5kg" and "5 Thousandths" do not match.
+ * ("1.2K", "3 bn", "1.2 Mio") or as a word ("34 million"), with or without a space. A letter or
+ * digit after the scale makes it a unit or another word, so "5 MB", "5kg" and "5 Thousandths" do
+ * not match. A lowercase "m" is left out because "5 m" is five metres.
  */
-const SHORTENED_SCALE = /^(?:[KkMBT]|bn)(?![\p{L}\d])/u;
-const SHORTENED_WORD = /^\s*(?:thousand|million|billion|trillion)(?![\p{L}\d])/iu;
+const SHORTENED_SCALE = /^\s*[KkMBT](?![\p{L}\d])/u;
+const SHORTENED_WORD =
+  /^\s*(?:thousand|million|billion|trillion|lakh|crore|bn|mn|tn|mio|mrd)(?![\p{L}\d])/iu;
+/**
+ * The scale after an amount with a currency symbol ("$5 M", "£1.2m", "₹1.2L"). A currency symbol
+ * cannot come before a unit such as metres or litres, so here every scale counts, in any case.
+ */
+const SHORTENED_MONEY = /^\s*(?:[kmbtl]|[klt]?cr)(?![\p{L}\d])/iu;
+const CURRENCY_SYMBOL = /\p{Sc}/u;
 
 /** What a verdict quotes of a reading: the slice when there is one, the value as it is otherwise. */
 export function quoted<T>(reading: { value: T; shown?: T }): T {
@@ -69,7 +78,11 @@ export function numberOf(reading: {
   }
   const only = first[0];
   const after = text.slice(first.index + only.length);
-  if (SHORTENED_SCALE.test(after) || SHORTENED_WORD.test(after)) {
+  if (
+    SHORTENED_SCALE.test(after) ||
+    SHORTENED_WORD.test(after) ||
+    (CURRENCY_SYMBOL.test(only) && SHORTENED_MONEY.test(after))
+  ) {
     return {
       why: `holds the shortened number ${JSON.stringify(quoted(reading))}. A shortened number is rounded, so its exact value is unknown. Assert the full value, for example from the store or the response`,
     };

@@ -116,6 +116,23 @@ describe('numberOf', () => {
       '5 Thousand',
       '1.5 BILLION',
       '2 trillion',
+      '5 K',
+      '$1.2 K',
+      '$5 M',
+      '£1.2m',
+      'US$1.2m',
+      '-£1.2m',
+      '$3b',
+      '€5 t',
+      '3 bn',
+      '1.2 Bn',
+      '1.2 Mio',
+      '1.2 Mio. €',
+      '₹1.2L',
+      '₹3Cr',
+      '₹1.2LCr',
+      '₹11KCr',
+      '3 lakh',
     ])('refuses %j', (text) => {
       const r = numberOf({ value: text });
       expect('why' in r).toBe(true);
@@ -138,6 +155,25 @@ describe('numberOf', () => {
         expect(read(compactMoney.format(n))).toEqual(expect.stringContaining('shortened'));
       }
     });
+
+    it.each([
+      ['en-GB', 'GBP'],
+      ['en-GB', 'USD'],
+      ['en-IN', 'INR'],
+    ])(
+      'refuses every compact amount that Intl.NumberFormat writes for %s in %s',
+      (locale, currency) => {
+        const money = new Intl.NumberFormat(locale, {
+          notation: 'compact',
+          style: 'currency',
+          currency,
+        });
+        for (const n of [1_200, 34_000, 950_000, 1_200_000, 34_000_000, 3_400_000_000, 2e12]) {
+          expect(read(money.format(n))).toEqual(expect.stringContaining('shortened'));
+          expect(read(money.format(-n))).toEqual(expect.stringContaining('shortened'));
+        }
+      },
+    );
   });
 
   describe('still reads a unit or a word after a number', () => {
@@ -151,7 +187,11 @@ describe('numberOf', () => {
       ['12 Monday', 12],
       ['5 Boxes', 5],
       ['5Kb', 5],
-      ['5 K', 5],
+      ['5 m', 5],
+      ['1.2L', 1.2],
+      ['$5 min', 5],
+      ['$5 Meal', 5],
+      ['$20 credit', 20],
       ['10 thousandths', 10],
       ['1 Billionaire', 1],
     ])('reads %j as %d', (text, n) => {
@@ -166,6 +206,10 @@ describe('numberOf', () => {
       ['-.5', -0.5],
       ['-$.99', -0.99],
       ['Total: .5', 0.5],
+      ['Total:.5', 0.5],
+      ['x=.5', 0.5],
+      ['(.5)', 0.5],
+      ['+.5', 0.5],
       ['Fig.5', 5],
       ['Loading...5', 5],
     ])('reads %j as %d', (text, n) => {
