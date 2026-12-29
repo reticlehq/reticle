@@ -20,6 +20,8 @@ import { tellWatchers } from './lease-watchers.js';
  */
 export const leaseTtlMsSchema = z.number().finite().int().positive().max(MAX_LEASE_TTL_MS);
 
+export const LEASE_ACQUIRE_CALL = 'reticle_lease{action:"acquire"}';
+
 const LEASE_RELEASE_CALL = 'reticle_lease{action:"release"}';
 
 export const POOL_UNAVAILABLE =
@@ -129,8 +131,7 @@ const LEASE_RENEW_CALL = 'reticle_lease{action:"renew"}';
 const LEASE_EXPIRED_RENEW =
   'This lease expired and the pool closed it already, so it cannot be renewed. Acquire a new lease to drive the page again.';
 
-const NO_OWN_LEASE_RENEW =
-  'This agent holds no lease to renew. Acquire a lease with reticle_lease{action:"acquire"} first.';
+const NO_OWN_LEASE_RENEW = `This agent holds no lease to renew. Acquire a lease with ${LEASE_ACQUIRE_CALL} first.`;
 
 export const LEASE_RENEW_TOOL: ToolDef = {
   name: ReticleTool.LEASE_RENEW,

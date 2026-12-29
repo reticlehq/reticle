@@ -82,14 +82,13 @@ import { LEASE_EMULATE_ARG, leaseEmulationOf } from '@/portal/input/viewport-too
 import { LEASE_DETERMINISTIC_ARG, leaseDeterminismOf } from '@/portal/pool/determinism.js';
 import { LEASE_COVERAGE_TOOL, LEASE_JS_COVERAGE_ARG } from './lease-coverage-tools.js';
 import {
+  LEASE_ACQUIRE_CALL,
   LEASE_RELEASE_TOOL,
   LEASE_RENEW_TOOL,
   POOL_UNAVAILABLE,
   leaseTtlMsSchema,
 } from './lease-release.js';
 import { liveTabFor, PREFER_EXISTING_NOTE, tellWatchers } from './lease-watchers.js';
-
-const LEASE_ACQUIRE_CALL = 'reticle_lease{action:"acquire"}';
 
 export {
   sessionMutationPort,
