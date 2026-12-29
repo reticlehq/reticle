@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/server",
-  "version": "4.4.1",
+  "version": "4.4.2",
   "mcpName": "io.github.reticlehq/reticle",
   "description": "Reticle CLI, bridge and MCP server: a coding agent drives your running web app from the inside and gets a verdict with evidence, for change verification, access control, accessibility, performance and SEO checks.",
   "type": "module",
@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "4.4.1 makes verdicts harder to fool. A session no longer ends proved after a flow suite or a replay of it failed. In a sequence, each save is given to the act that caused it, so a double submit is neither missed nor invented when a save and the next step start in the same millisecond. An act target with a non-string name or label is refused instead of clicking any matching element. Act results are smaller for the agent. A step screenshot is taken before the next step starts, a press in a shadow root uses the real keyboard, an auto-detected store that cannot be read is skipped, and the presenter glow clears when a session goes idle or the tab returns.",
+    "changelog": "4.4.2 fixes three things an agent reads. A check that names its site in the sentence, such as \"Check that https://example.com says Example Domain\", now has a goal: the full stop in the address no longer ends the sentence, so the run can be proved. In the computer realm, the \"cannot reach\" refusal names the app whose window covers the target, and no longer suggests allowOccluded when that window belongs to another app. The tree from reticle_look no longer shows an element inside the one above it when the group between them has no place on the screen.",
     "breakingChanges": []
   },
   "publishConfig": {

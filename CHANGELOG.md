@@ -4,6 +4,14 @@ All notable changes to the **`@reticlehq/*`** packages are documented here (each
 
 ## [Unreleased]
 
+## [4.4.2] — 2026-12-30
+
+### Fixed
+
+- **`@reticlehq/computer`, `@reticlehq/server` — "a person cannot reach" now names the app whose window covers the target.** When the target's own app was the front window but a window of another app covered the target, the refusal read "a AXGroup of Dia; front window: Reticle "Reticle" is over it". It offered `allowOccluded`, as if the app's own window were in the way. It now says "a window of Dia is over it, although Reticle is the front window", and tells the agent to move that window or bring the app to the front. The server gives it the bring-to-front recovery, not a bug-report ask. (#2830)
+- **`@reticlehq/server` — a check that names the site's address now has a goal.** "Check that https://example.com says Example Domain" was "Not proved: nothing was checked". The full stop in "example.com" read as the end of a sentence, so the unquoted check found no goal, and no run of the task could be proved. A "." or "?" with no space after it now reads as part of an address.
+- **`@reticlehq/computer` — the tree from `reticle_look` no longer shows an element inside the one above it when it is not.** An application can give a group no place on the screen (0,0,0,0). The realm leaves that group out of the tree, but it still wrote the group's children one level deeper than the element before them. In Reticle Desktop the task's heading then read as inside the "Account" button. Each line is now one level below the nearest element written above it.
+
 ## [4.4.1] — 2026-12-29
 
 ### Changed
