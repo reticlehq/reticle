@@ -272,7 +272,8 @@ export function autoRegisterStores(doc: Document): string[] {
   releaseSupersededNames();
   const taken = new Set(storeNames());
   const added: string[] = [];
-  for (const { key, store, source } of discoverStores(doc)) {
+  const found = discoverStores(doc);
+  for (const { key, store, source } of found) {
     // The SOURCE, not the name and not the read value. bench-app registers `queries` from
     // `tanstackQueryStore(client)`; discovery finds the same `client` and, keying on the name alone,
     // added `query` beside it — one cache listed twice in every state read. Comparing read values
@@ -288,9 +289,20 @@ export function autoRegisterStores(doc: Document): string[] {
       continue;
     }
     try {
+      store.getState();
+    } catch {
+      // Skip a store that throws, or every state read shows its `__error`. A later commit tries it
+      // again. The exception is a store that replaces one that left the page: `__error` is then
+      // correct, and a skip would leave the old state readable.
+      const previous = registered.get(key);
+      if (!replacesOurs || found.some((other) => other.source === previous)) {
+        continue;
+      }
+    }
+    try {
       registerStore(key, store);
     } catch {
-      continue; // a store whose getState throws on registration is not worth taking the app down for
+      continue; // a store that cannot be registered is not worth taking the app down for
     }
     registered.set(key, source);
     added.push(key);
