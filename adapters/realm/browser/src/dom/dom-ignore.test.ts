@@ -173,7 +173,7 @@ describe('the first-run tour is Reticle UI, not the app', () => {
     document.body.appendChild(root);
     const button = root.querySelector('button');
     expect(button).not.toBeNull();
-    expect(isReticleUi(button as Element)).toBe(true);
+    expect(isReticleUi(button)).toBe(true);
   });
 
   it('is named in the shared overlay selector, so every consumer of it agrees', () => {
