@@ -4,11 +4,6 @@
       "count": 1
     }
   },
-  "src/actions/actions-press.ts": {
-    "curly": {
-      "count": 21
-    }
-  },
   "src/actions/actions.click.test.ts": {
     "curly": {
       "count": 1
