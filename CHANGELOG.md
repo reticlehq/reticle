@@ -4,6 +4,22 @@ All notable changes to the **`@reticlehq/*`** packages are documented here (each
 
 ## [Unreleased]
 
+## [4.4.1] — 2026-12-29
+
+### Changed
+
+- **`@reticlehq/server` — an act result no longer shows the agent the recorder's component position.** Since #2092, a click on one item of a list returned `componentNth` and `componentOf`, the element's position among the elements of its component anchor. The flow recorder needs them, so that a replay acts on the same item. An agent never sends them back, and they cost about 20 tokens on every act. The agent's copy now leaves them out. The recorder still reads the full result, so saved flows keep the position and replay on the same item. (#2815)
+
+### Fixed
+
+- **`@reticlehq/react` — an auto-detected store whose `getState` throws is no longer registered.** A context provider of another library can look like a Redux store. Each state read then showed a `redux` entry with an `__error`, which looked like an app failure. Discovery now calls `getState` once before it registers a store, and skips a store that throws. Closes [#1683](https://github.com/reticlehq/reticle/issues/1683).
+- **A session could end "proved" after a flow suite or replay failed.** A failed replay was not recorded as a check of the session, and a parallel suite recorded on its own leased tabs. Now each flow suite, each full flow replay and each `verify change` that ran flows is one check of the tab that asked for it, with the verdict the call returned. A session end waits for a call that still runs, and names a suite that failed or was not decided. See [#1772](https://github.com/reticlehq/reticle/issues/1772).
+- **`@reticlehq/server` — non-string fields in `target` (such as a serialized regex `{}`) were ignored and matched every element of the role.** `reticle_act`, `reticle_act_and_wait`, and `reticle_act { steps }` now refuse any non-string query field on `target` at the boundary with the field named (for example `` `target.name` must be a string ``), before querying or acting on the page. Closes [#1777](https://github.com/reticlehq/reticle/issues/1777).
+- **`@reticlehq/server` — a step screenshot in `reticle_act { steps }` could show the page after the next step.** From the second capture on a tab, the step answered while the picture was still being taken, so the next step could change the page first. An agent could then report a defect that was not there. A step followed by another step now waits until its picture is taken. It does not wait for the file, and a `burst` is not held back. Closes [#2479](https://github.com/reticlehq/reticle/issues/2479).
+- **`@reticlehq/browser` — the presenter glow turns off when no agent drives the tab and shows a Reticle label while on.** Background tabs can delay timers, so the viewport border stayed on after a session ended or went idle and looked like an app border. The presenter now checks elapsed time on `visibilitychange`, turns the glow off immediately on session end and idle end, and renders a small `Reticle` label in the corner while the glow is on. Closes [#2500](https://github.com/reticlehq/reticle/issues/2500).
+- **A press on a control in a shadow root did not use the real keyboard.** Reticle read focus from the document, which names only the shadow host, so the control looked unfocused. On a leased tab the press then stayed in the page with the reason `target-cannot-hold-focus`. Focus is now read from the control's own root, so the real key goes out, and `focused` is reported for these controls. Closes [#2790](https://github.com/reticlehq/reticle/issues/2790).
+- **`@reticlehq/engine`, `@reticlehq/browser`, `@reticlehq/server` — `duplicate-request` in a sequence gives each save to the act that caused it, not to the nearest millisecond.** A sequence decided which step a save belonged to by comparing the save's send time with each step's start, in whole milliseconds. At a tie the rule had to guess. Before 4.4, a late second save of one step could read as the next step's save and hide a double submit. Since 4.4, a fast save of a step could count against the step before and report a double submit that did not happen. The page now numbers the acts it runs and stamps each request with the act number when it is sent. The act result reports the same number. The page runs one thread, so the stamp is exact. When every step of a sequence reported its number, `duplicate-request` groups the saves by act. A step the page did not run itself (real input), or an older SDK, keeps the time rule. (#2818)
+
 ## [4.4.0] — 2026-12-29
 
 ### Added
