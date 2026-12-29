@@ -238,13 +238,13 @@ describe('cloneForRender: frames', () => {
     return { body };
   }
 
-  function draw() {
-    const pass = newPass();
+  function draw(limits: Partial<ReturnType<typeof newPass>> = {}) {
+    const pass = { ...newPass(), ...limits };
     const clone = cloneForRender(document, pass);
     const images = Array.from(clone.querySelectorAll('img')).map((img) =>
       decodeURIComponent(img.src),
     );
-    return { clone, images, undrawn: pass.undrawn };
+    return { clone, images, undrawn: pass.undrawn, pass };
   }
 
   afterEach(() => {
@@ -296,6 +296,29 @@ describe('cloneForRender: frames', () => {
     Object.defineProperty(inner, 'contentDocument', { value: null });
 
     expect(draw().undrawn).toEqual(['Inner']);
+  });
+
+  it('counts a frame once against the budget, with the frames inside it', () => {
+    const { body } = addFrame('<iframe title="Inner"></iframe>');
+    const inner = body.querySelector('iframe') as HTMLIFrameElement;
+    inner.getBoundingClientRect = () => box;
+
+    const { clone, pass } = draw({ framesRemaining: 100_000 });
+
+    const outer = clone.querySelector('img')?.src ?? '';
+    expect(outer.length).toBeGreaterThan(0);
+    expect(pass.framesRemaining).toBe(100_000 - outer.length);
+  });
+
+  it('names a frame that is over the budget, and draws the smaller one after it', () => {
+    addFrame(`<p>${'x'.repeat(20_000)}</p>`, { title: 'Big' });
+    addFrame('<p>row 7</p>', { title: 'Small' });
+
+    const { images, undrawn } = draw({ framesRemaining: 10_000 });
+
+    expect(undrawn).toEqual(['Big']);
+    expect(images[0]).toContain('Frame not drawn: Big');
+    expect(images[1]).toContain('row 7');
   });
 
   it.each([

@@ -15,6 +15,7 @@
  */
 import { isSensitiveKey, STEP_SCREENSHOT } from '@reticlehq/core/page';
 import { RETICLE_OVERLAY } from './dom-ignore.js';
+import { UNDRAWN_FRAME_TOKENS } from './render-page-tokens.js';
 import {
   isActionTarget,
   isFrame,
@@ -50,6 +51,17 @@ const FRAME_DEPTH_MAX = 3;
 /** Most frames the answer names, and the most of a frame's own label it repeats. */
 const UNDRAWN_MAX = 20;
 const FRAME_LABEL_MAX = 80;
+/** The words on the box of a frame that was not drawn, and in the answer. */
+const UndrawnText = {
+  NOTE: 'Frame not drawn',
+  UNNAMED: 'unnamed frame',
+  MORE: 'more',
+} as const;
+/**
+ * Characters the encoded frames of one capture may add to its SVG. Larger than the image budget: a
+ * frame carries its own stylesheets, and the encoded text of one CSS framework is over that budget.
+ */
+const FRAMES_BUDGET_CHARS = 2_000_000;
 
 export type RenderResult =
   | {
@@ -68,12 +80,19 @@ export interface RenderPass {
   depth: number;
   /** Characters of image data the capture may still inline. */
   remaining: number;
+  /** Characters of encoded frames the capture may still add. */
+  framesRemaining: number;
   /** Visible frames that could not be drawn. */
   undrawn: string[];
 }
 
 export function newPass(): RenderPass {
-  return { depth: 0, remaining: BUDGET_CHARS, undrawn: [] };
+  return {
+    depth: 0,
+    remaining: BUDGET_CHARS,
+    framesRemaining: FRAMES_BUDGET_CHARS,
+    undrawn: [],
+  };
 }
 
 /** A field whose value is a secret: by type, or by what its name, id or autocomplete says. */
@@ -415,7 +434,7 @@ function frameName(frame: HTMLIFrameElement | HTMLFrameElement): string {
     // No address, or not one a URL can hold: the label is all there is.
   }
   const where = 'null' === origin ? '' : origin;
-  return label && where ? `${label} (${where})` : label || where || 'unnamed frame';
+  return label && where ? `${label} (${where})` : label || where || UndrawnText.UNNAMED;
 }
 
 /** Is this element, or one it sits in, at opacity 0? */
@@ -457,6 +476,14 @@ function frameUrl(
     return undefined;
   }
   const undrawnBefore = pass.undrawn.length;
+  const { remaining, framesRemaining } = pass;
+  // What this frame put in the picture is thrown away, so it takes nothing from the budgets.
+  const giveUp = (): undefined => {
+    pass.undrawn.length = undrawnBefore;
+    pass.remaining = remaining;
+    pass.framesRemaining = framesRemaining;
+    return undefined;
+  };
   pass.depth += 1;
   try {
     const doc = frame.contentDocument;
@@ -474,14 +501,18 @@ function frameUrl(
     if (
       null !== new DOMParser().parseFromString(svg, 'image/svg+xml').querySelector('parsererror')
     ) {
-      pass.undrawn.length = undrawnBefore;
-      return undefined;
+      return giveUp();
     }
-    return svgUrl(svg);
+    const url = svgUrl(svg);
+    // The text of this frame holds the frames inside it, so it counts from where they started.
+    if (url.length > framesRemaining) {
+      return giveUp();
+    }
+    pass.framesRemaining = framesRemaining - url.length;
+    return url;
   } catch {
     // Cross-origin, or a document that cannot be copied. The caller names the frame.
-    pass.undrawn.length = undrawnBefore;
-    return undefined;
+    return giveUp();
   } finally {
     pass.depth -= 1;
   }
@@ -490,12 +521,12 @@ function frameUrl(
 /** The box that stands for a frame the page cannot read, so it never looks like an empty frame. */
 function undrawnUrl(doc: Document, name: string, width: number, height: number): string {
   const note = doc.createElement('div');
-  note.textContent = `Frame not drawn: ${name}`;
+  note.textContent = `${UndrawnText.NOTE}: ${name}`;
   note.setAttribute(
     'style',
-    'box-sizing:border-box;height:100%;padding:4px;border:1px dashed #666;color:#333;font:12px sans-serif;overflow:hidden',
+    `box-sizing:border-box;height:100%;padding:4px;border:1px dashed ${UNDRAWN_FRAME_TOKENS.border};color:${UNDRAWN_FRAME_TOKENS.text};font:12px sans-serif;overflow:hidden`,
   );
-  return svgUrl(svgOf(note, Math.max(1, width), Math.max(1, height), '#eeeeee'));
+  return svgUrl(svgOf(note, Math.max(1, width), Math.max(1, height), UNDRAWN_FRAME_TOKENS.surface));
 }
 
 /**
@@ -643,7 +674,7 @@ export async function renderPage(): Promise<RenderResult> {
     const more = pass.undrawn.length - UNDRAWN_MAX;
     const undrawnFrames = [
       ...pass.undrawn.slice(0, UNDRAWN_MAX),
-      ...(more > 0 ? [`${String(more)} more`] : []),
+      ...(more > 0 ? [`${String(more)} ${UndrawnText.MORE}`] : []),
     ];
     let scale = Math.min(1, STEP_SCREENSHOT.MAX_SIDE_PX / Math.max(width, height));
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1, scale *= SHRINK) {

@@ -25,6 +25,7 @@ import { join } from 'node:path';
 import {
   asRecord,
   isPeerRealm,
+  RenderReplySchema,
   ReticleCommand,
   ScreenshotSource,
   RENDERED_LIMITATIONS,
@@ -86,10 +87,13 @@ function screenshotSource(source: ScreenshotSource, undrawnFrames: readonly stri
     return { source };
   }
   const frames =
-    0 === undrawnFrames.length ? '' : ` Frames not drawn: ${undrawnFrames.join(', ')}.`;
+    0 === undrawnFrames.length ? '' : ` ${FRAMES_NOT_DRAWN}: ${undrawnFrames.join(', ')}.`;
   return { source, limitations: `${RENDERED_LIMITATIONS}${frames}` };
 }
 
+/** Leads the names of the frames that a rendered picture shows as a box. */
+const FRAMES_NOT_DRAWN = 'Frames not drawn';
+const RENDER_FAILED = 'render failed';
 const JPEG_EXT = '.jpg';
 const PNG_EXT = '.png';
 /** Why a page that declared neither `render` nor `capture` was not asked for a picture. */
@@ -223,18 +227,15 @@ async function renderedPixels(
   if (!res.ok) {
     return res.error ?? 'the page did not answer';
   }
-  const r = asRecord(res.result);
-  if (true !== r['ok']) {
-    return 'string' === typeof r['reason'] ? r['reason'] : 'render failed';
+  const reply = RenderReplySchema.safeParse(res.result);
+  if (!reply.success) {
+    return RENDER_FAILED;
   }
-  const chunks = Array.isArray(r['chunks']) ? r['chunks'] : [];
-  const frames = Array.isArray(r['undrawnFrames']) ? r['undrawnFrames'] : [];
-  return {
-    bytes: new Uint8Array(
-      Buffer.from(chunks.filter((c) => 'string' === typeof c).join(''), 'base64'),
-    ),
-    undrawnFrames: frames.filter((f) => 'string' === typeof f),
-  };
+  if (!reply.data.ok) {
+    return reply.data.reason ?? RENDER_FAILED;
+  }
+  const { chunks, undrawnFrames = [] } = reply.data;
+  return { bytes: new Uint8Array(Buffer.from(chunks.join(''), 'base64')), undrawnFrames };
 }
 
 /** Best source first; the first that yields a readable JPEG wins. Never throws. */
