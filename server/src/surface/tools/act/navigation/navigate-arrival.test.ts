@@ -802,4 +802,20 @@ describe('only the navigated tab, or its new document, is the arrival', () => {
       sessionId: 'A',
     });
   });
+
+  it('does not name a lease whose URL marker was stripped when it connects at the target (#2629)', async () => {
+    const { sessions } = fakeSessions([
+      [
+        { id: 'A', url: 'http://localhost:3000/orders' },
+        { id: 'lease-1', url: TARGET },
+      ],
+      [
+        { id: 'A', url: TARGET },
+        { id: 'lease-1', url: TARGET },
+      ],
+    ]);
+    await expect(awaitArrival(sessions, TARGET, drove('A'), 500, fakeClock(100))).resolves.toEqual({
+      sessionId: 'A',
+    });
+  });
 });

@@ -55,13 +55,13 @@ export function claimedSessionOf(url: string): string | undefined {
 export const LEASE_ID_PREFIX = 'lease-';
 
 /**
- * The identity a departed session claims. A lease claims its own id even when its URL lost the
- * marker: a client-side route change replaces the session URL, and the new URL has none (#2485).
+ * The identity a session claims: its URL's `__reticle_session` marker, or its own `lease-` id
+ * when the URL no longer carries the marker (#2485, #2629).
  */
-function claimOf(departed: SessionIdentity): string | undefined {
+export function claimOf(session: Pick<SessionIdentity, 'id' | 'url'>): string | undefined {
   return (
-    claimedSessionOf(departed.url) ??
-    (departed.id.startsWith(LEASE_ID_PREFIX) ? departed.id : undefined)
+    claimedSessionOf(session.url) ??
+    (session.id.startsWith(LEASE_ID_PREFIX) ? session.id : undefined)
   );
 }
 
@@ -74,15 +74,10 @@ function claimOf(departed: SessionIdentity): string | undefined {
  * into somebody's real browser tab — observed, twice, and reported as success.
  *
  * So a session that claims an explicit identity only ever succeeds to one claiming the SAME
- * identity. A session that claims none is unaffected, which is the ordinary reload case this whole
- * mechanism exists for.
+ * identity, and an ordinary tab never inherits a lease whose URL marker was stripped (#2629).
  */
 function mayInherit(departed: SessionIdentity, candidate: SessionIdentity): boolean {
-  const claimed = claimOf(departed);
-  if (claimed === undefined) {
-    return true;
-  }
-  return claimedSessionOf(candidate.url) === claimed;
+  return claimOf(candidate) === claimOf(departed);
 }
 
 function identityOf(session: Session): SessionIdentity {
