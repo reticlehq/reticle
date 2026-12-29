@@ -32,6 +32,7 @@ import {
   type ReticleEvent,
 } from '@reticlehq/core';
 import { isReticleVoice, tiedReaction } from '../state-bookkeeping.js';
+export { identityOf, type WriteIdentity } from './write-identity.js';
 import type { ContradictionOptions } from './contradiction-types.js';
 import { matchesDeclaredFailure, type DeclaredNetFailure } from '@/question/declared.js';
 
@@ -456,7 +457,7 @@ export function isSteadyCadence(times: readonly number[]): boolean {
 }
 
 // Split out to `../write-identity.ts` at the line cap; re-exported so the published path does not move.
-export { groupByIdentity, identityOf, type WriteIdentity } from '../write-identity.js';
+export { groupByIdentity } from '../write-identity.js';
 
 /**
  * The `net` clause that declares each of these failures, worded as a condition.

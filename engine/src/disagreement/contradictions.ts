@@ -25,19 +25,24 @@ import {
   netCall,
   TargetFate,
   targetFate,
-  pageNumber,
-  pageRequest,
   recoveredByRetry,
   screenMoved,
   splitForeignTraffic,
   storeEchoesFailedStatus,
   successClaims,
   UNNAMED_SIGNAL,
+  groupByIdentity,
+  identityOf,
+  type WriteIdentity,
 } from './contradiction-evidence.js';
-import { groupByIdentity, identityOf, type WriteIdentity } from '../write-identity.js';
 import { answersWrites, movesUi } from '../write-answer.js';
 import { findStaleResponses } from './stale-response.js';
 import { findBodyFailures } from './body-failures.js';
+import { findIndistinguishableWrites } from './indistinguishable-writes.js';
+// Split out at the line cap when the merge with main took this file past 1000 lines; re-exported
+// so the published path does not move.
+import { findStalledPagination } from './stalled-pagination.js';
+export { findStalledPagination };
 import { findEchoMismatches } from './echo-mismatch.js';
 import { findUnitMismatches } from './unit-mismatch.js';
 import { asString } from '@reticlehq/core';
@@ -737,9 +742,11 @@ function findWindowContradictions(
   // endpoint; under URL alone each of those distinct writes read as a repeat of the first, and clean
   // verdicts degraded to unknown behind doubles that were never doubles.
   //
-  // The discriminator is `REQUEST_SHAPE_FIELD` — a fingerprint of the body's shape that the page can
+  // The discriminator is `REQUEST_SHAPE_FIELD` — a salted hash of the body that the page can
   // compute with body capture OFF, which is the configuration every session runs in. A captured body
   // is used when there is one and no fingerprint (a realm that records bodies but not shapes).
+  // The shape fingerprint (`REQUEST_BODY_SHAPE_FIELD`) rides beside it for the pair the hash
+  // separates but cannot acquit: same shape, different bodies, reported below as indistinguishable.
   //
   // When NEITHER is on the record for any call at a URL, the identity of those writes is not known,
   // and this used to be answered inconsistently and silently: two calls that both lacked a body got
@@ -869,6 +876,10 @@ function findWindowContradictions(
               'so whether they were one write repeated or different writes could not be established',
         });
       }
+      // ── The same SHAPE fired more than once, with different bodies ──────────────────────
+      // A restamped double submit is reported as calls that could not be told apart, never as
+      // a duplicate and never as a pass. The rule itself lives in `indistinguishable-writes.ts`.
+      found.push(...findIndistinguishableWrites(calls, label, wasNamed(label)));
     }
   }
 
@@ -928,72 +939,4 @@ function findWindowContradictions(
   // Consumer rules run LAST and over the same app-only window, so a service embedding this engine
   // adds to the verdict rather than forking the file that produces it.
   return [...found, ...runRegisteredFolds(events, options)];
-}
-
-// ── Pagination ───────────────────────────────────────────────────────────────────────────────
-
-/**
- * The page label moved and the request did not.
- *
- * Measured on a real payments dashboard: "Next" relabels the table "Page 2 of 6" and the app
- * refetches `GET /payments?page=1`, so 103 of 128 rows can never be reached. Every channel looks
- * healthy on its own: the request is a 200, the label changed, the table rendered rows. The
- * disagreement is between the label and the query string.
- *
- * Fires only on direct evidence, never on a guess: the window must show the label's page number
- * changing AND a GET to the same endpoint carrying the same page parameter the last one carried.
- * Client-side paging that fetches nothing is legitimate and stays silent.
- */
-
-/**
- * @param prior events before the window: where the last page request to each endpoint is learned.
- */
-export function findStalledPagination(
-  events: readonly ReticleEvent[],
-  prior: readonly ReticleEvent[] = [],
-): OwnContradiction[] {
-  const moved = events.flatMap((event) => {
-    if (event.type !== EventType.DOM_TEXT) {
-      return [];
-    }
-    const now = pageNumber(event.data['text']);
-    const before = pageNumber(event.data['old']);
-    return now !== undefined && before !== undefined && now !== before ? [{ before, now }] : [];
-  });
-  const label = moved[0];
-  if (label === undefined) {
-    return [];
-  }
-
-  const last = new Map<string, { param: string; value: string; query: string }>();
-  for (const event of prior) {
-    const request = pageRequest(event);
-    if (request !== undefined) {
-      last.set(request.path, request);
-    }
-  }
-  for (const event of events) {
-    const request = pageRequest(event);
-    if (request === undefined) {
-      continue;
-    }
-    const previous = last.get(request.path);
-    if (
-      previous !== undefined &&
-      previous.param === request.param &&
-      previous.value === request.value &&
-      previous.query === request.query
-    ) {
-      return [
-        {
-          kind: ContradictionKind.PAGINATION_NOT_FETCHED,
-          claim: `the page label moved from ${String(label.before)} to ${String(label.now)}`,
-          counter: `the app asked ${request.path} for ${request.param}=${request.value} again — the same page it already had`,
-          detail: `${String(event.data['url'])} — the rows shown are still the earlier page, so everything past it cannot be reached`,
-        },
-      ];
-    }
-    last.set(request.path, request);
-  }
-  return [];
 }

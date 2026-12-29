@@ -81,7 +81,9 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // +1: project-attrs.ts, the attribute projection split out of query.ts at the max-lines cap (#2295).
   'adapters/realm/browser/src/dom': 24,
   // +1: error-repeats.ts, the limiter every uncaught-error path in console.ts goes through (#986).
-  'adapters/realm/browser/src/observers': 27,
+  // +1: body-fingerprint.ts, the salted fingerprint of a text request body, which is how
+  // duplicate-request tells two writes to one endpoint apart (#1521).
+  'adapters/realm/browser/src/observers': 28,
   // 17 since the HUD's position primitives left `presenter-drag.ts` for their own leaf: the drag
   // gesture re-syncs the dock layout, and the dock layout reads the HUD's position, so the two files
   // needed each other over primitives that belong to neither.
@@ -224,6 +226,12 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // 16 with `page-entry.ts`, the `./page` subpath the SDK loads instead of the barrel, and
   // `browser-brand.ts`, a constant split from `telemetry-feedback.ts`: a module that builds zod schemas put most of zod on every page's first load (#2369).
   'core/src': 17,
+  // 12 with `write-identity.ts` and `indistinguishable-writes.ts`: the identity of a write
+  // and the pairs it cannot decide, split out of `contradiction-evidence.ts` and
+  // `contradictions.ts` at their line caps when the salted body fingerprint landed (#1521).
+  // 13 with `stalled-pagination.ts`, split out of `contradictions.ts` at the same cap when
+  // the merge with main took that file past 1000 lines.
+  'engine/src/disagreement': 13,
   // 19 with `state-bookkeeping.ts`: telling a query cache's own bookkeeping from a state change.
   // 20 with `superseded-checks.ts`: the one rule every fold of a run's checks applies.
   'engine/src/evidence': 20,
