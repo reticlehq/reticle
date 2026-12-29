@@ -3224,11 +3224,6 @@
       "count": 1
     }
   },
-  "src/surface/tools/reticle-result.ts": {
-    "curly": {
-      "count": 11
-    }
-  },
   "src/surface/tools/run-report.test.ts": {
     "curly": {
       "count": 2

@@ -32,8 +32,12 @@ import {
 } from '@/surface/tools/reticle-result.js';
 
 /** The tab's journal once every verdict in flight has been decided and written. */
-async function settledJournal(session: Session) {
-  await verdictsSettled();
+async function settledJournal(sessions: SessionManager, session: Session) {
+  // A call started on a tab that a new one has since replaced lands in the new one. Not
+  // `resolve`: it marks a session active, and would revive an idle tab this end has no part in.
+  await verdictsSettled(
+    (tab) => (sessions.get(tab)?.id ?? sessions.successorId(tab) ?? tab) === session.id,
+  );
   await session.flushJournal?.();
   return session.readJournalActions();
 }
@@ -472,7 +476,7 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       const summary = asString(args['summary']);
       // A verdict still being decided (an assert waiting out its budget) is one of this session's
       // checks: decided and journaled before the session's result is folded, never after it.
-      return settledJournal(session).then(async (all) => {
+      return settledJournal(deps.sessions, session).then(async (all) => {
         // This agent session only: its own calls since its last end, never the Harness drives the
         // tab also holds, and under its own run id so a later end does not overwrite this run.
         const ended = endedAgentSession(session.id, all, session.elapsed?.(), claim);

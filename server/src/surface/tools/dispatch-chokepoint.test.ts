@@ -56,6 +56,9 @@ const DECLARED_BYPASSES: Readonly<Record<string, string>> = {
     'outer call is recorded; the inner suite run is not counted as its own tool call. Deliberate — ' +
     'counting it would double-count one agent action — but it means flow_verify usage is ' +
     'understated by however often verify_change is the caller.',
+  'language/flows/suite/flow-check.ts':
+    "Not a second dispatch path: it wraps a flow tool's own handler to record its verdict on the " +
+    'session, and runTool calls the wrapper. Nothing goes uncounted.',
   'surface/tools/browser-tools.ts':
     'reticle_navigate with an absolute URL and no session opens a lease through the lease acquire ' +
     'handler, so it gets the same owner, preflight and production rules. The outer navigate call ' +

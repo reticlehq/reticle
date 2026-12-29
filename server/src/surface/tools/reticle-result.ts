@@ -28,6 +28,7 @@ import { runVerdict } from '@/features/harness/drive-report.js';
 import { mapReplayToFlowResult } from '@/judgement/runs/artifact/replay-mapping.js';
 import { gapSummary } from '@/judgement/runs/artifact/gap-summary.js';
 import { driveRunFrom, driveRunId, endAgentSession } from '@/judgement/runs/drive-run.js';
+import { REPLAY_GRADE } from '@/language/flows/flow-result.js';
 import { computeVerdict } from '@/judgement/runs/artifact/build-verification-run.js';
 import { stepShotDir } from '@/memory/project/dir/reticle-dir.js';
 import { TRIAL_OFFER } from '@reticlehq/core/hud';
@@ -62,6 +63,7 @@ const Said = {
   CHECKS: 'Checks',
   COVERED: 'Covered',
   DID_NOT_HOLD: 'Did not hold',
+  NOT_DECIDED: 'Not decided',
   METRICS: 'Metrics',
   EVIDENCE: 'Evidence',
   RUN_LINK: 'Run on the dashboard',
@@ -79,6 +81,8 @@ export interface ResultFacts {
   covered?: readonly string[];
   /** The journeys, flows or claims that did not hold. */
   failed?: readonly string[];
+  /** Flow checks that ended without a verdict, named so a suite is never only a count. */
+  notDecided?: readonly string[];
   flowsReplayed?: number;
   /** Harness journeys answered by replaying saved flows (no model), and driven by the model. */
   journeysReplayed?: number;
@@ -98,11 +102,15 @@ export const seconds = (ms: number): string =>
 
 function headline(f: ResultFacts): string {
   const total = f.yes + f.no + f.undecided;
-  if (0 < f.no)
+  if (0 < f.no) {
     return `${HEAD}${ResultWord.FAILED}**${SEP}${String(f.no)} of ${plural(total, 'check')} did not hold`;
-  if (0 === total) return `${HEAD}${ResultWord.NOT_PROVED}**${SEP}${Said.NOTHING_CHECKED}`;
-  if (0 < f.undecided)
+  }
+  if (0 === total) {
+    return `${HEAD}${ResultWord.NOT_PROVED}**${SEP}${Said.NOTHING_CHECKED}`;
+  }
+  if (0 < f.undecided) {
     return `${HEAD}${ResultWord.NOT_PROVED}**${SEP}${String(f.undecided)} of ${plural(total, 'check')} undecided`;
+  }
   return `${HEAD}${ResultWord.PROVED}**${SEP}${String(f.yes)} of ${plural(total, 'check')} held`;
 }
 
@@ -112,11 +120,14 @@ function headline(f: ResultFacts): string {
  * already lists each step's own path.
  */
 function evidenceLine(shots: readonly string[]): string[] {
-  if (0 === shots.length) return [];
+  if (0 === shots.length) {
+    return [];
+  }
   const dirs = new Set(shots.map((s) => dirname(s)));
   const [dir] = dirs;
-  if (1 < shots.length && 1 === dirs.size && dir !== undefined)
+  if (1 < shots.length && 1 === dirs.size && dir !== undefined) {
     return [`- ${Said.EVIDENCE}: ${plural(shots.length, 'screenshot')} in ${dir}`];
+  }
   const more = shots.length - EVIDENCE_SHOWN;
   return [
     `- ${Said.EVIDENCE}: ${shots.slice(0, EVIDENCE_SHOWN).join(', ')}${0 < more ? ` (+${String(more)} more)` : ''}`,
@@ -147,6 +158,9 @@ export function buildReticleResult(f: ResultFacts): string {
     ...(0 < (f.covered?.length ?? 0) ? [`- ${Said.COVERED}: ${(f.covered ?? []).join(', ')}`] : []),
     ...(0 < (f.failed?.length ?? 0)
       ? [`- ${Said.DID_NOT_HOLD}: ${(f.failed ?? []).join(', ')}`]
+      : []),
+    ...(0 < (f.notDecided?.length ?? 0)
+      ? [`- ${Said.NOT_DECIDED}: ${(f.notDecided ?? []).join(', ')}`]
       : []),
     ...(0 === metrics.length ? [] : [`- ${Said.METRICS}: ${metrics.join(SEP)}`]),
     ...evidenceLine(f.screenshots ?? []),
@@ -195,14 +209,18 @@ export function platformLine(
 ): string {
   // Before any link: a run the platform will refuse is not "saved" and not "on the dashboard".
   const refusal = keyRefusalAtLastSync(root);
-  if (refusal !== undefined) return `- ${keyRefusedLine(refusal)}`;
+  if (refusal !== undefined) {
+    return `- ${keyRefusedLine(refusal)}`;
+  }
   const dashboard = readDashboardUrl(root);
-  if (dashboard !== undefined)
+  if (dashboard !== undefined) {
     return runId === undefined
       ? `- ${Said.DASHBOARD}: ${dashboard}`
       : `- ${Said.RUN_LINK}: ${dashboardRunUrl(dashboard, runId)}`;
-  if (existsSync(join(root, ReticleDir.CLOUD_LINK_FILE)) || apiKeyFrom(env) !== undefined)
+  }
+  if (existsSync(join(root, ReticleDir.CLOUD_LINK_FILE)) || apiKeyFrom(env) !== undefined) {
     return `- ${Said.SYNCED}.`;
+  }
   return `- ${Said.PITCH} (${TRIAL_OFFER}): ${CONNECT}.`;
 }
 
@@ -244,10 +262,14 @@ export function suiteResult(
  * and moved to the top level: a nested block saying "proved" under an outer `no` is a false green.
  */
 export function changeResult(root: string, out: unknown): unknown {
-  if (null === out || 'object' !== typeof out) return out;
+  if (null === out || 'object' !== typeof out) {
+    return out;
+  }
   const answer = out as Record<string, unknown>;
   const verified = answer['verified'];
-  if (!Object.values(Verified).includes(verified as Verified)) return out;
+  if (!Object.values(Verified).includes(verified as Verified)) {
+    return out;
+  }
   const suite = answer['suite'];
   const inner =
     null !== suite && 'object' === typeof suite
@@ -406,6 +428,11 @@ export function sessionResult(
       }),
     ),
   ];
+  const notDecided = actions.flatMap((a) => {
+    const v = JournalVerdictEffectSchema.safeParse(a.effect);
+    const open = v.success && Verified.UNKNOWN === v.data.verified;
+    return open && REPLAY_GRADE === v.data.grade ? [v.data.claim] : [];
+  });
   // The session's project, never wherever the daemon was launched.
   const root = sessionRoot(deps, sessionId);
   return buildReticleResult({
@@ -417,6 +444,7 @@ export function sessionResult(
       gap.failures.map((f) => f.claim),
       COVERED_SHOWN,
     ),
+    notDecided: capped([...new Set(notDecided)], COVERED_SHOWN),
     ...(wallMs === undefined ? {} : { wallMs }),
     screenshots: shotsOf(root, runId),
     platform: platformLine(root, process.env, 0 < gap.claims ? runId : undefined),
@@ -460,8 +488,21 @@ const SESSION_VERDICT_TOOLS: ReadonlySet<string> = new Set([
   ReticleTool.WAIT_FOR,
 ]);
 
-/** Verdicts being decided right now. ponytail: daemon-wide, not per tab; an end waits for all. */
-const inFlight = new Set<Promise<unknown>>();
+/**
+ * Verdicts being decided right now, with the tab each one lands in when that is known.
+ * ponytail: an act or assert is daemon-wide, so an end waits for all of them.
+ */
+const inFlight = new Map<Promise<unknown>, string | undefined>();
+
+function hold<T>(call: Promise<T>, tab: string | undefined): Promise<T> {
+  const settled = call.then(
+    () => undefined,
+    () => undefined,
+  );
+  inFlight.set(settled, tab);
+  void settled.then(() => inFlight.delete(settled));
+  return call;
+}
 
 /**
  * A verdict tool's call, remembered until it settles, so a session that ends meanwhile counts it.
@@ -469,19 +510,18 @@ const inFlight = new Set<Promise<unknown>>();
  * first ("proved · 1 of 1"), a PASS on the dashboard, and the failure landed in the next run.
  */
 export function trackVerdict<T>(tool: string, call: Promise<T>): Promise<T> {
-  if (!SESSION_VERDICT_TOOLS.has(tool)) return call;
-  const settled = call.then(
-    () => undefined,
-    () => undefined,
-  );
-  inFlight.add(settled);
-  void settled.then(() => inFlight.delete(settled));
-  return call;
+  return SESSION_VERDICT_TOOLS.has(tool) ? hold(call, undefined) : call;
 }
 
-/** Resolves once every verdict in flight now has been decided (and journaled). */
-export async function verdictsSettled(): Promise<void> {
-  await Promise.all([...inFlight]);
+/** The same for a flow call. It can run for minutes, so only the end of its own tab waits. */
+export function trackTabVerdict<T>(tab: string, call: Promise<T>): Promise<T> {
+  return hold(call, tab);
+}
+
+/** Resolves once every verdict in flight now that `landsHere` has been decided. */
+export async function verdictsSettled(landsHere: (tab: string) => boolean): Promise<void> {
+  const pending = [...inFlight].filter(([, tab]) => tab === undefined || landsHere(tab));
+  await Promise.all(pending.map(([settled]) => settled));
 }
 
 /** The block as a field, or no field: the block is advice, never the reason a result throws. */

@@ -2,16 +2,18 @@ import {
   FlowErrorCode,
   NO_SUCH_FLOW,
   ReplayStatus,
-  ReticleTool,
   Verified,
   VerifiedReason,
   type FlowReplayResult,
+  type SuiteVerdict,
+  SuiteVerdictStatus,
 } from '@reticlehq/core';
 import { SAFE_SEGMENT_PATTERN, type ProjectId } from '@reticlehq/core';
 import { z } from 'zod';
 import { FlowParseNote } from './flow-expect-grammar.js';
 import { isAmbient } from './recording/tape/recordings.js';
 import { SUCCESS_STEP_TOOL } from './flow-success.js';
+import { replayWindow, resumeArg } from './flow-replay.js';
 
 /** Discriminated result so callers never branch on free strings. */
 export type FlowResult<T> =
@@ -97,7 +99,7 @@ export function replayVerdictEffect(
 }
 
 /** The grade a replay's check is recorded with. */
-const REPLAY_GRADE = 'flow';
+export const REPLAY_GRADE = 'flow';
 
 /** True when a channel disagreed on a step of the replay, or across its steps. */
 function channelsDisagreed(replay: FlowReplayResult): boolean {
@@ -183,20 +185,63 @@ export const REPLAY_TRUST_OUTPUT = {
     ),
 };
 
-/** Record a replay as one check of the session that ran it. A session double without a journal is skipped. */
-export function noteReplayCheck(
-  session: {
-    recordAction?: (tool: string, args: Record<string, unknown>, effect?: unknown) => string;
-  },
-  name: string,
-  status: ReplayStatus,
-  assertsNothing: boolean,
-): void {
-  session.recordAction?.(
-    ReticleTool.FLOW_REPLAY,
-    { flowName: name },
-    replayVerdictEffect(name, status, assertsNothing),
-  );
+const NAMED_FLOWS = 10;
+const CHANGE_CLAIM = 'the saved flows covering the change pass';
+const SUITE_CLAIM = 'the flow suite passes';
+
+/** A `verify change` answer as one check, or undefined when no flow ran. */
+export function changeVerdictEffect(answer: { verified?: unknown; flowsRun?: unknown }) {
+  const verified = z.nativeEnum(Verified).safeParse(answer.verified);
+  const ran = Array.isArray(answer.flowsRun) && 0 < answer.flowsRun.length;
+  if (!verified.success || !ran) {
+    return undefined;
+  }
+  return {
+    claim: CHANGE_CLAIM,
+    verified: verified.data,
+    declaredBeforeActing: true,
+    grade: REPLAY_GRADE,
+  };
+}
+
+/** A suite as one check: its own verdict, naming the flows that kept it from passing. */
+export function suiteVerdictEffect(verdict: SuiteVerdict) {
+  let verified: Verified = Verified.UNKNOWN;
+  if (SuiteVerdictStatus.PASS === verdict.status) {
+    verified = Verified.YES;
+  } else if (SuiteVerdictStatus.FAIL === verdict.status) {
+    verified = Verified.NO;
+  }
+  const atFault = [
+    ...(verdict.failures ?? []),
+    ...(verdict.unverifiable ?? []),
+    ...(verdict.contradictions ?? []),
+  ].map((each) => each.flow);
+  // Bounded: a claim past the journal's size limit is dropped, and the check with it.
+  const unique = [...new Set(atFault)];
+  const more = unique.length > NAMED_FLOWS ? `, +${String(unique.length - NAMED_FLOWS)} more` : '';
+  const names = 0 === unique.length ? '' : ` (${unique.slice(0, NAMED_FLOWS).join(', ')}${more})`;
+  return {
+    claim: `${SUITE_CLAIM}${names}`,
+    verified,
+    declaredBeforeActing: true,
+    grade: REPLAY_GRADE,
+  };
+}
+
+/** A single replay as one check, or undefined when it says nothing about the whole flow. */
+export function singleReplayEffect(replay: FlowReplayResult, args: Record<string, unknown>) {
+  // An error other than a failed run (no such flow, no such step) means nothing ran.
+  if (replay.error !== undefined && ReplayStatus.ERROR !== replay.error.code) {
+    return undefined;
+  }
+  const { to, at } = replayWindow(args);
+  // Part of a flow is no verdict on the flow: a later step can depend on the ones skipped.
+  if (resumeArg(args['from']) !== undefined || to !== undefined || 0 < (at ?? 0)) {
+    return undefined;
+  }
+  const unproved = replay.unverifiable !== undefined || channelsDisagreed(replay);
+  return replayVerdictEffect(replay.name, replay.status, unproved);
 }
 
 /**
