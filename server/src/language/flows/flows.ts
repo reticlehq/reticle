@@ -269,13 +269,9 @@ function redactSavedFills(flow: FlowFile): FlowFile {
   const redact = (step: FlowStep): FlowStep => {
     const value = step.args?.[typedTextKey(step.args) ?? 'value'];
     let out = step;
-    if (
-      step.args !== undefined &&
-      'string' === typeof value &&
-      REDACTED_FILL !== value &&
-      REDACTED_VALUE !== value
-    ) {
-      const args = redactSecretFill(step.anchor, step.args);
+    if (step.args !== undefined && 'string' === typeof value && REDACTED_FILL !== value) {
+      // The recorder in the page redacts a secret itself. The fill still needs its variable name.
+      const args = redactSecretFill(step.anchor, step.args, REDACTED_VALUE === value);
       if (args !== step.args) {
         redacted = true;
         out = { ...step, args };
