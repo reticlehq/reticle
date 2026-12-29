@@ -128,6 +128,19 @@ describe('what one page did, from its own document', () => {
     ];
     expect(pageFactsOf(APP, events, { arrived: true }).failedRequests).toEqual([]);
   });
+  it('does not count a cancelled request with a custom abort reason (#2789)', () => {
+    const events = [
+      documentLoad(200),
+      event(EventType.NET_REQUEST, {
+        method: 'POST',
+        url: 'http://localhost:5173/api/generate',
+        status: 0,
+        error: 'user pressed Stop',
+        cancelled: true,
+      }),
+    ];
+    expect(pageFactsOf(APP, events, { arrived: true }).failedRequests).toEqual([]);
+  });
   it('keeps where the page landed when it is not the url asked for', () => {
     expect(
       pageFactsOf(APP, [documentLoad(200)], {

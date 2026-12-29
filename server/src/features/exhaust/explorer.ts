@@ -30,6 +30,7 @@ import {
   isAbsenceDerived,
   isAdvisory,
   parseInteractive,
+  wasCancelled,
   type ReticleEvent,
 } from '@reticlehq/core';
 import { findContradictions } from '@reticlehq/engine/disagreement/contradictions.js';
@@ -417,7 +418,7 @@ function noteWrites(
 ): void {
   for (const event of events) {
     const key = writeKeyOf(event);
-    if (key === undefined || writes.has(key)) {
+    if (key === undefined || writes.has(key) || wasCancelled(event.data)) {
       continue;
     }
     const [method = '', urlPath = ''] = key.split(' ');
@@ -464,6 +465,11 @@ export function noteDuplicateWrites(
       retried.add(key);
     }
     const id = asString(e.data['id']) ?? `#${String(index)}`;
+    // The pending half already counted this attempt. A cancellation takes it back out.
+    if (wasCancelled(e.data)) {
+      sent.get(key)?.delete(id);
+      continue;
+    }
     sent.set(key, (sent.get(key) ?? new Set()).add(id));
   }
   for (const [key, ids] of sent) {

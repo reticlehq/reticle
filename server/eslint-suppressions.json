@@ -1007,11 +1007,6 @@
       "count": 7
     }
   },
-  "src/judgement/capsule/causal-summary.ts": {
-    "curly": {
-      "count": 7
-    }
-  },
   "src/judgement/capsule/divergence.ts": {
     "curly": {
       "count": 1
@@ -1038,11 +1033,6 @@
     }
   },
   "src/judgement/oracles/flow-instrument-gaps.ts": {
-    "curly": {
-      "count": 2
-    }
-  },
-  "src/judgement/oracles/propose-consequences.ts": {
     "curly": {
       "count": 2
     }
@@ -1846,11 +1836,6 @@
   "src/memory/journal/on-disk/workspace-gitignore.ts": {
     "curly": {
       "count": 3
-    }
-  },
-  "src/memory/journal/rollups.ts": {
-    "curly": {
-      "count": 9
     }
   },
   "src/memory/journal/route-template.ts": {
@@ -2988,11 +2973,6 @@
   "src/surface/tools/harness-tab-guard.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/surface/tools/harness-toolset.ts": {
-    "curly": {
-      "count": 6
     }
   },
   "src/surface/tools/human-notes.ts": {

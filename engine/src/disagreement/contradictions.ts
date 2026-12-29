@@ -15,6 +15,7 @@ import {
   didNothing,
   RETICLE_SIGNAL_NAMESPACE,
   isMutating,
+  isRetryCandidate,
   isSameDocumentHashAnchor,
   isSamePathnameReplace,
   isSteadyCadence,
@@ -34,13 +35,13 @@ import {
   successClaims,
   UNNAMED_SIGNAL,
 } from './contradiction-evidence.js';
-import { groupByIdentity } from '../write-identity.js';
+import { CANCELLATION_SIGNAL, groupByIdentity, writeCounter } from '../write-identity.js';
 import { answersWrites, movesUi } from '../write-answer.js';
 import { findStaleResponses } from './stale-response.js';
 import { findBodyFailures } from './body-failures.js';
 import { findEchoMismatches } from './echo-mismatch.js';
 import { findUnitMismatches } from './unit-mismatch.js';
-import { asString } from '@reticlehq/core';
+import { asString, wasCancelled } from '@reticlehq/core';
 import { declaredCountFor, isDeclaredRead, matchesDeclaredFailure } from '@/question/declared.js';
 import { runRegisteredFolds } from './contradiction-folds.js';
 import { boundedList, urlPrefix } from '../bounded-list.js';
@@ -164,7 +165,7 @@ function failureAcknowledged(events: readonly ReticleEvent[]): boolean {
   // an existing alert region after it sent the call. The patterns below are English-only.
   const errors = events
     .filter((e) => e.type === EventType.NET_REQUEST && e.data['ok'] !== true)
-    .map((e) => asString(e.data['error']))
+    .map((e) => (wasCancelled(e.data) ? undefined : asString(e.data['error'])))
     .filter((text): text is string => text !== undefined && text.length >= MIN_ECHOED_ERROR_LENGTH);
   // Where each event kind carries the text a user would read.
   const ECHO_FIELD: Partial<Record<string, string>> = {
@@ -399,12 +400,11 @@ function findWindowContradictions(
   // method and url SUCCEEDED. The write landed, so the UI was entitled to move and a success signal
   // was entitled to fire. Filtered at the definition rather than at the two reading sites, because
   // both rules make the same claim about the same evidence and a fix in one is a fix in half.
-  const recovered = recoveredByRetry(settled);
-  const failed = settled.filter((c) => false === c.ok && !recovered.has(c));
-  // The failures NOBODY declared — see ContradictionOptions.expectedFailures. Only the heuristic
-  // "the UI moved while a request failed" rule reads this; the sharp rules still read `failed`.
-  const unexpected = failed.filter(
-    (c) => !matchesDeclaredFailure(c, options.expectedFailures ?? []),
+  const recovered = recoveredByRetry(settled, events);
+  const unrecovered = settled.filter((c) => isRetryCandidate(c) && !recovered.has(c));
+  // The UI and read rules exclude failures the caller declared. Signals use `successClaims`.
+  const unexpected = unrecovered.filter(
+    (c) => false === c.ok && !matchesDeclaredFailure(c, options.expectedFailures ?? []),
   );
   /**
    * Did the UI move — and is anybody entitled to say so?
@@ -553,20 +553,21 @@ function findWindowContradictions(
   // failed read is not. Background polls, prefetches and telemetry GETs fail constantly in healthy
   // apps and say nothing about whether a write landed. Structural, not a timing heuristic, and the
   // distinction was already encoded next door in `isMutating`.
-  const failedWrites = failed.filter(isMutating);
-  // The same scoping, for the same reason, one branch down. "The UI moved forward" is also a claim
-  // that something CHANGED, and it was still reading ANY failure — so a first-party poll failing
-  // during an action contradicted a verdict the action had genuinely earned. Measured on the
-  // observation benchmark: one of two false positives across 47 cells, and the argument for it is
-  // the paragraph above, which had simply not been carried down here.
+  // A Stop signal retracts a claim about cancelled writes only. A real failure still counts (#2789).
+  const cancellationAcknowledged = successSignals.some((name) => CANCELLATION_SIGNAL.test(name));
+  const unconfirmedWrites = unrecovered.filter(
+    (c) => isMutating(c) && !(c.cancelled && cancellationAcknowledged),
+  );
+  // "The UI moved forward" also claims a CHANGE, so only a failed write counts. A failing first-party
+  // poll was one of two false positives across 47 benchmark cells. Nor does a cancelled write count.
   const unexpectedWrites = unexpected.filter(isMutating);
-  const claims = successClaims(events, failedWrites, successSignals, options.expectedFailures);
-  if (failedWrites.length > 0 && claims.length > 0 && !failureAcknowledged(events)) {
+  const claims = successClaims(events, unconfirmedWrites, successSignals, options.expectedFailures);
+  if (unconfirmedWrites.length > 0 && claims.length > 0 && !failureAcknowledged(events)) {
     found.push({
       kind: ContradictionKind.SIGNAL_CONTRADICTED,
       claim: `the app fired ${claims.map((s) => `"${s}"`).join(', ')}`,
-      counter: `${String(failedWrites.length)} write(s) in the same window failed`,
-      detail: failedWrites.map(describe).join('; '),
+      counter: writeCounter(unconfirmedWrites),
+      detail: unconfirmedWrites.map(describe).join('; '),
     });
   } else if (
     unexpectedWrites.length > 0 &&
@@ -779,7 +780,7 @@ function findWindowContradictions(
         continue;
       }
       const call = netCall(event);
-      if (!isMutating(call)) {
+      if (!isMutating(call) || wasCancelled(event.data)) {
         continue;
       }
       // Declared a read by the assertion itself (#1353): a repeat is the app reading twice.

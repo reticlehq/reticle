@@ -278,3 +278,19 @@ describe('cache bookkeeping is counted, not listed', () => {
     expect(causalSummary([]).ignoredBookkeeping).toBeUndefined();
   });
 });
+
+describe('a request the page cancelled itself (#2789)', () => {
+  const stopped = { method: 'POST', url: '/api/generate', status: 0, ok: false };
+
+  it('is counted, named as cancelled, and is not an error', () => {
+    const { net, requests } = causalSummary([
+      e(EventType.NET_REQUEST, { ...stopped, cancelled: true }),
+    ]);
+    expect(net).toEqual({ total: 1, errors: 0 });
+    expect(requests).toEqual(['POST /api/generate cancelled']);
+  });
+
+  it('leaves a dropped connection an error', () => {
+    expect(causalSummary([e(EventType.NET_REQUEST, stopped)]).net.errors).toBe(1);
+  });
+});

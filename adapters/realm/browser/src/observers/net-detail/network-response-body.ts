@@ -113,3 +113,28 @@ export async function captureResponseBody(
     return unreadable;
   }
 }
+
+/**
+ * Response metadata that needs no body capture: HTTP status text, content-type, and byte size (from
+ * content-length when the server sent it). Lets an agent tell an HTML error page served as 200 from
+ * real JSON, and spot empty/oversized responses. Fields are omitted when absent so a clean call stays
+ * token-flat.
+ */
+export function netResponseMeta(
+  statusText: string,
+  contentType: string | null,
+  contentLength: string | null,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (statusText !== '') {
+    out['statusText'] = statusText;
+  }
+  if (contentType !== null && contentType !== '') {
+    out['contentType'] = contentType;
+  }
+  const size = contentLength !== null ? Number.parseInt(contentLength, 10) : Number.NaN;
+  if (Number.isFinite(size)) {
+    out['responseSize'] = size;
+  }
+  return out;
+}

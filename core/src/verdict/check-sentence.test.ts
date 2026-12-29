@@ -228,3 +228,17 @@ describe('a journey in one sentence, from what its steps expect', () => {
     expect(journeySentence([{ kind: PredicateKind.SETTLED }])).toBeUndefined();
   });
 });
+
+describe('a check that the page cancelled a request (#2789)', () => {
+  const stopped: Predicate = {
+    kind: PredicateKind.NET,
+    method: 'POST',
+    urlContains: '/api/generate',
+    cancelled: true,
+  };
+
+  it('names the cancellation, so a miss does not say that no request was made', () => {
+    expect(failureSentence(stopped)).toBe('No cancelled POST request to /api/generate was made');
+    expect(expectSentence(stopped)).toBe('A cancelled POST request to /api/generate is made');
+  });
+});

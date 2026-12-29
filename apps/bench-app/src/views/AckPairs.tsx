@@ -10,6 +10,7 @@ import { useApp, type AckInvite, type AckLogin } from '../store/store.js';
  *  - A sign-in that fails with a 401 and writes its error text into an alert region that is
  *    already on the page (silent). The same 401 while a plain element says "Welcome back" and the
  *    store says `signedIn: true` (report).
+ *  - A generation that the page cancels with a Stop button (silent, #2789).
  *
  * The two invite buttons use different URLs, so the failure of one never happened before the other.
  */
@@ -20,6 +21,8 @@ const INVITE_SENT = 'Invitation sent';
 const ORDER_SAVED = 'Order saved';
 const WRONG_PASSWORD = 'Wrong email or password';
 const WELCOME_BACK = 'Welcome back';
+const GENERATING = 'Generating';
+const STOPPED = 'Generation stopped';
 
 async function signIn(path: string): Promise<Response> {
   return fetch(`${API}/${path}`, {
@@ -73,6 +76,23 @@ async function saveOrder(): Promise<void> {
   useApp.setState({ ackOrder: ORDER_SAVED });
 }
 
+let generation: AbortController | undefined;
+
+async function generate(): Promise<void> {
+  generation = new AbortController();
+  useApp.setState({ ackGenerate: GENERATING });
+  try {
+    await fetch(`${API}/generate`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: '{"prompt":"hi"}',
+      signal: generation.signal,
+    });
+  } catch {
+    useApp.setState({ ackGenerate: STOPPED });
+  }
+}
+
 function inviteText(invite: AckInvite | null): string {
   if (true === invite?.sent) {
     return INVITE_SENT;
@@ -84,6 +104,7 @@ export function AckPairs(): React.ReactElement {
   const invite = useApp((s) => s.ackInvite);
   const order = useApp((s) => s.ackOrder);
   const login = useApp((s) => s.ackLogin);
+  const generated = useApp((s) => s.ackGenerate);
 
   return (
     <div className="view">
@@ -116,6 +137,16 @@ export function AckPairs(): React.ReactElement {
           {loginAlert(login)}
         </div>
         <p data-testid="ack-pairs-login-greeting">{loginGreeting(login)}</p>
+      </div>
+      <div className="panel panel-pad" style={{ maxWidth: 560 }}>
+        <h3>Generate</h3>
+        <button data-testid="ack-pairs-generate" onClick={() => void generate()}>
+          Generate
+        </button>
+        <button data-testid="ack-pairs-stop" onClick={() => generation?.abort()}>
+          Stop
+        </button>
+        <output data-testid="ack-pairs-generate-status">{generated}</output>
       </div>
     </div>
   );

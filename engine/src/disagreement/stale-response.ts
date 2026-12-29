@@ -1,4 +1,4 @@
-import { ContradictionKind, EventType, type ReticleEvent } from '@reticlehq/core';
+import { ContradictionKind, EventType, wasCancelled, type ReticleEvent } from '@reticlehq/core';
 import type { OwnContradiction } from './contradiction-types.js';
 
 /**
@@ -190,7 +190,8 @@ function flights(events: readonly ReticleEvent[]): Flight[] {
       issued.set(id, { url, method, at });
       continue;
     }
-    if (event.type !== EventType.NET_REQUEST) {
+    // A cancelled read brought no answer, so it cannot be the answer another one overwrote (#2789).
+    if (event.type !== EventType.NET_REQUEST || wasCancelled(event.data)) {
       continue;
     }
     const start = issued.get(id);

@@ -1,6 +1,7 @@
 import {
   BlindSpotKind,
   EventType,
+  NET_CANCELLED_FIELD,
   NEXT_ACTION_FIELD,
   NEXT_ACTION_HEADER,
   REQUEST_SHAPE_FIELD,
@@ -20,12 +21,21 @@ import {
   shouldCaptureErrorBody,
   skippedBodyReason,
 } from './net-detail/network-body.js';
-import { captureResponseBody, isEventStream } from './net-detail/network-response-body.js';
+import {
+  captureResponseBody,
+  isEventStream,
+  netResponseMeta,
+} from './net-detail/network-response-body.js';
 import { redactUrl, netUrlFields } from './net-detail/network-redact.js';
 import { watchStreamedBody } from './network-stream.js';
+import { cancelledFields, signalOf, xhrRunning } from './net-detail/cancellation.js';
 import { frameFields, isBridgeSocket } from './net-detail/network-frames.js';
 import { requireCapturedMethod } from '@/util/captured-method.js';
-import { absoluteUrl, observeResourceTiming } from './net-detail/resource-timing.js';
+import {
+  absoluteUrl,
+  observeResourceTiming,
+  resourceTiming,
+} from './net-detail/resource-timing.js';
 import { errorText } from '@/util/error-text.js';
 
 // Redaction lives in its own module; re-exported so callers keep importing it from here.
@@ -252,12 +262,13 @@ function projectRequestBody(body: unknown, captureBodies: boolean): Record<strin
 interface XhrMeta {
   id: string;
   method: string;
-  url: string;
   start: number;
   rawUrl: string;
   initiatorStack?: string | undefined;
   /** The request body's fields, projected at send: what was sent, not what the body became. */
   reqFields?: Record<string, unknown>;
+  /** The record to write if the `abort()` call that is running now ends this send. */
+  aborted?: Record<string, unknown> | undefined;
 }
 
 /**
@@ -275,31 +286,6 @@ interface XhrMeta {
  */
 function statusIsOk(status: number): boolean {
   return status >= 200 && status < 400;
-}
-
-/**
- * Response metadata that needs no body capture: HTTP status text, content-type, and byte size (from
- * content-length when the server sent it). Lets an agent tell an HTML error page served as 200 from
- * real JSON, and spot empty/oversized responses. Fields are omitted when absent so a clean call stays
- * token-flat.
- */
-function netResponseMeta(
-  statusText: string,
-  contentType: string | null,
-  contentLength: string | null,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  if (statusText !== '') {
-    out['statusText'] = statusText;
-  }
-  if (contentType !== null && contentType !== '') {
-    out['contentType'] = contentType;
-  }
-  const size = contentLength !== null ? Number.parseInt(contentLength, 10) : Number.NaN;
-  if (Number.isFinite(size)) {
-    out['responseSize'] = size;
-  }
-  return out;
 }
 
 function urlOf(input: RequestInfo | URL): string {
@@ -400,47 +386,6 @@ function initiatorFrame(): string | undefined {
   return firstAppFrame(new Error().stack);
 }
 
-/** The timing fields we lift from a resource entry — TTFB is the perf signal a duration alone hides. */
-interface NetTiming {
-  ttfbMs?: number;
-  transferSize?: number;
-}
-
-/**
- * Pure: derive TTFB + transfer size from a PerformanceResourceTiming entry. TTFB = responseStart -
- * requestStart; cross-origin responses zero those (Timing-Allow-Origin), so we omit rather than report a
- * bogus 0. Exported for unit testing (jsdom doesn't post real resource entries).
- */
-export function extractTiming(entry: PerformanceResourceTiming | undefined): NetTiming {
-  if (entry === undefined) {
-    return {};
-  }
-  const timing: NetTiming = {};
-  if (entry.responseStart > 0 && entry.requestStart > 0) {
-    timing.ttfbMs = Math.round(entry.responseStart - entry.requestStart);
-  }
-  if (entry.transferSize > 0) {
-    timing.transferSize = entry.transferSize;
-  }
-  return timing;
-}
-
-/**
- * Best-effort lookup of the resource-timing entry of the request that started at `start`. The browser
- * names an entry by its absolute URL, so a relative URL found nothing. And it writes the entry only
- * when the body ends, so the last entry for the URL was often an earlier call: its TTFB and size are
- * wrong for this one. An entry that started before `start` is not this request, so it is not used.
- */
-function resourceTiming(rawUrl: string, start: number): NetTiming {
-  try {
-    const entries = performance.getEntriesByName(absoluteUrl(rawUrl), 'resource');
-    const own = entries.find((entry) => entry.startTime >= start);
-    return extractTiming(own as PerformanceResourceTiming | undefined);
-  } catch {
-    return {};
-  }
-}
-
 /** Patch fetch + XMLHttpRequest to emit net.request events. Fully reversible. */
 /**
  * Whether a function is the platform's own fetch rather than someone's wrapper.
@@ -538,6 +483,8 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
     const id = nextId();
     const start = performance.now();
     const method = methodOf(input, init);
+    // The page can reuse the options while the request is in flight.
+    const signal = observeValue(() => signalOf(input, init));
     // Read synchronously, before the request leaves: the identity of the write is what the caller
     // sent, and a mutated `Headers` after this point is somebody else's observation.
     const nextAction = nextActionOf(input, init);
@@ -641,10 +588,12 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
         emit(EventType.NET_REQUEST, {
           id,
           method,
-          url,
+          ...urlFields,
           status: 0,
           ok: false,
-          error: errorText(error),
+          // Each reads the app's own abort reason, and a getter there can throw.
+          error: observeValue(() => errorText(error)),
+          ...observeValue(() => cancelledFields(signal, error)),
           durationMs: Math.round(performance.now() - start),
           initiator: 'fetch',
           ...initiatorFields,
@@ -662,11 +611,83 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
   const patchedFetch = requireCapturedMethod<typeof window.fetch>(window, 'fetch');
   OURS.add(patchedFetch);
 
-  const meta = new WeakMap<XMLHttpRequest, XhrMeta>();
+  // `open` names a request, `send` puts it in flight, and its end or the next `open` takes it out. So
+  // a record belongs to one send, whatever the page does with the object from its handlers.
+  const opened = new WeakMap<XMLHttpRequest, XhrMeta>();
+  const inFlight = new WeakMap<XMLHttpRequest, XhrMeta>();
   const proto = XMLHttpRequest.prototype;
   const origOpen = captureMethod(proto, 'open');
   const origSend = captureMethod(proto, 'send');
   const callOpen = origOpen as (this: XMLHttpRequest, ...args: unknown[]) => void;
+
+  /** The record of a send, from the response that the object shows now. */
+  const recordNow = (xhr: XMLHttpRequest, cur: XhrMeta): Record<string, unknown> => {
+    reportedNetUrls.add(cur.rawUrl);
+    const xhrContentType = xhr.getResponseHeader('content-type');
+    let responseBodyFields: Record<string, unknown> = {};
+    // responseText throws unless responseType is '' or 'text', and an aborted body is only a part.
+    const textReadable =
+      !xhrRunning(xhr) && ('' === xhr.responseType || 'text' === xhr.responseType);
+    const wantXhrErrorBody = shouldCaptureErrorBody(xhr.status, captureErrorBodies);
+    const capturable =
+      isCapturableType(xhrContentType) || (captureBodies && isEventStream(xhrContentType));
+    // As on the fetch path: with capture on, a body that is not recorded says why (#1520).
+    if (captureBodies) {
+      // A capturable type is unread only when the read fails or `responseType` is not text.
+      const skipped = capturable
+        ? ResponseBodyReason.UNREADABLE
+        : skippedBodyReason(xhrContentType);
+      if (skipped !== undefined) {
+        responseBodyFields = { responseBodyReason: skipped };
+      }
+    }
+    if ((captureBodies || wantXhrErrorBody) && textReadable && capturable) {
+      try {
+        const { body: rb, truncated } = captureBodies
+          ? projectBody(xhr.responseText, xhrContentType)
+          : projectErrorBody(xhr.responseText, xhrContentType);
+        responseBodyFields = {
+          responseBody: rb,
+          ...(truncated ? { responseBodyTruncated: true } : {}),
+          ...(captureBodies ? {} : { responseBodyReason: ResponseBodyReason.ERROR_STATUS }),
+        };
+      } catch {
+        /* unreadable body — skip */
+      }
+    }
+    return {
+      id: cur.id,
+      method: cur.method,
+      ...netUrlFields(cur.rawUrl),
+      status: xhr.status,
+      ok: statusIsOk(xhr.status),
+      durationMs: Math.round(performance.now() - cur.start),
+      initiator: 'xhr',
+      ...(cur.initiatorStack === undefined ? {} : { initiatorStack: cur.initiatorStack }),
+      ...resourceTiming(cur.rawUrl, cur.start),
+      ...netResponseMeta(xhr.statusText, xhrContentType, xhr.getResponseHeader('content-length')),
+      ...cur.reqFields,
+      ...responseBodyFields,
+    };
+  };
+
+  /**
+   * Record the send in flight, once, if it ended. The object's own state decides, not the caller: a
+   * `loadend` can belong to an older send, and an `abort()` can do nothing (#2789).
+   */
+  const finishSend = (xhr: XMLHttpRequest): void => {
+    observeSafely(() => {
+      const cur = inFlight.get(xhr);
+      if (cur === undefined || xhrRunning(xhr)) {
+        return;
+      }
+      inFlight.delete(xhr);
+      if (opened.get(xhr) === cur) {
+        opened.delete(xhr);
+      }
+      emit(EventType.NET_REQUEST, cur.aborted ?? recordNow(xhr, cur));
+    });
+  };
 
   proto.open = function (
     this: XMLHttpRequest,
@@ -674,22 +695,40 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
     url: string | URL,
     ...rest: unknown[]
   ): void {
+    finishSend(this);
+    // `open` drops a request that still runs. It gets a record only if the page could read a status.
+    const dropped = inFlight.get(this);
+    const seen = observeValue(() =>
+      dropped === undefined || 0 === this.status ? undefined : recordNow(this, dropped),
+    );
+    inFlight.delete(this);
     observeSafely(() => {
-      meta.set(this, {
+      opened.set(this, {
         id: nextId(),
         method: method.toUpperCase(),
-        url: redactUrl(String(url)),
         rawUrl: String(url),
         start: 0,
       });
       patchedNetUrls.add(absoluteUrl(String(url)));
     });
-    callOpen.call(this, method, url, ...rest);
+    try {
+      callOpen.call(this, method, url, ...rest);
+    } catch (error) {
+      // An invalid `open` changes nothing, so the request still runs.
+      if (dropped !== undefined) {
+        opened.delete(this);
+        inFlight.set(this, dropped);
+      }
+      throw error;
+    }
+    if (seen !== undefined) {
+      observeSafely(() => emit(EventType.NET_REQUEST, seen));
+    }
   };
   const patchedOpen = captureMethod(proto, 'open');
 
   // A reused XHR calls send repeatedly; attach the completion listener ONCE per instance and read the
-  // request identity from `meta` at fire time. Adding a fresh closure each send would leave stale
+  // request identity from `inFlight` at fire time. Adding a fresh closure each send would leave stale
   // listeners that re-fire on later completions, emitting duplicate, mislabeled events.
   const listenerAttached = new WeakSet<XMLHttpRequest>();
   proto.send = function (
@@ -701,8 +740,12 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
     // request leaves. So the minimum is captured here — inside the guard — and the app's send is
     // reached whatever happens in it.
     observeSafely(() => {
-      const m = meta.get(this);
+      const m = opened.get(this);
       if (m !== undefined) {
+        // A send that threw on its body is announced already. A second record would never settle.
+        const announced = inFlight.get(this) === m;
+        opened.delete(this);
+        inFlight.set(this, m);
         m.start = performance.now();
         m.reqFields = stampAct(
           observeValue(() => projectRequestBody(body ?? null, captureBodies)) ?? {},
@@ -710,82 +753,64 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
         m.initiatorStack = initiatorFrame(); // the app's xhr.send call site
         const initiatorFields =
           m.initiatorStack === undefined ? {} : { initiatorStack: m.initiatorStack };
-        emit(EventType.NET_PENDING, {
-          id: m.id,
-          method: m.method,
-          ...netUrlFields(m.rawUrl),
-          initiator: 'xhr',
-          ...initiatorFields,
-        });
+        if (!announced) {
+          emit(EventType.NET_PENDING, {
+            id: m.id,
+            method: m.method,
+            ...netUrlFields(m.rawUrl),
+            initiator: 'xhr',
+            ...initiatorFields,
+          });
+        }
         if (!listenerAttached.has(this)) {
           listenerAttached.add(this);
-          this.addEventListener('loadend', () => {
-            observeSafely(() => {
-              const cur = meta.get(this);
-              if (cur === undefined) {
-                return;
-              }
-              reportedNetUrls.add(cur.rawUrl);
-              const xhrContentType = this.getResponseHeader('content-type');
-              let responseBodyFields: Record<string, unknown> = {};
-              // responseText throws unless responseType is '' or 'text' — guard before reading.
-              const textReadable = '' === this.responseType || 'text' === this.responseType;
-              const wantXhrErrorBody = shouldCaptureErrorBody(this.status, captureErrorBodies);
-              const capturable =
-                isCapturableType(xhrContentType) ||
-                (captureBodies && isEventStream(xhrContentType));
-              // As on the fetch path: with capture on, a body that is not recorded says why (#1520).
-              if (captureBodies) {
-                // A capturable type is unread only when the read fails or `responseType` is not text.
-                const skipped = capturable
-                  ? ResponseBodyReason.UNREADABLE
-                  : skippedBodyReason(xhrContentType);
-                if (skipped !== undefined) {
-                  responseBodyFields = { responseBodyReason: skipped };
-                }
-              }
-              if ((captureBodies || wantXhrErrorBody) && textReadable && capturable) {
-                try {
-                  const { body: rb, truncated } = captureBodies
-                    ? projectBody(this.responseText, xhrContentType)
-                    : projectErrorBody(this.responseText, xhrContentType);
-                  responseBodyFields = {
-                    responseBody: rb,
-                    ...(truncated ? { responseBodyTruncated: true } : {}),
-                    ...(captureBodies
-                      ? {}
-                      : { responseBodyReason: ResponseBodyReason.ERROR_STATUS }),
-                  };
-                } catch {
-                  /* unreadable body — skip */
-                }
-              }
-              emit(EventType.NET_REQUEST, {
-                id: cur.id,
-                method: cur.method,
-                ...netUrlFields(cur.rawUrl),
-                status: this.status,
-                ok: statusIsOk(this.status),
-                durationMs: Math.round(performance.now() - cur.start),
-                initiator: 'xhr',
-                ...(cur.initiatorStack === undefined ? {} : { initiatorStack: cur.initiatorStack }),
-                ...resourceTiming(cur.rawUrl, cur.start),
-                ...netResponseMeta(
-                  this.statusText,
-                  xhrContentType,
-                  this.getResponseHeader('content-length'),
-                ),
-                ...cur.reqFields,
-                ...responseBodyFields,
-              });
-            });
-          });
+          this.addEventListener('loadend', () => finishSend(this));
         }
       }
     });
-    origSend.call(this, body ?? null);
+    try {
+      origSend.call(this, body ?? null);
+    } catch (error) {
+      // A synchronous request that fails is DONE here, and no `loadend` follows. An invalid body leaves
+      // the object OPENED: the page can send again without a new `open`.
+      const cur = inFlight.get(this);
+      if (cur !== undefined) {
+        opened.set(this, cur);
+      }
+      finishSend(this);
+      throw error;
+    }
   };
   const patchedSend = captureMethod(proto, 'send');
+
+  // Observe the call because the `abort` event also fires for `window.stop()`.
+  // Skip accessors and read-only methods. A page's getter can throw on the prototype.
+  const slot = observeValue(() => Object.getOwnPropertyDescriptor(proto, 'abort'));
+  const origAbort = slot?.value as typeof patchedAbort | undefined;
+  const patchedAbort = function (this: XMLHttpRequest, ...args: unknown[]): unknown {
+    const cur = inFlight.get(this);
+    // Save the response before the call clears it. A nested abort must not replace the record.
+    const outer = cur !== undefined && cur.aborted === undefined;
+    if (outer) {
+      cur.aborted = observeValue(() => ({
+        ...recordNow(this, cur),
+        ...(xhrRunning(this) && 0 === this.status ? { [NET_CANCELLED_FIELD]: true } : {}),
+      }));
+    }
+    try {
+      return origAbort?.apply(this, args);
+    } finally {
+      if (outer) {
+        finishSend(this);
+        cur.aborted = undefined;
+      }
+    }
+  };
+  observeSafely(() => {
+    if (true === slot?.writable && 'function' === typeof origAbort) {
+      proto.abort = patchedAbort;
+    }
+  });
 
   // SSE + WebSocket frame capture — gated behind body capture, since a chatty stream is the
   // high-volume case. Subclass the native constructors so the app's own usage is unchanged.
@@ -951,6 +976,11 @@ export function installNetwork(emit: Emit, opts: NetworkOptions = {}): Teardown 
     if (captureMethod(proto, 'send') === patchedSend) {
       proto.send = origSend;
     }
+    observeSafely(() => {
+      if (origAbort && Object.getOwnPropertyDescriptor(proto, 'abort')?.value === patchedAbort) {
+        proto.abort = origAbort;
+      }
+    });
     if (patchedEventSource !== undefined && window.EventSource === patchedEventSource) {
       window.EventSource = origEventSource;
     }

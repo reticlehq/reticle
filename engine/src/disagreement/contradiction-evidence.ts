@@ -29,13 +29,16 @@ import {
   isDevToolingUrl,
   isForeignTraffic,
   urlForMatch,
+  wasCancelled,
   type ReticleEvent,
 } from '@reticlehq/core';
 import { isReticleVoice, tiedReaction } from '../state-bookkeeping.js';
+import { retryFollows, sendOrder } from '../write-identity.js';
 import type { ContradictionOptions } from './contradiction-types.js';
 import { matchesDeclaredFailure, type DeclaredNetFailure } from '@/question/declared.js';
 
 export interface NetCall {
+  id: string | undefined;
   /** When the call settled, on the session clock. */
   t: number;
   method: string;
@@ -53,6 +56,7 @@ export interface NetCall {
    * raised `ui-advanced-request-failed` against a UI that had done nothing wrong.
    */
   ok: boolean | undefined;
+  cancelled: boolean;
   /**
    * The document before this one made the call, and that document then unloaded (#1944). Its
    * client reaction happened there, or was the unload itself, so no rule may read this window's
@@ -63,16 +67,19 @@ export interface NetCall {
 
 export function netCall(e: ReticleEvent): NetCall {
   const status = asNumber(e.data['status']);
+  const cancelled = wasCancelled(e.data);
   return {
+    id: asString(e.data['id']),
     t: e.t,
     method: (asString(e.data['method']) ?? '').toUpperCase(),
     url: asString(e.data['url']) ?? '',
     matchUrl: urlForMatch(e.data),
     status,
+    cancelled,
     // `ok` is authoritative when present (IPC sets it explicitly); status is the HTTP fallback.
-    // Neither present = no verdict was ever reported, which stays undefined all the way through.
+    // Cancellation leaves `ok` unknown but still contradicts a claim that a write landed.
     ok:
-      e.data['ok'] === undefined && status === undefined
+      cancelled || (e.data['ok'] === undefined && status === undefined)
         ? undefined
         : true === e.data['ok'] || (e.data['ok'] === undefined && (status ?? 0) < 400),
     ...(true === e.data[DepartedNetField.FROM_DEPARTED_DOCUMENT] ? { departed: true } : {}),
@@ -80,26 +87,33 @@ export function netCall(e: ReticleEvent): NetCall {
 }
 
 /**
- * The failed calls that a LATER successful call to the same endpoint replaced.
+ * The failures and cancelled writes that a LATER success at the same endpoint replaced.
  *
  * Identity, not index: each `netCall` is a fresh object held by `settled`, and `settled` is built
  * from events in sequence order, so "later" is simply "further along the array". Compared on
  * `matchUrl` so a cache-buster or a changing query token cannot make a retry look like a different
  * call — the same normalisation every other url comparison here uses.
  */
-export function recoveredByRetry(settled: readonly NetCall[]): ReadonlySet<NetCall> {
+export function recoveredByRetry(
+  settled: readonly NetCall[],
+  events: readonly ReticleEvent[],
+): ReadonlySet<NetCall> {
+  const sends = sendOrder(events);
   const out = new Set<NetCall>();
   for (let i = 0; i < settled.length; i += 1) {
     const call = settled[i];
-    if (call === undefined || false !== call.ok) {
+    if (call === undefined || !isRetryCandidate(call)) {
       continue;
     }
-    for (let j = i + 1; j < settled.length; j += 1) {
+    for (let j = call.cancelled ? 0 : i + 1; j < settled.length; j += 1) {
       const later = settled[j];
       if (later === undefined) {
         continue;
       }
       if (true === later.ok && later.method === call.method && later.matchUrl === call.matchUrl) {
+        if (!retryFollows(call, later, sends, j > i)) {
+          continue;
+        }
         out.add(call);
         break;
       }
@@ -117,7 +131,14 @@ export function isMutating(call: NetCall): boolean {
   return MUTATING_METHODS.includes(call.method);
 }
 
+export function isRetryCandidate(call: NetCall): boolean {
+  return false === call.ok || (call.cancelled && isMutating(call));
+}
+
 export function describe(call: NetCall): string {
+  if (call.cancelled) {
+    return `${call.method} ${call.url} → cancelled`;
+  }
   return `${call.method} ${call.url}${call.status === undefined ? '' : ` → ${String(call.status)}`}`;
 }
 
@@ -743,22 +764,20 @@ export function emittedBefore(a: ReticleEvent, b: ReticleEvent): boolean {
 
 /** The event that recorded when this call was SENT, if the window holds it. */
 export function sendOf(events: readonly ReticleEvent[], call: NetCall): ReticleEvent | undefined {
-  const answer = events.find((e) => {
-    if (e.type !== EventType.NET_REQUEST || e.t !== call.t) {
-      return false;
-    }
-    const recorded = netCall(e);
-    return recorded.method === call.method && recorded.matchUrl === call.matchUrl;
-  });
-  const id = answer === undefined ? undefined : asString(answer.data['id']);
-  if (id === undefined) {
+  if (call.id === undefined) {
     return undefined;
   }
-  return events.find((e) => e.type === EventType.NET_PENDING && asString(e.data['id']) === id);
+  // Request ids restart in each document, so the send must come from the same one.
+  return events.find(
+    (e) =>
+      e.type === EventType.NET_PENDING &&
+      asString(e.data['id']) === call.id &&
+      netCall(e).departed === call.departed,
+  );
 }
 
 /**
- * The success signals that can claim the failed writes in this window landed.
+ * The success signals that can claim the failed or cancelled writes in this window landed.
  *
  * A caller that declared the failure (`net { status: 409 }`) tests the failure path. A signal that the
  * app fired BEFORE it sent the failed write cannot report the outcome of that write, so it is not a
@@ -768,23 +787,20 @@ export function sendOf(events: readonly ReticleEvent[], call: NetCall): ReticleE
  * a failed response's body before it records the answer, so the app's own handler can fire its
  * signal first. A limit on the answer would then hide the false green this rule exists for.
  *
- * Every failed write must be declared, and the window must hold when each one was sent. Otherwise
- * every success signal stays a claim, as before.
+ * The caller must declare each write and the window must hold each send. Otherwise every success
+ * signal stays a claim.
  */
 export function successClaims(
   events: readonly ReticleEvent[],
-  failedWrites: readonly NetCall[],
+  writes: readonly NetCall[],
   successSignals: readonly string[],
   declared: readonly DeclaredNetFailure[] = [],
 ): readonly string[] {
-  if (
-    0 === failedWrites.length ||
-    !failedWrites.every((c) => matchesDeclaredFailure(c, declared))
-  ) {
+  if (0 === writes.length || !writes.every((c) => matchesDeclaredFailure(c, declared))) {
     return successSignals;
   }
   const sends: ReticleEvent[] = [];
-  for (const call of failedWrites) {
+  for (const call of writes) {
     const send = sendOf(events, call);
     if (send === undefined) {
       return successSignals;

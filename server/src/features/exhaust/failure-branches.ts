@@ -18,6 +18,7 @@ import {
   asNumber,
   isAbsenceDerived,
   isAdvisory,
+  wasCancelled,
   type ReticleEvent,
 } from '@reticlehq/core';
 import { findContradictions } from '@reticlehq/engine/disagreement/contradictions.js';
@@ -51,11 +52,12 @@ export interface FailureBranches {
 const NO_MOCKS =
   'failure paths need a driven browser to break a request in (`reticle drive`, or RETICLE_CDP_URL); none were driven, so none were proved';
 
-/** The target write, sent and never answered: an aborted request reports status 0. */
+/** The target write, broken by the mock: it reports status 0. One the page cancelled was not. */
 function aborted(e: ReticleEvent, key: string): boolean {
   return (
     EventType.NET_REQUEST === e.type &&
     writeKeyOf(e) === key &&
+    !wasCancelled(e.data) &&
     (0 === asNumber(e.data['status']) || e.data['error'] !== undefined)
   );
 }

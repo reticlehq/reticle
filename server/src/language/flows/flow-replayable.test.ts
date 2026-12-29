@@ -285,6 +285,15 @@ describe('a step that sent a write request while it was recorded', () => {
     ]);
   });
 
+  it('counts a write the page cancelled as sent, because the server can have received it', () => {
+    const stopped = request('POST', '/api/generate');
+    const data = { ...stopped.data, status: 0, error: 'The user aborted a request.' };
+    expect(wroteIn([{ ...stopped, data }] as never)).toBe(WriteOutcome.BLOCKED);
+    expect(wroteIn([{ ...stopped, data: { ...data, cancelled: true } }] as never)).toBe(
+      WriteOutcome.SENT,
+    );
+  });
+
   it("does not count the dev server's own requests as the app's writes", () => {
     expect(
       wroteIn([request('POST', 'http://localhost:5173/@vite/client')] as never),

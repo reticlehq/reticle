@@ -31,7 +31,7 @@ import type { RecordedStep, CompiledProgram, RecordingStore } from './recording/
 import { driveFlowsFrom } from '@/memory/journal/drive-flow.js';
 import { JOURNEY_RECORDING, journeyOvertaken } from '@/surface/tools/act/sequence-grade.js';
 import type { Session } from '@/portal/session/session.js';
-import { asRecord, asString } from '@reticlehq/core';
+import { asRecord, asString, wasCancelled } from '@reticlehq/core';
 
 /**
  * The note attached when a testid resolves to multiple live elements (the first match is used).
@@ -196,7 +196,12 @@ export function wroteIn(events: readonly ReticleEvent[]): WriteOutcome | undefin
     if (!MUTATING_METHODS.includes(method) || isDevToolingUrl(asString(event.data['url']))) {
       continue;
     }
-    if (0 === event.data['status'] && undefined !== asString(event.data['error'])) {
+    // The app cancelled it, the agent did not block it: the server can have received the write.
+    if (
+      !wasCancelled(event.data) &&
+      0 === event.data['status'] &&
+      undefined !== asString(event.data['error'])
+    ) {
       return WriteOutcome.BLOCKED;
     }
     outcome = WriteOutcome.SENT;

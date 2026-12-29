@@ -10,7 +10,13 @@
  * The decisions are here, behind `FirstVerdictPorts`, so each one is a unit test. The browser, the
  * daemon and the dev server are in `first-verdict-node.ts`.
  */
-import { CRAWL_DEFAULTS, EventType, NetInitiator, type ReticleEvent } from '@reticlehq/core';
+import {
+  CRAWL_DEFAULTS,
+  EventType,
+  NetInitiator,
+  wasCancelled,
+  type ReticleEvent,
+} from '@reticlehq/core';
 import { OnboardingStop } from '@reticlehq/core/telemetry';
 import { isAuthPath } from '@/surface/tools/lease-seed.js';
 
@@ -100,6 +106,10 @@ const num = (value: unknown): number | undefined => ('number' === typeof value ?
 /** A request that failed: an error status, or no answer that the page did not cancel itself. */
 function failure(e: ReticleEvent): string | undefined {
   if (EventType.NET_REQUEST !== e.type || NetInitiator.DOCUMENT === e.data['initiator']) {
+    return undefined;
+  }
+  // An older SDK does not say `cancelled`; `ABORTED` below reads its error text instead.
+  if (wasCancelled(e.data)) {
     return undefined;
   }
   const where = `${text(e.data['method']) ?? 'GET'} ${text(e.data['url']) ?? ''}`;

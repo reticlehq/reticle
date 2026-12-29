@@ -21,11 +21,12 @@
 import { PredicateKind, QueryBy, compareSourceClauses, type ElementQuery } from '@reticlehq/core';
 import type { Predicate } from './predicate/predicate-eval.js';
 
-/** A failing call the caller named in advance — matched against the window's real calls. */
+/** A failure or cancellation the caller named in advance — matched against the window's real calls. */
 export interface DeclaredNetFailure {
   method?: string;
   urlContains?: string;
   status?: number;
+  cancelled?: true;
 }
 
 /**
@@ -40,7 +41,7 @@ export interface DeclaredRead {
 }
 
 interface DeclaredExpectations {
-  /** Requests the caller declared would FAIL, so failing is the expected outcome, not a disagreement. */
+  /** Requests the caller declared would fail or be cancelled, so that outcome is expected. */
   netFailures: readonly DeclaredNetFailure[];
   /** The caller required something to be ON SCREEN — an element or text, present rather than absent. */
   rendersContent: boolean;
@@ -195,13 +196,14 @@ export function declaredExpectations(predicate: Predicate | undefined): Declared
         }
         const declaredFailure =
           false === p.ok || (p.status !== undefined && p.status >= FAILURE_STATUS_MIN);
-        if (!declaredFailure) {
+        if (true !== p.cancelled && !declaredFailure) {
           return;
         }
         netFailures.push({
           ...(p.method === undefined ? {} : { method: p.method }),
           ...(p.urlContains === undefined ? {} : { urlContains: p.urlContains }),
           ...(p.status === undefined ? {} : { status: p.status }),
+          ...(true === p.cancelled ? { cancelled: true } : {}),
         });
         return;
       }
@@ -305,17 +307,27 @@ export function declaresBodyIndependentChannel(predicate: Predicate | undefined)
 }
 
 /**
- * Does a call the window recorded match a failure the caller declared?
+ * Does a call the window recorded match a failure or cancellation the caller declared?
+ * Only a declaration with `cancelled: true` matches a cancellation. It cannot excuse a failure.
  *
  * Every field the caller named must agree — a declaration about `POST /api/login → 500` says nothing
  * about `POST /api/orders`, and treating it as a blanket amnesty for failed requests would remove
  * the check rather than inform it. Fields the caller left out are not constraints.
  */
 export function matchesDeclaredFailure(
-  call: { method: string; url: string; matchUrl?: string; status: number | undefined },
+  call: {
+    method: string;
+    url: string;
+    matchUrl?: string;
+    status: number | undefined;
+    cancelled: boolean;
+  },
   declared: readonly DeclaredNetFailure[],
 ): boolean {
   return declared.some((d) => {
+    if (call.cancelled !== (true === d.cancelled)) {
+      return false;
+    }
     if (d.method !== undefined && d.method.toUpperCase() !== call.method.toUpperCase()) {
       return false;
     }

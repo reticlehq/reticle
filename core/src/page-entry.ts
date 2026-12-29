@@ -172,6 +172,7 @@ export {
   ACT_SEQ_FIELD,
   IPC_URL_SCHEME,
   IpcStatus,
+  NET_CANCELLED_FIELD,
   NEXT_ACTION_FIELD,
   NEXT_ACTION_HEADER,
   NetInitiator,

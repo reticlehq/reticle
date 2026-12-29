@@ -93,6 +93,8 @@ interface AppState {
   ackOrder: string;
   /** What the Ack Pairs sign-in panel recorded about its last sign-in. */
   ackLogin: AckLogin | null;
+  /** What the Ack Pairs generate panel shows. */
+  ackGenerate: string;
   saveItem: (label: string, renderDelayMs?: number, serverDelayMs?: number) => Promise<void>;
 
   setView: (v: ViewId) => void;
@@ -146,6 +148,7 @@ export const useApp = create<AppState>((set, get) => ({
   ackInvite: null,
   ackOrder: '',
   ackLogin: null,
+  ackGenerate: '',
   saveItem: async (label, renderDelayMs = 0, serverDelayMs = 0) => {
     // Do NOT set savedItemsStatus:'saving' here — that STATE_CHANGE fires before the response
     // lands and makes uiAdvanced()=true, which suppresses response-ignored in both polarities.

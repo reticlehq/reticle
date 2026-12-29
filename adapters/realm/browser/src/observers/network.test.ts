@@ -7,13 +7,8 @@ import {
   RETICLE_WS_PATH,
   URL_RAW,
 } from '@reticlehq/core';
-import {
-  extractTiming,
-  firstAppFrame,
-  installNetwork,
-  redactUrl,
-  netUrlFields,
-} from './network.js';
+import { firstAppFrame, installNetwork, redactUrl, netUrlFields } from './network.js';
+import { extractTiming } from './net-detail/resource-timing.js';
 import type { Emit, Teardown } from './types.js';
 import { requireCapturedMethod } from '@/util/captured-method.js';
 
