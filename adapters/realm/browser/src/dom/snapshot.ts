@@ -1,6 +1,6 @@
-import { ElementState, SnapshotMode } from '@reticlehq/core/page';
+import { ElementState, NATIVE_SELECT_MARK, SnapshotMode } from '@reticlehq/core/page';
 import { capturedRootOf } from './shadow-registry.js';
-import { isElement, isFrame } from './realm.js';
+import { isElement, isFrame, isSelect } from './realm.js';
 import { getAccessibleName, getRole, getStates, getValue } from './a11y.js';
 import { isVisible } from './visibility.js';
 import { refs } from './addressing/refs.js';
@@ -307,6 +307,8 @@ function formatLine(
   const label = name;
   const namePart = label.length > 0 ? ` "${label}"` : '';
   const refPart = INTERACTIVE.has(role) || label.length > 0 ? ` (ref=${refs.refFor(el)})` : '';
+  // `parseControls` reads this next to the ref: only a real `<select>` has options a click cannot choose.
+  const selectPart = refPart.length > 0 && isSelect(el) ? ` ${NATIVE_SELECT_MARK}` : '';
   const valuePart = value !== undefined && value.length > 0 ? ` [value="${value}"]` : '';
   const layoutPart = layout.length > 0 ? ` [${layout}]` : '';
   // `[text="…"]` rather than a second quoted string: the bare quoted form already means the
@@ -327,7 +329,7 @@ function formatLine(
     who = ` [component=${component}]`;
   }
   const idPart = `${who}${where === undefined ? '' : ` [src=${where.file}:${String(where.line)}]`}`;
-  return `${indent}- ${role}${namePart}${refPart}${valuePart}${textPart}${rowPart}${layoutPart}${stateSuffix(el)}${idPart}`;
+  return `${indent}- ${role}${namePart}${refPart}${selectPart}${valuePart}${textPart}${rowPart}${layoutPart}${stateSuffix(el)}${idPart}`;
 }
 
 /** A container that holds one item of a list or table: its text tells its controls apart. */

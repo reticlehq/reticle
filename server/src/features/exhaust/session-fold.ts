@@ -101,6 +101,10 @@ export function failedRequests(events: ReticleEvent[], floor: number): ReticleEv
   });
 }
 
+/** Why a native select is listed as not judged: the crawl did not try the states behind its choices. */
+export const SELECT_OPTIONS_NOT_TRIED =
+  'options not tried: a click does not choose an option of a native select, so what each choice leads to is unknown; use the select action to try them';
+
 /** Any buffer event that proves the app reacted to a click (vs a dead/no-op control). */
 export function isActivity(e: ReticleEvent): boolean {
   return (

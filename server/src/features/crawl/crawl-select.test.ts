@@ -7,8 +7,17 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { type CommandResult, EventType, type ReticleEvent, ReticleCommand } from '@reticlehq/core';
+import {
+  type CommandResult,
+  EventType,
+  NATIVE_SELECT_MARK,
+  type ReticleEvent,
+  ReticleCommand,
+} from '@reticlehq/core';
+import { SELECT_OPTIONS_NOT_TRIED } from '@/features/exhaust/session-fold.js';
 import { crawl } from './crawl.js';
+
+const COUNTRY = `- combobox "Country" ${NATIVE_SELECT_MARK}`;
 
 const noSleep = (): Promise<void> => Promise.resolve();
 
@@ -48,16 +57,34 @@ const TEN_OPTIONS = Array.from(
 describe('crawl and a native select', () => {
   it('spends one step on a select with ten options, and reaches the control after it', async () => {
     const clicks: string[] = [];
-    const tree = ['- combobox "Country" (ref=e1)', ...TEN_OPTIONS, '- button "Save" (ref=e2)'].join(
-      '\n',
-    );
+    const tree = [
+      `- combobox "Country" (ref=e1) ${NATIVE_SELECT_MARK}`,
+      ...TEN_OPTIONS,
+      '- button "Save" (ref=e2)',
+    ].join('\n');
     const report = await crawl(makeSession(tree, clicks, ['e2']), { maxSteps: 2 }, noSleep);
-    expect(report.visited).toEqual(['- combobox "Country"', '- button "Save"']);
+    expect(report.visited).toEqual([COUNTRY, '- button "Save"']);
     expect(report.interactiveFound).toBe(2);
     expect(report.counts.deadControls).toBe(0);
+    // What the choices lead to was not explored, and the report says so.
+    expect(report.notJudged).toEqual([
+      { ref: 'e1', desc: COUNTRY, reason: SELECT_OPTIONS_NOT_TRIED },
+    ]);
     // The options are not controls the crawl missed, before or after its clicks.
     expect(report.truncated).toBe(false);
     expect(report.coverageNote).toBeUndefined();
+  });
+
+  it('still clicks the options of a custom combobox that are directly under it', async () => {
+    const clicks: string[] = [];
+    const tree = [
+      '- combobox "Fruit" (ref=e1)',
+      '  - option "Apple" (ref=e2)',
+      '  - option "Pear" (ref=e3)',
+    ].join('\n');
+    const report = await crawl(makeSession(tree, clicks, ['e1', 'e2', 'e3']), {}, noSleep);
+    expect(clicks).toEqual(['e1', 'e2', 'e3']);
+    expect(report.notJudged).toBeUndefined();
   });
 
   it('still clicks the options of an open custom listbox', async () => {

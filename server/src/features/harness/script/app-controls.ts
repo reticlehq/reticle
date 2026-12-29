@@ -6,7 +6,7 @@
  * went near the app's costliest defects. Every lane snapshots the pages it reaches, and those
  * snapshots already hold the controls a plan needs.
  */
-import { ReticleTool, asRecord, parseInteractive } from '@reticlehq/core';
+import { ReticleTool, asRecord, parseControls } from '@reticlehq/core';
 import type { ToolOutcome } from '../harness.js';
 
 /** The most controls kept: a dashboard's navigation and its pages' main buttons, not its rows. */
@@ -32,9 +32,12 @@ export function appControlsOf(
     const tree = result['tree'];
     const route = asRecord(result['status'])['route'];
     if ('string' !== typeof tree || 'string' !== typeof route) continue;
-    for (const item of parseInteractive(tree)) {
+    for (const item of parseControls(tree)) {
       const named = NAMED_CONTROL.exec(item.desc.trim());
-      if (named !== null) seen.push(`${pageOf(route)}: ${String(named[1])} "${String(named[2])}"`);
+      // A native select is one line, not one per choice: a country list alone would fill the map.
+      const options = 0 < item.skippedOptions ? ` (${String(item.skippedOptions)} options)` : '';
+      if (named !== null)
+        seen.push(`${pageOf(route)}: ${String(named[1])} "${String(named[2])}"${options}`);
     }
   }
   const visited = asRecord(crawled?.result)['visited'];

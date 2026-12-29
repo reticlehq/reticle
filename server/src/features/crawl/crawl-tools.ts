@@ -134,7 +134,7 @@ export const CRAWL_TOOLS: ToolDef[] = [
         .array(z.object({ ref: z.string(), desc: z.string(), reason: z.string() }))
         .optional()
         .describe(
-          'Controls clicked whose silence could not be judged, e.g. on a background tab. They are NOT reported as dead, and they are not known to work either.',
+          'Controls clicked whose silence could not be judged, e.g. on a background tab, and native selects whose options were not tried. They are NOT reported as dead, and they are not known to work either.',
         ),
       // Only on `exhaustive` — see crawl-exhaustive.ts. Loose: it carries the levels.
       exhaustive: z.record(z.string(), z.unknown()).optional(),

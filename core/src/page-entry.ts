@@ -191,6 +191,7 @@ export {
   wireRedactionKeys,
   withoutReticleMarks,
 } from './wire/redaction.js';
+export { NATIVE_SELECT_MARK } from './wire/snapshot-tree.js';
 export { capDepth, selectPath } from './wire/state-select.js';
 export { PresenterTone, isPresenterTone } from './words/notices.js';
 export { UNREACHABLE_NOTICE_PREFIX } from './words/unreachable-notice.js';
