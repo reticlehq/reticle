@@ -186,3 +186,24 @@ describe('no baseline', () => {
     expect(satisfiesProperty('x', { property: 'nonEmpty' }, undefined).ok).toBe(true);
   });
 });
+
+// A shortened number is rounded, so a check on it guessed. "1.2K" read as 1.2: "$950K" to "$1.2M"
+// passed "decreased", and "999 views" to "1K views" failed "increased".
+describe('a shortened number is refused, not read without its scale', () => {
+  it('does not pass "decreased" for a rise from $950K to $1.2M', () => {
+    const r = satisfiesProperty('$1.2M', { property: 'decreased' }, before('$950K'));
+    expect(r.ok).toBe(false);
+    expect(r.unevaluated).toBe(true);
+    expect(r.because).toContain('shortened');
+  });
+
+  it('does not fail "increased" for a rise from 999 views to 1K views', () => {
+    const r = satisfiesProperty('1K views', { property: 'increased' }, before('999 views'));
+    expect(r.unevaluated).toBe(true);
+    expect(r.because).toContain('"1K views"');
+  });
+
+  it('reads a leading decimal point, so $.99 to $1.50 is a rise', () => {
+    expect(satisfiesProperty('$1.50', { property: 'increased' }, before('$.99')).ok).toBe(true);
+  });
+});
