@@ -6,7 +6,7 @@
  * developer's real `~/.reticle` session can never leak into a run.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
@@ -909,10 +909,7 @@ describe('cloud-cli verb contracts (#555)', () => {
       join(cwd, 'package.json'),
       JSON.stringify({ name: 'repo', workspaces: ['apps/*'] }),
     );
-    for (const [name, port] of [
-      ['web', 4412],
-      ['admin', 4413],
-    ] as const) {
+    const seedApp = async (name: string, port: number): Promise<void> => {
       const appDir = join(cwd, 'apps', name);
       await mkdir(appDir, { recursive: true });
       await writeFile(
@@ -923,7 +920,9 @@ describe('cloud-cli verb contracts (#555)', () => {
         join(appDir, '.reticle.json'),
         JSON.stringify({ projectId: `${name}-1`, port }, null, 2),
       );
-    }
+    };
+    await seedApp('web', 4412);
+    await seedApp('admin', 4413);
 
     const code = await runCloudCommand(['config', '--allowed-origins', 'https://app.example.com']);
     expect(code).toBe(2);
@@ -964,7 +963,9 @@ describe('cloud-cli verb contracts (#555)', () => {
     const emitted = JSON.parse(stdoutBuf.trim()) as Record<string, unknown>;
     expect(emitted['allowedOrigins']).toEqual(['https://app.example']);
     expect(emitted['sync']).toEqual({ runs: false, memory: true, flows: true });
-    expect(emitted['configUpdated']).toBe(join(cwd, '.reticle.json'));
+    expect(await realpath(String(emitted['configUpdated']))).toBe(
+      await realpath(join(cwd, '.reticle.json')),
+    );
     expect(emitted['updated']).toBe(join(cwd, RETICLE_DIR, CLOUD_LINK_FILE));
   });
 
