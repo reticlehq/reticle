@@ -5,8 +5,8 @@
  * into every result would cost more than every other field together. The path is named the moment
  * the step's outcome is decided and the file lands right after, so a capture never holds a verdict
  * back. The capture itself STARTS before this returns, which is what makes it a picture of the
- * moment the verdict was decided rather than of whatever the next call did. A sequence sends its
- * next step at once, so between two of its steps the answer also waits for the pixels (#2479).
+ * moment the verdict was decided rather than of whatever the next call did. A sequence and a
+ * replay start their next step at once, so there the answer also waits for the pixels (#2479, #2793).
  *
  * Two sources, best first. `browser` is a real screenshot of a page this daemon drives (a leased
  * tab, or the CDP provider). `rendered` is the page drawn by the SDK in-page — approximate, and
@@ -427,6 +427,8 @@ export function replayStepShooter(
   return async (result, flow) => {
     result.screenshot = await takeStepShot(deps, sessionId, ReticleTool.REPLAY, {
       step: `${flow}#${String(result.step)}`,
+      // The replay starts its next step when this returns, and that step can change the page (#2793).
+      untilTaken: true,
     });
   };
 }
