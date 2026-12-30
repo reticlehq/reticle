@@ -507,7 +507,7 @@
   },
   "src/presenter/presenter-drag.ts": {
     "curly": {
-      "count": 14
+      "count": 12
     }
   },
   "src/presenter/presenter-frame.ts": {
