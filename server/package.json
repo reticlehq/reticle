@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/server",
-  "version": "4.4.3",
+  "version": "4.4.4",
   "mcpName": "io.github.reticlehq/reticle",
   "description": "Reticle CLI, bridge and MCP server: a coding agent drives your running web app from the inside and gets a verdict with evidence, for change verification, access control, accessibility, performance and SEO checks.",
   "type": "module",
@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "4.4.3 makes what an agent reads more accurate. In the computer realm an act result now names the text it changed (\"text: 23×1 → 23×18\"), so a wrong key press shows at once instead of after the whole task. A plan journey that only checks is answered by the page it opens on, with no model drive. Requests from same-origin iframes are recorded, and a request a frame never got an answer to reads as unknown, never as answered. An unstyled button no longer reads off-theme because of the browser's own fill. The project file keeps the best observability score, so a drop in source mapping can be reported.",
+    "changelog": "4.4.4 finishes what 4.4.3 started in the computer realm. An act result now names the new text of a display that moves as it changes (Calculator's right-aligned number), not only the labels of buttons, so a wrong key press shows at once. On a leased tab, a download that came through a redirect is matched to the navigation that started it, so a finished download no longer reads as a page still loading.",
     "breakingChanges": []
   },
   "publishConfig": {
