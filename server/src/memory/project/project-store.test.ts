@@ -339,4 +339,30 @@ describe('ProjectStore — temp-dir filesystem, never touches the repo', () => {
       '/settings',
     ]);
   });
+
+  it('21: caps bestObservabilityByRoute at PROJECT_ROUTE_CAP while still raising existing routes', async () => {
+    for (let i = 0; i < PROJECT_ROUTE_CAP; i += 1) {
+      await store.raiseObservability(50, `/route-${String(i).padStart(3, '0')}`);
+    }
+
+    await store.raiseObservability(90, '/route-overflow');
+    expect(await store.bestObservability('/route-overflow')).toBeUndefined();
+
+    await store.raiseObservability(85, '/route-000');
+    expect(await store.bestObservability('/route-000')).toEqual({ percent: 85, at: FROZEN });
+
+    const r = await store.read();
+    expect(r.ok).toBe(true);
+    if (!r.ok) {
+      throw new Error('expected ok');
+    }
+    expect(Object.keys(r.file.learned?.bestObservabilityByRoute ?? {})).toHaveLength(
+      PROJECT_ROUTE_CAP,
+    );
+    expect(r.file.learned?.bestObservabilityByRoute?.['/route-overflow']).toBeUndefined();
+    expect(r.file.learned?.bestObservabilityByRoute?.['/route-000']).toEqual({
+      percent: 85,
+      at: FROZEN,
+    });
+  });
 });

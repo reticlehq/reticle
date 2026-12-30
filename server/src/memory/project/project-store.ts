@@ -213,6 +213,9 @@ export class ProjectStore {
         if (current !== undefined && percent <= current) {
           return;
         }
+        if (current === undefined && Object.keys(currentByRoute).length >= PROJECT_ROUTE_CAP) {
+          return;
+        }
         const learned: ProjectLearned = {
           ...base.learned,
           bestObservabilityByRoute: {
