@@ -4,6 +4,20 @@ All notable changes to the **`@reticlehq/*`** packages are documented here (each
 
 ## [Unreleased]
 
+## [4.4.3] — 2026-12-30
+
+### Added
+
+- **`@reticlehq/computer` — an act result names the text it changed.** The computer realm's act result said only how many elements changed (`domMutatedWithin`). An agent that pressed the wrong key could not see it: in Calculator, a model pressed "8" six times for "9" and never saw the display read `23×18`. The effect now carries `changedText`, one `role: "before" → "after"` line for each text or value the action changed (at most 5, with `changedTextMore` counting the rest). Changes in a place that changes by itself, such as a clock, are left out. (#2846)
+
+### Fixed
+
+- **`@reticlehq/browser` — requests from a same-origin `<iframe>` are now recorded.** Reticle read a frame's DOM and could act in it, but it patched `fetch` and `XMLHttpRequest` on the page's window only. A `net` check on a save from an embedded editor missed, and `settled` could hold while that save was in flight. The patches now go into each same-origin frame: the frames present at connect, the frames added later, and a frame that navigates. Each record from a frame carries `frameUrl`, the URL of the document that sent it. The `uninstrumented-frame` blind spot is reported only for a frame that could not be patched. If a frame unloads before its request is answered, the request is marked `pageUnloaded`: a `net` check on it is `unknown`, and `settled` does not wait for it. Closes [#1717](https://github.com/reticlehq/reticle/issues/1717).
+- **`@reticlehq/engine` — a `net` check with `ok` is `unknown` when the matching record has no outcome.** `ok: true` passed on a request whose record had no status and no `ok`, such as one sent before `connect()` on an engine that does not expose the status. It now gives the same answer as a check with `status`.
+- **`@reticlehq/server` — a drop in observability was never reported.** `reticle_verify { action: "coverage" }` compares a run with the best observability of the project and reports a drop as `observabilityRegressed`. Every write of `.reticle/project.json` left that best out, so there was never a best to compare with. The file now keeps it. A run that drove fewer than three controls is too small to compare, so it does not set the best.
+- **`@reticlehq/server` — a plan journey that only checks is answered by the page it opens on.** In Reticle Desktop's Check mode, "Check that https://example.com says documentation examples" graded its goal yes, but the plan said the text "was already on the page before this journey acted, so reaching it proves nothing" and "NOT PROVED — no journey passed". The model also spent a drive clicking first. A journey whose goal only looks (the same allow list the goal grading uses) now asserts its end on the opening page and passes or fails there, with no model drive. A journey that acts is still never credited with an end that was on screen before it acted.
+- **`@reticlehq/browser` — a button the app never styled no longer reads off-theme.** The theme check compared an element's background with the design tokens, and an unstyled `<button>` or `<input>` wears the browser's own fill (ButtonFace, Field), which no token names. So every default button read `offTheme: true` in a real browser. A background equal to the browser's control fill is now not a theme violation. A background the app set outside its palette still is, and text colors are unchanged.
+
 ## [4.4.2] — 2026-12-30
 
 ### Fixed
