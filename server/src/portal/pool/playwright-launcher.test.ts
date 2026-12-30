@@ -34,6 +34,8 @@ import {
   captureWithChromeHidden,
   playwrightLauncher,
   screenshotOptions,
+  watchDownloads,
+  type RedirectedRequest,
 } from './playwright-launcher.js';
 
 describe('playwrightLauncher', () => {
@@ -167,5 +169,106 @@ describe('a step screenshot of a leased tab', () => {
       captureWithChromeHidden(page, () => Promise.reject(new Error('gone'))),
     ).rejects.toThrow('gone');
     expect(calls).toEqual(['hide', 'restore']);
+  });
+});
+
+/** A page that emits what a real one does: a request per hop, then the page or the download. */
+class DownloadingPage {
+  readonly #request: Array<(request: RedirectedRequest) => void> = [];
+  readonly #navigated: Array<(frame: { url(): string }) => void> = [];
+  readonly #download: Array<(download: { url(): string }) => void> = [];
+
+  on(event: 'request' | 'framenavigated' | 'download', listener: (value: never) => void): void {
+    if ('request' === event) {
+      this.#request.push(listener as (request: RedirectedRequest) => void);
+    } else if ('framenavigated' === event) {
+      this.#navigated.push(listener as (frame: { url(): string }) => void);
+    } else {
+      this.#download.push(listener as (download: { url(): string }) => void);
+    }
+  }
+
+  navigate(...hops: string[]): void {
+    let from: RedirectedRequest | null = null;
+    for (const url of hops) {
+      const previous: RedirectedRequest | null = from;
+      const request: RedirectedRequest = {
+        isNavigationRequest: () => true,
+        url: () => url,
+        redirectedFrom: () => previous,
+      };
+      this.#request.forEach((listener) => listener(request));
+      from = request;
+    }
+  }
+
+  /** The last hop answered with a document. */
+  arrive(url: string): void {
+    this.#navigated.forEach((listener) => listener({ url: () => url }));
+  }
+
+  /** On its own, this is a click on `<a download>`: Chromium sends no request event for it. */
+  download(url: string): void {
+    this.#download.forEach((listener) => listener({ url: () => url }));
+  }
+}
+
+describe('a download on a leased tab names the URL the page asked for (#2649)', () => {
+  const EXPORT = 'https://app.test/export';
+  const SIGNED = 'https://files.test/report.csv?signature=1';
+
+  const watched = (): { page: DownloadingPage; requested: string[] } => {
+    const page = new DownloadingPage();
+    const requested: string[] = [];
+    watchDownloads(page, (_download, url) => requested.push(url));
+    return { page, requested };
+  };
+
+  it('follows a chain of redirects back to its first URL', () => {
+    const { page, requested } = watched();
+    page.navigate(EXPORT, 'https://app.test/sign', SIGNED);
+    page.download(SIGNED);
+    expect(requested).toEqual([EXPORT]);
+  });
+
+  it('keeps the URL of a download with no redirect', () => {
+    const { page, requested } = watched();
+    page.navigate(SIGNED);
+    page.download(SIGNED);
+    expect(requested).toEqual([SIGNED]);
+  });
+
+  it('forgets an old redirect when the page asks for the same file directly', () => {
+    const { page, requested } = watched();
+    page.navigate(EXPORT, SIGNED);
+    page.download(SIGNED);
+    page.navigate(SIGNED);
+    page.download(SIGNED);
+    expect(requested).toEqual([EXPORT, SIGNED]);
+  });
+
+  it('forgets a redirect once its download is reported', () => {
+    const { page, requested } = watched();
+    page.navigate(EXPORT, SIGNED);
+    page.download(SIGNED);
+    page.download(SIGNED);
+    expect(requested).toEqual([EXPORT, SIGNED]);
+  });
+
+  it('forgets a redirect that ended as a page', () => {
+    const { page, requested } = watched();
+    page.navigate('https://app.test/', 'https://app.test/login');
+    page.arrive('https://app.test/login#form');
+    page.download('https://app.test/login');
+    expect(requested).toEqual(['https://app.test/login']);
+  });
+
+  it('tells two redirected downloads apart when both start before either ends', () => {
+    const { page, requested } = watched();
+    page.navigate('https://app.test/a', 'https://files.test/a');
+    page.navigate('https://app.test/b', 'https://files.test/b');
+    page.download('https://files.test/a');
+    page.download('https://files.test/b');
+    expect(requested).toEqual(['https://app.test/a', 'https://app.test/b']);
   });
 });
