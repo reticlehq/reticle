@@ -9,9 +9,10 @@
 import type { SessionInfo } from './portal/session/session-info.js';
 import type { NoSessionReason } from '@reticlehq/core/telemetry';
 import type { SessionManager } from './portal/session/session-manager.js';
-import { CONTRACT_FINGERPRINT } from '@reticlehq/core';
+import { CONTRACT_FINGERPRINT, ReticleEnv } from '@reticlehq/core';
 import { SERVER_VERSION } from './command/version/identity/server-version.js';
 import { instrumentationOf, type InstrumentedTab } from './portal/session/recorded-gaps.js';
+import { normalizeOrigin } from './portal/bridge/origin/origin-follow.js';
 
 interface StatusPayload {
   running: true;
@@ -62,6 +63,12 @@ interface StatusPayload {
    * `null` means the page did not report a version. Absent when nothing is connected.
    */
   pageSdkVersions?: readonly (string | null)[];
+  /**
+   * Normalized extra browser origins currently allow-listed on this daemon. Absent when only
+   * localhost is allowed. Restart and update paths read this to warn before dropping unsaved
+   * origins (#2653).
+   */
+  allowedOrigins?: readonly string[];
 }
 
 type TabCoverage = { sessionId: string; url?: string } & ReturnType<typeof instrumentationOf>;
@@ -85,6 +92,8 @@ export function statusPayload(
   whyReason?: NoSessionReason,
   /** The url of the page the bridge refused, from {@link currentRefusedUrl}. */
   refusedUrl?: string,
+  /** Normalized extra browser origins currently allow-listed on this daemon (#2653). */
+  allowedOrigins: readonly string[] = [],
 ): StatusPayload {
   return {
     running: true,
@@ -110,6 +119,7 @@ export function statusPayload(
           })),
         }),
     ...(0 === pageSdkVersions.length ? {} : { pageSdkVersions }),
+    ...(0 === allowedOrigins.length ? {} : { allowedOrigins }),
   };
 }
 
@@ -143,7 +153,9 @@ export function verifyEndpointMismatch(status: unknown, wantedPort: number): str
     'object' === typeof status && status !== null
       ? (status as Record<string, unknown>)['verifyPort']
       : undefined;
-  if (served === wantedPort) return undefined;
+  if (served === wantedPort) {
+    return undefined;
+  }
   const fix = 'stop it (`reticle stop`) and run `reticle serve --http` again';
   return 'number' === typeof served
     ? `the daemon already running serves the verify HTTP endpoint on :${String(served)}, not :${String(wantedPort)} — ${fix}`
@@ -167,11 +179,63 @@ export function strandedClientsNote(status: unknown, next = SERVER_VERSION): str
   const peers = Array.isArray(raw) ? raw.filter((v): v is string => 'string' === typeof v) : [];
   const behind = [...new Set(peers.filter((v) => v !== next))];
   const pin = behind[0];
-  if (pin === undefined) return undefined;
+  if (pin === undefined) {
+    return undefined;
+  }
   return (
     `warning: ${String(peers.length)} agent MCP server(s) are attached at ${behind.join(', ')}, ` +
     `and this restart runs the daemon at ${next}. They stay attached to a daemon they no longer ` +
     'match until their editor restarts its MCP server. To keep them working, restart at their ' +
     `version instead: npx @reticlehq/server@${pin} restart`
+  );
+}
+
+/**
+ * Warning printed before stopping a daemon whose active `allowedOrigins` are not all covered by the
+ * origins the next daemon will load (`nextAllowedOrigins`), or undefined when nothing is lost.
+ *
+ * A daemon started with `RETICLE_ALLOWED_ORIGINS` in one shell loses that list when another shell
+ * restarts it or `reticle update` stops it (#2653). Naming the origins before the stop tells the
+ * user why their non-localhost app will lose connection and gives the command that saves them.
+ */
+export function unsavedOriginsNote(
+  status: unknown,
+  nextAllowedOrigins: readonly string[] | undefined,
+): string | undefined {
+  const raw =
+    'object' === typeof status && null !== status
+      ? (status as { allowedOrigins?: unknown }).allowedOrigins
+      : undefined;
+  if (!Array.isArray(raw) || 0 === raw.length) {
+    return undefined;
+  }
+  const saved = new Set<string>();
+  for (const entry of nextAllowedOrigins ?? []) {
+    const normalized = normalizeOrigin(entry);
+    if (null !== normalized) {
+      saved.add(normalized);
+    }
+  }
+  const lost: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if ('string' !== typeof entry) {
+      continue;
+    }
+    const normalized = normalizeOrigin(entry);
+    if (null === normalized || saved.has(normalized) || seen.has(normalized)) {
+      continue;
+    }
+    seen.add(normalized);
+    lost.push(normalized);
+  }
+  if (0 === lost.length) {
+    return undefined;
+  }
+  const toSave = [...saved, ...lost];
+  return (
+    `warning: this daemon allows ${lost.join(', ')}, which is not saved in .reticle.json or ` +
+    `${ReticleEnv.ALLOWED_ORIGINS}. After a restart, those origins will be refused. ` +
+    `Save them with \`reticle config --allowed-origins ${toSave.join(',')}\` so restarts keep them.`
   );
 }

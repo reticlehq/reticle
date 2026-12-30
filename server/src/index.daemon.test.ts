@@ -2,10 +2,18 @@ import { removeTempDir } from './machine/temp-dir.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as http from 'node:http';
 import { mkdtemp } from 'node:fs/promises';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ReticleEnv, LOOPBACK_HOST } from '@reticlehq/core';
+import { WebSocket } from 'ws';
+import {
+  ReticleEnv,
+  LOOPBACK_HOST,
+  MessageKind,
+  RETICLE_PROTOCOL_VERSION,
+  RETICLE_WS_PATH,
+  STATUS_PATH,
+} from '@reticlehq/core';
 import { resolveBridgeSecurity, startDaemon, type RunningServer } from './index.js';
 import { FakeBrowser, waitUntil } from './portal/bridge/bridge.test-harness.js';
 
@@ -44,6 +52,28 @@ describe('resolveBridgeSecurity', () => {
     expect('token' in out).toBe(false);
     expect('host' in out).toBe(false);
     expect('allowedOrigins' in out).toBe(false);
+  });
+
+  it('uses projectAllowedOrigins when neither option nor RETICLE_ALLOWED_ORIGINS is set (#2653)', () => {
+    delete process.env[ReticleEnv.ALLOWED_ORIGINS];
+    const out = resolveBridgeSecurity({}, ['http://myapp.test:5173']);
+    expect(out.allowedOrigins).toEqual(['http://myapp.test:5173']);
+  });
+
+  it('prefers explicit options, then RETICLE_ALLOWED_ORIGINS, then projectAllowedOrigins (#2653)', () => {
+    process.env[ReticleEnv.ALLOWED_ORIGINS] = 'http://env.test:4000';
+    expect(resolveBridgeSecurity({}, ['http://file.test:5173']).allowedOrigins).toEqual([
+      'http://env.test:4000',
+    ]);
+    expect(
+      resolveBridgeSecurity({ allowedOrigins: ['http://opt.test:3000'] }, ['http://file.test:5173'])
+        .allowedOrigins,
+    ).toEqual(['http://opt.test:3000']);
+
+    process.env[ReticleEnv.ALLOWED_ORIGINS] = '   ';
+    expect(resolveBridgeSecurity({}, ['http://file.test:5173']).allowedOrigins).toEqual([
+      'http://file.test:5173',
+    ]);
   });
 });
 
@@ -157,5 +187,133 @@ describe('a daemon that nothing connected to', () => {
     await new Promise((r) => setTimeout(r, 250));
     browser.close();
     expect(existsSync(root)).toBe(false);
+  });
+});
+
+// #2653: a restarted daemon inherits the restarting shell's environment, not the previous daemon's.
+// Persisting `allowedOrigins` in `.reticle.json` lets non-localhost apps survive restart and update.
+describe('persisted allowedOrigins in .reticle.json (#2653)', () => {
+  const savedEnv = process.env[ReticleEnv.ALLOWED_ORIGINS];
+  let server: RunningServer | undefined;
+  let dir: string | undefined;
+
+  afterEach(async () => {
+    if (savedEnv === undefined) {
+      delete process.env[ReticleEnv.ALLOWED_ORIGINS];
+    } else {
+      process.env[ReticleEnv.ALLOWED_ORIGINS] = savedEnv;
+    }
+    await server?.close();
+    server = undefined;
+    if (dir !== undefined) {
+      await removeTempDir(dir);
+    }
+    dir = undefined;
+  });
+
+  function dialAndHello(
+    running: RunningServer,
+    port: number,
+    origin: string,
+    sessionId: string,
+  ): Promise<'accepted' | 'refused'> {
+    return new Promise((resolve) => {
+      const ws = new WebSocket(`ws://${LOOPBACK_HOST}:${String(port)}${RETICLE_WS_PATH}`, {
+        origin,
+      });
+      let settled = false;
+      const done = (outcome: 'accepted' | 'refused'): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        ws.terminate();
+        resolve(outcome);
+      };
+      ws.once('error', () => done('refused'));
+      ws.once('close', () => done('refused'));
+      ws.once('open', () => {
+        ws.send(
+          JSON.stringify({
+            kind: MessageKind.HELLO,
+            protocolVersion: RETICLE_PROTOCOL_VERSION,
+            sessionId,
+            url: `${origin}/`,
+            title: 'Origin test',
+            adapters: [],
+            token: 'pair-me',
+          }),
+        );
+        void waitUntil(() => running.bridge.sessions.get(sessionId) !== undefined, 1000)
+          .then(() => done('accepted'))
+          .catch(() => done('refused'));
+      });
+    });
+  }
+
+  async function fetchLocalStatus(port: number): Promise<Record<string, unknown>> {
+    const res = await fetch(`http://${LOOPBACK_HOST}:${String(port)}${STATUS_PATH}`);
+    return (await res.json()) as Record<string, unknown>;
+  }
+
+  it('allows an origin declared in .reticle.json when RETICLE_ALLOWED_ORIGINS is unset', async () => {
+    delete process.env[ReticleEnv.ALLOWED_ORIGINS];
+    dir = await mkdtemp(join(tmpdir(), 'reticle-daemon-origins-'));
+    writeFileSync(
+      join(dir, '.reticle.json'),
+      JSON.stringify({
+        projectId: 'proj-origins',
+        allowedOrigins: ['http://myapp.test:5173', '*', 'invalid-no-scheme.test'],
+      }),
+    );
+    const root = join(dir, '.reticle');
+    server = await startDaemon({
+      port: 0,
+      reticleRoot: root,
+      pairingTokenDir: join(dir, 'token'),
+      token: 'pair-me',
+      now: () => 1_700_000_000_000,
+    });
+    const port = await server.bridge.ready;
+
+    // Valid persisted origin connects; invalid and wildcard entries stay refused (fail closed).
+    expect(await dialAndHello(server, port, 'http://myapp.test:5173', 'sess-allowed')).toBe(
+      'accepted',
+    );
+    expect(await dialAndHello(server, port, 'http://invalid-no-scheme.test', 'sess-invalid')).toBe(
+      'refused',
+    );
+    expect(await dialAndHello(server, port, 'https://evil.example', 'sess-evil')).toBe('refused');
+
+    const status = await fetchLocalStatus(port);
+    expect(status['allowedOrigins']).toEqual(['http://myapp.test:5173']);
+  });
+
+  it('prefers RETICLE_ALLOWED_ORIGINS over .reticle.json', async () => {
+    process.env[ReticleEnv.ALLOWED_ORIGINS] = 'http://env-only.test:4000';
+    dir = await mkdtemp(join(tmpdir(), 'reticle-daemon-origins-env-'));
+    writeFileSync(
+      join(dir, '.reticle.json'),
+      JSON.stringify({
+        projectId: 'proj-origins-env',
+        allowedOrigins: ['http://file-only.test:5173'],
+      }),
+    );
+    const root = join(dir, '.reticle');
+    server = await startDaemon({
+      port: 0,
+      reticleRoot: root,
+      pairingTokenDir: join(dir, 'token'),
+      token: 'pair-me',
+      now: () => 1_700_000_000_000,
+    });
+    const port = await server.bridge.ready;
+
+    expect(await dialAndHello(server, port, 'http://env-only.test:4000', 'sess-env')).toBe(
+      'accepted',
+    );
+    expect(await dialAndHello(server, port, 'http://file-only.test:5173', 'sess-file')).toBe(
+      'refused',
+    );
   });
 });

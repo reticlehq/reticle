@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   readJournalEnabled,
+  readProjectAllowedOrigins,
   readProjectId,
   projectIdsAt,
   readProjectPort,
@@ -729,5 +730,68 @@ describe("Expo web's port", () => {
       await removeTempDir(expo);
       await removeTempDir(other);
     }
+  });
+});
+
+describe('readProjectAllowedOrigins (#2653)', () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'reticle-allowed-origins-cfg-'));
+  });
+  afterEach(async () => {
+    await removeTempDir(dir);
+  });
+
+  it('reads trimmed non-empty origins from .reticle.json and parent directories', async () => {
+    await writeFile(
+      join(dir, '.reticle.json'),
+      JSON.stringify({
+        projectId: 'app-1',
+        allowedOrigins: [' http://myapp.test:5173 ', '', 42, 'https://staging.myapp.test'],
+      }),
+    );
+    const nested = join(dir, 'src', 'pages');
+    await mkdir(nested, { recursive: true });
+
+    expect(readProjectAllowedOrigins(dir)).toEqual([
+      'http://myapp.test:5173',
+      'https://staging.myapp.test',
+    ]);
+    expect(readProjectAllowedOrigins(nested)).toEqual([
+      'http://myapp.test:5173',
+      'https://staging.myapp.test',
+    ]);
+  });
+
+  it('follows the single wired workspace app below a monorepo root', async () => {
+    await writeFile(
+      join(dir, 'package.json'),
+      JSON.stringify({ name: 'repo', workspaces: ['apps/*'] }),
+    );
+    const app = join(dir, 'apps', 'web');
+    await mkdir(app, { recursive: true });
+    await writeFile(
+      join(app, 'package.json'),
+      JSON.stringify({ name: 'web', scripts: { dev: 'vite' } }),
+    );
+    await writeFile(
+      join(app, '.reticle.json'),
+      JSON.stringify({ projectId: 'web-1', port: 4412, allowedOrigins: ['https://web.test'] }),
+    );
+
+    expect(readProjectAllowedOrigins(dir)).toEqual(['https://web.test']);
+  });
+
+  it('returns undefined when absent, non-array, or empty', async () => {
+    expect(readProjectAllowedOrigins(dir)).toBeUndefined();
+
+    await writeFile(
+      join(dir, '.reticle.json'),
+      JSON.stringify({ allowedOrigins: 'http://a.test' }),
+    );
+    expect(readProjectAllowedOrigins(dir)).toBeUndefined();
+
+    await writeFile(join(dir, '.reticle.json'), JSON.stringify({ allowedOrigins: ['   '] }));
+    expect(readProjectAllowedOrigins(dir)).toBeUndefined();
   });
 });

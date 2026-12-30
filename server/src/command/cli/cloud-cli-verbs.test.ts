@@ -788,6 +788,53 @@ describe('cloud-cli verb contracts (#555)', () => {
     expect(requests).toHaveLength(0);
   });
 
+  it('config --allowed-origins writes validated origins into .reticle.json without cloud.json (#2653)', async () => {
+    await writeFile(
+      join(cwd, '.reticle.json'),
+      JSON.stringify({ projectId: 'proj-local', port: 4410 }, null, 2),
+    );
+
+    const code = await runCloudCommand([
+      'config',
+      '--allowed-origins',
+      'http://myapp.test:5173/, https://staging.myapp.test, http://myapp.test:5173',
+    ]);
+
+    expect(code).toBe(0);
+    const cfg = JSON.parse(await readFile(join(cwd, '.reticle.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(cfg['projectId']).toBe('proj-local');
+    expect(cfg['port']).toBe(4410);
+    expect(cfg['allowedOrigins']).toEqual(['http://myapp.test:5173', 'https://staging.myapp.test']);
+    expect(requests).toHaveLength(0);
+
+    // Clearing with an empty value removes the field while keeping the rest of .reticle.json intact.
+    const clearCode = await runCloudCommand(['config', '--allowed-origins', '']);
+    expect(clearCode).toBe(0);
+    const cleared = JSON.parse(await readFile(join(cwd, '.reticle.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect('allowedOrigins' in cleared).toBe(false);
+    expect(cleared['projectId']).toBe('proj-local');
+  });
+
+  it('config --allowed-origins rejects scheme-less and wildcard entries without modifying .reticle.json', async () => {
+    const before = JSON.stringify({ projectId: 'proj-safe' }, null, 2);
+    await writeFile(join(cwd, '.reticle.json'), before);
+
+    const badScheme = await runCloudCommand(['config', '--allowed-origins', 'myapp.test']);
+    expect(badScheme).toBe(2);
+    expect(stderrBuf).toContain('http://myapp.test');
+
+    const wildcard = await runCloudCommand(['config', '--allowed-origins', '*']);
+    expect(wildcard).toBe(2);
+
+    expect(await readFile(join(cwd, '.reticle.json'), 'utf8')).toBe(before);
+  });
+
   it('push runs a full sync cycle: asks first, sends nothing, still collects decisions', async () => {
     /*
      * `push` used to re-upload every local run artifact on every invocation and never look at what

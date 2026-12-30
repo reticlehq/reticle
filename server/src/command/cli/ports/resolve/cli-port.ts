@@ -246,6 +246,31 @@ export function workspacePortConflict(cwd: string): string | undefined {
 }
 
 /**
+ * Read the extra browser origins stored in the project's `.reticle.json` (`"allowedOrigins"`), so
+ * non-localhost apps survive daemon restarts and updates when `RETICLE_ALLOWED_ORIGINS` is not in
+ * the restarting shell's environment (#2653). Returns undefined when absent, not an array, or empty.
+ */
+export function readProjectAllowedOrigins(cwd: string): string[] | undefined {
+  const direct = findProjectConfig(cwd)?.['allowedOrigins'];
+  const raw =
+    direct !== undefined ? direct : findProjectConfig(projectDirOf(cwd))?.['allowedOrigins'];
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const origins: string[] = [];
+  for (const entry of raw) {
+    if ('string' !== typeof entry) {
+      continue;
+    }
+    const trimmed = entry.trim();
+    if (trimmed.length > 0) {
+      origins.push(trimmed);
+    }
+  }
+  return origins.length > 0 ? origins : undefined;
+}
+
+/**
  * Read the stable projectId stored in the project's .reticle.json (written by `reticle init`). The daemon
  * uses it as the default resolve scope so auto-selection stays within the active app. Returns
  * undefined if the file is absent/unreadable or has no non-empty string projectId.

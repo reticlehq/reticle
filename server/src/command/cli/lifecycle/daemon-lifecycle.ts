@@ -17,7 +17,11 @@
 
 import { log } from '@/log.js';
 import { RETICLE_VERIFY_DEFAULT_PORT } from '@/index.js';
-import { strandedClientsNote, verifyEndpointMismatch } from '@/status-payload.js';
+import {
+  strandedClientsNote,
+  unsavedOriginsNote,
+  verifyEndpointMismatch,
+} from '@/status-payload.js';
 import {
   DAEMON_BIND_TIMEOUT_MS,
   probeDaemon,
@@ -180,15 +184,19 @@ async function serveWithHonestExit(parsed: {
     // listening" — the symptom restated — and then pointed at a log INSIDE that directory, which
     // cannot exist. Reproduced with `chmod 555 ~/.reticle`.
     const dirProblem = stateDirProblem(reticleStateHome());
-    process.stderr.write(
-      dirProblem === undefined
-        ? startupCause === undefined
-          ? `the daemon did not come up on :${String(parsed.port)} — ${describePortState(settled, parsed.port)}\n` +
-            `see ${logPath(parsed.port)}\n`
-          : `the daemon did not come up on :${String(parsed.port)}.\n${startupCause}\n` +
-            `see ${logPath(parsed.port)}\n`
-        : `the daemon did not come up on :${String(parsed.port)}.\n${dirProblem}\n`,
-    );
+    let failureNote: string;
+    if (dirProblem !== undefined) {
+      failureNote = `the daemon did not come up on :${String(parsed.port)}.\n${dirProblem}\n`;
+    } else if (startupCause !== undefined) {
+      failureNote =
+        `the daemon did not come up on :${String(parsed.port)}.\n${startupCause}\n` +
+        `see ${logPath(parsed.port)}\n`;
+    } else {
+      failureNote =
+        `the daemon did not come up on :${String(parsed.port)} — ${describePortState(settled, parsed.port)}\n` +
+        `see ${logPath(parsed.port)}\n`;
+    }
+    process.stderr.write(failureNote);
     process.exit(1);
     return;
   }
@@ -274,10 +282,19 @@ function waitForStop(port: number, pid: number, quiet: boolean): void {
  * could not start a new one leaves the user in a different place from one that could not kill
  * anything at all, and a single `ok: false` cannot tell them which happened.
  */
-export async function handleRestart(port: number, force: boolean): Promise<void> {
-  const stranded = strandedClientsNote(await fetchStatus(port));
+export async function handleRestart(
+  port: number,
+  force: boolean,
+  nextAllowedOrigins?: readonly string[],
+): Promise<void> {
+  const status = await fetchStatus(port);
+  const stranded = strandedClientsNote(status);
   if (stranded !== undefined) {
     process.stderr.write(`${stranded}\n`);
+  }
+  const lostOrigins = unsavedOriginsNote(status, nextAllowedOrigins);
+  if (lostOrigins !== undefined) {
+    process.stderr.write(`${lostOrigins}\n`);
   }
   const freed = await runKill(port, force);
   if (!freed) {

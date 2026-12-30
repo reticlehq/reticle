@@ -171,11 +171,6 @@
       "count": 11
     }
   },
-  "src/command/cli/lifecycle/daemon-lifecycle.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "src/command/cli/open-navigate.ts": {
     "curly": {
       "count": 1
@@ -2041,11 +2036,6 @@
       "count": 1
     }
   },
-  "src/portal/bridge/bridge-security.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/portal/bridge/bridge.follow-navigation.test.ts": {
     "curly": {
       "count": 1
@@ -2469,11 +2459,6 @@
   "src/publishable-packages.test.ts": {
     "curly": {
       "count": 4
-    }
-  },
-  "src/status-payload.ts": {
-    "curly": {
-      "count": 2
     }
   },
   "src/surface/mcp/attach-memory.ts": {

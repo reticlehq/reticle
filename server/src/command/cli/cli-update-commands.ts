@@ -22,6 +22,8 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { RETICLE_DEFAULT_PORT } from '@reticlehq/core';
 import { fetchStatus } from '@/command/daemon/binding/daemon-status-probe.js';
+import { readProjectAllowedOrigins } from './ports/resolve/cli-port.js';
+import { unsavedOriginsNote } from '@/status-payload.js';
 import { reticleDepsOf, sdkSyncCommand } from '@/command/update/sdk-sync.js';
 import { PORT_FLAG } from './cli-parse-grammar.js';
 import { syncMcpPins } from '@/command/update/update-skew.js';
@@ -182,6 +184,8 @@ interface OldDaemonIo {
   status: () => Promise<unknown>;
   /** Runs `reticle stop` with the binary on disk, which the install has just replaced. */
   stop: () => boolean;
+  /** Origins saved in `.reticle.json`, so an idle stop warns before dropping unsaved env origins. */
+  savedAllowedOrigins?: () => readonly string[] | undefined;
 }
 
 /**
@@ -190,7 +194,7 @@ interface OldDaemonIo {
  * another, which may be current or in use. With no port, the probe reads the default port and the
  * stop resolves its own.
  */
-function oldDaemonIo(port?: number): OldDaemonIo {
+function oldDaemonIo(port?: number, cwd: string = process.cwd()): OldDaemonIo {
   const stopArgs = [
     process.argv[1] ?? '',
     'stop',
@@ -199,6 +203,7 @@ function oldDaemonIo(port?: number): OldDaemonIo {
   return {
     status: () => fetchStatus(port ?? RETICLE_DEFAULT_PORT),
     stop: () => 0 === spawnSync(process.execPath, stopArgs, { stdio: 'inherit' }).status,
+    savedAllowedOrigins: () => readProjectAllowedOrigins(cwd),
   };
 }
 
@@ -231,6 +236,10 @@ export async function settleOldDaemon(
       `The Reticle daemon still runs ${running}, and agents use it now. When they are done, run \`reticle serve --restart\` to start ${target}.`,
     );
     return OldDaemon.IN_USE;
+  }
+  const lostOrigins = unsavedOriginsNote(status, io.savedAllowedOrigins?.());
+  if (lostOrigins !== undefined) {
+    say(lostOrigins);
   }
   if (io.stop()) {
     say(`Stopped the Reticle daemon on ${running}. The next agent call starts ${target}.`);
@@ -278,7 +287,7 @@ export async function handleUpdate(
       }
       // The CLI is current, and the daemon can still be the old one (#2475). Last on purpose: the
       // line a person must act on is the one printed at the end.
-      await settleOldDaemon(SERVER_VERSION, oldDaemonIo(port));
+      await settleOldDaemon(SERVER_VERSION, oldDaemonIo(port, cwd));
       log('reticle_update', {
         ok: false,
         message: 'already on the latest version',
@@ -301,7 +310,7 @@ export async function handleUpdate(
     // fails the daemon is still the older one, which is the direction the HELLO check names clearly
     // and a re-run fixes; the reverse would leave a new daemon talking to an old page.
     syncProjectSdk(target, cwd);
-    await applyUpdate(target, () => settleOldDaemon(target, oldDaemonIo(port))); // calls process.exit
+    await applyUpdate(target, () => settleOldDaemon(target, oldDaemonIo(port, cwd))); // calls process.exit
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     log('reticle_update_failed', {

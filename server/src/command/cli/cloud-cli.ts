@@ -24,7 +24,8 @@ import {
   scopeOfMemoryResponse,
 } from '@/memory/cloud/memory-scope.js';
 import { linkDirectoryFrom } from '@/memory/project/link-directory.js';
-import { RETICLE_CONFIG_BASENAME } from './ports/resolve/cli-port.js';
+import { RETICLE_CONFIG_BASENAME, findProjectConfigDir } from './ports/resolve/cli-port.js';
+import { parseAllowedOriginsCsv, validateAllowedOrigins } from '@/portal/bridge/bridge-security.js';
 import { cmdLink, validateKey } from './cloud-link.js';
 // `link` moved to its own module; the CLI entry still imports it from here.
 export { cmdLink } from './cloud-link.js';
@@ -85,6 +86,7 @@ export const isCloudCommand = (cmd: string | undefined): boolean =>
 /** `reticle sync --watch` — keep cycling instead of exiting. */
 const WATCH_FLAG = '--watch';
 const MOVE_HISTORY_FLAG = '--move-history';
+const ALLOWED_ORIGINS_FLAG = 'allowed-origins';
 
 /**
  * How often `--watch` cycles.
@@ -223,9 +225,43 @@ const cmdConnect = async (given: readonly string[]): Promise<number> => {
   return 0;
 };
 
-/** `reticle config [--runs on|off] [--memory on|off] [--flows on|off] [--verify local|server]`. */
+/**
+ * `reticle config [--allowed-origins <origins>] [--runs on|off] [--memory on|off] [--flows on|off] [--verify local|server] [--harness on|off]`.
+ */
 const cmdConfig = async (argv: readonly string[]): Promise<number> => {
   const f = flags(argv);
+  const rawOrigins = f[ALLOWED_ORIGINS_FLAG];
+  if (rawOrigins !== undefined) {
+    const entries = parseAllowedOriginsCsv(rawOrigins);
+    const { valid, invalid } = validateAllowedOrigins(entries);
+    if (0 < invalid.length) {
+      const bad = invalid[0] ?? '';
+      err(
+        `--${ALLOWED_ORIGINS_FLAG} entry "${bad}" is not a valid origin. ` +
+          `Use scheme://host[:port], e.g. "http://${bad}".`,
+      );
+      return 2;
+    }
+    const targetDir = findProjectConfigDir(process.cwd()) ?? process.cwd();
+    const configPath = join(targetDir, RETICLE_CONFIG_BASENAME);
+    let cfg: Record<string, unknown> = {};
+    if (existsSync(configPath)) {
+      const existing = await readJson(configPath);
+      if (null === existing || 'object' !== typeof existing || Array.isArray(existing)) {
+        err(`${configPath} is not a JSON object. Fix it before updating allowedOrigins.`);
+        return 2;
+      }
+      cfg = existing as Record<string, unknown>;
+    }
+    if (0 < valid.length) {
+      cfg['allowedOrigins'] = valid;
+    } else {
+      delete cfg['allowedOrigins'];
+    }
+    await writeFile(configPath, `${JSON.stringify(cfg, null, 2)}\n`);
+    emit({ updated: configPath, allowedOrigins: valid });
+    return 0;
+  }
   // The Harness switch lives on the platform, not in cloud.json: every drive spends the workspace's
   // credits, so it is the user's to turn on, with the project's own key.
   if (f['harness'] !== undefined) {

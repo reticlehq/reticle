@@ -53,7 +53,7 @@ await server.close();
 | `port` | `number` | `4400`. The CLI resolves `RETICLE_PORT` before it calls `start` |
 | `host` | `string` | `RETICLE_HOST`, else loopback. A non-loopback host requires a token |
 | `token` | `string` | `RETICLE_TOKEN` |
-| `allowedOrigins` | `string[]` | `RETICLE_ALLOWED_ORIGINS` |
+| `allowedOrigins` | `string[]` | `RETICLE_ALLOWED_ORIGINS`, else `.reticle.json`'s `allowedOrigins` |
 | `mcp` | `boolean` | `true`. `false` skips the stdio transport |
 | `cdpUrl` | `string` | `RETICLE_CDP_URL`. Attach to a running browser instead of launching one |
 | `driveUrl` | `string` | unset |

@@ -14,7 +14,7 @@ Reticle works with none of these set. Each one changes a single behaviour, and m
 | `RETICLE_HOST` | daemon | The bridge bind host. Loopback by default. Anything else exposes the bridge beyond this machine, so it is opt-in. |
 | `RETICLE_TOKEN` | daemon | A shared secret the page must present when it connects. The pairing token covers this automatically; set it only for a hand-wired setup. |
 | `RETICLE_PAIRING_TOKEN_DIR` | daemon, `init`, `verify`, `try`, `open`, build plugins | Where the auto-provisioned pairing token lives. Defaults to `~/.reticle`. Move it for CI or a read-only home folder. Use an absolute path. A relative path is resolved against the folder the process runs in, and Reticle writes a warning. A Windows path such as `C:\Users\me\.reticle` on Linux, WSL or a container is not used: Reticle uses `~/.reticle` and writes a warning. |
-| `RETICLE_ALLOWED_ORIGINS` | daemon | Comma-separated WebSocket origins the bridge accepts. |
+| `RETICLE_ALLOWED_ORIGINS` | daemon | Comma-separated WebSocket origins the bridge accepts. `.reticle.json`'s `allowedOrigins` sets them per project so restarts keep them; this overrides it. |
 | `RETICLE_STATE_DIR` | daemon, CLI | Daemon state: pid files, the discovery registry and logs. Defaults to `~/.reticle`. |
 | `RETICLE_DAEMON_READY_TIMEOUT_MS` | MCP proxy | How long the MCP proxy waits for a daemon to come up before reporting it unreachable. |
 | `RETICLE_NO_VERSION_MATCH` | CLI | `1` turns off version matching: when the project's SDK is a different major version from the CLI you ran, the CLI normally hands the command to the matching server version. |

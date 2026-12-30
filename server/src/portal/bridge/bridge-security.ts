@@ -6,7 +6,45 @@ import {
   readOrCreatePairingToken,
   pairingTokenSource,
 } from './pairing-token.js';
+import { normalizeOrigin } from './origin/origin-follow.js';
 import { log } from '@/log.js';
+
+/** Split a comma-separated allowed-origins string into trimmed non-empty entries. */
+export function parseAllowedOriginsCsv(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0);
+}
+
+/**
+ * Validate and normalize allowed-origin entries using the same rule `Bridge` applies at startup.
+ * Deduplicates valid origins in order and separates entries that fail origin normalization.
+ */
+export function validateAllowedOrigins(entries: readonly string[]): {
+  valid: string[];
+  invalid: string[];
+} {
+  const valid: string[] = [];
+  const seen = new Set<string>();
+  const invalid: string[] = [];
+  for (const entry of entries) {
+    const trimmed = entry.trim();
+    if (0 === trimmed.length) {
+      continue;
+    }
+    const normalized = normalizeOrigin(trimmed);
+    if (null === normalized) {
+      invalid.push(trimmed);
+      continue;
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      valid.push(normalized);
+    }
+  }
+  return { valid, invalid };
+}
 
 /** The security contract the bridge/daemon enforce: bind host, pairing token, and WS origin allow-list. */
 interface BridgeSecurity {
@@ -23,26 +61,33 @@ interface BridgeSecurity {
 }
 
 /**
- * Resolve the bridge's security options from explicit options first, then the environment. Shared by
- * both `start` and `startDaemon` so the token/host/origin contract is enforced identically on
- * every entrypoint — a past divergence let daemon mode silently run with auth disabled.
+ * Resolve the bridge's security options from explicit options first, then the environment, then the
+ * project's `.reticle.json` (`projectAllowedOrigins`). Shared by both `start` and `startDaemon` so
+ * the token/host/origin contract is enforced identically on every entrypoint — a past divergence
+ * let daemon mode silently run with auth disabled.
  */
-export function resolveBridgeSecurity(options: StartOptions): BridgeSecurity {
+export function resolveBridgeSecurity(
+  options: StartOptions,
+  projectAllowedOrigins?: readonly string[],
+): BridgeSecurity {
   const tokenSource = pairingTokenSource({
     explicit: options.token !== undefined && 0 < options.token.length,
     env: process.env,
   });
   const envToken = process.env[ReticleEnv.TOKEN];
-  const envOrigins = process.env[ReticleEnv.ALLOWED_ORIGINS];
+  const envOriginsRaw = process.env[ReticleEnv.ALLOWED_ORIGINS];
+  const envOrigins =
+    envOriginsRaw !== undefined && envOriginsRaw.trim().length > 0
+      ? parseAllowedOriginsCsv(envOriginsRaw)
+      : undefined;
+  const persistedOrigins =
+    projectAllowedOrigins !== undefined && projectAllowedOrigins.length > 0
+      ? [...projectAllowedOrigins]
+      : undefined;
   const host = options.host ?? process.env[ReticleEnv.HOST];
   const token =
     options.token ?? (envToken !== undefined && envToken.length > 0 ? envToken : undefined);
-  const allowedOrigins =
-    options.allowedOrigins ??
-    envOrigins
-      ?.split(',')
-      .map((origin) => origin.trim())
-      .filter((origin) => origin.length > 0);
+  const allowedOrigins = options.allowedOrigins ?? envOrigins ?? persistedOrigins;
   return {
     ...(host === undefined ? {} : { host }),
     ...(token === undefined ? {} : { token }),
@@ -60,9 +105,12 @@ export function resolveBridgeSecurity(options: StartOptions): BridgeSecurity {
  */
 export async function resolveBridgeSecurityWithAutoToken(
   options: StartOptions,
+  projectAllowedOrigins?: readonly string[],
 ): Promise<BridgeSecurity> {
-  const security = resolveBridgeSecurity(options);
-  if (security.token !== undefined) return security;
+  const security = resolveBridgeSecurity(options, projectAllowedOrigins);
+  if (security.token !== undefined) {
+    return security;
+  }
   const dir = options.pairingTokenDir ?? defaultPairingTokenDir();
   const token = await readOrCreatePairingToken(dir, nodePairingTokenDeps());
   if (token === undefined) {
