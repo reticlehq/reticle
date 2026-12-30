@@ -115,6 +115,36 @@ afterAll(async () => {
 });
 
 describe('a lease uploads a 5 MiB file natively (#1556)', () => {
+  interface Received {
+    name: string;
+    size: number;
+    inputFired: boolean;
+    head: number[];
+    tail: number[];
+  }
+  /**
+   * What the page recorded for `key` once it names `name`. The page's change handler awaits two
+   * `arrayBuffer()` reads before it writes `window.received`, so a read right after `uploadLease`
+   * could see nothing yet (`undefined`) or the file before (`fixture-5mb.bin` where 49 MiB was sent).
+   * Both failed CI on main. Polls until the record names the file, up to a generous bound.
+   */
+  const receivedFor = async (
+    page: PooledPage | undefined,
+    key: string,
+    name: string,
+  ): Promise<Received | undefined> => {
+    let seen: Received | undefined;
+    for (let i = 0; i < 200; i += 1) {
+      seen = (await page?.evaluate?.(`window.received[${JSON.stringify(key)}]`)) as
+        Received | undefined;
+      if (seen?.name === name) {
+        return seen;
+      }
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    return seen;
+  };
+
   it('delivers 5 MiB to both a hidden dropzone input and an open shadow-root input, then removes the marker', async () => {
     const pages: PooledPage[] = [];
     const pool = new BrowserPool(recordingLauncher(pages), {
@@ -146,18 +176,14 @@ describe('a lease uploads a 5 MiB file natively (#1556)', () => {
       );
       expect(shadowAttr).toBeNull();
 
-      const received = (await page?.evaluate?.('window.received')) as Record<
-        string,
-        { name: string; size: number; inputFired: boolean; head: number[]; tail: number[] }
-      >;
-      expect(received['light']).toEqual({
+      expect(await receivedFor(page, 'light', 'fixture-5mb.bin')).toEqual({
         name: 'fixture-5mb.bin',
         size: FIVE_MB,
         inputFired: true,
         head: [0xde, 0xad, 0xbe, 0xef],
         tail: [0xca, 0xfe, 0xba, 0xbe],
       });
-      expect(received['shadow']).toEqual({
+      expect(await receivedFor(page, 'shadow', 'fixture-5mb.bin')).toEqual({
         name: 'fixture-5mb.bin',
         size: FIVE_MB,
         inputFired: true,
@@ -169,14 +195,7 @@ describe('a lease uploads a 5 MiB file natively (#1556)', () => {
         `document.getElementById('hidden-file').setAttribute(${JSON.stringify(UPLOAD_LEASE_TARGET_ATTR)}, 'u-49mb')`,
       );
       expect(await pool.uploadLease(lease.sessionId, 'u-49mb', [largeFixturePath])).toBe(true);
-      const nearLimit = (await page?.evaluate?.('window.received.light')) as {
-        name: string;
-        size: number;
-        inputFired: boolean;
-        head: number[];
-        tail: number[];
-      };
-      expect(nearLimit).toEqual({
+      expect(await receivedFor(page, 'light', 'fixture-49mb.bin')).toEqual({
         name: 'fixture-49mb.bin',
         size: NEAR_LIMIT_MB,
         inputFired: true,
