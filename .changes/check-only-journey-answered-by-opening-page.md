@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — a plan journey that only checks is answered by the page it opens on.** In Reticle Desktop's Check mode, "Check that https://example.com says documentation examples" graded its goal yes, but the plan said the text "was already on the page before this journey acted, so reaching it proves nothing" and "NOT PROVED — no journey passed". The model also spent a drive clicking first. A journey whose goal only looks (the same allow list the goal grading uses) now asserts its end on the opening page and passes or fails there, with no model drive. A journey that acts is still never credited with an end that was on screen before it acted.

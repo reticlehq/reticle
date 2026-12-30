@@ -738,7 +738,7 @@
   },
   "src/features/harness/script/script-run.ts": {
     "curly": {
-      "count": 43
+      "count": 42
     },
     "no-nested-ternary": {
       "count": 8
