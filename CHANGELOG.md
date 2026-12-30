@@ -4,6 +4,13 @@ All notable changes to the **`@reticlehq/*`** packages are documented here (each
 
 ## [Unreleased]
 
+## [4.4.4] — 2026-12-30
+
+### Fixed
+
+- **`@reticlehq/server`: a download behind a redirect counted as a pending navigation forever.** On a leased tab, a click on a link such as `/export` that redirects to a signed file URL left `session.pendingNavigationMs` growing after the file had downloaded, so an agent read a healthy tab as a hung app. The browser reports the download at the last URL, and the click was recorded at the first one. The daemon now follows the redirects back to the URL the page asked for. Follow-up to [#2649](https://github.com/reticlehq/reticle/issues/2649).
+- **`@reticlehq/computer` — `changedText` names a text that moved as it changed.** Calculator's display is right-aligned, so each digit moved the text, and a key press reported only a button's new label, not the new number. A text that went and came under the same parent, the only one of its role there, is now paired: `text: "23" → "231"`. With two or more, nothing is paired, so no wrong before and after is reported.
+
 ## [4.4.3] — 2026-12-30
 
 ### Added
