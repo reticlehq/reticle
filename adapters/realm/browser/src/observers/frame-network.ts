@@ -17,7 +17,7 @@
  * number of frames and not the size of the page. Cross-origin frames throw on access and stay
  * declared by the blind-spot sensor.
  */
-import { EventType, FRAME_URL_FIELD } from '@reticlehq/core/page';
+import { DepartedNetField, EventType, FRAME_URL_FIELD } from '@reticlehq/core/page';
 import { isFrame, type Realm } from '@/dom/realm.js';
 import { nativeClearTimeout, nativeSetTimeout } from '@/timers/native/native-timers.js';
 import { FRAME_DEPTH_MAX } from './frames.js';
@@ -29,8 +29,8 @@ import { observeSafely, observeValue, type Emit, type Teardown } from './types.j
 interface FrameCapture {
   /** Its document at the last scan. The first navigation gives the same window a new one. */
   document: Document;
-  /** Close the record of each request that has no answer. */
-  closeUnanswered: () => void;
+  /** Mark each request that has no answer: its document unloaded. */
+  markUnanswered: () => void;
   unpatch: Teardown;
 }
 
@@ -71,7 +71,7 @@ function idOf(data: Record<string, unknown>): string | undefined {
 }
 
 /** `emit` for one frame: adds the frame's URL, and tracks which requests have no answer. */
-function frameEmit(emit: Emit, realm: Realm): { emit: Emit; closeUnanswered: () => void } {
+function frameEmit(emit: Emit, realm: Realm): { emit: Emit; markUnanswered: () => void } {
   const key = realmKey(realm);
   let url = '';
   // Read for each record, because a frame can change its URL without a new document. A record that
@@ -104,13 +104,13 @@ function frameEmit(emit: Emit, realm: Realm): { emit: Emit; closeUnanswered: () 
       emit(type, record, ref);
     },
     // The browser cancels the requests of a document that unloads. Left open, one held `settled` open
-    // for the rest of the session. The cancel can also reach the patch as a network error, which is
-    // not the server's answer, so that later record is dropped. This one carries no `status` and no
-    // `ok`: the request was sent, and its outcome is unknown.
-    closeUnanswered: () => {
+    // for the rest of the session. The record goes out again as `pageUnloaded`, the same state that
+    // a request of the page itself gets (#1944): sent, and its outcome is unknown. The cancel can
+    // also reach the patch as a network error. That is not the server's answer, so it is dropped.
+    markUnanswered: () => {
       for (const [id, record] of unanswered) {
         closed.add(id);
-        emit(EventType.NET_REQUEST, record);
+        emit(EventType.NET_PENDING, { ...record, [DepartedNetField.PAGE_UNLOADED]: true });
       }
       unanswered.clear();
     },
@@ -135,7 +135,7 @@ export function installFrameNetwork(emit: Emit, opts: NetworkOptions): Teardown 
   const onPageHide = (event: Event): void => {
     observeSafely(() => {
       const view = (event.target as Document | null)?.defaultView ?? null;
-      captures.get(null === view ? undefined : realmKey(view))?.closeUnanswered();
+      captures.get(null === view ? undefined : realmKey(view))?.markUnanswered();
     });
     pending ??= nativeSetTimeout(() => {
       pending = undefined;
@@ -152,7 +152,7 @@ export function installFrameNetwork(emit: Emit, opts: NetworkOptions): Teardown 
 
   const release = (key: unknown, capture: FrameCapture): void => {
     captures.delete(key);
-    observeSafely(capture.closeUnanswered);
+    observeSafely(capture.markUnanswered);
     observeSafely(() => capture.document.removeEventListener('load', onLoad, true));
     // The window can be another origin's by now, and then the read of its `fetch` throws.
     observeSafely(capture.unpatch);
@@ -171,7 +171,7 @@ export function installFrameNetwork(emit: Emit, opts: NetworkOptions): Teardown 
       }
       current = {
         document: realm.document,
-        closeUnanswered: records.closeUnanswered,
+        markUnanswered: records.markUnanswered,
         unpatch: () => {
           realm.removeEventListener('pagehide', onPageHide);
           unpatch();

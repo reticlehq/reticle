@@ -414,8 +414,8 @@ export function unpatchedInWindow(
 
 /**
  * Did the page send a request this filter names, inside the window, and unload before its answer
- * arrived (#1944)? The daemon marks such a carried `NET_PENDING` `pageUnloaded`. Its outcome is
- * unknown, so a miss over it is unobservable, not a failure.
+ * arrived (#1944)? Such a `NET_PENDING` is marked `pageUnloaded`, for a page and for a frame (#1717).
+ * Its outcome is unknown, so a miss over it is unobservable, not a failure.
  */
 export function unloadedInWindow(
   events: readonly ReticleEvent[],

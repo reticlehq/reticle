@@ -1,5 +1,6 @@
 import {
   BrowserBrand,
+  DepartedNetField,
   EventType,
   NetInitiator,
   urlForMatch,
@@ -214,6 +215,10 @@ export function pendingNavigationMs(
   let oldest: number | undefined;
   for (const e of events) {
     if (e.type !== EventType.NET_PENDING || settled.has(e.data['id'])) {
+      continue;
+    }
+    // Its document unloaded, so no answer can come. It is not a request that hangs.
+    if (true === e.data[DepartedNetField.PAGE_UNLOADED]) {
       continue;
     }
     if (becameDownload(e.data, downloads)) {

@@ -5,7 +5,7 @@
  * a save from an embedded editor missed and `settled` could hold while that save was in flight.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BlindSpotKind, EventType } from '@reticlehq/core';
+import { BlindSpotKind, DepartedNetField, EventType } from '@reticlehq/core';
 import { installBlindSpots } from './blind-spots.js';
 import { installFrameNetwork } from './frame-network.js';
 import { installAllObservers, runTeardowns } from './install-all.js';
@@ -165,24 +165,33 @@ describe('a frame that navigates or goes away', () => {
     expect(ofType(EventType.NET_REQUEST)).toMatchObject([{ url: '/api/second' }]);
   });
 
-  it('closes a request the unload cancelled, with no status, so it does not hold settled', async () => {
+  it('marks a request the unload cancelled as pageUnloaded, and never as answered', async () => {
     let fail: (reason: Error) => void = () => undefined;
     const { el, win } = addFrame(() => new Promise((_, reject) => (fail = reject)));
     teardowns.push(installFrameNetwork(emit, {}));
-    const sent = win.fetch('/api/slow').catch(() => undefined);
-    expect(ofType(EventType.NET_REQUEST)).toHaveLength(0);
+    const sent = win.fetch('/api/slow', { method: 'POST' }).catch(() => undefined);
 
     el.remove();
     await turn();
-    // Chromium rejects the cancelled fetch. That is not an answer, and must not be a second record.
+    // Chromium rejects the cancelled fetch. That is not an answer, and must not be a record.
     fail(new Error('Failed to fetch'));
     await sent;
 
-    const requests = ofType(EventType.NET_REQUEST);
-    expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({ url: '/api/slow' });
-    expect(requests[0]).not.toHaveProperty('status');
-    expect(requests[0]).not.toHaveProperty('ok');
+    expect(ofType(EventType.NET_REQUEST)).toEqual([]);
+    const [first, marked, ...more] = ofType(EventType.NET_PENDING);
+    expect(more).toEqual([]);
+    expect(first).not.toHaveProperty(DepartedNetField.PAGE_UNLOADED);
+    expect(marked).toEqual({ ...first, [DepartedNetField.PAGE_UNLOADED]: true });
+  });
+
+  it('does not mark a request that was answered before the unload', async () => {
+    const { el, win } = addFrame();
+    teardowns.push(installFrameNetwork(emit, {}));
+    await win.fetch('/api/save', { method: 'POST' });
+    el.remove();
+    await turn();
+    expect(ofType(EventType.NET_PENDING)).toHaveLength(1);
+    expect(ofType(EventType.NET_REQUEST)).toHaveLength(1);
   });
 });
 

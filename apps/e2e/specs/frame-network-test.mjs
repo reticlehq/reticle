@@ -102,6 +102,10 @@ const requests = async (urlContains) => {
   return (observed.events ?? []).filter((e) => String(e.data?.url ?? '').includes(urlContains));
 };
 const net = (method, urlContains) => ({ kind: 'net', method, urlContains, status: 200 });
+// `status` alone does not show that the patch was in time: Chromium's resource timing has it too, and
+// names the same initiator, `fetch`. Only the patched call knows its method and its call site.
+const fromPatch = (record) => record?.data?.method === 'POST' && record.data.initiator === 'fetch'
+  && typeof record.data.initiatorStack === 'string';
 const proved = (answer) => answer.verified === 'yes' && answer.verdict?.pass === true;
 const spots = (answer) => (answer.coverage_spots ?? []).filter((s) => UNINSTRUMENTED === s.kind);
 
@@ -138,6 +142,8 @@ try {
 
   const moved = await clickAndWait('next', net('POST', '/api/second-boot'));
   check('the first script of the next document in the frame is seen', proved(moved), moved);
+  const [boot] = await requests('/api/second-boot');
+  check('its record came from the patched fetch, not from resource timing', fromPatch(boot), boot);
   const published = await clickAndWait('publish', net('PUT', '/api/publish'));
   check('an XHR after the frame navigated is seen', proved(published), published);
   const [publish] = await requests('/api/publish');
@@ -145,6 +151,8 @@ try {
 
   const added = await clickAndWait('add', net('POST', '/api/late-boot'));
   check('the first script of a frame added after connect is seen', proved(added), added);
+  const [lateBoot] = await requests('/api/late-boot');
+  check('that record came from the patched fetch too', fromPatch(lateBoot), lateBoot);
   const verdict = await call('reticle_assert', {
     predicate: net('POST', '/api/late-boot'), since: 0, timeout_ms: 0,
   });
@@ -160,10 +168,18 @@ try {
   const open = await settledNow();
   check('settled does not hold while a frame request is in flight', open.pass === false, open);
   await call('reticle_act', { ref: await refOf('drop'), action: 'click', args: { confirmDangerous: true } });
-  await waitUntil(async () => (await requests('/api/hang')).length > 0);
-  const [closed, ...repeated] = await requests('/api/hang');
-  check('removing the frame closes its request once, with no invented status',
-    closed !== undefined && repeated.length === 0 && closed.data.status === undefined && closed.data.ok === undefined, closed);
+  // No `status` and no `ok` in this check: it asks only whether the call was made. An unanswered
+  // request must not prove it, as it does not for a request of the page itself (#1944).
+  const hangNow = () => call('reticle_assert', {
+    predicate: { kind: 'net', method: 'POST', urlContains: '/api/hang' }, since: hang.since, timeout_ms: 0,
+  });
+  const unloaded = await waitUntil(async () => {
+    const answer = await hangNow();
+    return JSON.stringify(answer).includes('unloaded') ? answer : undefined;
+  });
+  check('a request whose frame went away is unknown, and the answer says why',
+    unloaded?.verified === 'unknown' && unloaded.verdict?.pass !== true, unloaded ?? (await hangNow()));
+  check('it is not recorded as answered', (await requests('/api/hang')).length === 0, await requests('/api/hang'));
   const quiet = await waitUntil(async () => {
     const answer = await settledNow();
     return answer.pass === true ? answer : undefined;

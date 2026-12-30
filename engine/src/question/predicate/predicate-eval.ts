@@ -342,9 +342,9 @@ export function evalNet(
     const status = num(d['status']);
     const noOutcome = status === undefined && d['ok'] === undefined;
     if ((p.status !== undefined && status === undefined) || (p.ok !== undefined && noOutcome)) {
-      // A resource-timing record has no status on engines without responseStatus, and a request its
-      // frame unloaded under has none anywhere (#1717). A failed assertion would send the caller to
-      // fix working code, and `ok: true` would pass on an answer nobody saw. Both are unknown.
+      // A resource-timing record has no status on engines without responseStatus, and a one-way IPC
+      // send never gets one. A failed assertion would send the caller to fix working code, and
+      // `ok: true` would pass on an answer nobody saw. Both are unknown.
       unobservableStatus = true;
       return false;
     }
@@ -411,7 +411,7 @@ export function evalNet(
     // on exactly the path mistake the caller is hunting. Say the truth — not observable here.
     return {
       pass: false,
-      inconclusive: `a request matching ${describeNetFilter(p)} was observed, but its record does not expose its status code (resource timing on an engine without responseStatus, or a frame that unloaded before the answer) — assert on the element or route instead, or check the network tab`,
+      inconclusive: `a request matching ${describeNetFilter(p)} was observed, but its record does not expose its status code (resource timing on an engine without responseStatus, or a one-way send) — assert on the element or route instead, or check the network tab`,
       observed: 'a matching request with no readable status',
       expected: `an answer to ${JSON.stringify(p.urlContains ?? '*')} with ${p.status === undefined ? `ok: ${String(p.ok)}` : `status ${String(p.status)}`}`,
       assertion: 'net.unobservable-status',

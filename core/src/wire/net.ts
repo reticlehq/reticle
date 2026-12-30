@@ -341,7 +341,9 @@ export const NEXT_ACTION_FIELD = 'nextAction';
 export const FRAME_URL_FIELD = 'frameUrl';
 
 /**
- * Fields the daemon writes on a network record that the document BEFORE this one made (#1944).
+ * Fields on a network record whose document is gone. The daemon writes both on the records of the
+ * document BEFORE this one (#1944). The SDK writes `pageUnloaded` for a same-origin frame that goes
+ * away while the page stays (#1717).
  *
  * A click can send a request and then load a new document. The old document sends its records
  * before it unloads, but the new document connects as a new session, and every read after that
@@ -356,9 +358,12 @@ export const DepartedNetField = {
    */
   FROM_DEPARTED_DOCUMENT: 'fromDepartedDocument',
   /**
-   * On a carried `NET_PENDING` that had no answer when its document unloaded. The answer went to a
+   * On a `NET_PENDING` that had no answer when its document unloaded. The answer went to a
    * document that no longer exists, so no `NET_REQUEST` can close it. Its outcome is unknown, not
    * absent and not failed: the server can have received it or not.
+   *
+   * The daemon carries such a record from the page before this one. For a frame, the SDK sends the
+   * record again with this field, and the daemon's buffer puts it in place of the first one.
    */
   PAGE_UNLOADED: 'pageUnloaded',
 } as const;

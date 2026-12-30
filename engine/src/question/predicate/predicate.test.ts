@@ -181,9 +181,9 @@ describe('predicate engine', () => {
   });
 
   it.each([true, false])('net ok:%s over a record with no outcome is unknown', async (ok) => {
-    // A same-origin frame unloaded before the answer (#1717): sent, and nobody saw what came back.
+    // Resource timing on an engine without responseStatus: sent, and nobody saw what came back.
     const session = new FakeSession([
-      ev(EventType.NET_REQUEST, { method: 'POST', url: '/api/save', initiator: 'fetch' }),
+      ev(EventType.NET_REQUEST, { url: '/api/save', initiator: 'fetch' }),
     ]);
     const result = await evaluatePredicate(session, { kind: 'net', urlContains: '/api/save', ok });
     expect(result.pass).toBe(false);
