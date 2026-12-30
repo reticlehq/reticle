@@ -45,7 +45,7 @@ export interface PooledPopup {
 export interface PooledDownload {
   suggestedFilename(): string;
   saveAs(path: string): Promise<void>;
-  /** The URL the browser requested. Absent: session health cannot match it to a navigation. */
+  /** The URL the page asked for, before any redirect. Absent: session health cannot match it to a navigation. */
   readonly url?: string;
 }
 

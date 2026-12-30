@@ -6,7 +6,7 @@
  * Headless by default — the pool exists for fault-tolerant headless multi-agent testing.
  */
 
-import type { Browser, Page } from 'playwright';
+import type { Browser, Download, Page } from 'playwright';
 import { startJsCoverage, takeJsCoverage } from '@/portal/input/js-coverage.js';
 import { BrowserLaunchKind } from '@reticlehq/core/telemetry';
 import { ActionType, HIDE_RETICLE_CHROME_CSS, RETICLE_OVERLAY_SELECTOR } from '@reticlehq/core';
@@ -143,6 +143,59 @@ export function watchDocumentNavigations(page: DocumentNavPage, handler: () => v
     }
   });
 }
+
+/** How many redirected navigations a page remembers while waiting for a download. */
+const MAX_REDIRECTED_NAVIGATIONS = 16;
+
+export interface RedirectedRequest {
+  isNavigationRequest(): boolean;
+  url(): string;
+  redirectedFrom(): RedirectedRequest | null;
+}
+
+export interface DownloadPage<D extends DocumentNavDownload> {
+  on(event: 'request', listener: (request: RedirectedRequest) => void): unknown;
+  on(event: 'download', listener: (download: D) => void): unknown;
+}
+
+/**
+ * Report each download with the URL the page first asked for.
+ *
+ * Playwright names a download by the last URL of a redirect chain. The page only knows the URL it
+ * left for (`/export`, not the signed URL behind it), and session health matches on that one, so a
+ * download behind a redirect stayed a pending navigation (#2649).
+ */
+export function watchDownloads<D extends DocumentNavDownload>(
+  page: DownloadPage<D>,
+  handler: (download: D, requestedUrl: string) => void,
+): void {
+  const requestedBy = new Map<string, string>();
+  page.on('request', (request) => {
+    if (!request.isNavigationRequest()) {
+      return;
+    }
+    let first = request;
+    for (let from = first.redirectedFrom(); null !== from; from = first.redirectedFrom()) {
+      first = from;
+    }
+    requestedBy.delete(request.url()); // re-adding moves it to the newest end
+    if (first === request) {
+      return;
+    }
+    requestedBy.set(request.url(), first.url());
+    if (requestedBy.size > MAX_REDIRECTED_NAVIGATIONS) {
+      const oldest = requestedBy.keys().next().value;
+      if (oldest !== undefined) {
+        requestedBy.delete(oldest);
+      }
+    }
+  });
+  page.on('download', (download) => {
+    const url = download.url();
+    handler(download, requestedBy.get(url) ?? url);
+  });
+}
+
 /**
  * Chromium can omit a cross-origin iframe outside the viewport in a full-page screenshot.
  * Inspect frame geometry without scrolling or changing the page. The result is conservative.
@@ -496,13 +549,13 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
                 }),
               ),
             onDownload: (handler) =>
-              page.on('download', (download) =>
+              watchDownloads<Download>(page, (download, requestedUrl) =>
                 handler({
                   suggestedFilename: () => download.suggestedFilename(),
                   saveAs: (path) => download.saveAs(path),
                   // A click that becomes a download never reaches the page as a response; this
                   // event is the one witness that it ended as a file (#2649).
-                  url: download.url(),
+                  url: requestedUrl,
                 }),
               ),
             onNavigated: (handler) =>
