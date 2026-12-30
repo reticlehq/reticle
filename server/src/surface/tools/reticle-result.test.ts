@@ -357,4 +357,76 @@ describe('the block on a single replay and on a Harness drive', () => {
     expect(block.split('\n')[0]).toContain(ResultWord.NOT_PROVED);
     expect(block.split('\n')[0]).toContain('goal');
   });
+
+  it('a decided failed goal turns a drive with no inline checks into failed, not nothing was checked', () => {
+    const block = exploreResult(unlinked(), {
+      checks: { held: 0, failed: 0, undecided: 0 },
+      goals: [
+        {
+          text: 'every same-origin link on the page',
+          verified: Verified.NO,
+          reason:
+            '2 of 4 link(s) broken: /status_codes/404 did not open: the server answered HTTP 404. /status_codes/500 did not open: the server answered HTTP 500.',
+        },
+      ],
+      goalMet: false,
+    });
+    expect(block.split('\n')[0]).toContain(`**Reticle result: ${ResultWord.FAILED}**`);
+    expect(block.split('\n')[0]).toContain('2 of 4 link(s) broken');
+    expect(block).not.toContain('nothing was checked');
+  });
+
+  it('a proved goal turns a drive with no inline checks into proved, not nothing was checked', () => {
+    const block = exploreResult(unlinked(), {
+      checks: { held: 0, failed: 0, undecided: 0 },
+      goals: [
+        {
+          text: 'every same-origin link on the page',
+          verified: Verified.YES,
+          reason: '4 of 4 link(s) opened with no fault.',
+        },
+      ],
+      goalMet: true,
+    });
+    expect(block.split('\n')[0]).toBe(
+      `**Reticle result: ${ResultWord.PROVED}** · 4 of 4 link(s) opened with no fault`,
+    );
+    expect(block).not.toContain('nothing was checked');
+  });
+
+  it('an undecided goal names why rather than saying nothing was checked', () => {
+    const block = exploreResult(unlinked(), {
+      checks: { held: 0, failed: 0, undecided: 0 },
+      goals: [
+        {
+          text: 'every same-origin link on the page',
+          verified: Verified.UNKNOWN,
+          reason: 'inconclusive: opened 2 of 4 same-origin links; 2 link(s) were not opened',
+        },
+      ],
+      goalMet: false,
+    });
+    expect(block.split('\n')[0]).toBe(
+      `**Reticle result: ${ResultWord.NOT_PROVED}** · opened 2 of 4 same-origin links; 2 link(s) were not opened`,
+    );
+    expect(block).not.toContain('nothing was checked');
+  });
+
+  it('a decided failed goal fails a planned drive even when inline route checks held', () => {
+    const block = exploreResult(unlinked(), {
+      checks: { held: 4, failed: 0, undecided: 0 },
+      goals: [
+        {
+          text: 'every same-origin link on the page',
+          verified: Verified.NO,
+          reason:
+            '2 of 4 link(s) broken: /status_codes/404 did not open: the server answered HTTP 404.',
+        },
+      ],
+      goalMet: false,
+      journeys: [{ title: 'Check every link on a page', status: 'passed', by: 'model' }],
+    });
+    expect(block.split('\n')[0]).toContain(`**Reticle result: ${ResultWord.FAILED}**`);
+    expect(block.split('\n')[0]).toContain('2 of 4 link(s) broken');
+  });
 });

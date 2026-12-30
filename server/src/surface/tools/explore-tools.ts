@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { unprovedGoals } from '@/features/harness/goals.js';
-import { ReticleEnv, ReticleTool, asRecord } from '@reticlehq/core';
+import { ReticleEnv, ReticleTool, Verified, asRecord } from '@reticlehq/core';
 import { stepCountSchema } from './args/numeric-bounds.js';
 import type { ToolCall, ToolDef, ToolDeps } from './tool-kit.js';
 import {
@@ -373,15 +373,31 @@ export function fixRequest(result: Record<string, unknown>): string | undefined 
   const findings = Array.isArray(result['findings'])
     ? result['findings'].filter((f): f is string => 'string' === typeof f)
     : [];
+  const failedGoals = Array.isArray(result['goals'])
+    ? result['goals'].flatMap((raw) => {
+        const g = asRecord(raw);
+        if (Verified.NO !== g['verified']) {
+          return [];
+        }
+        const detail = str(g['reason']) ?? str(g['text']);
+        return detail === undefined ? [] : [detail];
+      })
+    : [];
   const rerun =
     'Fix the code, then start the same drive again (the same persona or planId) to verify the fix. ' +
     'Do not report it fixed before that drive passes.';
-  if (0 < findings.length) return `The Harness found a defect: ${findings.join(' ')} ${rerun}`;
-  if ('number' === typeof failed && failed >= 1)
+  if (0 < findings.length) {
+    return `The Harness found a defect: ${findings.join(' ')} ${rerun}`;
+  }
+  if (0 < failedGoals.length) {
+    return `The Harness found a defect: ${failedGoals.join(' ')} ${rerun}`;
+  }
+  if ('number' === typeof failed && failed >= 1) {
     return (
       `The Harness found a defect: ${String(failed)} check${1 === failed ? '' : 's'} failed. Read ` +
       `\`summary\` and \`goals\` for what failed. ${rerun}`
     );
+  }
   // A drive that ran to its end and still missed its goal is not a pass either: on the broken
   // checkout every check held while the order went out at full price. It is a lead, not a verdict,
   // so the agent is asked to find out which, not told there is a defect.
@@ -536,7 +552,7 @@ export function exploreReport(explored: ExploreResult): Record<string, unknown> 
     rewroteFlows: [...rewroteFlows],
     unverifiedFlows: [...unverifiedFlows],
     // The headline's own word, so the answer never says NOT PROVED beside `proved: true`.
-    proved: runProved(checks, drive.goalMet, journeys),
+    proved: runProved(checks, drive.goalMet, journeys, goals),
     checks,
     ...(drive.goalMet === undefined ? {} : { goalMet: drive.goalMet }),
     ...(runIds === undefined ? {} : { runIds: [...runIds] }),
@@ -573,6 +589,7 @@ export function exploreReport(explored: ExploreResult): Record<string, unknown> 
         unverifiedFlows,
         drive.goalMet,
         journeys,
+        goals,
       ),
       ...[unprovedGoals(goals)].filter((line): line is string => line !== undefined),
       ...findings.map((finding) => `${FINDING_LEAD} ${finding}`),

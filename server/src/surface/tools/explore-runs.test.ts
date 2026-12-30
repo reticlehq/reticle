@@ -328,6 +328,25 @@ describe('the answer of a drive that ran the platform plan', () => {
     expect(out['plan']).toEqual({ summary: '15 replays', steps: base.plan.steps });
     expect(out['driverAccount']).toBe(drive.summary);
   });
+
+  it('reports a decided failed links goal as a defect in summary and fixRequest', () => {
+    const out = exploreReport({
+      ...base,
+      drive: { ...drive, goalMet: false },
+      goals: [
+        {
+          text: 'every same-origin link on the page',
+          verified: 'no',
+          reason:
+            '2 of 4 link(s) broken: /status_codes/404 did not open: the server answered HTTP 404. /status_codes/500 did not open: the server answered HTTP 500.',
+        },
+      ],
+    });
+    expect(out['proved']).toBe(false);
+    expect(String(out['summary'])).toContain('2 of 4 link(s) broken');
+    expect(fixRequest(out)).toContain('The Harness found a defect:');
+    expect(fixRequest(out)).toContain('/status_codes/404');
+  });
 });
 
 /*

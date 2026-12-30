@@ -599,7 +599,7 @@
   },
   "src/features/harness/drive-report.ts": {
     "curly": {
-      "count": 46
+      "count": 40
     },
     "no-nested-ternary": {
       "count": 6
@@ -2901,7 +2901,7 @@
   },
   "src/surface/tools/explore-tools.ts": {
     "curly": {
-      "count": 17
+      "count": 15
     }
   },
   "src/surface/tools/feedback-invite.ts": {
@@ -2974,7 +2974,7 @@
   },
   "src/surface/tools/harness-script.ts": {
     "curly": {
-      "count": 23
+      "count": 22
     },
     "no-nested-ternary": {
       "count": 2

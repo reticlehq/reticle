@@ -72,10 +72,17 @@ import {
   unprovedGoals,
   type GoalCheck,
 } from '@/features/harness/goals.js';
+import { asksToCheckLinks } from '@/features/harness/goals-links.js';
 import type { RunDisparity } from '@reticlehq/core';
 import type { HarnessMap } from '@reticlehq/core/artifacts';
 import { mapForPlatform } from '@/features/harness/explore/site-map.js';
-import { huntAndGrade, knownRoutes, refreshMap, siteMapFor } from './harness-hunt.js';
+import {
+  huntAndGrade,
+  knownRoutes,
+  readOpeningLinks,
+  refreshMap,
+  siteMapFor,
+} from './harness-hunt.js';
 export {
   MSG_HARNESS_DISABLED,
   MSG_HARNESS_UNCLAIMED,
@@ -291,6 +298,9 @@ export async function exploreApp(
   const driver = built.driver;
   // Read before anything is driven: a goal this page already shows proves nothing at the end.
   const opening = await readOpening(invoke);
+  const openingLinks = asksToCheckLinks(options.focus)
+    ? await readOpeningLinks(deps, invoke, options.sessionId)
+    : undefined;
   narrate(`Harness is driving${options.focus === undefined ? '' : `: ${options.focus}`}`, true);
   const driveStarted = deps.now();
   // A site that shows a bot check in place of its page cannot be driven: say so, and spend nothing.
@@ -341,11 +351,13 @@ export async function exploreApp(
     goals: options.goals ?? parseGoals(options.focus),
     expect: options.expect,
     opening,
+    openingLinks,
     journey: options.focus,
     map,
     reached: pagesReached(drive.toolCalls),
     typed: typedValues(drive.toolCalls),
     proved: provedTexts(drive.toolCalls),
+    toolCalls: drive.toolCalls,
   });
   const goals = graded.goals;
   noteHarnessDisparity(harnessId, graded.disparity);

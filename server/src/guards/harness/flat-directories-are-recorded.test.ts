@@ -507,6 +507,10 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // 42 with `telemetry-runtime.ts` (the runtime a verdict, a defect and feedback say, as a closed list)
   // and `report-bugs.ts` (`bug_found`, moved out of `invoke-tool.ts` at its line cap). Both reach
   // `getTelemetry` and the session metrics, as the files above do.
+  // 11 with `goals-links.ts`: the links goal kind and the page-fault rules it shares with
+  // `judgeSmoke`, split out of `goals.ts` at its 1000-line cap (#2836). `harness` stays a sink and
+  // `cli` already reaches it, so no new directory reach or mutual pair is added.
+  'server/src/features/harness': 11,
   'server/src/telemetry': 44,
   'spec-runner/src': 11,
   // 11 with `start-wiring.ts`: what `start` and `startDaemon` both assemble, split from `index.ts` at

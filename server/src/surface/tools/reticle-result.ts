@@ -348,13 +348,19 @@ export function replayResult(
 export interface DriveFacts {
   checks: { held: number; failed: number; undecided: number };
   /** The end-state goals the Harness graded itself. */
-  goals: readonly { verified: string }[];
+  goals: readonly { text?: string; verified: string; reason?: string }[];
   goalMet?: boolean;
   journeys?: readonly { title: string; status: string; by?: string }[];
   runIds?: readonly string[];
 }
 
 const MSG_GOAL_NOT_REACHED = 'the drive did not reach its goal';
+
+const cleanGoalLine = (line: string): string =>
+  (line.split(' — ')[1] ?? line)
+    .replace(/^inconclusive:\s*/i, '')
+    .replace(/\. The failures below are findings\.$/, '')
+    .replace(/\.$/, '');
 
 /**
  * The block for a Harness drive: its checks and its graded goals are the checks; a plan's journeys
@@ -392,10 +398,28 @@ export function exploreResult(root: string, drive: DriveFacts): string {
   });
   // A plan's verdict is its journeys' (the same line the run ends on), never a count beside it.
   if (0 < journeys.length) {
-    const { verified: word, line } = runVerdict(drive.checks, drive.goalMet, journeys);
-    return WORD_FOR[word] === headWord(block)
-      ? block
-      : retitleResult(block, word, (line.split(' — ')[1] ?? line).replace(/\.$/, ''));
+    const { verified: word, line } = runVerdict(drive.checks, drive.goalMet, journeys, drive.goals);
+    if (
+      WORD_FOR[word] === headWord(block) &&
+      (0 < yes + no + undecided || 0 === drive.goals.length)
+    ) {
+      return block;
+    }
+    return retitleResult(block, word, cleanGoalLine(line));
+  }
+  const failedGoals = drive.goals.filter((g) => Verified.NO === g.verified);
+  if (0 === no && 0 < failedGoals.length) {
+    const { line } = runVerdict(
+      { held: 0, failed: 0, undecided: 0 },
+      drive.goalMet,
+      [],
+      failedGoals,
+    );
+    return retitleResult(block, Verified.NO, cleanGoalLine(line));
+  }
+  if (0 === yes + no + undecided && 0 < drive.goals.length) {
+    const { verified: word, line } = runVerdict(drive.checks, drive.goalMet, [], drive.goals);
+    return retitleResult(block, word, cleanGoalLine(line));
   }
   return 0 === no && 0 === undecided && 0 < yes && false === drive.goalMet
     ? retitleResult(block, Verified.UNKNOWN, MSG_GOAL_NOT_REACHED)

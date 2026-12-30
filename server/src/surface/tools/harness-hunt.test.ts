@@ -1,9 +1,16 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DisparityKind, Verified, type JournalAction } from '@reticlehq/core';
+import {
+  DisparityKind,
+  EventType,
+  NetInitiator,
+  ReticleTool,
+  Verified,
+  type JournalAction,
+} from '@reticlehq/core';
 import type { ToolDeps } from './tool-kit.js';
 import { fakeApp } from '@/features/harness/explore/fake-app.js';
-import { bestOfLanes, huntAndGrade, mapFileFor } from './harness-hunt.js';
+import { bestOfLanes, huntAndGrade, mapFileFor, readOpeningLinks } from './harness-hunt.js';
 
 /** The agent's own tab: it asserted the goal and it held. */
 const agentProved = (claim: string): JournalAction => ({
@@ -274,5 +281,142 @@ describe('a value the persona says a field holds', () => {
     });
     expect(graded.moved).toEqual([]);
     expect(graded.goals[0]?.reason ?? '').not.toContain('not found after searching');
+  });
+});
+
+describe('Check every link on a page (#2836)', () => {
+  const BASE = 'https://the-internet.herokuapp.com/status_codes';
+  const docLine = (url: string, status: number, documentId: string, seq: number): string =>
+    JSON.stringify({
+      t: seq,
+      seq,
+      type: EventType.NET_REQUEST,
+      sessionId: 'harness-tab',
+      documentId,
+      data: {
+        method: 'GET',
+        url,
+        status,
+        ok: status < 400,
+        initiator: NetInitiator.DOCUMENT,
+      },
+    });
+
+  function linkHarness(eventLines: string[]) {
+    const eventsPath = join('/p/.reticle', 'sessions', 'harness-tab', 'events.jsonl');
+    const linkDeps = {
+      now: () => 1,
+      reticleRoot: '/p/.reticle',
+      fs: {
+        readdir: () => Promise.resolve([]),
+        readFile: (path: string) =>
+          eventsPath === path
+            ? Promise.resolve(`${eventLines.join('\n')}\n`)
+            : Promise.reject(new Error('ENOENT')),
+        exists: (path: string) => Promise.resolve(eventsPath === path),
+      },
+      sessions: {
+        resolve: () => ({
+          id: 'harness-tab',
+          projectId: 'web',
+          artifactRoot: '/p/.reticle',
+          url: `${BASE}?__reticle_session=harness-tab`,
+          flushJournal: () => Promise.resolve(),
+          eventsSince: () => [],
+        }),
+        all: () => [],
+      },
+    } as unknown as ToolDeps;
+    const invoke = (name: string): Promise<unknown> => {
+      if (ReticleTool.QUERY === name) {
+        return Promise.resolve({
+          elements: [
+            { ref: 'e1', role: 'link', name: '200', attrs: { href: 'status_codes/200' } },
+            { ref: 'e2', role: 'link', name: '301', attrs: { href: 'status_codes/301' } },
+            { ref: 'e3', role: 'link', name: '404', attrs: { href: 'status_codes/404' } },
+            { ref: 'e4', role: 'link', name: '500', attrs: { href: 'status_codes/500' } },
+            { ref: 'e5', role: 'link', name: 'GitHub', attrs: { href: 'https://github.com/x' } },
+          ],
+        });
+      }
+      return Promise.resolve({
+        tree: '- heading "Status Codes"',
+        status: { route: '/status_codes' },
+      });
+    };
+    return { linkDeps, invoke };
+  }
+
+  it('derives a links goal instead of returning an empty goals list', async () => {
+    const app = fakeApp(
+      { '/status_codes': { tree: '- link "200" (ref=e1)\n- link "404" (ref=e2)' } },
+      '/status_codes',
+    );
+    const graded = await huntAndGrade(deps([]), app.invoke, {
+      goals: [],
+      journey: 'Check every link on a page',
+    });
+    expect(graded.goals).toHaveLength(1);
+    expect(graded.goals[0]?.verified).toBe(Verified.UNKNOWN);
+  });
+
+  it('grades /status_codes as decided no naming /404 and /500 when all four links were opened', async () => {
+    const lines = [docLine(BASE, 200, 'doc-start', 1)];
+    const { linkDeps, invoke } = linkHarness(lines);
+    const openingLinks = await readOpeningLinks(linkDeps, invoke, 'harness-tab');
+    expect(openingLinks?.found).toBe(4);
+
+    // Simulate the drive opening all four links across four full-document loads (each restarts seq at 1).
+    lines.push(
+      docLine(`${BASE}/200?__reticle_session=harness-tab`, 200, 'doc-200', 1),
+      docLine(`${BASE}/301?__reticle_session=harness-tab`, 301, 'doc-301', 1),
+      docLine(`${BASE}/404?__reticle_session=harness-tab`, 404, 'doc-404', 1),
+      docLine(`${BASE}/500?__reticle_session=harness-tab`, 500, 'doc-500', 1),
+    );
+    const graded = await huntAndGrade(linkDeps, invoke, {
+      sessionId: 'harness-tab',
+      goals: [],
+      openingLinks,
+      journey: 'Check every link on a page',
+    });
+    expect(graded.goals).toHaveLength(1);
+    expect(graded.goals[0]?.verified).toBe(Verified.NO);
+    expect(graded.goals[0]?.reason).toContain('2 of 4 link(s) broken');
+    expect(graded.goals[0]?.reason).toContain('/status_codes/404');
+    expect(graded.goals[0]?.reason).toContain('HTTP 404');
+    expect(graded.goals[0]?.reason).toContain('/status_codes/500');
+    expect(graded.goals[0]?.reason).toContain('HTTP 500');
+  });
+
+  it('grades as yes when every link opens clean and undecided when fewer links were opened', async () => {
+    const lines = [docLine(BASE, 200, 'doc-start', 1)];
+    const { linkDeps, invoke } = linkHarness(lines);
+    const openingLinks = await readOpeningLinks(linkDeps, invoke, 'harness-tab');
+
+    lines.push(
+      docLine(`${BASE}/200`, 200, 'doc-200', 1),
+      docLine(`${BASE}/301`, 301, 'doc-301', 1),
+    );
+    const partial = await huntAndGrade(linkDeps, invoke, {
+      sessionId: 'harness-tab',
+      goals: [],
+      openingLinks,
+      journey: 'Check every link on a page',
+    });
+    expect(partial.goals[0]?.verified).toBe(Verified.UNKNOWN);
+    expect(partial.goals[0]?.reason).toContain('2 link(s) were not opened');
+
+    lines.push(
+      docLine(`${BASE}/404`, 200, 'doc-404', 1),
+      docLine(`${BASE}/500`, 200, 'doc-500', 1),
+    );
+    const clean = await huntAndGrade(linkDeps, invoke, {
+      sessionId: 'harness-tab',
+      goals: [],
+      openingLinks,
+      journey: 'Check every link on a page',
+    });
+    expect(clean.goals[0]?.verified).toBe(Verified.YES);
+    expect(clean.goals[0]?.reason).toContain('4 of 4 link(s) opened with no fault');
   });
 });

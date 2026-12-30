@@ -814,3 +814,31 @@ describe('a plan is proved only when no journey was left undecided', () => {
     expect(runProved(held, true, plan(ScriptStatus.PASSED, ScriptStatus.NOT_TAKEN))).toBe(true);
   });
 });
+
+describe('goals graded by the harness decide verdicts when no inline checks ran or a goal failed', () => {
+  const empty = { held: 0, failed: 0, undecided: 0 };
+
+  it('marks a decided failed goal as a finding even when no inline checks ran', () => {
+    const goal = {
+      text: 'every same-origin link on the page',
+      verified: 'no',
+      reason:
+        '2 of 4 link(s) broken: /status_codes/404 did not open: the server answered HTTP 404.',
+    };
+    expect(runProved(empty, false, [], [goal])).toBe(false);
+    expect(verdictLine(empty, false, [], [goal])).toContain('2 of 4 link(s) broken');
+    expect(verdictLine(empty, false, [], [goal])).toContain('The failures below are findings.');
+  });
+
+  it('proves a drive with no inline checks when every graded goal held', () => {
+    const goal = {
+      text: 'every same-origin link on the page',
+      verified: 'yes',
+      reason: '4 of 4 link(s) opened with no fault.',
+    };
+    expect(runProved(empty, true, [], [goal])).toBe(true);
+    expect(verdictLine(empty, true, [], [goal])).toBe(
+      'PROVED — 4 of 4 link(s) opened with no fault.',
+    );
+  });
+});
