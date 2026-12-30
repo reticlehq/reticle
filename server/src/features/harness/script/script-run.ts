@@ -30,7 +30,7 @@ import {
   type ScriptStep,
 } from '@reticlehq/core/artifacts';
 import { ReplayOutcome, checkTally, replayedFlows } from '../drive-report.js';
-import { endOf, lookFor } from '../goals.js';
+import { asksOnlyToCheck, endOf, lookFor } from '../goals.js';
 import {
   DEFAULT_MAX_STEPS,
   StopReason,
@@ -591,8 +591,15 @@ async function runLeaf(
         const budget = step.maxSteps ?? ports.openGoalSteps ?? OPEN_GOAL_STEPS;
         // Parsed before the drive: an end the page already shows is already true, never proved.
         const ending = endOf(step.goal);
-        if (ending !== undefined && (await lookFor(tools.invoke.bind(tools), ending, ports.own)))
+        if (ending !== undefined && (await lookFor(tools.invoke.bind(tools), ending, ports.own))) {
+          // A journey that only looks is answered by the page it opens on: the end shown there is
+          // the answer, asserted like any end, and no model turn is spent (the goal grading reads
+          // the opening page the same way). A journey that acts is never credited with it.
+          if (asksOnlyToCheck(step.goal)) {
+            return holds(tools, { kind: PredicateKind.TEXT, contains: ending });
+          }
           throw new EndAlreadyShown(msgEndAlreadyShown(ending));
+        }
         let drive = await ports.drive(tools, step.goal, budget);
         drives.push(drive);
         if (StopReason.STOPPED === drive.stopReason) stop();
