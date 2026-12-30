@@ -57,6 +57,8 @@ export interface CdpLike {
 
 interface PausedResponse {
   requestId?: unknown;
+  /** On the request after a redirect: the `requestId` of the one that was redirected. */
+  redirectedRequestId?: unknown;
   request?: { url?: unknown; method?: unknown };
   responseStatusCode?: unknown;
   responseHeaders?: unknown;
@@ -80,14 +82,50 @@ function isAttachment(headers: Record<string, string>): boolean {
   return /^\s*attachment\b/i.test(headers['content-disposition'] ?? '');
 }
 
+/** How many redirects one page remembers while the next request of each is on its way. */
+const MAX_OPEN_REDIRECTS = 16;
+
+/**
+ * The first URL of the redirect chain that led to this response, or undefined with no redirect.
+ *
+ * The page records a click at the URL it left for (`/export`) and never sees the redirect, so a
+ * download named only by its last URL cannot close that navigation (#2649). `redirects` maps a
+ * redirected request to the first URL of its chain, until the next request of the chain is here.
+ */
+function requestedUrlOf(
+  paused: PausedResponse,
+  redirects: Map<string, string>,
+): string | undefined {
+  const { requestId, redirectedRequestId, responseStatusCode: status } = paused;
+  let first: string | undefined;
+  if ('string' === typeof redirectedRequestId) {
+    first = redirects.get(redirectedRequestId);
+    redirects.delete(redirectedRequestId);
+  }
+  const url = first ?? paused.request?.url;
+  const redirected = 'number' === typeof status && 300 <= status && status < 400;
+  if (redirected && 'string' === typeof requestId && 'string' === typeof url) {
+    redirects.set(requestId, url);
+    if (redirects.size > MAX_OPEN_REDIRECTS) {
+      const oldest = redirects.keys().next().value;
+      if (oldest !== undefined) {
+        redirects.delete(oldest);
+      }
+    }
+  }
+  return first;
+}
+
 async function onPaused(
   cdp: CdpLike,
   paused: PausedResponse,
   emit: (detail: NetworkDetail) => void,
   pageUrl: () => string,
+  redirects: Map<string, string>,
 ): Promise<void> {
   const requestId = 'string' === typeof paused.requestId ? paused.requestId : undefined;
   try {
+    const requestedUrl = requestedUrlOf(paused, redirects);
     const headers = headersOf(paused.responseHeaders);
     const url = paused.request?.url;
     const status = paused.responseStatusCode;
@@ -97,20 +135,19 @@ async function onPaused(
         requestId !== undefined && readableBodySize(headers)
           ? await readBody(cdp, requestId)
           : undefined;
-      emit(
-        buildNetworkDetail(
-          {
-            url,
-            ...('string' === typeof method ? { method } : {}),
-            status,
-            headers,
-            resourceType: 'document',
-            ...(responseBody === undefined ? {} : { responseBody }),
-            pageUrl: pageUrl(),
-          },
-          drivenRedactionPolicy(),
-        ),
+      const detail = buildNetworkDetail(
+        {
+          url,
+          ...('string' === typeof method ? { method } : {}),
+          status,
+          headers,
+          resourceType: 'document',
+          ...(responseBody === undefined ? {} : { responseBody }),
+          pageUrl: pageUrl(),
+        },
+        drivenRedactionPolicy(),
       );
+      emit(requestedUrl === undefined ? detail : { ...detail, requestedUrl });
     }
   } catch {
     // Recording is best-effort; letting the response through below is not.
@@ -125,8 +162,9 @@ export async function attachDownloadCapture(
   emit: (detail: NetworkDetail) => void,
   pageUrl: () => string,
 ): Promise<void> {
+  const redirects = new Map<string, string>();
   cdp.on('Fetch.requestPaused', (event) => {
-    void onPaused(cdp, event ?? {}, emit, pageUrl);
+    void onPaused(cdp, event ?? {}, emit, pageUrl, redirects);
   });
   await cdp.send('Fetch.enable', DOCUMENT_RESPONSES);
 }
