@@ -77,7 +77,11 @@ describe('a download behind a redirect, on a leased page', () => {
     });
     try {
       await pool.acquire(`${baseUrl}/`);
-      await pages[0]?.evaluate?.('document.querySelector("a").click()');
+      const page = pages[0];
+      if (page?.evaluate === undefined) {
+        throw new Error('the pool opened no page');
+      }
+      await page.evaluate('document.querySelector("a").click()');
       await download;
       expect(downloads).toEqual([`${baseUrl}/export`]);
     } finally {

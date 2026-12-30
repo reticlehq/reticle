@@ -172,14 +172,17 @@ describe('a step screenshot of a leased tab', () => {
   });
 });
 
-/** A page that emits what a real one does: a request per hop, then the download at the last URL. */
+/** A page that emits what a real one does: a request per hop, then the page or the download. */
 class DownloadingPage {
   readonly #request: Array<(request: RedirectedRequest) => void> = [];
+  readonly #navigated: Array<(frame: { url(): string }) => void> = [];
   readonly #download: Array<(download: { url(): string }) => void> = [];
 
-  on(event: 'request' | 'download', listener: (value: never) => void): void {
+  on(event: 'request' | 'framenavigated' | 'download', listener: (value: never) => void): void {
     if ('request' === event) {
       this.#request.push(listener as (request: RedirectedRequest) => void);
+    } else if ('framenavigated' === event) {
+      this.#navigated.push(listener as (frame: { url(): string }) => void);
     } else {
       this.#download.push(listener as (download: { url(): string }) => void);
     }
@@ -199,6 +202,12 @@ class DownloadingPage {
     }
   }
 
+  /** The last hop answered with a document. */
+  arrive(url: string): void {
+    this.#navigated.forEach((listener) => listener({ url: () => url }));
+  }
+
+  /** On its own, this is a click on `<a download>`: Chromium sends no request event for it. */
   download(url: string): void {
     this.#download.forEach((listener) => listener({ url: () => url }));
   }
@@ -236,6 +245,22 @@ describe('a download on a leased tab names the URL the page asked for (#2649)', 
     page.navigate(SIGNED);
     page.download(SIGNED);
     expect(requested).toEqual([EXPORT, SIGNED]);
+  });
+
+  it('forgets a redirect once its download is reported', () => {
+    const { page, requested } = watched();
+    page.navigate(EXPORT, SIGNED);
+    page.download(SIGNED);
+    page.download(SIGNED);
+    expect(requested).toEqual([EXPORT, SIGNED]);
+  });
+
+  it('forgets a redirect that ended as a page', () => {
+    const { page, requested } = watched();
+    page.navigate('https://app.test/', 'https://app.test/login');
+    page.arrive('https://app.test/login#form');
+    page.download('https://app.test/login');
+    expect(requested).toEqual(['https://app.test/login']);
   });
 
   it('tells two redirected downloads apart when both start before either ends', () => {

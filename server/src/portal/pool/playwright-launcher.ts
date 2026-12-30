@@ -155,6 +155,7 @@ export interface RedirectedRequest {
 
 export interface DownloadPage<D extends DocumentNavDownload> {
   on(event: 'request', listener: (request: RedirectedRequest) => void): unknown;
+  on(event: 'framenavigated', listener: (frame: { url(): string }) => void): unknown;
   on(event: 'download', listener: (download: D) => void): unknown;
 }
 
@@ -164,6 +165,9 @@ export interface DownloadPage<D extends DocumentNavDownload> {
  * Playwright names a download by the last URL of a redirect chain. The page only knows the URL it
  * left for (`/export`, not the signed URL behind it), and session health matches on that one, so a
  * download behind a redirect stayed a pending navigation (#2649).
+ *
+ * A redirect is forgotten once it ends, as a download or as a page: a click on `<a download>` sends
+ * no `request` event, so a later one at the same URL would get the first URL of the old redirect.
  */
 export function watchDownloads<D extends DocumentNavDownload>(
   page: DownloadPage<D>,
@@ -190,9 +194,14 @@ export function watchDownloads<D extends DocumentNavDownload>(
       }
     }
   });
+  page.on('framenavigated', (frame) => {
+    requestedBy.delete(frame.url().replace(/#.*$/, '')); // a request URL has no fragment
+  });
   page.on('download', (download) => {
     const url = download.url();
-    handler(download, requestedBy.get(url) ?? url);
+    const requestedUrl = requestedBy.get(url) ?? url;
+    requestedBy.delete(url);
+    handler(download, requestedUrl);
   });
 }
 
