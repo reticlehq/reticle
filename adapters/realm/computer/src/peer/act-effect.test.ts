@@ -183,6 +183,24 @@ describe('the text an action changed', () => {
     expect(said.changedTextMore).toBeUndefined();
   });
 
+  // Seen in Reticle Desktop: Calculator's display is right-aligned, so each digit moves its left
+  // corner, the GONE and the NEW had different `at`, and the digit presses reported nothing.
+  it('pairs a text that moved when it is the only one that went and came under its parent', () => {
+    const said = changedText([
+      change({ kind: ChangeKind.GONE, name: '\u200e23', within: 'edit', at: 'edit/text@200,40' }),
+      change({ kind: ChangeKind.NEW, name: '\u200e231', within: 'edit', at: 'edit/text@180,40' }),
+    ]);
+    expect(said.changedText).toEqual(['text: "23" → "231"']);
+    // Two texts came and went under one parent: which became which is a guess, so none is said.
+    const two = changedText([
+      change({ kind: ChangeKind.GONE, name: 'a', within: 'list', at: 'list/text@0,0' }),
+      change({ kind: ChangeKind.GONE, name: 'b', within: 'list', at: 'list/text@0,20' }),
+      change({ kind: ChangeKind.NEW, name: 'c', within: 'list', at: 'list/text@0,40' }),
+      change({ kind: ChangeKind.NEW, name: 'd', within: 'list', at: 'list/text@0,60' }),
+    ]);
+    expect(two.changedText).toBeUndefined();
+  });
+
   it('names a changed value, leaves out what changes by itself, and says how many it cut', () => {
     const field = change({
       kind: ChangeKind.DIFFERENT,

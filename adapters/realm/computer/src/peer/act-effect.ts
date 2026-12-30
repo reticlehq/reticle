@@ -271,13 +271,23 @@ export function changedText(changes: readonly Change[]): {
   changedTextMore?: number;
 } {
   const acted = changes.filter((c) => true !== c.ambient);
-  const gone = new Map(acted.filter((c) => c.kind === ChangeKind.GONE).map((c) => [c.at, c]));
+  const goneList = acted.filter((c) => c.kind === ChangeKind.GONE);
+  const gone = new Map(goneList.map((c) => [c.at, c]));
+  // A text that moved as well (a right-aligned display grows to the left) has a new `at`: it is
+  // paired when it is the only text of its role that went, and the only one that came, under its
+  // parent. With two or more, which became which is a guess, so nothing is said.
+  const only = (kind: ChangeKind, c: Change): Change[] =>
+    acted.filter((o) => o.kind === kind && o.within === c.within && o.role === c.role);
+  const movedFrom = (c: Change): Change | undefined => {
+    const went = only(ChangeKind.GONE, c);
+    return 1 === went.length && 1 === only(ChangeKind.NEW, c).length ? went[0] : undefined;
+  };
   const lines: string[] = [];
   for (const c of acted) {
     if (c.kind === ChangeKind.DIFFERENT && c.value !== undefined) {
       lines.push(`${plain(c.element)}: "${plain(c.value[0])}" → "${plain(c.value[1])}"`);
     } else if (c.kind === ChangeKind.NEW) {
-      const was = gone.get(c.at);
+      const was = gone.get(c.at) ?? movedFrom(c);
       if (was !== undefined && was.role === c.role && was.name !== c.name) {
         lines.push(`${c.role}: "${plain(was.name)}" → "${plain(c.name)}"`);
       }
