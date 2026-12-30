@@ -566,6 +566,9 @@ describe('open a terminal realm: a command-line program as a session', () => {
     expect(answer).toMatchObject({ ok: false, realm: 'terminal' });
     expect(String(answer['error'])).toContain('"commands"');
     expect(String(answer['error'])).toContain('rm');
+    // A person who reads only "Apps and commands" added the program as an app, and it still failed.
+    expect(String(answer['error'])).toContain('Settings, Permissions, Apps and commands');
+    expect(String(answer['error'])).toContain('choose Command');
     expect(spawned).toEqual([]);
   });
 
@@ -777,6 +780,7 @@ describe('the person is asked to allow an app', () => {
       unlisted,
     );
     expect(String(notListed['error'])).toContain('Apps and commands');
+    expect(String(notListed['error'])).toContain('choose App');
   });
 
   // The person pressed Stop in a listed app. Stop ends the task, and the next open asks once more.
