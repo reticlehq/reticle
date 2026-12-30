@@ -10,7 +10,7 @@ import { ReticleEnv, apiKeyFrom } from '@reticlehq/core';
 import { writeHarnessSwitch } from '@/memory/cloud/harness-switch.js';
 import { PlatformLinkVia } from '@reticlehq/core/telemetry';
 import { existsSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -245,8 +245,28 @@ const cmdConfig = async (argv: readonly string[]): Promise<number> => {
     const targetDir = findProjectConfigDir(process.cwd()) ?? process.cwd();
     const configPath = join(targetDir, RETICLE_CONFIG_BASENAME);
     let cfg: Record<string, unknown> = {};
-    if (existsSync(configPath)) {
-      const existing = await readJson(configPath);
+    let rawConfig: string | undefined;
+    try {
+      rawConfig = await readFile(configPath, 'utf8');
+    } catch (error) {
+      const code =
+        'object' === typeof error && null !== error && 'code' in error
+          ? (error as NodeJS.ErrnoException).code
+          : undefined;
+      if ('ENOENT' !== code) {
+        const message = error instanceof Error ? error.message : String(error);
+        err(`Could not read ${configPath}: ${message}`);
+        return 2;
+      }
+    }
+    if (rawConfig !== undefined) {
+      let existing: unknown;
+      try {
+        existing = JSON.parse(rawConfig);
+      } catch {
+        err(`${configPath} is not valid JSON. Fix it before updating allowedOrigins.`);
+        return 2;
+      }
       if (null === existing || 'object' !== typeof existing || Array.isArray(existing)) {
         err(`${configPath} is not a JSON object. Fix it before updating allowedOrigins.`);
         return 2;

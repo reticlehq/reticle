@@ -835,6 +835,54 @@ describe('cloud-cli verb contracts (#555)', () => {
     expect(await readFile(join(cwd, '.reticle.json'), 'utf8')).toBe(before);
   });
 
+  it('config --allowed-origins creates .reticle.json when none exists yet', async () => {
+    const code = await runCloudCommand(['config', '--allowed-origins', 'https://app.example.com/']);
+
+    expect(code).toBe(0);
+    const cfg = JSON.parse(await readFile(join(cwd, '.reticle.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(cfg).toEqual({ allowedOrigins: ['https://app.example.com'] });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('config --allowed-origins refuses invalid JSON, non-object JSON, and unreadable .reticle.json without overwriting', async () => {
+    const configPath = join(cwd, '.reticle.json');
+
+    await writeFile(configPath, '{not valid json');
+    const invalidJsonCode = await runCloudCommand([
+      'config',
+      '--allowed-origins',
+      'https://app.example.com',
+    ]);
+    expect(invalidJsonCode).toBe(2);
+    expect(stderrBuf).toContain('is not valid JSON');
+    expect(await readFile(configPath, 'utf8')).toBe('{not valid json');
+
+    stderrBuf = '';
+    await writeFile(configPath, '["not-an-object"]');
+    const nonObjectCode = await runCloudCommand([
+      'config',
+      '--allowed-origins',
+      'https://app.example.com',
+    ]);
+    expect(nonObjectCode).toBe(2);
+    expect(stderrBuf).toContain('is not a JSON object');
+    expect(await readFile(configPath, 'utf8')).toBe('["not-an-object"]');
+
+    stderrBuf = '';
+    await rm(configPath);
+    await mkdir(configPath);
+    const unreadableCode = await runCloudCommand([
+      'config',
+      '--allowed-origins',
+      'https://app.example.com',
+    ]);
+    expect(unreadableCode).toBe(2);
+    expect(stderrBuf).toContain('Could not read');
+  });
+
   it('push runs a full sync cycle: asks first, sends nothing, still collects decisions', async () => {
     /*
      * `push` used to re-upload every local run artifact on every invocation and never look at what
