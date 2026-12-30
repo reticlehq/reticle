@@ -167,24 +167,33 @@ export class ProjectStore {
   }
 
   /**
-   * The best observability this project has reached, and the raiser of that bar.
+   * The best observability this route (or project, when `route` is omitted) has reached.
    *
    * Read returns undefined on a first run or an unreadable file, which is the honest "no best to
-   * fall from" — never a zero, which would make every first run look like a recovery.
+   * fall from" — never a zero, which would make every first run look like a recovery. When `route`
+   * is given, only that route's best is returned so a healthy route never triggers a false drop on
+   * a different route.
    */
-  async bestObservability(): Promise<{ percent: number } | undefined> {
+  async bestObservability(route?: string): Promise<{ percent: number } | undefined> {
     const existing = await this.read();
-    return existing.ok ? existing.file.learned?.bestObservability : undefined;
+    if (!existing.ok) {
+      return undefined;
+    }
+    if (route !== undefined && route.length > 0) {
+      return existing.file.learned?.bestObservabilityByRoute?.[route];
+    }
+    return existing.file.learned?.bestObservability;
   }
 
   /**
-   * Raise the bar, if this run cleared it. Lowering is deliberately impossible.
+   * Raise the bar for `route` (or the project when `route` is omitted), if this run cleared it.
+   * Lowering is deliberately impossible.
    *
    * A best that could fall would let a weakened run quietly redefine what good looks like, which is
    * precisely the gaming the figure exists to resist. Serialized per file so two sessions racing
    * cannot lose the higher of the two.
    */
-  async raiseObservability(percent: number): Promise<void> {
+  async raiseObservability(percent: number, route?: string): Promise<void> {
     const path = reticleDirPaths(this.#root).project;
     await withFileLock(path, async () => {
       const existing = await this.read();
@@ -198,8 +207,27 @@ export class ProjectStore {
         );
       }
       const base: ProjectFile = existing.ok ? existing.file : EMPTY_PROJECT;
+      if (route !== undefined && route.length > 0) {
+        const currentByRoute = base.learned?.bestObservabilityByRoute ?? {};
+        const current = currentByRoute[route]?.percent;
+        if (current !== undefined && percent <= current) {
+          return;
+        }
+        const learned: ProjectLearned = {
+          ...base.learned,
+          bestObservabilityByRoute: {
+            ...currentByRoute,
+            [route]: { percent, at: this.#clock.now() },
+          },
+        };
+        await this.#fs.mkdir(reticleDirPaths(this.#root).root);
+        await this.#fs.writeFile(path, this.#serialize({ ...base, learned }));
+        return;
+      }
       const current = base.learned?.bestObservability?.percent;
-      if (current !== undefined && percent <= current) return;
+      if (current !== undefined && percent <= current) {
+        return;
+      }
       const learned: ProjectLearned = {
         ...base.learned,
         bestObservability: { percent, at: this.#clock.now() },
@@ -234,8 +262,30 @@ function serializeRun(run: RunRecord): RunRecord {
   };
 }
 
+/** Sorted, field-ordered rebuild of per-route best observability for diff-stability. */
+function serializeBestByRoute(
+  byRoute: Record<string, { percent: number; at: number }> | undefined,
+): Record<string, { percent: number; at: number }> | undefined {
+  if (byRoute === undefined) {
+    return undefined;
+  }
+  const keys = Object.keys(byRoute).sort();
+  if (0 === keys.length) {
+    return undefined;
+  }
+  const sorted: Record<string, { percent: number; at: number }> = {};
+  for (const key of keys) {
+    const entry = byRoute[key];
+    if (entry !== undefined) {
+      sorted[key] = { percent: entry.percent, at: entry.at };
+    }
+  }
+  return sorted;
+}
+
 /** Sorted, field-ordered rebuild of the learned map for diff-stability. */
 function serializeLearned(learned: ProjectLearned): ProjectLearned {
+  const bestByRoute = serializeBestByRoute(learned.bestObservabilityByRoute);
   return {
     ...(learned.flows !== undefined ? { flows: [...learned.flows].sort() } : {}),
     ...(learned.routes !== undefined ? { routes: [...learned.routes].sort() } : {}),
@@ -247,6 +297,7 @@ function serializeLearned(learned: ProjectLearned): ProjectLearned {
           },
         }
       : {}),
+    ...(bestByRoute !== undefined ? { bestObservabilityByRoute: bestByRoute } : {}),
   };
 }
 

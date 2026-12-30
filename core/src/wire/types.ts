@@ -385,6 +385,8 @@ export const RunRecordSchema = z.object({
 });
 export type RunRecord = z.infer<typeof RunRecordSchema>;
 
+const ObservabilityRecordSchema = z.object({ percent: z.number(), at: z.number() });
+
 /** The optional learned map of the app (known flow/route names). */
 export const ProjectLearnedSchema = z.object({
   flows: z.array(z.string()).optional(),
@@ -402,7 +404,16 @@ export const ProjectLearnedSchema = z.object({
    * Optional and additive: absent means "no best yet", which is the honest state of every project
    * that predates this field, and is why the file version does not move.
    */
-  bestObservability: z.object({ percent: z.number(), at: z.number() }).optional(),
+  bestObservability: ObservabilityRecordSchema.optional(),
+  /**
+   * The highest observability each route has reached, keyed by route pathname.
+   *
+   * Kept per route so a healthy route does not set a project-wide floor that triggers a false
+   * `observabilityRegressed` warning on another route with its own instrumentation gaps. Optional
+   * and additive; `bestObservability` remains for backwards compatibility with older files and
+   * sessions whose route is unknown.
+   */
+  bestObservabilityByRoute: z.record(z.string(), ObservabilityRecordSchema).optional(),
 });
 export type ProjectLearned = z.infer<typeof ProjectLearnedSchema>;
 
