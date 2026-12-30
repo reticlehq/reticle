@@ -125,6 +125,36 @@ function isTransparent(rgb: string): boolean {
 }
 
 /**
+ * The fills the browser paints on a control no stylesheet touched: an unstyled <button> gets
+ * ButtonFace, an <input> gets Field. They match no design token, so every default button read
+ * off-theme in a real browser (seen when jsdom 31 started painting buttons the same way). Such a
+ * background is the browser's, not a theme violation. Text colors are not exempt: the default text
+ * color is black, and a black that matches no token is the violation this check exists for.
+ */
+const CONTROL_FILLS = ['buttonface', 'field'] as const;
+
+function controlFills(): Set<string> {
+  const fills = new Set<string>();
+  const host = document.body ?? document.documentElement;
+  if (null === host) {
+    return fills;
+  }
+  const probe = document.createElement('span');
+  host.appendChild(probe);
+  try {
+    for (const name of CONTROL_FILLS) {
+      const rgb = toRgb(probe, name);
+      if (null !== rgb) {
+        fills.add(rgb);
+      }
+    }
+  } finally {
+    probe.remove();
+  }
+  return fills;
+}
+
+/**
  * The theme scope in force at capture time, as a selector-shaped string (`.dark[data-theme="dark"]`),
  * or null when the root carries no theme marker at all.
  */
@@ -172,7 +202,10 @@ export function themeReport(cs: CSSStyleDeclaration): ThemeReport {
   const colorTokens = byColor.get(cs.color) ?? [];
   const backgroundTokens = byColor.get(cs.backgroundColor) ?? [];
   const colorOff = !isTransparent(cs.color) && 0 === colorTokens.length;
-  const bgOff = !isTransparent(cs.backgroundColor) && 0 === backgroundTokens.length;
+  const bgOff =
+    !isTransparent(cs.backgroundColor) &&
+    0 === backgroundTokens.length &&
+    !controlFills().has(cs.backgroundColor);
   let tokenCount = 0;
   for (const named of byColor.values()) tokenCount += named.length;
   return {
