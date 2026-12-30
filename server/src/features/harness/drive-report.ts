@@ -19,6 +19,7 @@
  */
 
 import { appFindings } from './app-findings.js';
+import { LINKS_GOAL_TEXT } from './goals-links.js';
 import { MSG_OPENED_MENU, MSG_ROUTE_GUESS_MISSED, claimsOnlyRoute } from './route-guess.js';
 import {
   asRecord,
@@ -509,12 +510,15 @@ export interface GoalVerdict {
   reason?: string;
 }
 
+const DEFAULT_GOAL_LABEL = 'goal check';
+const isLinksGoal = (g: GoalVerdict): boolean => LINKS_GOAL_TEXT === g.text;
+
 function describeGoals(list: readonly GoalVerdict[]): string {
-  return list.map((g) => (g.reason ?? g.text ?? 'goal check').replace(/\.$/, '')).join('; ');
+  return list.map((g) => (g.reason ?? g.text ?? DEFAULT_GOAL_LABEL).replace(/\.$/, '')).join('; ');
 }
 
 function goalsVerdict(goals: readonly GoalVerdict[]): RunVerdict | undefined {
-  if (0 === goals.length) {
+  if (0 === goals.length || !goals.every(isLinksGoal)) {
     return undefined;
   }
   const failed = goals.filter((g) => Verified.NO === g.verified);

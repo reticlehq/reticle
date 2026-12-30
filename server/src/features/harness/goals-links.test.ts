@@ -71,6 +71,8 @@ describe('asksToCheckLinks: a check-only task that asks about links', () => {
       'Check that both links are disabled',
       'Check that there are 4 links on the page',
       'Open the book "Tipping the Velvet" and check that its price is "£53.74"',
+      'Check all links and ensure login works',
+      'Check every link and verify the cart says 2 items',
     ]) {
       expect(asksToCheckLinks(task), String(task)).toBe(false);
     }
@@ -253,12 +255,99 @@ describe('grading the links goal with faultsOf', () => {
     );
   });
 
+  it('returns no facts (undecided) when priorEventCount is larger than the event list', () => {
+    const staleOpening: OpeningLinks = {
+      pageUrl: 'http://localhost:5173/',
+      links: ['http://localhost:5173/a', 'http://localhost:5173/b'],
+      found: 2,
+      priorEventCount: 5,
+    };
+    const events: ReticleEvent[] = [
+      docLoad('http://localhost:5173/a', 200, 'doc-a'),
+      docLoad('http://localhost:5173/b', 404, 'doc-b'),
+    ];
+    const visited = linkFactsFromDrive(staleOpening, events);
+    expect(visited).toEqual([]);
+    const check = gradeLinksGoal(staleOpening, visited);
+    expect(check.verified).toBe(Verified.UNKNOWN);
+    expect(check.reason).toContain('opened 0 of 2 same-origin links');
+  });
+
+  it('ignores route-change events on documents recorded in priorDocuments', () => {
+    const withoutCount: OpeningLinks = {
+      pageUrl: 'http://localhost:5173/',
+      links: ['http://localhost:5173/about'],
+      found: 1,
+      priorDocuments: new Set(['doc-prior']),
+    };
+    const priorRouteEvents: ReticleEvent[] = [
+      event(
+        EventType.ROUTE_CHANGE,
+        { from: 'http://localhost:5173/', to: 'http://localhost:5173/about' },
+        'doc-prior',
+      ),
+    ];
+    expect(linkFactsFromDrive(withoutCount, priorRouteEvents)).toEqual([]);
+    expect(
+      gradeLinksGoal(withoutCount, linkFactsFromDrive(withoutCount, priorRouteEvents)).verified,
+    ).toBe(Verified.UNKNOWN);
+
+    const withDifferentOpeningDoc: OpeningLinks = {
+      ...withoutCount,
+      openingDocumentId: 'doc-spa',
+      priorEventCount: 0,
+    };
+    expect(linkFactsFromDrive(withDifferentOpeningDoc, priorRouteEvents)).toEqual([]);
+  });
+
+  it('stays undecided when the opening link query was truncated, naming unread links', () => {
+    const truncatedOpening: OpeningLinks = {
+      pageUrl: 'http://localhost:5173/',
+      links: ['http://localhost:5173/a', 'http://localhost:5173/b'],
+      found: 2,
+      truncated: true,
+      unread: 50,
+    };
+    const events: ReticleEvent[] = [
+      docLoad('http://localhost:5173/a', 200, 'doc-a'),
+      docLoad('http://localhost:5173/b', 200, 'doc-b'),
+    ];
+    const check = gradeLinksGoal(truncatedOpening, linkFactsFromDrive(truncatedOpening, events));
+    expect(check.verified).toBe(Verified.UNKNOWN);
+    expect(check.reason).toContain('50');
+    expect(check.reason).toContain('not opened');
+
+    const emptyFirstBatch: OpeningLinks = {
+      pageUrl: 'http://localhost:5173/',
+      links: [],
+      found: 0,
+      truncated: true,
+      unread: 50,
+    };
+    const emptyCheck = gradeLinksGoal(emptyFirstBatch, []);
+    expect(emptyCheck.verified).toBe(Verified.UNKNOWN);
+    expect(emptyCheck.reason).toContain('50');
+    expect(emptyCheck.reason).toContain('not opened');
+
+    const withBroken = gradeLinksGoal(
+      truncatedOpening,
+      linkFactsFromDrive(truncatedOpening, [
+        docLoad('http://localhost:5173/a', 404, 'doc-a'),
+        docLoad('http://localhost:5173/b', 200, 'doc-b'),
+      ]),
+    );
+    expect(withBroken.verified).toBe(Verified.NO);
+    expect(withBroken.reason).toContain('/a');
+    expect(withBroken.reason).toContain('50');
+  });
+
   it('tracks SPA client-side route transitions and catches console or API faults on them', () => {
     const spaOpening: OpeningLinks = {
       pageUrl: 'http://localhost:5173/',
       links: ['http://localhost:5173/about', 'http://localhost:5173/broken'],
       found: 2,
       priorDocuments: new Set(['doc-spa']),
+      openingDocumentId: 'doc-spa',
       priorEventCount: 1,
     };
     const events: ReticleEvent[] = [

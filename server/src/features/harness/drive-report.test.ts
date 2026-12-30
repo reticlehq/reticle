@@ -841,4 +841,31 @@ describe('goals graded by the harness decide verdicts when no inline checks ran 
       'PROVED — 4 of 4 link(s) opened with no fault.',
     );
   });
+
+  it('preserves NOT PROVED: the drive ran no check for non-links goals with no inline checks', () => {
+    const textGoal = { text: 'Welcome', verified: 'yes', reason: 'shown at the end' };
+    expect(runProved(empty, true, [], [textGoal])).toBe(false);
+    expect(verdictLine(empty, true, [], [textGoal])).toBe('NOT PROVED: the drive ran no check.');
+
+    const unknownTextGoal = { text: 'Welcome', verified: 'unknown', reason: 'not found' };
+    expect(runProved(empty, false, [], [unknownTextGoal])).toBe(false);
+    expect(verdictLine(empty, false, [], [unknownTextGoal])).toBe(
+      'NOT PROVED: the drive ran no check.',
+    );
+
+    const linksGoal = {
+      text: 'every same-origin link on the page',
+      verified: 'yes',
+      reason: '4 of 4 link(s) opened with no fault.',
+    };
+    expect(runProved(empty, true, [], [linksGoal, textGoal])).toBe(false);
+    expect(verdictLine(empty, true, [], [linksGoal, textGoal])).toBe(
+      'NOT PROVED: the drive ran no check.',
+    );
+
+    expect(runProved(empty, true, [{ status: ScriptStatus.UNDECIDED }], [textGoal])).toBe(false);
+    expect(verdictLine(empty, true, [{ status: ScriptStatus.UNDECIDED }], [textGoal])).toContain(
+      'no journey passed',
+    );
+  });
 });

@@ -394,6 +394,17 @@ describe('the block on a single replay and on a Harness drive', () => {
     expect(block).not.toContain('nothing was checked');
   });
 
+  it('a non-links goal with no inline checks stays not proved: nothing was checked', () => {
+    const block = exploreResult(unlinked(), {
+      checks: { held: 0, failed: 0, undecided: 0 },
+      goals: [{ text: 'Welcome', verified: Verified.YES, reason: 'shown at the end' }],
+      goalMet: true,
+    });
+    expect(block.split('\n')[0]).toBe(
+      `**Reticle result: ${ResultWord.NOT_PROVED}** · nothing was checked`,
+    );
+  });
+
   it('an undecided goal names why rather than saying nothing was checked', () => {
     const block = exploreResult(unlinked(), {
       checks: { held: 0, failed: 0, undecided: 0 },

@@ -136,6 +136,24 @@ describe('what one page did, from its own document', () => {
       }),
     ).toMatchObject({ arrived: false, landedOn: 'http://localhost:5173/login' });
   });
+  it('records documentError for a non-aborted failed document request and ignores aborted ones', () => {
+    const failedDoc = event(EventType.NET_REQUEST, {
+      url: APP,
+      status: 0,
+      error: 'net::ERR_CONNECTION_REFUSED',
+      initiator: NetInitiator.DOCUMENT,
+    });
+    expect(pageFactsOf(APP, [failedDoc], { arrived: true }).documentError).toBe(
+      'net::ERR_CONNECTION_REFUSED',
+    );
+    const abortedDoc = event(EventType.NET_REQUEST, {
+      url: APP,
+      status: 0,
+      error: 'AbortError: cancelled',
+      initiator: NetInitiator.DOCUMENT,
+    });
+    expect(pageFactsOf(APP, [abortedDoc], { arrived: true }).documentError).toBeUndefined();
+  });
 });
 
 describe('which links the smoke check opens', () => {
@@ -162,6 +180,18 @@ describe('which links the smoke check opens', () => {
     const picked = linksToOpen(APP, many);
     expect(picked.open).toHaveLength(MAX_LINKS_OPENED);
     expect(picked.found).toBe(MAX_LINKS_OPENED + 3);
+  });
+  it('normalizes trailing slashes when deduplicating same-origin links and skipping self', () => {
+    expect(
+      linksToOpen('http://localhost:5173/docs', [
+        { name: 'Docs trailing', href: '/docs/' },
+        { name: 'About', href: '/about' },
+        { name: 'About trailing', href: '/about/' },
+      ]),
+    ).toEqual({
+      open: ['http://localhost:5173/about'],
+      found: 1,
+    });
   });
 });
 
@@ -195,6 +225,23 @@ describe('the smoke verdict', () => {
     expect(
       judgeSmoke({ ...pass, start: { ...cleanPage(APP), documentStatus: 500 } }).verified,
     ).toBe('no');
+  });
+  it('fails a page whose document request failed with documentError and no HTTP status', () => {
+    const startFacts = pageFactsOf(
+      APP,
+      [
+        event(EventType.NET_REQUEST, {
+          url: APP,
+          status: 0,
+          error: 'net::ERR_CONNECTION_REFUSED',
+          initiator: NetInitiator.DOCUMENT,
+        }),
+      ],
+      { arrived: true },
+    );
+    const verdict = judgeSmoke({ ...pass, start: startFacts });
+    expect(verdict.verified).toBe('no');
+    expect(verdict.lines.join('\n')).toContain('net::ERR_CONNECTION_REFUSED');
   });
   it('fails a page that never loaded', () => {
     expect(judgeSmoke({ ...pass, start: { ...cleanPage(APP), arrived: false } }).verified).toBe(

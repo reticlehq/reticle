@@ -25,6 +25,7 @@ import {
 } from '@reticlehq/core';
 import { JourneyBy } from '@reticlehq/core/artifacts';
 import { runVerdict } from '@/features/harness/drive-report.js';
+import { LINKS_GOAL_TEXT } from '@/features/harness/goals-links.js';
 import { mapReplayToFlowResult } from '@/judgement/runs/artifact/replay-mapping.js';
 import { gapSummary } from '@/judgement/runs/artifact/gap-summary.js';
 import { driveRunFrom, driveRunId, endAgentSession } from '@/judgement/runs/drive-run.js';
@@ -397,12 +398,11 @@ export function exploreResult(root: string, drive: DriveFacts): string {
     platform: platformLine(root, process.env, drive.runIds?.[0]),
   });
   // A plan's verdict is its journeys' (the same line the run ends on), never a count beside it.
+  const allLinkGoals =
+    0 < drive.goals.length && drive.goals.every((g) => LINKS_GOAL_TEXT === g.text);
   if (0 < journeys.length) {
     const { verified: word, line } = runVerdict(drive.checks, drive.goalMet, journeys, drive.goals);
-    if (
-      WORD_FOR[word] === headWord(block) &&
-      (0 < yes + no + undecided || 0 === drive.goals.length)
-    ) {
+    if (WORD_FOR[word] === headWord(block) && (0 < yes + no + undecided || !allLinkGoals)) {
       return block;
     }
     return retitleResult(block, word, cleanGoalLine(line));
@@ -417,7 +417,7 @@ export function exploreResult(root: string, drive: DriveFacts): string {
     );
     return retitleResult(block, Verified.NO, cleanGoalLine(line));
   }
-  if (0 === yes + no + undecided && 0 < drive.goals.length) {
+  if (0 === yes + no + undecided && allLinkGoals) {
     const { verified: word, line } = runVerdict(drive.checks, drive.goalMet, [], drive.goals);
     return retitleResult(block, word, cleanGoalLine(line));
   }

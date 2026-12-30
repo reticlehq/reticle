@@ -20,6 +20,7 @@ import {
   withoutOptions,
 } from '@/features/harness/goals.js';
 import {
+  LINKS_GOAL_TEXT,
   asksToCheckLinks,
   gradeLinksGoal,
   linkFactsFromDrive,
@@ -31,6 +32,7 @@ import type { ToolOutcome } from '@/features/harness/harness.js';
 import {
   EventType,
   JournalActionSchema,
+  NetInitiator,
   QueryBy,
   ReticleDir,
   ReticleEventSchema,
@@ -247,19 +249,23 @@ function keepingMoves(invoke: Invoke, moved: ToolOutcome[]): Invoke {
 }
 
 const RANK: Readonly<Record<string, number>> = { [Verified.YES]: 0, [Verified.NO]: 1 };
+/** For a links goal, a broken link in any lane wins over a clean lane. */
+const LINKS_RANK: Readonly<Record<string, number>> = { [Verified.NO]: 0, [Verified.YES]: 1 };
 
 /**
  * One grade from each lane's: per goal, the lane that proved it, else one that disproved it on its
  * own page, else the first. A plan's lane that reached the end text proved it, whatever the others
- * (a known-defects lane, a lane on another page) saw.
+ * (a known-defects lane, a lane on another page) saw. For the links goal, `no` wins over `yes` so
+ * a clean lane never hides a broken link found in another lane.
  */
 export function bestOfLanes(lanes: readonly Graded[]): Graded {
   const first = lanes[0] ?? { goals: [], disparity: [], moved: [] };
   const goals = first.goals
     .map((_, i) => {
       const all = lanes.flatMap((l) => (l.goals[i] === undefined ? [] : [l.goals[i]]));
+      const rank = all.some((g) => LINKS_GOAL_TEXT === g.text) ? LINKS_RANK : RANK;
       return (
-        [...all].sort((a, b) => (RANK[a.verified] ?? 2) - (RANK[b.verified] ?? 2))[0] ??
+        [...all].sort((a, b) => (rank[a.verified] ?? 2) - (rank[b.verified] ?? 2))[0] ??
         first.goals[i]
       );
     })
@@ -450,22 +456,32 @@ export async function readOpeningLinks(
   if (pageUrl === undefined) {
     return undefined;
   }
-  let elements: unknown;
+  let query: Record<string, unknown>;
   try {
-    elements = asRecord(
+    query = asRecord(
       await invoke(ReticleTool.QUERY, {
         by: QueryBy.ROLE,
         value: 'link',
         attrs: [HREF],
         limit: LINKS_READ,
       }),
-    )['elements'];
+    );
   } catch {
     return undefined;
   }
+  const elements = query['elements'];
   if (!Array.isArray(elements)) {
     return undefined;
   }
+  const countVal = query['count'];
+  const totalVal = query['total'];
+  const reported = Math.max(
+    'number' === typeof countVal && Number.isFinite(countVal) ? countVal : 0,
+    'number' === typeof totalVal && Number.isFinite(totalVal) ? totalVal : 0,
+    elements.length,
+  );
+  const unread = reported - elements.length;
+  const truncated = true === query['truncated'] || 0 < unread;
   const rawLinks = elements.flatMap((item: unknown) => {
     const element = asRecord(item);
     const href = asRecord(element['attrs'])[HREF];
@@ -477,11 +493,23 @@ export async function readOpeningLinks(
   const priorDocuments = new Set<string>(
     before.flatMap((event) => (event.documentId === undefined ? [] : [event.documentId])),
   );
+  const openingDocumentId =
+    before
+      .filter(
+        (event) =>
+          EventType.NET_REQUEST === event.type &&
+          NetInitiator.DOCUMENT === event.data['initiator'] &&
+          event.documentId !== undefined,
+      )
+      .at(-1)?.documentId ??
+    before.filter((event) => event.documentId !== undefined).at(-1)?.documentId;
   return {
     pageUrl,
     links: picked.open,
     found: picked.found,
+    ...(truncated ? { truncated: true, unread } : {}),
     priorDocuments,
+    ...(openingDocumentId === undefined ? {} : { openingDocumentId }),
     priorEventCount: before.length,
   };
 }
@@ -580,15 +608,24 @@ export async function huntAndGrade(
   });
   const linkGoals: GoalCheck[] = [];
   if (asksToCheckLinks(ask.journey)) {
-    const visited =
-      ask.openingLinks === undefined
-        ? []
-        : linkFactsFromDrive(
-            ask.openingLinks,
-            await readDriveEvents(deps, ask.sessionId, invoke, ask.toolCalls ?? []),
-            ask.toolCalls ?? [],
-          );
-    linkGoals.push(gradeLinksGoal(ask.openingLinks, visited));
+    if (ask.openingLinks === undefined) {
+      linkGoals.push(gradeLinksGoal(undefined, []));
+    } else {
+      const events = await readDriveEvents(deps, ask.sessionId, invoke, ask.toolCalls ?? []);
+      if (
+        ask.openingLinks.priorEventCount !== undefined &&
+        events.length < ask.openingLinks.priorEventCount
+      ) {
+        linkGoals.push({
+          text: LINKS_GOAL_TEXT,
+          verified: Verified.UNKNOWN,
+          reason: `${VerifiedReason.INCONCLUSIVE}: session has fewer events (${String(events.length)}) than before the drive (${String(ask.openingLinks.priorEventCount)}), so earlier events were not counted`,
+        });
+      } else {
+        const visited = linkFactsFromDrive(ask.openingLinks, events, ask.toolCalls ?? []);
+        linkGoals.push(gradeLinksGoal(ask.openingLinks, visited));
+      }
+    }
   }
   return {
     goals: [

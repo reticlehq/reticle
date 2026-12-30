@@ -220,10 +220,16 @@ export interface OpeningLinks {
   pageUrl: string;
   /** Unique same-origin link URLs on the opening page (excluding self and sign-out). */
   links: readonly string[];
-  /** Total same-origin links found on the opening page. */
+  /** Total same-origin links found among the elements read on the opening page. */
   found: number;
+  /** True when the link query hit its read limit and omitted additional link elements. */
+  truncated?: boolean;
+  /** Number of link elements beyond the read limit that were not read. */
+  unread?: number;
   /** Document ids already present before this drive started. */
   priorDocuments?: ReadonlySet<string>;
+  /** The opening page's document id at snapshot time, so post-drive SPA route changes still grade. */
+  openingDocumentId?: string;
   /** Event count already present in the session before this drive started. */
   priorEventCount?: number;
 }
@@ -232,15 +238,6 @@ const QUOTED =
   /(?<![^\s([])"([^\n]{1,200}?)"(?![^\s.,;!?)\]])|“([^”"\n]{1,200})[”"]|"([^"”\n]{1,200})”/g;
 const ADDRESS = /\b(?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?/g;
 const CLAUSE_END = /[,;]|\.(?=\s|$)|\band then\b|\bthen\b|\band\b/;
-const CHECK_LEADS = [
-  'check',
-  'verify',
-  'confirm',
-  'ensure',
-  'make sure',
-  'see that',
-  'see if',
-] as const;
 const LOOK_LEADS = [
   'open',
   'go to',
@@ -253,9 +250,6 @@ const LOOK_LEADS = [
 ] as const;
 const PAGE_ITSELF =
   /^(?:it|\/\S*|(?:the|this|that) (?:page|site|website|app|url|address|home ?page))?$/;
-
-const leads = (clause: string, starts: readonly string[]): boolean =>
-  starts.some((s) => clause === s || clause.startsWith(`${s} `));
 
 const onlyLooks = (clause: string): boolean =>
   LOOK_LEADS.some(
@@ -304,8 +298,7 @@ export function asksToCheckLinks(persona: string | undefined): boolean {
     .map((c) => c.replace(/\s+/g, ' ').trim())
     .filter((c) => 0 < c.length);
   return (
-    clauses.some(isLinkCheckClause) &&
-    clauses.every((c) => isLinkCheckClause(c) || onlyLooks(c) || leads(c, CHECK_LEADS))
+    clauses.some(isLinkCheckClause) && clauses.every((c) => isLinkCheckClause(c) || onlyLooks(c))
   );
 }
 
@@ -359,10 +352,11 @@ export function linkFactsFromDrive(
   for (const url of opening.links) {
     expectedByKey.set(linkKey(url), url);
   }
+  if (opening.priorEventCount !== undefined && events.length < opening.priorEventCount) {
+    return [];
+  }
   const postEvents =
-    opening.priorEventCount !== undefined && opening.priorEventCount <= events.length
-      ? events.slice(opening.priorEventCount)
-      : events;
+    opening.priorEventCount !== undefined ? events.slice(opening.priorEventCount) : events;
   const priorDocs = opening.priorDocuments ?? new Set<string>();
 
   // Group events by documentId (falling back to sequential document boundaries when documentId is absent).
@@ -415,8 +409,16 @@ export function linkFactsFromDrive(
     }
   }
 
-  // 2. SPA client-side route transitions within any document (including post-drive on the opening doc).
+  // 2. SPA client-side route transitions within post-drive documents. Pre-drive documents are
+  // skipped; the opening document is allowed only when pre-drive events were sliced off above.
   for (const group of docGroups) {
+    if (
+      group.documentId !== undefined &&
+      priorDocs.has(group.documentId) &&
+      !(opening.priorEventCount !== undefined && group.documentId === opening.openingDocumentId)
+    ) {
+      continue;
+    }
     let activeKey: string | undefined;
     let activeTarget: string | undefined;
     let segment: ReticleEvent[] = [];
@@ -507,7 +509,20 @@ export function gradeLinksGoal(
       reason: `${VerifiedReason.INCONCLUSIVE}: could not read the links on the opening page`,
     };
   }
+  const truncated = true === opening.truncated;
+  const unread = opening.unread ?? 0;
   if (0 === opening.found) {
+    if (truncated) {
+      const beyond =
+        0 < unread
+          ? `${String(unread)} more link(s) beyond the read limit were not opened`
+          : 'additional link(s) beyond the read limit were not opened';
+      return {
+        text: LINKS_GOAL_TEXT,
+        verified: Verified.UNKNOWN,
+        reason: `${VerifiedReason.INCONCLUSIVE}: no same-origin link in the first batch read; ${beyond}`,
+      };
+    }
     return {
       text: LINKS_GOAL_TEXT,
       verified: Verified.UNKNOWN,
@@ -522,14 +537,36 @@ export function gradeLinksGoal(
   const missing = Math.max(0, opening.found - opened);
   if (0 < broken.length) {
     const detail = broken.flatMap((item) => item.faults).join(' ');
+    const notes = [
+      ...(0 < missing ? [`${String(missing)} of ${String(opening.found)} not opened`] : []),
+      ...(truncated
+        ? [
+            0 < unread
+              ? `${String(unread)} beyond the read limit not opened`
+              : 'list truncated beyond the read limit',
+          ]
+        : []),
+    ];
     const countText =
-      0 < missing
-        ? `${String(broken.length)} of ${String(opened)} opened link(s) broken (${String(missing)} of ${String(opening.found)} not opened)`
+      0 < notes.length
+        ? `${String(broken.length)} of ${String(opened)} opened link(s) broken (${notes.join('; ')})`
         : `${String(broken.length)} of ${String(opening.found)} link(s) broken`;
     return {
       text: LINKS_GOAL_TEXT,
       verified: Verified.NO,
       reason: `${countText}: ${detail}`,
+    };
+  }
+  if (truncated) {
+    const readPart = 0 < missing ? `${String(missing)} read link(s) and ` : '';
+    const beyondPart =
+      0 < unread
+        ? `${String(unread)} link(s) beyond the read limit were not opened`
+        : 'additional link(s) beyond the read limit were not opened';
+    return {
+      text: LINKS_GOAL_TEXT,
+      verified: Verified.UNKNOWN,
+      reason: `${VerifiedReason.INCONCLUSIVE}: opened ${String(opened)} of ${String(opening.found)} read same-origin links; ${readPart}${beyondPart}`,
     };
   }
   if (opened < opening.found) {

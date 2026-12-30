@@ -10,6 +10,7 @@ import {
 } from '@reticlehq/core';
 import type { ToolDeps } from './tool-kit.js';
 import { fakeApp } from '@/features/harness/explore/fake-app.js';
+import { LINKS_GOAL_TEXT } from '@/features/harness/goals-links.js';
 import { bestOfLanes, huntAndGrade, mapFileFor, readOpeningLinks } from './harness-hunt.js';
 
 /** The agent's own tab: it asserted the goal and it held. */
@@ -136,6 +137,44 @@ describe('a plan run in several lanes', () => {
     expect(bestOfLanes([lane(Verified.UNKNOWN), lane(Verified.NO)]).goals[0]?.verified).toBe(
       Verified.NO,
     );
+  });
+
+  it('lets a broken links goal in any lane beat a clean lane', () => {
+    const linkLane = (verified: Verified, reason: string) => ({
+      goals: [{ text: LINKS_GOAL_TEXT, verified, reason }],
+      disparity: [],
+      moved: [],
+    });
+    const cleanFirst = bestOfLanes([
+      linkLane(Verified.YES, '2 of 2 link(s) opened with no fault.'),
+      linkLane(
+        Verified.NO,
+        '1 of 2 link(s) broken: /404 did not open: the server answered HTTP 404.',
+      ),
+    ]);
+    expect(cleanFirst.goals[0]?.verified).toBe(Verified.NO);
+    expect(cleanFirst.goals[0]?.reason).toContain('/404');
+
+    const brokenFirst = bestOfLanes([
+      linkLane(
+        Verified.NO,
+        '1 of 2 link(s) broken: /404 did not open: the server answered HTTP 404.',
+      ),
+      linkLane(Verified.YES, '2 of 2 link(s) opened with no fault.'),
+    ]);
+    expect(brokenFirst.goals[0]?.verified).toBe(Verified.NO);
+
+    const unknownAndBroken = bestOfLanes([
+      linkLane(
+        Verified.UNKNOWN,
+        'inconclusive: opened 1 of 2 same-origin links; 1 link(s) were not opened',
+      ),
+      linkLane(
+        Verified.NO,
+        '1 of 2 link(s) broken: /404 did not open: the server answered HTTP 404.',
+      ),
+    ]);
+    expect(unknownAndBroken.goals[0]?.verified).toBe(Verified.NO);
   });
 });
 
@@ -361,7 +400,7 @@ describe('Check every link on a page (#2836)', () => {
   });
 
   it('grades /status_codes as decided no naming /404 and /500 when all four links were opened', async () => {
-    const lines = [docLine(BASE, 200, 'doc-start', 1)];
+    const lines = [docLine(BASE, 200, 'doc-init', 1)];
     const { linkDeps, invoke } = linkHarness(lines);
     const openingLinks = await readOpeningLinks(linkDeps, invoke, 'harness-tab');
     expect(openingLinks?.found).toBe(4);
@@ -389,7 +428,7 @@ describe('Check every link on a page (#2836)', () => {
   });
 
   it('grades as yes when every link opens clean and undecided when fewer links were opened', async () => {
-    const lines = [docLine(BASE, 200, 'doc-start', 1)];
+    const lines = [docLine(BASE, 200, 'doc-init', 1)];
     const { linkDeps, invoke } = linkHarness(lines);
     const openingLinks = await readOpeningLinks(linkDeps, invoke, 'harness-tab');
 
@@ -418,5 +457,78 @@ describe('Check every link on a page (#2836)', () => {
     });
     expect(clean.goals[0]?.verified).toBe(Verified.YES);
     expect(clean.goals[0]?.reason).toContain('4 of 4 link(s) opened with no fault');
+  });
+
+  it('returns undecided stating unread links when reticle_query truncates the link list', async () => {
+    const lines = [docLine(BASE, 200, 'doc-init', 1)];
+    const { linkDeps } = linkHarness(lines);
+    const twoHundred = Array.from({ length: 200 }, (_, i) => ({
+      ref: `e${String(i + 1)}`,
+      role: 'link',
+      name: `Page ${String(i + 1)}`,
+      attrs: { href: `status_codes/p${String(i + 1)}` },
+    }));
+    const invoke = (name: string): Promise<unknown> => {
+      if (ReticleTool.QUERY === name) {
+        return Promise.resolve({
+          elements: twoHundred,
+          count: 250,
+          total: 250,
+          truncated: true,
+        });
+      }
+      return Promise.resolve({
+        tree: '- heading "Status Codes"',
+        status: { route: '/status_codes' },
+      });
+    };
+    const openingLinks = await readOpeningLinks(linkDeps, invoke, 'harness-tab');
+    expect(openingLinks?.truncated).toBe(true);
+    expect(openingLinks?.unread).toBe(50);
+
+    for (let i = 1; i <= 200; i += 1) {
+      lines.push(docLine(`${BASE}/p${String(i)}`, 200, `doc-p${String(i)}`, 1));
+    }
+    const graded = await huntAndGrade(linkDeps, invoke, {
+      sessionId: 'harness-tab',
+      goals: [],
+      openingLinks,
+      journey: 'Check every link on a page',
+    });
+    expect(graded.goals[0]?.verified).toBe(Verified.UNKNOWN);
+    expect(graded.goals[0]?.reason).toContain('50');
+    expect(graded.goals[0]?.reason).toContain('not opened');
+
+    const countOnlyInvoke = (name: string): Promise<unknown> =>
+      ReticleTool.QUERY === name
+        ? Promise.resolve({ elements: twoHundred, count: 250 })
+        : invoke(name);
+    const countOnlyOpening = await readOpeningLinks(linkDeps, countOnlyInvoke, 'harness-tab');
+    expect(countOnlyOpening?.truncated).toBe(true);
+    expect(countOnlyOpening?.unread).toBe(50);
+  });
+
+  it('returns undecided without falling back to all events when priorEventCount exceeds the event log', async () => {
+    const lines = [
+      docLine(BASE, 200, 'doc-init', 1),
+      docLine(`${BASE}/200`, 200, 'doc-200', 1),
+      docLine(`${BASE}/301`, 200, 'doc-301', 1),
+      docLine(`${BASE}/404`, 200, 'doc-404', 1),
+      docLine(`${BASE}/500`, 200, 'doc-500', 1),
+    ];
+    const { linkDeps, invoke } = linkHarness(lines);
+    const openingLinks = await readOpeningLinks(linkDeps, invoke, 'harness-tab');
+    expect(openingLinks?.priorEventCount).toBe(5);
+
+    // Simulate a truncated/shortened event log containing fewer events than before the drive.
+    lines.length = 2;
+    const graded = await huntAndGrade(linkDeps, invoke, {
+      sessionId: 'harness-tab',
+      goals: [],
+      openingLinks,
+      journey: 'Check every link on a page',
+    });
+    expect(graded.goals[0]?.verified).toBe(Verified.UNKNOWN);
+    expect(graded.goals[0]?.reason).toContain('fewer events (2) than before the drive (5)');
   });
 });
