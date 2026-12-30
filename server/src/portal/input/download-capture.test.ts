@@ -135,6 +135,47 @@ describe('download capture on a driven page', () => {
     expect(cdp.sent.some((s) => 'Fetch.getResponseBody' === s.method)).toBe(false);
   });
 
+  describe('behind a redirect (#2649)', () => {
+    const DOWNLOAD = [{ name: 'content-disposition', value: 'attachment' }];
+    const hop = (
+      id: string,
+      from: string | undefined,
+      url: string,
+      status: number,
+      headers: Array<{ name: string; value: string }> = [],
+    ): Record<string, unknown> => ({
+      ...paused(headers, status),
+      requestId: id,
+      ...(from === undefined ? {} : { redirectedRequestId: from }),
+      request: { url, method: 'GET' },
+    });
+
+    it('names the first URL of the chain, and keeps the last one as the URL of the response', async () => {
+      const { cdp, details } = await setUp();
+      cdp.pause(hop('a.0', undefined, 'http://x/export', 302));
+      cdp.pause(hop('a.1', 'a.0', 'http://x/sign', 307));
+      cdp.pause(hop('a.2', 'a.1', 'http://files/report.csv', 200, DOWNLOAD));
+      expect(details).toHaveLength(1);
+      expect(details[0]?.url).toBe('http://files/report.csv');
+      expect(details[0]?.requestedUrl).toBe('http://x/export');
+    });
+
+    it('tells two chains apart that run at the same time', async () => {
+      const { cdp, details } = await setUp();
+      cdp.pause(hop('a.0', undefined, 'http://x/a', 302));
+      cdp.pause(hop('b.0', undefined, 'http://x/b', 302));
+      cdp.pause(hop('b.1', 'b.0', 'http://files/b', 200, DOWNLOAD));
+      cdp.pause(hop('a.1', 'a.0', 'http://files/a', 200, DOWNLOAD));
+      expect(details.map((d) => d.requestedUrl)).toEqual(['http://x/b', 'http://x/a']);
+    });
+
+    it('names no other URL when there was no redirect', async () => {
+      const { cdp, details } = await setUp();
+      cdp.pause(hop('a.0', undefined, 'http://files/a', 200, DOWNLOAD));
+      expect(details[0]).not.toHaveProperty('requestedUrl');
+    });
+  });
+
   it('says when the recorded body was cut', async () => {
     const cdp = new FakeCdp();
     cdp.body = 'x'.repeat(20_000);

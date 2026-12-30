@@ -252,7 +252,7 @@ export function attachPageErrorJournal(bridge: Bridge): PageErrorJournal {
  */
 export function makeNetworkDetailRouter(bridge: Bridge, driveUrl: string | undefined) {
   const driveOrigin = originOf(driveUrl ?? '');
-  return (detail: NetworkDetail): void => {
+  return ({ requestedUrl, ...detail }: NetworkDetail): void => {
     // Route by the DOCUMENT that issued the request, not by the request's own origin.
     //
     // Matching the request's origin only works for same-origin calls. An app on one origin calling an
@@ -278,6 +278,10 @@ export function makeNetworkDetailRouter(bridge: Bridge, driveUrl: string | undef
           sessionId: session.id,
           data: { ...detail },
         });
+        // The page only knows the URL before the redirect, so the event alone cannot close it (#2649).
+        if (requestedUrl !== undefined) {
+          noteDownload(session, requestedUrl);
+        }
       }
     }
   };
