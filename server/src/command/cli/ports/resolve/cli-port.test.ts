@@ -4,11 +4,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  ALLOWED_ORIGINS_KEY,
   readJournalEnabled,
   readProjectAllowedOrigins,
   readProjectId,
   projectIdsAt,
   readProjectPort,
+  resolveProjectConfigWriteTarget,
   workspacePortConflict,
   projectDirOf,
   readProjectIsDesktop,
@@ -793,5 +795,74 @@ describe('readProjectAllowedOrigins (#2653)', () => {
 
     await writeFile(join(dir, '.reticle.json'), JSON.stringify({ allowedOrigins: ['   '] }));
     expect(readProjectAllowedOrigins(dir)).toBeUndefined();
+  });
+});
+
+describe('resolveProjectConfigWriteTarget (#2653)', () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'reticle-write-target-'));
+  });
+  afterEach(async () => {
+    await removeTempDir(dir);
+  });
+
+  async function writeJson(path: string, value: unknown): Promise<void> {
+    await mkdir(join(dir, path, '..'), { recursive: true });
+    await writeFile(join(dir, path), JSON.stringify(value), 'utf8');
+  }
+
+  it('exports ALLOWED_ORIGINS_KEY matching the .reticle.json field name', () => {
+    expect(ALLOWED_ORIGINS_KEY).toBe('allowedOrigins');
+  });
+
+  it('targets the main checkout when a git worktree has no .reticle.json of its own', async () => {
+    await mkdir(join(dir, 'main', '.git', 'worktrees', 'wt'), { recursive: true });
+    await writeFile(join(dir, 'main', '.git', 'HEAD'), 'ref: refs/heads/main');
+    await writeJson('main/.reticle.json', { projectId: 'shop-1a2b', port: 4466 });
+    await mkdir(join(dir, 'wt', 'src'), { recursive: true });
+    await writeFile(
+      join(dir, 'wt', '.git'),
+      `gitdir: ${join(dir, 'main', '.git', 'worktrees', 'wt')}`,
+    );
+
+    expect(resolveProjectConfigWriteTarget(join(dir, 'wt', 'src'))).toEqual({
+      dir: join(dir, 'main'),
+    });
+
+    await writeJson('wt/.reticle.json', { projectId: 'own-9f9f', port: 4467 });
+    expect(resolveProjectConfigWriteTarget(join(dir, 'wt', 'src'))).toEqual({
+      dir: join(dir, 'wt'),
+    });
+  });
+
+  it('targets the sole wired workspace app instead of the monorepo root', async () => {
+    await writeJson('package.json', { name: 'repo', workspaces: ['apps/*'] });
+    await writeJson('apps/web/package.json', { name: 'web', scripts: { dev: 'vite' } });
+    await writeJson('apps/web/.reticle.json', { projectId: 'web-1', port: 4412 });
+    await writeJson('apps/api/package.json', { name: 'api' });
+
+    expect(resolveProjectConfigWriteTarget(dir)).toEqual({
+      dir: join(dir, 'apps/web'),
+    });
+  });
+
+  it('returns an error when more than one workspace app is wired', async () => {
+    await writeJson('package.json', { name: 'repo', workspaces: ['apps/*'] });
+    await writeJson('apps/web/package.json', { name: 'web', scripts: { dev: 'vite' } });
+    await writeJson('apps/web/.reticle.json', { projectId: 'web-1', port: 4412 });
+    await writeJson('apps/admin/package.json', { name: 'admin', scripts: { dev: 'vite' } });
+    await writeJson('apps/admin/.reticle.json', { projectId: 'admin-1', port: 4413 });
+
+    const target = resolveProjectConfigWriteTarget(dir);
+    expect('error' in target).toBe(true);
+    if ('error' in target) {
+      expect(target.error).toContain('apps/web');
+      expect(target.error).toContain('apps/admin');
+    }
+  });
+
+  it('falls back to cwd when no config exists above, in a main checkout, or below', () => {
+    expect(resolveProjectConfigWriteTarget(dir)).toEqual({ dir });
   });
 });

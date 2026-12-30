@@ -24,6 +24,9 @@ import { asProjectId, mainCheckoutTwin, type ProjectId } from '@reticlehq/core';
 /** The project config `reticle init` writes. */
 export const RETICLE_CONFIG_BASENAME = '.reticle.json';
 
+/** The `.reticle.json` key storing extra allowed browser origins (#2653). */
+export const ALLOWED_ORIGINS_KEY = 'allowedOrigins';
+
 /**
  * How far up to look for the project config before giving up.
  *
@@ -246,14 +249,47 @@ export function workspacePortConflict(cwd: string): string | undefined {
 }
 
 /**
+ * The directory whose `.reticle.json` a config write should update, or an error when writing at
+ * `cwd` would shadow multiple wired workspace apps.
+ *
+ * Checks `cwd` and ancestors first, then a git worktree's main checkout, then a sole wired
+ * workspace app below `cwd`. Refuses a multi-app workspace root rather than creating a shadowing
+ * root file.
+ */
+export function resolveProjectConfigWriteTarget(cwd: string): { dir: string } | { error: string } {
+  const configDir = findProjectConfigDir(cwd);
+  if (configDir !== undefined) {
+    return { dir: configDir };
+  }
+  const mainDir = configDirInMainCheckout(cwd);
+  if (mainDir !== undefined) {
+    return { dir: mainDir };
+  }
+  const apps = workspaceAppPorts(cwd);
+  const only = 1 === apps.length ? apps[0] : undefined;
+  if (only !== undefined) {
+    return { dir: join(resolve(cwd), only.app) };
+  }
+  if (apps.length > 1) {
+    const listed = apps.map((a) => `${a.app} (:${String(a.port)})`).join(', ');
+    return {
+      error:
+        `This workspace has more than one app wired for Reticle: ${listed}. ` +
+        'Not creating a root .reticle.json that would shadow them — run this command from inside the app you meant.',
+    };
+  }
+  return { dir: resolve(cwd) };
+}
+
+/**
  * Read the extra browser origins stored in the project's `.reticle.json` (`"allowedOrigins"`), so
  * non-localhost apps survive daemon restarts and updates when `RETICLE_ALLOWED_ORIGINS` is not in
  * the restarting shell's environment (#2653). Returns undefined when absent, not an array, or empty.
  */
 export function readProjectAllowedOrigins(cwd: string): string[] | undefined {
-  const direct = findProjectConfig(cwd)?.['allowedOrigins'];
+  const direct = findProjectConfig(cwd)?.[ALLOWED_ORIGINS_KEY];
   const raw =
-    direct !== undefined ? direct : findProjectConfig(projectDirOf(cwd))?.['allowedOrigins'];
+    direct !== undefined ? direct : findProjectConfig(projectDirOf(cwd))?.[ALLOWED_ORIGINS_KEY];
   if (!Array.isArray(raw)) {
     return undefined;
   }
