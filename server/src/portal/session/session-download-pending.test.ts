@@ -13,6 +13,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WebSocket } from 'ws';
 import {
+  DepartedNetField,
   EventType,
   MessageKind,
   NetInitiator,
@@ -66,6 +67,16 @@ const attachmentDetail = (url: string): ReticleEvent =>
 describe('a navigation that became a download is not a stuck request (#2649)', () => {
   it('still reports a navigation nothing has explained, which is the wedge the field is for', () => {
     expect(pendingNavigationMs([departure(FILE_URL)], LATER)).toBe(LATER);
+  });
+
+  it('does not count a request whose frame unloaded, since no answer can come (#1717)', () => {
+    const sent = {
+      ...departure('/api/save'),
+      data: { id: 'f1-n1', method: 'POST', url: '/api/save', initiator: 'fetch' },
+    };
+    const unloaded = { ...sent, data: { ...sent.data, [DepartedNetField.PAGE_UNLOADED]: true } };
+    expect(pendingNavigationMs([sent], LATER)).toBe(LATER);
+    expect(pendingNavigationMs([unloaded], LATER)).toBeUndefined();
   });
 
   it('does not count it once the browser reported a download of that URL', () => {

@@ -339,19 +339,17 @@ export function evalNet(
     if (p.method !== undefined && method?.toUpperCase() !== p.method.toUpperCase()) {
       return false;
     }
-    if (p.status !== undefined) {
-      const status = num(d['status']);
-      if (status === undefined) {
-        // Document-initiated subresources (link/css/img/manifest via resource timing) carry no
-        // readable status on engines without responseStatus. A failed assertion here would read
-        // "your change is broken" and send the caller to fix working code — the exact false
-        // negative the oracle exists to prevent. Downgrade to unknown instead.
-        unobservableStatus = true;
-        return false;
-      }
-      if (status !== p.status) {
-        return false;
-      }
+    const status = num(d['status']);
+    const noOutcome = status === undefined && d['ok'] === undefined;
+    if ((p.status !== undefined && status === undefined) || (p.ok !== undefined && noOutcome)) {
+      // A resource-timing record has no status on engines without responseStatus, and a one-way IPC
+      // send never gets one. A failed assertion would send the caller to fix working code, and
+      // `ok: true` would pass on an answer nobody saw. Both are unknown.
+      unobservableStatus = true;
+      return false;
+    }
+    if (p.status !== undefined && status !== p.status) {
+      return false;
     }
     if (p.ok !== undefined && callSucceeded(d) !== p.ok) {
       return false;
@@ -408,14 +406,14 @@ export function evalNet(
     return true;
   });
   if (unobservableStatus && 0 === matches.length) {
-    // The url/method matched a document-initiated subresource whose engine could not read a status.
+    // The url/method matched a request whose record has no status.
     // "No matching call" would be a lie in both directions: it may have succeeded, it may have 404'd
     // on exactly the path mistake the caller is hunting. Say the truth — not observable here.
     return {
       pass: false,
-      inconclusive: `a document-initiated request matching ${describeNetFilter(p)} was observed, but this engine does not expose its status code (resource timing without responseStatus) — assert on the element or route instead, or check the network tab`,
+      inconclusive: `a request matching ${describeNetFilter(p)} was observed, but its record does not expose its status code (resource timing on an engine without responseStatus, or a one-way send) — assert on the element or route instead, or check the network tab`,
       observed: 'a matching request with no readable status',
-      expected: `a status of ${String(p.status)} on ${JSON.stringify(p.urlContains ?? '*')}`,
+      expected: `an answer to ${JSON.stringify(p.urlContains ?? '*')} with ${p.status === undefined ? `ok: ${String(p.ok)}` : `status ${String(p.status)}`}`,
       assertion: 'net.unobservable-status',
     };
   }

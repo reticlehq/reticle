@@ -49,6 +49,9 @@ const ORDER = [
   // Owns its HTTP fixture and daemon: real layout distinguishes ordinary panel removal from
   // virtualization, then checks the SDK withdraws a blind spot through public absence verdicts.
   'blind-spot-reset-test',
+  // jsdom cannot navigate a frame, so only a real browser shows that a frame's requests are seen from
+  // its first script, and again after it navigates (#1717).
+  'frame-network-test',
   'next-smoke-test',
   'next-blur-clock-test',
   // Flow replay against a real React hydration: a Next Suspense boundary that hydrates late, and a
@@ -254,7 +257,8 @@ if (specs.length === 0) {
 // 2026-12-03: 67, with paste-grid-test (#2285: a paste into a grid, in a real browser).
 // 2026-12-22: 68, with lease-connect-module-failure-test (#1241: broken connect module on acquire).
 // 2026-12-25: 69, with iframe-capture-test (#1954).
-const EXPECTED_SPECS = desktop ? 3 : 69;
+// 2026-12-29: 70, with frame-network-test (#1717).
+const EXPECTED_SPECS = desktop ? 3 : 70;
 // The WHOLE battery is counted, not this shard's slice of it: a shard is a third of the list by
 // design, and the question here is whether the list itself shrank.
 if (listed.length !== EXPECTED_SPECS) {

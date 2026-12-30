@@ -14,6 +14,7 @@ import { installField } from './field.js';
 import { installBlindSpots } from './blind-spots.js';
 import { installDownload } from './download.js';
 import { installContextOpen } from './context-open.js';
+import { installFrameNetwork } from './frame-network.js';
 import { installNetwork } from './network.js';
 import { installIpc, ipcNetOverrides, isReticleOwnIpc } from './ipc.js';
 import { installPerf } from './perf.js';
@@ -64,21 +65,22 @@ export function runTeardowns(emit: Emit, teardowns: readonly Teardown[]): void {
 }
 
 export function installAllObservers(emit: Emit, options: InstallOptions): Teardown[] {
+  // Composition happens HERE, not inside the network observer: the network observer knows
+  // nothing about desktop IPC, and the IPC observer knows nothing about fetch plumbing.
+  const network = {
+    captureBodies: options.captureBodies,
+    ...(options.captureErrorBodies === undefined
+      ? {}
+      : { captureErrorBodies: options.captureErrorBodies }),
+    reinterpret: ipcNetOverrides,
+    // The SDK's own Tauri screenshot is a fetch like any other — skip it, or the observer
+    // reports its own captures as the app's writes.
+    ignore: isReticleOwnIpc,
+  };
   return [
-    // Composition happens HERE, not inside the network observer: the network observer knows
-    // nothing about desktop IPC, and the IPC observer knows nothing about fetch plumbing.
-    guard(emit, SdkSite.NETWORK_OBSERVER, () =>
-      installNetwork(emit, {
-        captureBodies: options.captureBodies,
-        ...(options.captureErrorBodies === undefined
-          ? {}
-          : { captureErrorBodies: options.captureErrorBodies }),
-        reinterpret: ipcNetOverrides,
-        // The SDK's own Tauri screenshot is a fetch like any other — skip it, or the observer
-        // reports its own captures as the app's writes.
-        ignore: isReticleOwnIpc,
-      }),
-    ),
+    guard(emit, SdkSite.NETWORK_OBSERVER, () => installNetwork(emit, network)),
+    // Before the blind-spot sensor, so a frame patched here is never declared unpatched.
+    guard(emit, SdkSite.NETWORK_OBSERVER, () => installFrameNetwork(emit, network)),
     // Desktop backends are reached over IPC, not HTTP — inert on a plain web page.
     guard(emit, SdkSite.IPC_OBSERVER, () =>
       installIpc(emit, { captureBodies: options.captureBodies }),

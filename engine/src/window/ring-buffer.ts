@@ -1,4 +1,10 @@
-import { CHURN_TYPES, RING_BUFFER_DEFAULTS, type ReticleEvent } from '@reticlehq/core';
+import {
+  CHURN_TYPES,
+  DepartedNetField,
+  EventType,
+  RING_BUFFER_DEFAULTS,
+  type ReticleEvent,
+} from '@reticlehq/core';
 import { byteSizeOf } from './byte-size.js';
 
 /** How far forward to look for a churn event to sacrifice before falling back to plain FIFO. */
@@ -24,6 +30,20 @@ interface RingBufferOptions {
   maxEvents?: number;
   maxAgeMs?: number;
   maxBytes?: number;
+}
+
+/** Did the daemon bring this record from the document before this one (#1944)? */
+function isCarried(event: ReticleEvent): boolean {
+  return true === event.data[DepartedNetField.FROM_DEPARTED_DOCUMENT];
+}
+
+/** Is this the mark for a request whose frame unloaded while its page stayed? */
+function isUnloadedFrameRequest(event: ReticleEvent): boolean {
+  return (
+    event.type === EventType.NET_PENDING &&
+    true === event.data[DepartedNetField.PAGE_UNLOADED] &&
+    !isCarried(event)
+  );
 }
 
 /**
@@ -79,6 +99,9 @@ export class RingBuffer {
   }
 
   push(event: ReticleEvent, now: number, byteSize?: number): void {
+    if (this.#markUnloaded(event)) {
+      return;
+    }
     this.#events.push(event);
     // Prefer the size measured at the parse boundary (the raw wire frame the bridge already has) over
     // re-serializing here — a JSON.stringify per pushed event was the buffer's highest constant cost.
@@ -86,6 +109,44 @@ export class RingBuffer {
     this.#eventBytes.push(bytes);
     this.#totalBytes += bytes;
     this.#evict(now);
+  }
+
+  /**
+   * Put a frame's `pageUnloaded` mark on the `NET_PENDING` it is about (#1717).
+   *
+   * The SDK sent that record when the request started. Two records would leave the first one open,
+   * and every reader of requests in flight would have to pair them. The record keeps its place and
+   * its time, because the request was sent then. False when the record is not here, for example
+   * after an eviction. The new one is then kept as it is.
+   *
+   * The newest record with the id is the one: a page that connects again counts its ids from the
+   * start. A record that the daemon carried here has the ids of another document, so it is skipped.
+   */
+  #markUnloaded(event: ReticleEvent): boolean {
+    if (!isUnloadedFrameRequest(event)) {
+      return false;
+    }
+    for (let i = this.#events.length - 1; i >= this.#head; i -= 1) {
+      const held = this.#events[i];
+      const isPending = held?.type === EventType.NET_PENDING;
+      if (held === undefined || !(isPending || held.type === EventType.NET_REQUEST)) {
+        continue;
+      }
+      if (held.data['id'] !== event.data['id'] || isCarried(held)) {
+        continue;
+      }
+      if (!isPending) {
+        return false;
+      }
+      const data = { ...held.data, [DepartedNetField.PAGE_UNLOADED]: true };
+      const marked = { ...held, data };
+      const bytes = byteSizeOf(JSON.stringify(marked));
+      this.#totalBytes += bytes - (this.#eventBytes[i] ?? 0);
+      this.#events[i] = marked;
+      this.#eventBytes[i] = bytes;
+      return true;
+    }
+    return false;
   }
 
   /** Events at or after a given timestamp cursor. */
