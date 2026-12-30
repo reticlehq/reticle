@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { ActKind, ActRefusal } from '../driver.js';
 import type { ActOutcome, UiRead } from '../driver.js';
 import { UiRole } from '../ui-node.js';
-import { askedToQuit, refusalWords } from './act-effect.js';
+import { askedToQuit, changedText, refusalWords } from './act-effect.js';
+import { ChangeKind } from '../effect.js';
+import type { Change } from '../effect.js';
 import type { Seen } from './seen.js';
 
 const EMPTY: UiRead = {
@@ -155,5 +157,57 @@ describe('refusalWords for a pinned session', () => {
     );
     expect(words).toContain('It stopped after 3 of 9 characters');
     expect(words).not.toContain('No action was sent');
+  });
+});
+
+// #2846: Calculator, "23 times 19". The model pressed "8" six times for "9", and each act result said
+// only `domMutatedWithin: 2`. It never saw the display read 23×18, 23×188 … and gave up. An act result
+// now names the visible text that changed, so a wrong press shows in the first answer.
+describe('the text an action changed', () => {
+  const change = (more: Partial<Change>): Change => ({
+    kind: ChangeKind.NEW,
+    element: 'text',
+    role: 'text',
+    name: '',
+    within: 'win',
+    at: 'win/text@0,0',
+    ...more,
+  });
+
+  it('pairs the words that went with the words that came in the same place', () => {
+    const said = changedText([
+      change({ kind: ChangeKind.GONE, name: '‎23‎×‎1' }),
+      change({ kind: ChangeKind.NEW, name: '‎23‎×‎18' }),
+    ]);
+    expect(said.changedText).toEqual(['text: "23×1" → "23×18"']);
+    expect(said.changedTextMore).toBeUndefined();
+  });
+
+  it('names a changed value, leaves out what changes by itself, and says how many it cut', () => {
+    const field = change({
+      kind: ChangeKind.DIFFERENT,
+      element: 'textbox "To"',
+      role: 'textbox',
+      value: ['', 'ana@example.com'],
+    });
+    const clock = change({
+      kind: ChangeKind.DIFFERENT,
+      element: 'text "12:00"',
+      value: ['12:00', '12:01'],
+      ambient: true,
+    });
+    expect(changedText([field, clock]).changedText).toEqual([
+      'textbox "To": "" → "ana@example.com"',
+    ]);
+    const many = Array.from({ length: 8 }, (_, i) =>
+      change({
+        kind: ChangeKind.DIFFERENT,
+        element: `text "${String(i)}"`,
+        value: [String(i), `${String(i)}!`],
+      }),
+    );
+    const cut = changedText(many);
+    expect(cut.changedText).toHaveLength(5);
+    expect(cut.changedTextMore).toBe(3);
   });
 });

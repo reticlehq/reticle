@@ -7,7 +7,8 @@ import { ActionType } from '@reticlehq/core';
 
 import { ActKind, ActRefusal } from '../driver.js';
 import type { ActOutcome, UiRead } from '../driver.js';
-import { effectOf } from '../effect.js';
+import { ChangeKind, effectOf } from '../effect.js';
+import type { Change } from '../effect.js';
 import { needsForeground } from './pointer.js';
 import type { Seen } from './seen.js';
 import { UiRole } from '../ui-node.js';
@@ -248,4 +249,46 @@ export function refusalWords(
     return `${what} did not take the action: ${outcome.detail ?? outcome.refused ?? 'the operating system refused it'}.`;
   }
   return undefined;
+}
+
+/** At most this many lines of changed text in an act result; the rest is counted, not dropped silently. */
+const MAX_CHANGED_TEXT = 5;
+/** Marks that set the direction of text and print nothing: Calculator writes one before each digit. */
+const BIDI_MARKS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+const plain = (text: string): string => text.replace(BIDI_MARKS, '');
+
+/**
+ * The visible text an action changed, one `role: "before" → "after"` line each, for the act result
+ * (#2846). Without it an act said only how many elements changed, and a model that pressed "8" for
+ * "9" six times never saw the display read 23×18. A text given new words has a new key, so it is a
+ * GONE and a NEW in the same place: the two are paired. A value that changed is said the same way.
+ * Changes in a place that changes by itself are left out. More than MAX_CHANGED_TEXT lines are cut,
+ * and `changedTextMore` says how many.
+ */
+export function changedText(changes: readonly Change[]): {
+  changedText?: string[];
+  changedTextMore?: number;
+} {
+  const acted = changes.filter((c) => true !== c.ambient);
+  const gone = new Map(acted.filter((c) => c.kind === ChangeKind.GONE).map((c) => [c.at, c]));
+  const lines: string[] = [];
+  for (const c of acted) {
+    if (c.kind === ChangeKind.DIFFERENT && c.value !== undefined) {
+      lines.push(`${plain(c.element)}: "${plain(c.value[0])}" → "${plain(c.value[1])}"`);
+    } else if (c.kind === ChangeKind.NEW) {
+      const was = gone.get(c.at);
+      if (was !== undefined && was.role === c.role && was.name !== c.name) {
+        lines.push(`${c.role}: "${plain(was.name)}" → "${plain(c.name)}"`);
+      }
+    }
+  }
+  if (0 === lines.length) {
+    return {};
+  }
+  const more = lines.length - MAX_CHANGED_TEXT;
+  return {
+    changedText: lines.slice(0, MAX_CHANGED_TEXT),
+    ...(more > 0 ? { changedTextMore: more } : {}),
+  };
 }

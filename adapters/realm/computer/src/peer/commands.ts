@@ -24,8 +24,7 @@ import { ActKind, Delivery, PIXELS_CHANGED_SIGNAL, Reach } from '../driver.js';
 import { missingPermission } from '../doctor.js';
 import type { ActOutcome, UiDriver, UiRead } from '../driver.js';
 import { askedToQuit, noEffectNote, pause, pixelEffect, quitNote } from './act-effect.js';
-import { refusalWords } from './act-effect.js';
-import { withLateEffect } from './act-effect.js';
+import { changedText, refusalWords, withLateEffect } from './act-effect.js';
 import type { Sleep } from './act-effect.js';
 import { ChangeKind, effectOf } from '../effect.js';
 import type { Change } from '../effect.js';
@@ -979,6 +978,7 @@ export class PeerCommands {
         valueChanged: valueMoved || changes.some((c) => c.value !== undefined),
         // Every change in the application, not only those inside the target.
         domMutatedWithin: changes.length,
+        ...changedText(changes),
         // Changes in a place that changes with no action. The action may not be their cause.
         ...(byItself > 0 ? { changedByItself: byItself } : {}),
         // Changes to elements that are not on the screen. They are not in the count above.
