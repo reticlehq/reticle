@@ -239,6 +239,14 @@ function serializeLearned(learned: ProjectLearned): ProjectLearned {
   return {
     ...(learned.flows !== undefined ? { flows: [...learned.flows].sort() } : {}),
     ...(learned.routes !== undefined ? { routes: [...learned.routes].sort() } : {}),
+    ...(learned.bestObservability !== undefined
+      ? {
+          bestObservability: {
+            percent: learned.bestObservability.percent,
+            at: learned.bestObservability.at,
+          },
+        }
+      : {}),
   };
 }
 

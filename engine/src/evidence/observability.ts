@@ -64,6 +64,15 @@ export function observabilityOf(
 /** Below this, a run is too small for its ratio to mean anything. */
 const MIN_DRIVEN_TO_COMPARE = 3;
 
+/**
+ * Whether a run drove enough controls for its percentage to count. A run that is too small to be
+ * compared must not become the best either: one control is 100%, and every later run would then
+ * read as a drop.
+ */
+export function largeEnoughToCompare(current: Observability): boolean {
+  return current.driven >= MIN_DRIVEN_TO_COMPARE;
+}
+
 interface CoverageRegression {
   was: number;
   now: number;
@@ -75,6 +84,6 @@ export function coverageRegressed(
 ): CoverageRegression | undefined {
   if (best === undefined) return undefined;
   if (current.percent === undefined) return undefined;
-  if (current.driven < MIN_DRIVEN_TO_COMPARE) return undefined;
+  if (!largeEnoughToCompare(current)) return undefined;
   return current.percent < best.percent ? { was: best.percent, now: current.percent } : undefined;
 }

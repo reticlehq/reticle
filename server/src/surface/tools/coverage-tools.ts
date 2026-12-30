@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { sessionRoot } from '@/memory/project/session-root.js';
 import { projectForRoot } from '@/memory/project/project-for-root.js';
-import { coverageRegressed, observabilityOf } from '@reticlehq/engine/evidence/observability.js';
+import {
+  coverageRegressed,
+  largeEnoughToCompare,
+  observabilityOf,
+} from '@reticlehq/engine/evidence/observability.js';
 import { ReticleCommand, SnapshotMode } from '@reticlehq/core';
 import { ReticleTool } from '@reticlehq/core';
 import type { ToolDef, ToolDeps } from './tool-kit.js';
@@ -146,7 +150,7 @@ export function buildCoverageTools(): ToolDef[] {
         const project = projectForRoot(deps, sessionRoot(deps, sessionId));
         const best = await project.bestObservability();
         const regressed = coverageRegressed(best, observability);
-        if (observability.percent !== undefined) {
+        if (observability.percent !== undefined && largeEnoughToCompare(observability)) {
           await project.raiseObservability(observability.percent);
         }
         return {

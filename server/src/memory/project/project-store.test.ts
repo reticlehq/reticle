@@ -274,4 +274,35 @@ describe('ProjectStore — temp-dir filesystem, never touches the repo', () => {
     expect(r.file.learned?.routes).toContain('/route-000');
     expect(r.file.learned?.routes).not.toContain(`/route-${String(PROJECT_ROUTE_CAP)}`);
   });
+
+  it('17: raiseObservability keeps the best observability, and a lower one does not replace it', async () => {
+    await store.raiseObservability(90);
+    expect(await store.bestObservability()).toEqual({ percent: 90, at: FROZEN });
+
+    await store.raiseObservability(60);
+    expect(await store.bestObservability()).toEqual({ percent: 90, at: FROZEN });
+
+    await store.raiseObservability(95);
+    expect(await store.bestObservability()).toEqual({ percent: 95, at: FROZEN });
+  });
+
+  it('18: recordRun and recordRoutes keep the best observability', async () => {
+    await fs.mkdir(root);
+    const bestObservability = { percent: 90, at: FROZEN };
+    await writeFile(
+      reticleDirPaths(root).project,
+      JSON.stringify({ version: PROJECT_FILE_VERSION, learned: { bestObservability }, runs: [] }),
+      'utf8',
+    );
+
+    await store.recordRun(RUN);
+    await store.recordRoutes(['/settings']);
+
+    const r = await store.read();
+    if (!r.ok) {
+      throw new Error('expected ok');
+    }
+    expect(r.file.learned).toEqual({ routes: ['/settings'], bestObservability });
+    expect(r.file.runs).toHaveLength(1);
+  });
 });
