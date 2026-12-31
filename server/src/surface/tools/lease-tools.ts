@@ -63,6 +63,7 @@ import { projectSetting } from '@/memory/intent/record-request.js';
 import { dirname } from 'node:path';
 import { HOST_STUB_NOTE, type ToolDef, type ToolDeps } from './tool-kit.js';
 import { type BrowserPool, PoolAtCapacityError } from '@/portal/pool/browser-pool.js';
+import { CdpConnectError } from '@/portal/pool/playwright-launcher.js';
 import { NARRATION_ELSEWHERE, asNumber, asString } from '@reticlehq/core';
 import { timeoutMsSchema } from './args/numeric-bounds.js';
 import { chromiumPreflightRefusal } from '@/command/cli/doctor/browser/chromium-hint.js';
@@ -710,6 +711,9 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         }
         if (err instanceof Error && err.message.startsWith('Storage seeding failed')) {
           throw new Error(scrubSeedFromError(err.message, validatedSeed));
+        }
+        if (err instanceof CdpConnectError) {
+          throw new Error(navFailureMessage(url, err, validatedSeed));
         }
         // A raw page.goto failure is noisy and leaks the internal URL params — surface a clean,
         // actionable message instead, one that tells a slow first compile from a missing app. A

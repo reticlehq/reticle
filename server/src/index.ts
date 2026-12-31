@@ -101,6 +101,7 @@ import {
   makeNetworkDetailRouter,
   platformEnvFor,
   readerConnect,
+  resolveCdpUrl,
   resolveRealInput,
   sdkFixForProject,
 } from './start-wiring.js';
@@ -315,6 +316,7 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
     const project = new ProjectStore(fs, reticleRoot, { now });
     attachRouteLearning(bridge, projectStoreResolver(fs, project, reticleRoot, now));
     const annotations = new AnnotationStore();
+    const poolCdpUrl = resolveCdpUrl(options);
     pool = createBrowserPool(
       options.headless ?? true,
       readerConnect(port, security.token),
@@ -323,6 +325,7 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
       bridge.nonces,
       (leaseId, dialog) => pageErrorJournal.onPoolDialog(leaseId, dialog),
       (leaseId, download) => pageErrorJournal.onPoolDownload(leaseId, download),
+      poolCdpUrl,
     );
     const opened = pool;
     bridge.sessions.setLeasePage((id) => opened.leasePageUrl(id));
@@ -369,7 +372,7 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
       bridgePort: port,
       appOriginMayDial: (origin: string) => appOriginMayDial(origin, security.allowedOrigins),
       nonces: bridge.nonces,
-      browserProbe: probeLaunchableChromium,
+      ...(poolCdpUrl === undefined ? { browserProbe: probeLaunchableChromium } : {}),
       portAccepts: portAcceptsConnection,
       // The daemon's OWN project, so a tool can tell "this session is mine" from "this session
       // belongs to a sibling app under the same daemon". contract_save refuses on the second.
@@ -576,6 +579,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
   const project = new ProjectStore(fs, reticleRoot, { now });
   attachRouteLearning(bridge, projectStoreResolver(fs, project, reticleRoot, now));
   const annotations = new AnnotationStore();
+  const poolCdpUrl = resolveCdpUrl(options);
   const pool = createBrowserPool(
     options.headless ?? true,
     readerConnect(port, security.token),
@@ -584,6 +588,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     bridge.nonces,
     (leaseId, dialog) => pageErrorJournal.onPoolDialog(leaseId, dialog),
     (leaseId, download) => pageErrorJournal.onPoolDownload(leaseId, download),
+    poolCdpUrl,
   );
   leases.pool = pool;
   bridge.sessions.setLeasePage((id) => pool.leasePageUrl(id));
@@ -673,7 +678,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     bridgePort: port,
     appOriginMayDial: (origin: string) => appOriginMayDial(origin, security.allowedOrigins),
     nonces: bridge.nonces,
-    browserProbe: probeLaunchableChromium,
+    ...(poolCdpUrl === undefined ? { browserProbe: probeLaunchableChromium } : {}),
     portAccepts: portAcceptsConnection,
     ...agentWiring(bridge.sessions, leaseUrl),
     // A finished verification should not sit behind a one-minute timer — see ToolDeps.onRunPersisted.
