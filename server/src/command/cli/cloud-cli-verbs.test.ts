@@ -966,7 +966,9 @@ describe('cloud-cli verb contracts (#555)', () => {
     expect(await realpath(String(emitted['configUpdated']))).toBe(
       await realpath(join(cwd, '.reticle.json')),
     );
-    expect(emitted['updated']).toBe(join(cwd, RETICLE_DIR, CLOUD_LINK_FILE));
+    expect(await realpath(String(emitted['updated']))).toBe(
+      await realpath(join(cwd, RETICLE_DIR, CLOUD_LINK_FILE)),
+    );
   });
 
   it('config does not write .reticle.json when a mixed cloud flag fails validation or lacks cloud.json', async () => {
