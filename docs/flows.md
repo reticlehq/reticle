@@ -118,6 +118,8 @@ A route can name an entity id with a `:name` segment, for example `{ "kind": "ro
 
 Replay checks every route claim in `requires`, its `contains` too, on the page it arrives at. When the tab is already on the route, replay reloads it, the same reset a `startPath` gets. State that the previous flow left in memory is lost. A flow that needs that state declares it with a claim that is not a route.
 
+After replay opens or reloads the start page, it waits for the page to settle before it looks for the first control. If the page stays busy for two seconds, replay tries the step anyway. If a state precondition fails, the reason names the current route when Reticle knows it.
+
 When replay cannot put the tab on the route (the page refuses, the app redirects to another page, or a pattern has no recorded address to open), the flow is `unverifiable` with a reason that names the route. No step runs.
 
 ## Delete a flow

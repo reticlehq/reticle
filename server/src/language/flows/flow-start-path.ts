@@ -43,6 +43,8 @@ import type { Session } from '@/portal/session/session.js';
 import { anchorPrecondition, anchorQueryArgs } from './flow-step-runners.js';
 import { queryRefs } from './replay.js';
 import { refFor } from './flow-anchor.js';
+import { waitForPredicate } from '@reticlehq/engine/question/predicate/predicate.js';
+import { waitForReplayQuiet } from './flow-replay.js';
 import { isDocumentGoneError } from '@/portal/session/facts/session-replaced.js';
 
 /** The slice of a session the start-path logic reads: the live URL plus the event buffer. */
@@ -505,6 +507,9 @@ async function moveTo(
   if ('refused' === outcome.kind) {
     return undefined;
   }
+  // The SDK can reconnect while the app still loads the first control. Even the reset
+  // check below would mistake a slow render for state that the reload discarded.
+  await waitForReplayQuiet(outcome.session, waitForPredicate);
   if ('redirected' === outcome.kind) {
     const path = currentPathOf(outcome.session) ?? 'another route';
     return {
