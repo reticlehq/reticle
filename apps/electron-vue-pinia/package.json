@@ -1,6 +1,6 @@
 {
   "name": "apps-electron-vue-pinia",
-  "version": "4.4.5",
+  "version": "4.4.6",
   "private": true,
   "description": "An Electron application with Vue and TypeScript",
   "main": "./out/main/index.js",
