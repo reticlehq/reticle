@@ -9,7 +9,13 @@
 import type { Browser, Download, Page } from 'playwright';
 import { startJsCoverage, takeJsCoverage } from '@/portal/input/js-coverage.js';
 import { BrowserLaunchKind } from '@reticlehq/core/telemetry';
-import { ActionType, HIDE_RETICLE_CHROME_CSS, RETICLE_OVERLAY_SELECTOR } from '@reticlehq/core';
+import {
+  ActionType,
+  HIDE_RETICLE_CHROME_CSS,
+  RETICLE_OVERLAY_SELECTOR,
+  ReticleEnv,
+  redactUrl,
+} from '@reticlehq/core';
 import { launchChromium } from '@/launch-chromium.js';
 import { pageViewportOptions } from '@/chromium-launch-options.js';
 import { getSessionMetrics } from '@/telemetry/session-metrics.js';
@@ -668,14 +674,72 @@ function pathFromPlaywrightError(msg: string): string | undefined {
  */
 const CHROMIUM_MISSING_DEPS_HINT = `Chromium is installed, but the host system is missing shared-library dependencies it needs. Run: ${chromiumInstallDepsCommand(bundledPlaywrightVersion())}`;
 
-/** A Launcher that boots a real headless Chromium and adapts it to the pool's interface. */
-export function playwrightLauncher(opts: { headless?: boolean } = {}): Launcher {
+const ALLOWED_CDP_PROTOCOLS = new Set(['http:', 'https:', 'ws:', 'wss:']);
+
+/** A failure to validate or connect to the browser named by `RETICLE_CDP_URL`. */
+export class CdpConnectError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'CdpConnectError';
+  }
+}
+
+function validateCdpUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new CdpConnectError(
+      `${ReticleEnv.CDP_URL} (${redactUrl(raw)}) is not a valid CDP endpoint URL (expected http://, https://, ws://, or wss://). Fix or unset ${ReticleEnv.CDP_URL}.`,
+    );
+  }
+  if (!ALLOWED_CDP_PROTOCOLS.has(parsed.protocol)) {
+    throw new CdpConnectError(
+      `${ReticleEnv.CDP_URL} (${redactUrl(raw)}) uses unsupported protocol ${parsed.protocol} (expected http://, https://, ws://, or wss://). Fix or unset ${ReticleEnv.CDP_URL}.`,
+    );
+  }
+  return raw;
+}
+
+function cdpConnectFailure(cdpUrl: string, err: unknown): CdpConnectError {
+  const rawMsg = err instanceof Error ? err.message : String(err);
+  const firstLine = (rawMsg.split('\n')[0] ?? rawMsg).trim();
+  return new CdpConnectError(
+    `could not connect to browser at ${ReticleEnv.CDP_URL} (${redactUrl(cdpUrl)}): ${firstLine}. Make sure the browser is running with --remote-debugging-port, or unset ${ReticleEnv.CDP_URL}.`,
+    { cause: err },
+  );
+}
+
+/**
+ * A Launcher that connects to an existing browser over CDP when `cdpUrl` is set, or boots a real
+ * Chromium and adapts it to the pool's interface.
+ */
+export function playwrightLauncher(opts: { headless?: boolean; cdpUrl?: string } = {}): Launcher {
   const headless = opts.headless ?? true;
+  const trimmedCdpUrl = opts.cdpUrl?.trim();
+  const cdpUrl =
+    trimmedCdpUrl !== undefined && trimmedCdpUrl.length > 0 ? trimmedCdpUrl : undefined;
   // `playwright` is an OPTIONAL dependency. A static value-import here would be pulled in by the
   // server's main entry (index.ts re-exports this module) and crash the whole process with
   // ERR_MODULE_NOT_FOUND on any install without Chromium — the CLI, the MCP server, everything.
   // Import it lazily, only when a browser is actually launched, so absence fails at drive-time
   // (where it's meaningful) instead of at import-time (where it kills unrelated features).
+  if (cdpUrl !== undefined) {
+    return async () => {
+      const validUrl = validateCdpUrl(cdpUrl);
+      const { chromium } = await import('playwright');
+      const settle = getSessionMetrics().recordConnectAttempt(BrowserLaunchKind.ATTACHED);
+      try {
+        // An attached browser owns its own window size, so keep viewport null unless requested.
+        const browser = wrapBrowser(await chromium.connectOverCDP(validUrl), false);
+        settle();
+        return browser;
+      } catch (err) {
+        settle(classifyConnectFailure(err));
+        throw cdpConnectFailure(validUrl, err);
+      }
+    };
+  }
   return async () => {
     const { chromium } = await import('playwright');
     // A pooled launch serves N parallel leases, so this counts BROWSERS, not contexts — which is the

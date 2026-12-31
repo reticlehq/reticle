@@ -10,7 +10,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const launchCalls: unknown[] = [];
+const connectCalls: string[] = [];
+const newContextCalls: unknown[] = [];
 let launchRejection: Error | undefined;
+let connectRejection: Error | undefined;
 
 vi.mock('playwright', () => ({
   chromium: {
@@ -26,11 +29,31 @@ vi.mock('playwright', () => ({
         on: () => {},
       });
     }),
+    connectOverCDP: vi.fn((url: string) => {
+      connectCalls.push(url);
+      if (connectRejection !== undefined) {
+        return Promise.reject(connectRejection);
+      }
+      return Promise.resolve({
+        isConnected: () => true,
+        newContext: (opts: unknown) => {
+          newContextCalls.push(opts);
+          return Promise.resolve({
+            addInitScript: () => Promise.resolve(),
+            newPage: () => Promise.reject(new Error('not reached in this test')),
+            close: () => Promise.resolve(),
+          });
+        },
+        close: () => Promise.resolve(),
+        on: () => {},
+      });
+    }),
   },
 }));
 
 import { HIDE_RETICLE_CHROME_CSS } from '@reticlehq/core';
 import {
+  CdpConnectError,
   captureWithChromeHidden,
   playwrightLauncher,
   screenshotOptions,
@@ -41,7 +64,10 @@ import {
 describe('playwrightLauncher', () => {
   beforeEach(() => {
     launchCalls.length = 0;
+    connectCalls.length = 0;
+    newContextCalls.length = 0;
     launchRejection = undefined;
+    connectRejection = undefined;
   });
 
   it('passes the anti-throttling args to chromium.launch', async () => {
@@ -102,6 +128,48 @@ describe('playwrightLauncher', () => {
       await expect(launch()).rejects.toThrow('spawn ENOENT');
     });
   });
+
+  describe('with cdpUrl (#2858)', () => {
+    it('connects over CDP instead of calling chromium.launch', async () => {
+      const launch = playwrightLauncher({ headless: true, cdpUrl: 'http://127.0.0.1:9222' });
+      const browser = await launch();
+      expect(browser.isConnected()).toBe(true);
+      expect(connectCalls).toEqual(['http://127.0.0.1:9222']);
+      expect(launchCalls).toHaveLength(0);
+      await browser.newContext();
+      expect(newContextCalls).toEqual([{ viewport: null }]);
+    });
+
+    it('rejects an invalid cdpUrl with CdpConnectError without launching or connecting', async () => {
+      for (const bad of ['not-a-url', 'ftp://127.0.0.1:9222']) {
+        const launch = playwrightLauncher({ headless: true, cdpUrl: bad });
+        await expect(launch()).rejects.toThrow(CdpConnectError);
+        await expect(launch()).rejects.toThrow(/RETICLE_CDP_URL/);
+      }
+      expect(connectCalls).toHaveLength(0);
+      expect(launchCalls).toHaveLength(0);
+    });
+
+    it('wraps an unreachable CDP endpoint in CdpConnectError with redacted URL', async () => {
+      connectRejection = new Error(
+        'browserType.connectOverCDP: connect ECONNREFUSED 127.0.0.1:9222\nCall log:\n  - ws',
+      );
+      const launch = playwrightLauncher({
+        headless: true,
+        cdpUrl: 'http://user:secret@127.0.0.1:9222',
+      });
+      const error = await launch().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(CdpConnectError);
+      const message = error instanceof Error ? error.message : String(error);
+      expect(message).toContain('RETICLE_CDP_URL');
+      expect(message).toContain('127.0.0.1:9222');
+      expect(message).toContain('--remote-debugging-port');
+      expect(message).not.toContain('secret');
+      expect(message).not.toContain('Chromium is not installed');
+      expect(message).not.toContain('Call log');
+      expect(launchCalls).toHaveLength(0);
+    });
+  });
 });
 
 describe('a live picture of a leased tab', () => {
@@ -145,7 +213,9 @@ describe('a step screenshot of a leased tab', () => {
       evaluate: (script: string): Promise<unknown> => {
         const hide = script.includes("'hidden'");
         calls.push(hide ? 'hide' : 'restore');
-        if (hide) expect(script).toContain('[data-reticle-hud]');
+        if (hide) {
+          expect(script).toContain('[data-reticle-hud]');
+        }
         return Promise.resolve(undefined);
       },
     };

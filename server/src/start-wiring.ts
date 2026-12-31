@@ -176,6 +176,22 @@ export function leaseFollowPolicy(
   };
 }
 
+/**
+ * Resolve the CDP endpoint URL when no launched `driveUrl` takes precedence. Shared by
+ * `resolveRealInput` and `createBrowserPool` so both follow the same rule.
+ */
+export function resolveCdpUrl(
+  options: Pick<StartOptions, 'driveUrl' | 'cdpUrl'>,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  if (options.driveUrl !== undefined && options.driveUrl.length > 0) {
+    return undefined;
+  }
+  const raw = options.cdpUrl ?? env[ReticleEnv.CDP_URL];
+  const trimmed = raw?.trim();
+  return trimmed === undefined || 0 === trimmed.length ? undefined : trimmed;
+}
+
 export function createBrowserPool(
   headless: boolean,
   reader: InjectedConnect,
@@ -184,6 +200,7 @@ export function createBrowserPool(
   nonces?: Pick<SessionNonces, 'mint' | 'revoke'>,
   onDialog?: BrowserPoolOptions['onDialog'],
   onDownload?: BrowserPoolOptions['onDownload'],
+  cdpUrl?: string,
 ): BrowserPool {
   const maxContexts = resolveMaxContexts(process.env[ReticleEnv.MAX_CONTEXTS], cpus().length);
   const genSessionId = (): string =>
@@ -192,13 +209,22 @@ export function createBrowserPool(
         ? globalThis.crypto.randomUUID()
         : String(Date.now())
     }`;
-  return new BrowserPool(playwrightLauncher({ headless }), {
+  const trimmedCdpUrl = cdpUrl?.trim();
+  const activeCdpUrl =
+    trimmedCdpUrl !== undefined && trimmedCdpUrl.length > 0 ? trimmedCdpUrl : undefined;
+  const launcher =
+    activeCdpUrl === undefined
+      ? playwrightLauncher({ headless })
+      : playwrightLauncher({ headless: false, cdpUrl: activeCdpUrl });
+  const launchHeaded =
+    activeCdpUrl === undefined ? playwrightLauncher({ headless: false }) : launcher;
+  return new BrowserPool(launcher, {
     maxContexts,
     genSessionId,
     zeroInstallScript: zeroInstallLoader(reader, nonces),
     // The reader dials this origin; a lease off loopback adds it to the page CSP (#2016).
     daemonOrigin: new URL(reader.url).origin,
-    launchHeaded: playwrightLauncher({ headless: false }),
+    launchHeaded,
     ...(onPageError === undefined ? {} : { onPageError }),
     onLeaseClosed: (leaseId) => {
       revokeLeaseCredential(nonces)(leaseId);
@@ -343,8 +369,8 @@ export async function resolveRealInput(
     };
     return { realInput: launched, owned };
   }
-  const cdpUrl = options.cdpUrl ?? process.env[ReticleEnv.CDP_URL];
-  if (cdpUrl !== undefined && cdpUrl.length > 0) {
+  const cdpUrl = resolveCdpUrl(options);
+  if (cdpUrl !== undefined) {
     // Same network sink as the launched path. Whether Reticle opened the browser or attached to one
     // someone else opened has no bearing on whether it can read that browser's network.
     const cdp = new CdpRealInputProvider({

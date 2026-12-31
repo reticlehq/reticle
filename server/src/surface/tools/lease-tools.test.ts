@@ -21,6 +21,7 @@ import {
   scrubSeedFromError,
 } from './lease-tools.js';
 import { serverAcceptedAfterTimeout } from './lease-seed.js';
+import { CdpConnectError } from '@/portal/pool/playwright-launcher.js';
 import {
   LEASE_READY_TIMEOUT_MS,
   awaitLeaseAnswering,
@@ -462,6 +463,30 @@ describe('reticle_lease_acquire preflights the browser (#400)', () => {
     const { pool, acquired } = fakePool();
     await tool(ReticleTool.LEASE_ACQUIRE)({ ...baseDeps, pool }, { url: 'http://localhost:3000/' });
     expect(acquired).toHaveLength(1);
+  });
+
+  it('surfaces CdpConnectError directly without asking whether the app is running or probing the port (#2858)', async () => {
+    let probed = false;
+    const cdpError = new CdpConnectError(
+      'could not connect to browser at RETICLE_CDP_URL (http://127.0.0.1:9222): Timeout 30000ms exceeded. Make sure the browser is running with --remote-debugging-port, or unset RETICLE_CDP_URL.',
+    );
+    const { pool } = fakePool();
+    pool.acquire = () => Promise.reject(cdpError);
+    const attempt = tool(ReticleTool.LEASE_ACQUIRE)(
+      {
+        ...baseDeps,
+        pool,
+        portAccepts: () => {
+          probed = true;
+          return Promise.resolve(true);
+        },
+      },
+      { url: 'http://localhost:3000/' },
+    );
+    await expect(attempt).rejects.toThrow(/RETICLE_CDP_URL/);
+    await expect(attempt).rejects.not.toThrow(/is the app running/);
+    await expect(attempt).rejects.not.toThrow(/compiling/);
+    expect(probed).toBe(false);
   });
 });
 

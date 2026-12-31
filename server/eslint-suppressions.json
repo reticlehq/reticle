@@ -2181,11 +2181,6 @@
       "count": 3
     }
   },
-  "src/portal/pool/playwright-launcher.test.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/portal/pool/storage-seed.ts": {
     "curly": {
       "count": 8
@@ -3038,11 +3033,6 @@
   "src/surface/tools/lease-production.test.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/surface/tools/lease-seed.ts": {
-    "curly": {
-      "count": 6
     }
   },
   "src/surface/tools/live-call-text.ts": {
