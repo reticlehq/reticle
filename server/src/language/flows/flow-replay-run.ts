@@ -31,6 +31,7 @@ import { buildDecision, unverifiableReason } from './decision.js';
 import { secretEnvKey, secretValue, unsuppliedSecrets } from './fields/flow-secret-field.js';
 import {
   assertStepExpect,
+  currentRoute,
   DocumentLostDuringReplay,
   resumeArg,
   unresolvedResume,
@@ -281,6 +282,7 @@ async function firstUnmetPrecondition(
   since: number,
 ): Promise<string | undefined> {
   for (const claim of establishedState(flow)) {
+    const page = currentRoute(session);
     // Zero budget: a precondition is a claim about the state you are starting FROM. Waiting for one
     // turns "was it true" into "did it become true", which is a different and much weaker question.
     let drift: Awaited<ReturnType<typeof assertStepExpect>>;
@@ -293,7 +295,8 @@ async function firstUnmetPrecondition(
       return `the page went away while this flow's preconditions were being checked, so nothing ran and nothing was proved. Replay again once the page is back.`;
     }
     if (drift !== undefined) {
-      return `a precondition of this flow does not hold (${JSON.stringify(claim)}), so nothing ran and nothing was proved. Run the flow that establishes it first, or drive that state yourself.`;
+      const where = page === undefined ? '' : ` on ${page}`;
+      return `a precondition of this flow does not hold${where} (${JSON.stringify(claim)}), so nothing ran and nothing was proved. Run the flow that establishes it first, or drive that state yourself.`;
     }
   }
   return undefined;

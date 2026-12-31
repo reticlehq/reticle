@@ -50,6 +50,8 @@ const tab = {
 
 const successor: Partial<Session> = {
   id: 'fresh',
+  elapsed: () => 0,
+  onEvent: () => () => undefined,
   url: 'http://127.0.0.1:8001/builder',
   eventsSince: () => [],
 };

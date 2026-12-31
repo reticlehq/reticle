@@ -63,6 +63,8 @@ function elementsOnPage(options: { stepOnPage?: boolean; matches?: number }): { 
   return true === options.stepOnPage ? [{ ref: 'e1' }] : [];
 }
 
+const quietPage = { elapsed: () => 0, onEvent: () => () => undefined };
+
 function tab(
   url: string | undefined,
   options: { accepted?: boolean; stepOnPage?: boolean; matches?: number; id?: string } = {},
@@ -72,6 +74,8 @@ function tab(
     id: string;
     url?: string;
     eventsSince: () => never[];
+    elapsed: () => number;
+    onEvent: () => () => void;
     command: (name: string, args?: Record<string, unknown>) => Promise<CommandResult>;
   };
 } {
@@ -81,6 +85,7 @@ function tab(
     session: {
       id: options.id ?? 'old',
       ...(url === undefined ? {} : { url }),
+      ...quietPage,
       eventsSince: () => [],
       command: (name: string, args: Record<string, unknown> = {}) => {
         calls.push({ name, args });
@@ -133,7 +138,12 @@ function instantClock(step: number): { now: () => number; sleep: (ms: number) =>
   };
 }
 
-const successor = (url: string): Partial<Session> => ({ id: 'fresh', url, eventsSince: () => [] });
+const successor = (url: string): Partial<Session> => ({
+  id: 'fresh',
+  url,
+  ...quietPage,
+  eventsSince: () => [],
+});
 
 describe('arriveAtStartPath — replay navigates to the flow start page before step 1', () => {
   it('dispatches the navigation and returns the session the SDK reconnects as', async () => {
@@ -732,6 +742,7 @@ describe('arriveAtStartPath — a flow that declares its route runs on that rout
     const current = (): ReturnType<typeof tab>['session'] => ({
       id: page.id,
       url: page.url,
+      ...quietPage,
       eventsSince: () => [],
       command: (name: string, args: Record<string, unknown> = {}) => {
         if (name === ReticleCommand.NAVIGATE) {

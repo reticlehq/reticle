@@ -45,6 +45,7 @@ import type { CompiledProgram, RecordedStep } from './recording/tape/recordings.
 const clock = { now: (): number => 1234 };
 
 interface ScriptedSessionOptions {
+  onNavigate?: () => void;
   actOk?: boolean;
   actArgs?: Record<string, unknown>[];
 }
@@ -55,6 +56,10 @@ function scriptedSession(
   options: ScriptedSessionOptions = {},
 ): Partial<Session> {
   const command = (name: string, args: Record<string, unknown> = {}): Promise<CommandResult> => {
+    if (name === ReticleCommand.NAVIGATE && options.onNavigate !== undefined) {
+      options.onNavigate();
+      return Promise.resolve({ kind: 'command_result', id: 'n', ok: true, result: { ok: true } });
+    }
     if (name === ReticleCommand.QUERY) {
       return Promise.resolve({
         kind: 'command_result',
@@ -419,6 +424,80 @@ describe('reticle_flow_replay — a green that cannot go red (#341)', () => {
     })) as FlowReplayResult;
   }
 
+  it('waits for the reloaded page before looking up the first control in a suite', async () => {
+    const saved = await new FlowStore(fs, root, clock).save(
+      { ...program('submit-order', [actStep('submit')]), startPath: '/orders' },
+      {
+        stepExpect: new Map([[0, { kind: PredicateKind.ROUTE, pathname: '/saved' }]]),
+        dynamic: [],
+      },
+    );
+    expect(saved.ok).toBe(true);
+
+    const url = 'http://localhost:3000/orders';
+    const pending: ReticleEvent = {
+      t: 0,
+      type: EventType.NET_PENDING,
+      sessionId: 'demo',
+      data: { id: 'orders' },
+    };
+    const events = [pending];
+    const actions: Record<string, unknown>[] = [];
+    const lookups: boolean[] = [];
+    let rendered = false;
+    // The SDK reconnects while the orders request is in flight. Its response renders the button.
+    const fresh: Partial<Session> = {
+      ...scriptedSession(
+        (testid) => {
+          lookups.push(rendered);
+          return { elements: rendered ? [{ ref: testid }] : [] };
+        },
+        { actArgs: actions },
+      ),
+      url,
+      elapsed: () => (rendered ? 500 : 0) + actions.length * 500,
+      eventsSince: () => {
+        if (0 === actions.length) {
+          return events;
+        }
+        return [
+          ...events,
+          { t: 501, type: EventType.ROUTE_CHANGE, sessionId: 'demo', data: { pathname: '/saved' } },
+          { t: 502, type: EventType.DOM_ADDED, sessionId: 'demo', data: { path: 'p.saved' } },
+        ];
+      },
+      onEvent: (listener) => {
+        if (!rendered) {
+          queueMicrotask(() => {
+            rendered = true;
+            const done = { ...pending, t: 1, type: EventType.NET_REQUEST };
+            events.push(done);
+            listener(done);
+          });
+        }
+        return () => undefined;
+      },
+    };
+    let reloaded = false;
+    const before = {
+      ...scriptedSession(() => ({ elements: [{ ref: 'submit' }] }), {
+        onNavigate: () => {
+          reloaded = true;
+        },
+      }),
+      url,
+    };
+    const deps = fakeDeps(fs, root, before);
+    deps.sessions = { resolve: () => (reloaded ? fresh : before) as Session } as SessionManager;
+    const verdict = await tool(ReticleTool.VERIFY).handler(deps, {
+      action: 'flows',
+      sessionId: 'demo',
+    });
+    expect(lookups).not.toContain(false);
+    expect(actions).toHaveLength(1);
+    expect(verdict).toMatchObject({ status: 'pass' });
+  });
+
   it('a start page that never reconnects returns an unverifiable result before step 1', async () => {
     const stored = await new FlowStore(fs, root, clock).save({
       ...program('lost-start', [actStep('submit')]),
@@ -594,6 +673,7 @@ describe('reticle_flow_replay — a green that cannot go red (#341)', () => {
         'absent-header' === testid ? { elements: [] } : { elements: [{ ref: `e-${testid}` }] },
       ),
     );
+    deps.sessions.resolve().url = 'http://localhost:3000/login?next=dashboard';
     const res = (await tool(ReticleTool.FLOW_REPLAY).handler(deps, {
       flowName: 'unmet-precondition',
     })) as FlowReplayResult;
@@ -603,6 +683,8 @@ describe('reticle_flow_replay — a green that cannot go red (#341)', () => {
     expect(res.steps).toHaveLength(0);
     expect(res.unverifiable?.reason).toBeDefined();
     expect(res.unverifiable?.reason).toContain('precondition of this flow does not hold');
+    expect(res.unverifiable?.reason).toContain('/login');
+    expect(res.unverifiable?.reason).not.toContain('next=');
   });
 
   /*
