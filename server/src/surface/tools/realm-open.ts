@@ -312,6 +312,8 @@ const ConsentText = {
 interface Consent {
   answer?: ConsentAnswer;
   wake: Set<() => void>;
+  /** The question as it was asked, sent again to a reader that came after it (Reticle Desktop). */
+  view?: { askId: string; kind: string; question: string; why: string; options: string[] };
 }
 
 /** Keyed by the app's name in lower case: an agent that calls again waits for the same answer. */
@@ -410,6 +412,7 @@ async function askToOpen(
       why: ConsentText.WHY(app),
       options: [CONSENT_OPTIONS.ONCE, CONSENT_OPTIONS.ALWAYS, CONSENT_OPTIONS.NO],
     };
+    asked.view = view;
     takeOwnAnswer(askId, (control) => {
       asked.answer = answerOf(control);
       applyAnswer(app, asked.answer, io);
@@ -417,6 +420,12 @@ async function askToOpen(
     });
     emitAskHook(view);
     pages.forEach((page) => page.pushView(ReticleCommand.ASK, view));
+  } else if (consent.answer === undefined && consent.view !== undefined) {
+    // The same question again, never a new one: a reader that came after it (Reticle Desktop reads
+    // from the start of each task) shows it, and the person is still asked once.
+    const again = consent.view;
+    emitAskHook(again);
+    pagesOf(deps).forEach((page) => page.pushView(ReticleCommand.ASK, again));
   }
   const waiting = consent;
   if (waiting.answer === undefined) {
