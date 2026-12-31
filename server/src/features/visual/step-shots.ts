@@ -50,7 +50,17 @@ export interface ShotOptions {
   verdict?: boolean;
   /** Another step follows at once: answer after the picture is taken, so that step cannot be in it. */
   untilTaken?: boolean;
+  /** How long `untilTaken` waits for the pixels (`UNTIL_TAKEN_MS`). A test sets it shorter. */
+  untilTakenMs?: number;
 }
+
+/**
+ * How long a step waits for its picture to be taken. A page slow to draw itself held each replayed
+ * step for as long as its render command took (#2872): a suite verify went from 11 s to past its
+ * 60 s timeout. Past this bound the step goes on and the shot says it may show a later step. The
+ * bound paces replay only; it decides no verdict.
+ */
+export const UNTIL_TAKEN_MS = 2_000;
 
 /**
  * What a tool result carries: where the picture is and how it was taken, or why there is none.
@@ -58,8 +68,18 @@ export interface ShotOptions {
  * `pending: true` means the path is reserved and the capture has started, but the file may not yet be on disk. This happens on the fast path when a prior capture on the same tab proved the source works: the step does not wait for the write to land. Copy the file only after a short delay, or poll until it appears.
  */
 export type ScreenshotField =
-  | { path: string; source: ScreenshotSource; pending?: true; limitations?: string }
+  | {
+      path: string;
+      source: ScreenshotSource;
+      pending?: true;
+      limitations?: string;
+      /** The step did not wait for this picture: it was still being taken, and may show a later step. */
+      takenLate?: true;
+    }
   | { error: string };
+
+/** The answer of `untilTaken` when the bound passed before the pixels came. */
+const LATE = Symbol('late');
 
 function screenshotSource(source: ScreenshotSource) {
   return source === ScreenshotSource.RENDERED
@@ -326,11 +346,29 @@ export async function takeStepShot(
   }
 }
 
+/** `pending`, or `LATE` when it has not settled within `ms`. The timer never holds the process. */
+function withinBound<T>(pending: Promise<T>, ms: number): Promise<T | typeof LATE> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(LATE), ms);
+    timer.unref?.();
+    void pending.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(LATE);
+      },
+    );
+  });
+}
+
 async function shoot(
   deps: ToolDeps,
   session: Session,
   tool: string,
-  { step, verdict, untilTaken }: ShotOptions,
+  { step, verdict, untilTaken, untilTakenMs = UNTIL_TAKEN_MS }: ShotOptions,
 ): Promise<ScreenshotField> {
   const root = session.artifactRoot ?? deps.reticleRoot;
   // Read before anything is awaited: the action this call's verdict was recorded on.
@@ -397,9 +435,12 @@ async function shoot(
     land.then(() => undefined),
   );
   // The pixels only, never the disk. A capture that got nothing falls through to say why.
-  const early = true === untilTaken ? await taken : undefined;
+  const early = true === untilTaken ? await withinBound(taken, untilTakenMs) : undefined;
+  if (predicted !== undefined && early === LATE) {
+    return { path: predictedPath, ...screenshotSource(predicted), pending: true, takenLate: true };
+  }
   if (predicted !== undefined && 'string' !== typeof early) {
-    if (early !== undefined) {
+    if (early !== undefined && early !== LATE) {
       // The picture is in hand, so name what it is and not what the last one was.
       const path = join(dir, name(early.ext));
       return { path, ...screenshotSource(early.source), pending: true };
