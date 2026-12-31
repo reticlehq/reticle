@@ -94,7 +94,14 @@ import { fileURLToPath } from 'node:url';
  * `ReticleEvent`, which the file it left already imported, so the symbol ceiling does not move —
  * and the first two leave that file's import list with the cluster, so its own count drops.
  */
-const MAX_FILES_IMPORTING_CORE = 47;
+/*
+ * 47 -> 48 for `text-appeared.ts`, and it is a SPLIT like `predicate-animation.ts`.
+ *
+ * `predicate.ts` sat near the 1000-line cap, so the text evaluator moved out whole when the
+ * windowed `appeared` check landed (#2328). It imports `ElementState`, `EventType` and
+ * `ReticleEvent`, which the dispatcher already imported, so the symbol ceiling does not move.
+ */
+const MAX_FILES_IMPORTING_CORE = 48;
 /**
  * Raised by one, deliberately, and this is the argument for it.
  *

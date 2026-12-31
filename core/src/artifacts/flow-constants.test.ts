@@ -9,6 +9,8 @@ describe('a flow as it is written and sent', () => {
       predicates: [
         { kind: 'text', contains: 'Saved', ignoreCase: false },
         { kind: 'text', contains: 'per project', ignoreCase: true },
+        { kind: 'text', contains: 'Saved', appeared: false },
+        { kind: 'text', contains: 'Gone', appeared: true },
       ],
     };
     expect(JSON.parse(JSON.stringify({ steps: [{ expect: expect_ }] }, flowJsonReplacer))).toEqual({
@@ -19,6 +21,8 @@ describe('a flow as it is written and sent', () => {
             predicates: [
               { kind: 'text', contains: 'Saved' },
               { kind: 'text', contains: 'per project', ignoreCase: true },
+              { kind: 'text', contains: 'Saved' },
+              { kind: 'text', contains: 'Gone', appeared: true },
             ],
           },
         },

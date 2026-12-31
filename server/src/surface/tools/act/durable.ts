@@ -60,6 +60,10 @@ export function durablePart(p: Predicate): Predicate | undefined {
   if (PredicateKind.ANY_OF === p.kind)
     return p.predicates.every((c) => durablePart(c) === c) ? p : undefined;
   if (PredicateKind.NOT === p.kind) return durablePart(p.predicate) === p.predicate ? p : undefined;
+  // `appeared: true` asks whether the text showed in the window. A toast that hid is not a revert.
+  if (PredicateKind.TEXT === p.kind && true === p.appeared) {
+    return undefined;
+  }
   return RE_READABLE.has(p.kind) ? p : undefined;
 }
 

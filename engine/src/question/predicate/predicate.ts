@@ -1,5 +1,4 @@
 import {
-  ElementState,
   EventType,
   MUTATING_METHODS,
   PredicateKind,
@@ -19,7 +18,8 @@ import type { ExpectedLink } from '@reticlehq/core';
 import { isAmbient, ambientKeyOf } from '@/window/ambient.js';
 import { evalRoute } from './predicate-route.js';
 import { describeSuperseded } from './observed-in-window.js';
-import { evalElement, textPredicateQuery, withTextProperty } from './predicate-element.js';
+import { evalElement } from './predicate-element.js';
+import { evalTextPredicate } from './text-appeared.js';
 import { evalState } from './predicate-state.js';
 import { evalCompare } from './predicate-compare.js';
 import {
@@ -447,32 +447,8 @@ async function evaluatePredicateRaw(
         predicate.absent ?? false,
         diagnose,
       );
-    case PredicateKind.TEXT: {
-      // `scope` passes straight through: the text predicate has always been an element query with
-      // only `text` filled in, so scoping it needs the field, not a second code path.
-      const query = textPredicateQuery(predicate, session.sdkVersion);
-      const found = await evalElement(
-        session,
-        query,
-        true === predicate.visible ? ElementState.VISIBLE : undefined,
-        predicate.absent ?? false,
-        diagnose,
-        // A property is judged on the whole text, for an absence too: there only a match that
-        // satisfies it fails the check, and the matches come back re-bounded.
-        undefined !== predicate.satisfies,
-        true === predicate.absent ? predicate.satisfies : undefined,
-      );
-      // An absence judged its property above, on each match.
-      if (undefined === predicate.satisfies || true === predicate.absent) {
-        return found;
-      }
-      return withTextProperty(
-        found,
-        predicate.satisfies,
-        JSON.stringify(query),
-        baselines?.get(predicate),
-      );
-    }
+    case PredicateKind.TEXT:
+      return evalTextPredicate(session, predicate, events, diagnose, baselines);
     case PredicateKind.NET: {
       // The floor, not only the predicate's own field: the act gives its window as `since`, and a
       // miss there is not a request from before the SDK attached.
