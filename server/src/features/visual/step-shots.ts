@@ -18,7 +18,8 @@
  * A page SDK before 3.7 has no `render`. When such a page declares the desktop shell's `capture`,
  * that command is asked instead. Its answer is a device-pixel PNG, and the daemon ships no JPEG
  * encoder, so that picture is kept as a `.png` and stays on this machine (the platform takes only
- * JPEG). A page that declares neither command is not asked: the result says to update its SDK.
+ * JPEG). A page that declares neither command is not asked: the result says to update its SDK. A
+ * page that declares no commands at all but reports a version before 3.7 is not asked either.
  */
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -33,6 +34,7 @@ import {
   type FlowStepResult,
   type RunScreenshot,
 } from '@reticlehq/core';
+import { sdkPredates } from '@reticlehq/engine/question/predicate/predicate-eval-kit.js';
 import { runIdOfCall } from '@/judgement/runs/drive-run.js';
 import { noteLanding } from '@/judgement/runs/artifact/run-store.js';
 import { isValidRunId, stepShotDir } from '@/memory/project/dir/reticle-dir.js';
@@ -92,6 +94,11 @@ const PNG_EXT = '.png';
 /** Why a page that declared neither `render` nor `capture` was not asked for a picture. */
 const NO_PAGE_CAPTURE =
   'this page declared no command that draws it (neither "render" nor "capture"), so nothing was sent';
+/** The first page SDK that serves `render`. */
+const RENDER_SINCE = '3.7.0';
+/** Why a page too old to declare its commands, but not too old to say its version, was not asked. */
+const SDK_PREDATES_RENDER =
+  `an in-page screenshot needs page SDK ${RENDER_SINCE} or newer, so nothing was sent`;
 const TOOL_PREFIX = /^reticle_/;
 const SEQ_WIDTH = 4;
 /** A prior capture on this tab produced nothing — see the header. */
@@ -150,11 +157,14 @@ function pngSize(bytes: Uint8Array): { width: number; height: number } | undefin
  * The command that asks this page for its own picture, or undefined when it declared none.
  *
  * `render` came in SDK 3.7. An older SDK declares only the desktop shell's `capture`. A page that
- * declared nothing is too old to say, so it is asked for `render` as before.
+ * declared nothing is judged by its version, and is asked for `render` when it gave none.
  */
 function pageCaptureCommand(session: Session): ReticleCommand | undefined {
   const declared = session.commands;
-  if (declared === undefined || declared.includes(ReticleCommand.RENDER)) {
+  if (declared === undefined) {
+    return sdkPredates(session.sdkVersion, RENDER_SINCE) ? undefined : ReticleCommand.RENDER;
+  }
+  if (declared.includes(ReticleCommand.RENDER)) {
     return ReticleCommand.RENDER;
   }
   if (declared.includes(ReticleCommand.CAPTURE)) {
@@ -241,7 +251,7 @@ async function capture(deps: ToolDeps, session: Session): Promise<Pixels | strin
   const command = pageCaptureCommand(session);
   if (command === undefined) {
     // Nothing is sent: the page said it has no command for this.
-    reasons.push(NO_PAGE_CAPTURE);
+    reasons.push(session.commands === undefined ? SDK_PREDATES_RENDER : NO_PAGE_CAPTURE);
   }
   if (command !== ReticleCommand.RENDER) {
     if (command === ReticleCommand.CAPTURE) {
