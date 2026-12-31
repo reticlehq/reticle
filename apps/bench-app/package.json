@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/bench-app",
-  "version": "4.4.6",
+  "version": "4.4.7",
   "private": true,
   "description": "Complex dashboard fixture with injectable bugs — the app under test for the Playwright-vs-Reticle benchmark.",
   "type": "module",
