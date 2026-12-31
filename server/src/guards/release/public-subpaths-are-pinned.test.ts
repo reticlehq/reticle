@@ -124,6 +124,8 @@ const PINNED: readonly PublicSurface[] = [
       'question/predicate/property.ts',
       'question/predicate/split-text-miss.ts',
       'question/predicate/testid-near-miss.ts',
+      // New public entry point: a text check that holds when the text showed in the window (#2328).
+      'question/predicate/text-appeared.ts',
       'question/predicate/truncated-body-advice.ts',
       'question/reaction.ts',
       'window/adversary.ts',

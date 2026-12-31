@@ -63,6 +63,14 @@ export type Predicate =
       satisfies?: PropertyAssertion;
       /** Match `contains` regardless of case. Off by default: a check compares case exactly. */
       ignoreCase?: boolean;
+      /**
+       * Hold when `contains` was on the page at any time in the window, even if it has since gone.
+       *
+       * The default text check reads the page as it is now. A toast that mounts and unmounts while
+       * a request is pending is gone by that read, so the default check reports it absent. This
+       * form also accepts a matching DOM observation in the window.
+       */
+      appeared?: boolean;
     }
   | {
       kind: typeof PredicateKind.NET;
@@ -625,6 +633,11 @@ function predicateUnion() {
          * against "Saved priya" could never catch a capitalisation defect.
          */
         ignoreCase: z.boolean().optional(),
+        /**
+         * Hold when `contains` appeared at any time in the window, including a toast that has
+         * already hidden. Off by default: a text check reads the page as it is now.
+         */
+        appeared: z.boolean().optional(),
       })
       .strict(),
     z
@@ -836,6 +849,8 @@ function checkPredicateShape(predicate: unknown, ctx: z.RefinementCtx): void {
     contains?: unknown;
     satisfies?: unknown;
     scope?: unknown;
+    appeared?: unknown;
+    absent?: unknown;
     repeatable?: unknown;
     urlContains?: unknown;
   };
@@ -864,6 +879,22 @@ function checkPredicateShape(predicate: unknown, ctx: z.RefinementCtx): void {
         '`self: true` to read the scope root itself) or a `contains` that selects one. Without ' +
         'either, the locator is every element on the page and the property would run against ' +
         'whichever one happened to match first',
+    });
+  }
+  if (true === p.appeared && true === p.absent) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message:
+        '`appeared: true` asks whether the text showed in the window, and `absent: true` asks ' +
+        'whether it is gone now. Those are opposite claims, so a text predicate cannot carry both',
+    });
+  }
+  if (true === p.appeared && undefined === p.contains) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message:
+        '`appeared: true` needs `contains`: the window is searched for that string. Without it ' +
+        'the check cannot say which text had to appear',
     });
   }
 }

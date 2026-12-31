@@ -110,7 +110,7 @@ Real response. The `initiatorStack`, `storageDiffs` and per-event trace detail a
 | `net` | A request matched. `count` is **exact**, `count: 0` means it never fired, and no `count` means at least one |
 | `route` | The route **changed** |
 | `element` | An element appeared; `absent: true` asserts it went away |
-| `text` | Text appeared or, with `absent`, disappeared |
+| `text` | Text is on the page now or, with `absent`, gone. `appeared: true` holds when the text showed at any time in the window, including a toast that already hid |
 | `console` | Something logged; `absent: true` asserts a clean console |
 | `animation` | An animation ran or finished |
 | `settled` | The page went quiet |

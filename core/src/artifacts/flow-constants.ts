@@ -149,7 +149,14 @@ export const DOCUMENT_ANCHOR_ROLE = 'document';
  * that really is case-insensitive depends on a platform that knows the word.
  */
 export function flowJsonReplacer(key: string, value: unknown): unknown {
-  return 'ignoreCase' === key && false === value ? undefined : value;
+  if (false !== value) {
+    return value;
+  }
+  // A default flag is left out. An older platform's schema rejects a key it does not know.
+  if ('ignoreCase' === key || 'appeared' === key) {
+    return undefined;
+  }
+  return value;
 }
 
 /**
