@@ -162,6 +162,10 @@ export function fixForGap(kind: InstrumentationGapKind): string {
   return GAP_FIX[kind];
 }
 
+/** A local app can install the SDK instead of using the injected reader. */
+export const ZERO_INSTALL_STATE_FIX =
+  'For a local app, run reticle init and restart the dev server to enable state inspection.';
+
 /**
  * The remedy on a deployed site, which no folder here builds and no build here can change. The
  * gap still stands, so coverage stays partial. The remedy names no change to that site.

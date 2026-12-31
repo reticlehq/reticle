@@ -181,6 +181,25 @@ describe('gapsForAction', () => {
     });
   });
 
+  describe('a zero-install lease on a local app', () => {
+    const [gap] = gapsForAction({
+      ...clean,
+      stateAsked: true,
+      stateUnwatched: true,
+      zeroInstall: true,
+    });
+
+    it('still reports the missing store', () => {
+      expect(gap?.kind).toBe(InstrumentationGapKind.NO_STORE_REGISTERED);
+    });
+
+    it('names the local setup command before store registration', () => {
+      expect(gap?.fix).toContain('reticle init');
+      expect(gap?.fix).not.toContain('registerStore');
+      expect(gap?.fix).not.toContain('useReticleStore');
+    });
+  });
+
   /**
    * A deployed site has no folder on this machine and no build here to change. The gaps stand,
    * so coverage stays partial. No remedy may prescribe an edit to that site.

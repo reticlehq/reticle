@@ -37,6 +37,7 @@ import {
 } from './lease-readiness.js';
 import { probeSdkMarker } from './gaps/sdk-marker-probe.js';
 import { observeWebDocument } from '@/portal/session/dev-server/served-document.js';
+import { noteZeroInstall } from '@/portal/session/recorded-gaps.js';
 import { diagnoseObservedWebCsp } from '@reticlehq/init';
 import { readProjectFramework, readProjectId } from '@/command/cli/ports/resolve/cli-port.js';
 import { hasAnyAppConnectedBefore } from '@/memory/recall/prior/connection-memory.js';
@@ -254,7 +255,7 @@ export async function acquireLeasedSession(
   // id comes back, so handing it the lease id for an app that named its own session sent every flow
   // in the run at a session that does not exist.
   let registeredId: string | undefined;
-  await connectOrInject(lease, () => {
+  const { zeroInstall } = await connectOrInject(lease, () => {
     registeredId = resolveLeasedSessionId(sessions, lease.sessionId);
     return registeredId !== undefined;
   });
@@ -262,6 +263,9 @@ export async function acquireLeasedSession(
     pool.alias?.(registeredId, lease.sessionId);
   }
   const effectiveId = registeredId ?? lease.sessionId;
+  if (true === zeroInstall && registeredId !== undefined) {
+    noteZeroInstall(effectiveId);
+  }
   if (seedStorage !== undefined) {
     const session = sessions.get(effectiveId) as
       | {
@@ -766,6 +770,9 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         pool.alias(registeredId, lease.sessionId);
       }
       const effectiveSessionId = registeredId ?? lease.sessionId;
+      if (true === zeroInstall && registeredId !== undefined) {
+        noteZeroInstall(effectiveSessionId);
+      }
       const session = deps.sessions.get(effectiveSessionId);
       const ready = connected && answerReason === undefined;
       if (validatedSeed !== undefined && session !== undefined) {
