@@ -54,6 +54,14 @@ import {
   type Predicate,
 } from '@reticlehq/engine/question/predicate/predicate.js';
 import {
+  declaredExpectations,
+  namedReactions,
+  provedConsequences,
+} from '@reticlehq/engine/question/declared.js';
+import { screenRequestFindings, withAdvisories } from './act/screen-request.js';
+import { sdkView } from '@/portal/session/recorded-gaps.js';
+import { mutatedWithin } from './act/act-view.js';
+import {
   DeviationMode,
   gradeSequence,
   JOURNEY_NOT_KEPT,
@@ -93,15 +101,68 @@ const ALREADY_TRUE_STEP =
   'its expect was already true before the step, so it proves nothing about the step. Expect ' +
   'something the step CHANGES (a request, a route, a signal, or store state)';
 
-function effectOf(session: Session, since: number, expect: unknown): StepEffect {
+interface StepFacts {
+  action?: string | undefined;
+  ref?: string | undefined;
+  mutatedWithin?: number | undefined;
+  /** Whether the step's declared consequence held (and was not already true before it). */
+  held?: boolean | undefined;
+}
+
+/**
+ * The step's consequence checks, with the same facts `act_and_wait` hands the contradiction hunter.
+ *
+ * A batch step used to pass only the origin and its own `expect`. Every rule that needs the action
+ * verb, the target's own mutation count, the session's earlier events, the current document or the
+ * proof a held declaration gives was silent on the path `reticle_act { steps }` takes. The checks
+ * now receive those facts, and the opt-in advisory screen/request check runs for the step too.
+ */
+async function effectOf(
+  session: Session,
+  since: number,
+  expect: unknown,
+  facts: StepFacts = {},
+): Promise<StepEffect> {
   try {
     // A failure the step declared is its expected result, as it is for `act_and_wait`'s `until`.
     const declared = PredicateSchema.safeParse(expect);
-    return stepEffect(
-      session.eventsSince(since),
+    const expectations = declared.success ? declaredExpectations(declared.data) : undefined;
+    const all =
+      since > 0 && 'function' === typeof session.queryEvents
+        ? await session.queryEvents({ since: 0 })
+        : session.eventsSince(0);
+    const prior = all.filter((e) => e.t < since);
+    const events = session.eventsSince(since);
+    const effect = stepEffect(
+      events,
       { since, until: session.elapsed() },
-      { ...appScope(session), ...(declared.success ? { declared: [declared.data] } : {}) },
+      {
+        ...appScope(session),
+        ...(declared.success ? { declared: [declared.data] } : {}),
+        ...(expectations === undefined
+          ? {}
+          : {
+              ...namedReactions(expectations),
+              ...provedConsequences(expectations, true === facts.held),
+            }),
+        ...(facts.action === undefined ? {} : { action: facts.action }),
+        ...(facts.ref === undefined ? {} : { ref: facts.ref }),
+        ...(facts.mutatedWithin === undefined ? {} : { mutatedWithin: facts.mutatedWithin }),
+        ...(0 === prior.length ? {} : { prior }),
+        ...sdkView(session).signals,
+        ...(session.currentDocumentId === undefined
+          ? {}
+          : { currentDocumentId: session.currentDocumentId }),
+        ...(session.currentEditEpoch === undefined
+          ? {}
+          : { currentEditEpoch: session.currentEditEpoch }),
+        ...('function' === typeof session.throttled && true === session.throttled()
+          ? { pageHidden: true }
+          : {}),
+      },
     );
+    const advisory = await screenRequestFindings(session, events).catch(() => []);
+    return { ...effect, ...withAdvisories(effect.contradictions ?? [], advisory) };
   } catch {
     return {};
   }
@@ -361,6 +422,8 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
           // stale empty ref — the caller went looking for a re-render instead of a missing locator.
           // Set by the resolve below, so the step row names a hidden match the step acted on.
           let hidden: { hiddenTarget?: string } = {};
+          // The ref the step actually dispatched against, for the contradiction hunter's target rules.
+          let actedRef: string | undefined;
           // Set when the page unloaded before it answered this step's action: the action caused a
           // full page load. The write is not sent again (see dispatchAct); the journey follows.
           let documentLeft = false;
@@ -377,6 +440,7 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
                 return { ok: false, error: resolved.message };
               }
               hidden = hiddenTargetField(resolved);
+              actedRef = resolved.ref;
               // In burst mode every step carries a zero settle budget, so step N+1 is dispatched
               // while step N is still in flight. That overlap IS the test — see `burst` above.
               const sent = await dispatchAct(() =>
@@ -469,12 +533,18 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
            * cannot be read. Sharing the builder is what makes that true by construction rather than
            * by two implementations agreeing today.
            */
-          const describe = () => ({
+          const within = mutatedWithin(asRecord(outcome.result));
+          const describe = async (facts: StepFacts = {}) => ({
             ...describeStepResult(step, asRecord(outcome.result)),
-            ...effectOf(session, stepSince, step['expect']),
+            ...(await effectOf(session, stepSince, step['expect'], {
+              action: asString(step['action']),
+              ...(actedRef === undefined ? {} : { ref: actedRef }),
+              ...(within === undefined ? {} : { mutatedWithin: within }),
+              ...facts,
+            })),
             ...hidden,
           });
-          const deciding = (step: ReturnType<typeof describe>) =>
+          const deciding = (step: { contradictions?: readonly { kind: string }[] }) =>
             (step.contradictions ?? [])
               .map((c) => c.kind)
               .filter((kind) => !isAdvisory(kind) && !isAbsenceDerived(kind));
@@ -489,7 +559,7 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
           // A click no person could have made decides nothing, whatever followed it.
           const unreachable = unreachableTargetNote(outcome.result);
           if (!parsed.success) {
-            const described = describe();
+            const described = await describe();
             const contradicted = deciding(described);
             // What a quiet, undeclared plan is graded on — see gradeSequence.
             const doubted = (described.contradictions ?? [])
@@ -523,14 +593,14 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
             });
             session = followed.session;
             const verdict = followed.verdict;
+            const held = true === verdict.pass && unreachable === undefined;
+            const alreadyTrue = held && true === before?.alreadyTrue;
             // Described over the window the verdict was taken in, not the dispatch window before it:
             // a step that waited 1.5s for its declared 200 reported that request "still in flight"
             // beside `held: true`, a contradiction about a moment the verdict was not taken at.
-            const described = describe();
+            const described = await describe({ held: held && !alreadyTrue });
             const contradicted = deciding(described);
             const disagreement = 0 === contradicted.length ? {} : { contradicted };
-            const held = true === verdict.pass && unreachable === undefined;
-            const alreadyTrue = held && true === before?.alreadyTrue;
             // A tab that went away (an external checkout page) or a predicate that could not be
             // read decided nothing: unknown, never a miss blamed on the app.
             const undecided =
