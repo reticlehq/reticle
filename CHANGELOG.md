@@ -4,6 +4,13 @@ All notable changes to the **`@reticlehq/*`** packages are documented here (each
 
 ## [Unreleased]
 
+## [4.4.6] — 2026-12-31
+
+### Fixed
+
+- **`@reticlehq/server` — Replay could miss the first control while the start page was still rendering.** After a page load, replay now waits for the page to settle before it looks for that control. When a state precondition does not hold, the reason includes the current route when available. Closes [#2859](https://github.com/reticlehq/reticle/issues/2859).
+- **`@reticlehq/server`: an unanswered "may an agent open this app?" question is sent again to a reader that came later.** The engine asks the person once, and an open waits on that question until it is answered. A panel that started reading after the question (Reticle Desktop reads at the start of each task) never saw it, so the open waited on a question that nothing showed. Each open that waits now sends the same question again, with the same `askId`. The person is still asked once.
+
 ## [4.4.5] — 2026-12-31
 
 ### Fixed
