@@ -35,6 +35,8 @@ const CI_FILE = join(WORKFLOWS_DIR, 'ci.yml');
  */
 const PR_JOBS_OUTSIDE_THE_AGGREGATE: Record<string, string> = {
   'codeql.yml': 'security scan -- only blocks if branch protection requires it',
+  'contributor-triage.yml':
+    'not a gate: runs on issue_comment, schedule, and workflow_dispatch (checks issue.pull_request)',
   'dco.yml': 'sign-off check on contributions',
   'labeler.yml': 'adds labels; nothing depends on it passing',
   'dependabot-auto-merge.yml':
