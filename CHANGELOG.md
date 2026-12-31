@@ -4,6 +4,14 @@ All notable changes to the **`@reticlehq/*`** packages are documented here (each
 
 ## [Unreleased]
 
+## [4.4.5] — 2026-12-31
+
+### Fixed
+
+- **`@reticlehq/server`: a download behind a redirect counted as a pending navigation on a driven page.** With `--drive`, a click on a link such as `/export` that redirects to a signed file URL left `session.pendingNavigationMs` growing after the file had downloaded. The daemon now follows the redirects back to the URL the page asked for. Follow-up to [#2649](https://github.com/reticlehq/reticle/issues/2649).
+- **`@reticlehq/server` — a step screenshot in `reticle_flow_replay` could show the page after the next step.** From the second capture on a tab, the replay started its next step while the picture was still being taken. The replay reported `ok`, but the picture belonged to a later step. Each replayed step now waits until its picture is taken. It does not wait for the file. Closes [#2793](https://github.com/reticlehq/reticle/issues/2793).
+- **`@reticlehq/server`: a refused app or command says which kind to allow in Reticle Desktop.** `reticle_open_realm` refused an unlisted app or program and sent the person to "Settings, Permissions, Apps and commands". That form asks for App or Command, and the message did not say which. A program allowed as an app still failed. The refusal for an app now says "choose App", and the refusal for a program now names the Desktop setting and says "choose Command".
+
 ## [4.4.4] — 2026-12-30
 
 ### Fixed
