@@ -4,6 +4,14 @@ All notable changes to the **`@reticlehq/*`** packages are documented here (each
 
 ## [Unreleased]
 
+## [4.4.7] — 2027-01-01
+
+### Fixed
+
+- **`@reticlehq/server` — `reticle_act { steps }` ran a step without the consequence checks `reticle_act_and_wait` runs.** A batch step reported no finding for a dead click, blamed a background poll that already failed before the step, and skipped the opt-in screen/request advisory. Each step now passes the same facts to the contradiction checks: action, target ref, measured mutations, earlier events, document and edit scope, and the proof a held declaration gives. Closes [#2198](https://github.com/reticlehq/reticle/issues/2198).
+- **`@reticlehq/server` — `reticle_lease { action: "acquire" }` launched Playwright's Chromium even when `RETICLE_CDP_URL` was set.** The browser pool ignored `RETICLE_CDP_URL` and ran the local Chromium preflight, so agents could not lease tabs in the browser the operator configured. The pool now connects over CDP with `connectOverCDP` (both default and `headed: true` leases) and skips the local Chromium probe when `RETICLE_CDP_URL` is set and `driveUrl` is not. An invalid or unreachable `RETICLE_CDP_URL` fails with a clear message naming `RETICLE_CDP_URL` and the redacted URL instead of asking whether the app is running. Closes [#2858](https://github.com/reticlehq/reticle/issues/2858).
+- **`@reticlehq/server`: a slow screenshot no longer holds a replayed step.** Each replayed step waits until its picture is taken, so the next step cannot be in it. When a page was slow to draw itself, that wait lasted as long as the render command, and a suite verify that takes 11 s took 43 s and then timed out. The wait now ends after 2 s. Past it, the step goes on, and the shot carries `takenLate: true`: it may show a later step. No verdict depends on the wait. See [#2872](https://github.com/reticlehq/reticle/issues/2872).
+
 ## [4.4.6] — 2026-12-31
 
 ### Fixed

@@ -1,3 +1,0 @@
-### Fixed
-
-- **`@reticlehq/server` — `reticle_lease { action: "acquire" }` launched Playwright's Chromium even when `RETICLE_CDP_URL` was set.** The browser pool ignored `RETICLE_CDP_URL` and ran the local Chromium preflight, so agents could not lease tabs in the browser the operator configured. The pool now connects over CDP with `connectOverCDP` (both default and `headed: true` leases) and skips the local Chromium probe when `RETICLE_CDP_URL` is set and `driveUrl` is not. An invalid or unreachable `RETICLE_CDP_URL` fails with a clear message naming `RETICLE_CDP_URL` and the redacted URL instead of asking whether the app is running. Closes [#2858](https://github.com/reticlehq/reticle/issues/2858).

@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/server",
-  "version": "4.4.6",
+  "version": "4.4.7",
   "mcpName": "io.github.reticlehq/reticle",
   "description": "Reticle CLI, bridge and MCP server: a coding agent drives your running web app from the inside and gets a verdict with evidence, for change verification, access control, accessibility, performance and SEO checks.",
   "type": "module",
@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "4.4.6 lets Reticle Desktop ask you before an agent opens an app. A question that went unanswered is sent again, so a panel that starts reading later (Reticle Desktop does this at the start of each task) still shows it, and you are asked once. Flow replay now waits for the start page to settle before it looks for the first control, so a slow first render no longer reads as unverifiable.",
+    "changelog": "4.4.7 makes batch steps and replay more reliable. reticle_act with steps now runs the same consequence checks on each step as a single act does, so a batch cannot pass a step that a single act would catch. A replayed step no longer waits on a slow screenshot: past 2 s it goes on, and the shot says it may show a later step. A browser lease now uses the browser at RETICLE_CDP_URL when you set it, as the docs say.",
     "breakingChanges": []
   },
   "publishConfig": {
