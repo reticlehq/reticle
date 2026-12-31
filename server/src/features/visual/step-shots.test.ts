@@ -80,6 +80,8 @@ interface Fakes {
   capturePath?: string;
   /** The runtime the session reported: a computer realm, for one. */
   runtime?: string;
+  /** Holds every `render` until it settles: a page that is slow to draw itself. */
+  renderGate?: Promise<void>;
 }
 
 async function setup(
@@ -107,11 +109,11 @@ async function setup(
         return Promise.resolve({ ok: false, error: 'no' });
       }
       const result = fakes.render?.();
-      return Promise.resolve(
+      const answer =
         result === undefined
           ? { ok: false, error: 'page does not serve render' }
-          : { ok: true, result },
-      );
+          : { ok: true, result };
+      return (fakes.renderGate ?? Promise.resolve()).then(() => answer);
     },
   };
   const deps = {
@@ -400,6 +402,30 @@ describe('takeStepShot', () => {
 
     expect(shot).toMatchObject({ source: ScreenshotSource.DESKTOP, pending: true });
     expect('path' in shot ? shot.path : '').toMatch(/0002-act\.png$/);
+  });
+
+  // Seen in CI (#2872): a suite replay that took 11 s took 43 s and then timed out. Each replayed
+  // step waits until its picture is taken (#2801), and a page slow to draw itself held a step for as
+  // long as its render command took. The wait is bounded; past it the step goes on, and the shot says
+  // that it may show a later step.
+  it('does not hold a replayed step past the bound when the picture is slow, and says so', async () => {
+    const fakes = { render: rendered(fakeJpeg(8, 6)) } as {
+      render: () => unknown;
+      renderGate?: Promise<void>;
+    };
+    const { deps, sessionId } = await setup(fakes);
+    // The first picture of a tab is waited for in full; it also proves that the page draws.
+    expect(await takeStepShot(deps, sessionId, 'reticle_replay')).toMatchObject({
+      source: ScreenshotSource.RENDERED,
+    });
+    fakes.renderGate = new Promise<void>(() => undefined);
+
+    const shot = await takeStepShot(deps, sessionId, 'reticle_replay', {
+      untilTaken: true,
+      untilTakenMs: 20,
+    });
+
+    expect(shot).toMatchObject({ pending: true, takenLate: true });
   });
 
   it('files a replay step under the run being verified, with the step it belongs to', async () => {
