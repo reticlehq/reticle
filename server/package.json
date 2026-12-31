@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/server",
-  "version": "4.4.4",
+  "version": "4.4.5",
   "mcpName": "io.github.reticlehq/reticle",
   "description": "Reticle CLI, bridge and MCP server: a coding agent drives your running web app from the inside and gets a verdict with evidence, for change verification, access control, accessibility, performance and SEO checks.",
   "type": "module",
@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "4.4.4 finishes what 4.4.3 started in the computer realm. An act result now names the new text of a display that moves as it changes (Calculator's right-aligned number), not only the labels of buttons, so a wrong key press shows at once. On a leased tab, a download that came through a redirect is matched to the navigation that started it, so a finished download no longer reads as a page still loading.",
+    "changelog": "4.4.5 makes a refusal say what to do. When an agent may not open an app or run a command, the answer now says where to allow it in Reticle Desktop, and whether to choose App or Command. On a page Reticle drives, a download behind a redirect no longer reads as a page still loading. A replayed step takes its screenshot before the next step starts, so the picture shows that step.",
     "breakingChanges": []
   },
   "publishConfig": {
