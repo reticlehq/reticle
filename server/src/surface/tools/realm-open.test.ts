@@ -689,6 +689,9 @@ describe('the person is asked to allow an app', () => {
     expect(written).toHaveLength(0);
   });
 
+  // Seen with Reticle Desktop: it reads the questions as a panel from the start of each task. An ask
+  // left unanswered in an earlier task was not sent again, so the next open waited on a question no
+  // reader showed. The same ask (same askId) is sent again; a new question is never made.
   it('says the person was asked when they do not answer in time, and does not ask twice', async () => {
     const written: string[] = [];
     const spawned: string[] = [];
@@ -702,7 +705,10 @@ describe('the person is asked to allow an app', () => {
     const second = await asking(undefined, () =>
       openRealm(deps, { realm: 'computer', app: 'Notes' }, io),
     );
-    expect(second.asks, 'the person was asked a second time').toHaveLength(0);
+    expect(
+      second.asks.map((ask) => ask.askId),
+      'the open sends the same question again, and never a new one',
+    ).toEqual([first.asks[0]?.askId]);
     // The late answer still counts: the next call opens the app.
     routePanelControl(
       [],
