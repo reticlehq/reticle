@@ -57,24 +57,47 @@ export function appScope(session: { url?: string; background?: readonly string[]
   };
 }
 
+export interface StepEffectScope {
+  appOrigin?: string;
+  background?: readonly string[];
+  /**
+   * What the step said it would cause. A failure it declared is not a contradiction, the same
+   * rule `act_and_wait` applies to its `until`. Omitted when the step declared nothing.
+   */
+  declared?: readonly Predicate[];
+  /**
+   * Events from before this step. Only the read-server-fault rule reads them, to leave alone a
+   * background read that already failed the same way. Omitted when the caller has none.
+   */
+  before?: readonly ReticleEvent[];
+  /** The action that opened this window (`click`, `fill`, ...), when one did. */
+  action?: string | undefined;
+  /** The ref of the control the action was dispatched on. */
+  ref?: string | undefined;
+  /** Events from before the window, for the rules that learn from earlier statements. */
+  prior?: readonly ReticleEvent[] | undefined;
+  /** Whether the page was hidden while this window was recorded. */
+  pageHidden?: boolean | undefined;
+  /** DOM mutations measured inside the target's own subtree. */
+  mutatedWithin?: number | undefined;
+  /** A declared consequence held in this window: a route or content the caller named. */
+  renderProved?: boolean | undefined;
+  routeProved?: boolean | undefined;
+  /** The document and edit epoch under observation, so traffic from a departed page is scoped out. */
+  currentDocumentId?: string | undefined;
+  currentEditEpoch?: number | undefined;
+  /** The signals come from an observer outside the application. */
+  signalsAreObserved?: boolean | undefined;
+  /** The store paths and signal names the caller named: an effect tied to the step. */
+  namedStatePaths?: readonly string[] | undefined;
+  namedSignals?: readonly string[] | undefined;
+}
+
 export function stepEffect(
   events: readonly ReticleEvent[],
   window: StepWindow,
   /** The page under test, so a third-party write is not graded as the app ignoring a response. */
-  scope: {
-    appOrigin?: string;
-    background?: readonly string[];
-    /**
-     * What the step said it would cause. A failure it declared is not a contradiction, the same
-     * rule `act_and_wait` applies to its `until`. Omitted when the step declared nothing.
-     */
-    declared?: readonly Predicate[];
-    /**
-     * Events from before this step. Only the read-server-fault rule reads them, to leave alone a
-     * background read that already failed the same way. Omitted when the caller has none.
-     */
-    before?: readonly ReticleEvent[];
-  } = {},
+  scope: StepEffectScope = {},
 ): StepEffect {
   const effect: StepEffect = {};
   if (window.until > window.since) {
@@ -90,6 +113,22 @@ export function stepEffect(
     ...(scope.background === undefined ? {} : { background: scope.background }),
     ...declaredOptions(scope.declared),
     ...(scope.before === undefined ? {} : { failedReadsBefore: scope.before }),
+    ...(scope.action === undefined ? {} : { action: scope.action }),
+    ...(scope.ref === undefined ? {} : { ref: scope.ref }),
+    ...(scope.prior === undefined ? {} : { prior: scope.prior }),
+    ...(scope.pageHidden === undefined ? {} : { pageHidden: scope.pageHidden }),
+    ...(scope.mutatedWithin === undefined ? {} : { mutatedWithin: scope.mutatedWithin }),
+    ...(scope.renderProved === undefined ? {} : { renderProved: scope.renderProved }),
+    ...(scope.routeProved === undefined ? {} : { routeProved: scope.routeProved }),
+    ...(scope.currentDocumentId === undefined
+      ? {}
+      : { currentDocumentId: scope.currentDocumentId }),
+    ...(scope.currentEditEpoch === undefined ? {} : { currentEditEpoch: scope.currentEditEpoch }),
+    ...(scope.signalsAreObserved === undefined
+      ? {}
+      : { signalsAreObserved: scope.signalsAreObserved }),
+    ...(scope.namedStatePaths === undefined ? {} : { namedStatePaths: scope.namedStatePaths }),
+    ...(scope.namedSignals === undefined ? {} : { namedSignals: scope.namedSignals }),
   });
   if (contradictions.length > 0) {
     effect.contradictions = contradictions;
