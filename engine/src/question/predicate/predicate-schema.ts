@@ -12,6 +12,7 @@ import {
   PredicateKind,
   PredicateSchema,
   QueryBy,
+  TRANSPORT_LIMITS,
   predicateShapeFor,
   type ElementDescriptor,
   type ElementQuery,
@@ -190,14 +191,110 @@ function withoutInvisibleFormat(value: string): string {
   return value.replace(INVISIBLE_FORMAT, '');
 }
 
+/** Typographic quotes and dashes, kept in step with `adapters/realm/browser/src/dom/text-match.ts`. */
+const SINGLE_QUOTES = /[\u2018-\u201b]/g;
+const DOUBLE_QUOTES = /[\u201c-\u201f]/g;
+const DASHES = /[\u2013\u2014]/g;
+/** No-break spaces kept when the expected text explicitly names one, matching `text-match.ts`. */
+const NO_BREAK_SPACE = /[\u00a0\u202f]/;
+const BREAKING_SPACE = /[^\S\u00a0\u202f]+/g;
+
+function foldTypography(value: string): string {
+  return value.replace(SINGLE_QUOTES, "'").replace(DOUBLE_QUOTES, '"').replace(DASHES, '-');
+}
+
+function comparableText(value: string): string {
+  return foldTypography(normaliseName(value));
+}
+
+function spacedText(value: string): string {
+  return foldTypography(
+    withoutInvisibleFormat(value).replace(BREAKING_SPACE, ' ').trim().normalize('NFC'),
+  );
+}
+
+/** Case-exact substring check matching the browser's `textMatches` normalisation. */
+export function matchesCaseExactText(actual: string, expected: string): boolean {
+  if (NO_BREAK_SPACE.test(expected)) {
+    return spacedText(actual).includes(spacedText(expected));
+  }
+  return comparableText(actual).includes(comparableText(expected));
+}
+
+/** Case-insensitive substring check matching the browser's `fuzzyVisibleText` normalisation. */
+export function matchesCaseBlindText(actual: string, expected: string): boolean {
+  return comparableText(actual).toLowerCase().includes(comparableText(expected).toLowerCase());
+}
+
+/**
+ * True when any described element still cannot be decided for exact-case `want`: it does not show
+ * an exact match and either omits `want` altogether or was cut at the description bound (so an
+ * exact match may lie after the cut).
+ */
+function hasUnshownTextMatch(
+  elements: readonly ElementDescriptor[],
+  want: string,
+  fullText: boolean,
+): boolean {
+  const bound = fullText ? TRANSPORT_LIMITS.MAX_FULL_TEXT : TRANSPORT_LIMITS.MAX_DESCRIBED_TEXT;
+  return elements.some((element) => {
+    const text = element.text ?? element.name;
+    if (matchesCaseExactText(text, want)) {
+      return false;
+    }
+    return !matchesCaseBlindText(text, want) || text.length > bound;
+  });
+}
+
+const IGNORE_CASE_OPTION = 'ignoreCase: true';
+
+/** Error when an older SDK refuses `matchCase` and the engine still cannot decide the case. */
+function describeUndecidedCaseMatch(want: string): string {
+  return (
+    `the page's SDK cannot match case, and its description of the matches does not show ` +
+    `${JSON.stringify(want)}, so the case was not checked. Pass \`${IGNORE_CASE_OPTION}\` for a ` +
+    `case-insensitive verdict, or update the page's @reticlehq packages when you can`
+  );
+}
+
+/**
+ * Match without `matchCase`, then keep only elements whose text matches the exact case.
+ * Retries once with `fullText` when a cut description hides the text; throws if still undecided.
+ */
+export async function matchCaseOnThisSide<
+  T extends { matched: boolean; count: number; elements: ElementDescriptor[]; fullText?: true },
+>(want: string | undefined, fullText: boolean, run: (fullText: boolean) => Promise<T>): Promise<T> {
+  let match = await run(fullText);
+  if (undefined === want) {
+    return match;
+  }
+  if (
+    !fullText &&
+    match.count <= match.elements.length &&
+    hasUnshownTextMatch(match.elements, want, true === match.fullText)
+  ) {
+    const full = await run(true).catch(() => undefined);
+    if (full !== undefined) {
+      match = full;
+    }
+  }
+  if (
+    match.count > match.elements.length ||
+    hasUnshownTextMatch(match.elements, want, true === match.fullText)
+  ) {
+    throw new Error(describeUndecidedCaseMatch(want));
+  }
+  const kept = match.elements.filter((element) => satisfiesResiduals(element, [['text', want]]));
+  return { ...match, matched: kept.length > 0, count: kept.length, elements: kept };
+}
+
 const RESIDUAL_CHECKS: Readonly<
   Record<string, (element: ElementDescriptor, want: string) => boolean>
 > = {
   value: (element, want) => (element.value ?? '').trim() === want.trim(),
   role: (element, want) => matchesRole(element.role, want),
   name: (element, want) => normaliseName(element.name) === normaliseName(want),
-  text: (element, want) =>
-    withoutInvisibleFormat(element.text ?? element.name).includes(withoutInvisibleFormat(want)),
+  text: (element, want) => matchesCaseExactText(element.text ?? element.name, want),
   [ALT_FIELD]: (element, want) => {
     const alt = element.attrs?.[ALT_FIELD];
     return isImage(element) && alt !== undefined && alt.trim() === want.trim();
