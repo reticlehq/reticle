@@ -4,6 +4,16 @@ All notable changes to the **`@reticlehq/*`** packages are documented here (each
 
 ## [Unreleased]
 
+## [4.4.8] — 2027-01-01
+
+### Fixed
+
+- **A healthy write was graded `no` when the answer had a `status` of its own.** A request that set `status: "suspended"` and got `{ "status": "success", "message": "updated" }` was reported as `write-field-ignored`, although `success` describes the call and not the stored field. A result word (`success`, `ok`, `error`, `failed`) next to `message` or `data` is no longer compared with the request. The same word in a plain record, or a different value inside the returned record, is still reported. Closes [#1767](https://github.com/reticlehq/reticle/issues/1767).
+- **The page audit now reports bad line breaks and rows under a sticky bar.** It already found clipped text, overlap and contrast. It missed a heading whose last line is one word, a date or id split over two lines, and a row hidden under a sticky app bar. `reticle_look { action: "page", audit: true }` now returns those findings. Closes [#2330](https://github.com/reticlehq/reticle/issues/2330).
+- **Local zero-install leases now point to `reticle init`.** When a local app has no registered store, the verdict explains how to install the SDK. The session loses its zero-install mark when it ends. Closes [#2647](https://github.com/reticlehq/reticle/issues/2647).
+- **`reticle init` hid a `vite.config.cjs` or `vite.config.cts` behind a new config.** It did not look for these two names, so it wrote a `vite.config.mjs` or `vite.config.ts` and reported the step as done. Vite loads the new file first, so the app lost its aliases, plugins and server settings, in `vite build` too. `init` now adds the plugin to the config that the app has, or gives a manual step when it cannot edit that config. If an earlier run wrote the second file, delete it and run `reticle init` again.
+- **`reticle init` put the plugin in the list of another tool.** In a config with `module.exports`, or in a function with a spread, `init` could add `reticle()` to `css.postcss.plugins` and report the step as done. The app then failed to build. This is now a manual step.
+
 ## [4.4.7] — 2027-01-01
 
 ### Fixed
