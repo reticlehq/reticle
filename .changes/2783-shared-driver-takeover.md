@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server`, `@reticlehq/browser` — trusted input from another automation tool on the same tab triggered automatic human takeover pauses.** `reticle_session { action: "tune", sharedDriver: true }` now stops only the automatic pause after the soft hold while keeping the ask card so a person can still press "Pause agent". Turning `sharedDriver` on never resumes an active takeover pause, marks person detection off on the HUD, returns `sharedDriver` only when the page confirms it, and records a limitation in the session-end result and verification run. Closes [#2783](https://github.com/reticlehq/reticle/issues/2783).

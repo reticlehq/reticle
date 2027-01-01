@@ -95,4 +95,31 @@ describe('the page host of the control panel', () => {
     expect(h.panel.hud.state.session).toBe('paused');
     expect(document.querySelector('[data-hud-act="resume"]')).not.toBeNull();
   });
+
+  it('shows person detection off on the HUD when sharedDriver is on without clearing an active takeover pause', () => {
+    const h = mount();
+    h.control({ kind: HumanControlKind.TAKEOVER });
+    expect(h.panel.hud.state.takeover).toBe(true);
+
+    // Turning sharedDriver on marks the HUD and leaves the active takeover pause intact.
+    h.setSharedDriver(true);
+    expect(h.panel.hud.state.sharedDriver).toBe(true);
+    expect(h.panel.hud.state.takeover).toBe(true);
+    expect(document.querySelector('[data-hud-part="capsule"]')?.textContent).toContain(
+      'Person detection off',
+    );
+
+    // Explicit daemon resume clears takeover, while person detection off stays visible until disabled.
+    h.handlePush({ name: ReticleCommand.PRESENTER, args: { state: 'active' } });
+    expect(h.panel.hud.state.takeover).toBe(false);
+    expect(document.querySelector('[data-hud-part="capsule"]')?.textContent).toContain(
+      'Person detection off',
+    );
+
+    h.setSharedDriver(false);
+    expect(h.panel.hud.state.sharedDriver).toBe(false);
+    expect(document.querySelector('[data-hud-part="capsule"]')?.textContent).not.toContain(
+      'Person detection off',
+    );
+  });
 });

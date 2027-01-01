@@ -217,6 +217,13 @@ export class PageHost {
     }
   }
 
+  setSharedDriver(shared: unknown): void {
+    this.#presenter.setSharedDriver(shared);
+    if ('boolean' === typeof shared) {
+      this.#panel.hud.dispatch({ type: 'sharedDriver', on: shared });
+    }
+  }
+
   placeHud(visibility: HudVisibility | undefined, corner: HudCorner | undefined): string[] {
     const placed = this.#presenter.placeHud(visibility, corner);
     const root = this.#panel.hud.root;

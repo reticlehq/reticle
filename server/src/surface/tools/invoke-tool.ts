@@ -29,6 +29,7 @@ import {
   type BrowserBrand,
   isPeerHello,
   isPeerRealm,
+  SHARED_DRIVER_LIMITATION,
   TelemetryActor,
   TelemetryEventKind,
   THROTTLED_WARNING,
@@ -247,6 +248,13 @@ export async function runTool<Ext>(
       // while it still exists: its report holds that session's checks only. A lease the app's own
       // SDK adopted answers under another id, so the id is resolved, not copied.
       const endedSession = agentCall && ends ? namedSessionId(deps, args) : undefined;
+      const endedSharedDriver =
+        agentCall && ends
+          ? true ===
+            (endedSession !== undefined
+              ? deps.sessions.get?.(endedSession)?.usedSharedDriver?.()
+              : deps.sessions.all?.().some((s) => s.usedSharedDriver?.()))
+          : false;
       // `reticle_run` is counted once, as the tool it reached; never another agent's call (rule 8).
       const owner = currentDrivenBy() === undefined && ReticleTool.RUN !== tool.name;
       announceWhy(deps, args);
@@ -283,6 +291,9 @@ export async function runTool<Ext>(
       }
       if (!ends || null === answer || 'object' !== typeof answer) {
         return answer;
+      }
+      if (endedSharedDriver) {
+        runLedger.limitation(SHARED_DRIVER_LIMITATION, endedSession);
       }
       return {
         ...answer,

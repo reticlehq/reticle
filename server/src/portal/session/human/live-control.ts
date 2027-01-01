@@ -40,6 +40,9 @@ const HISTORY_CAP = 200;
 
 export class LiveControl {
   #state: SessionState = SessionState.ACTIVE;
+  #sharedDriver = false;
+  /** True if `sharedDriver` was enabled at any point during the current agent session (rule 11). */
+  #sharedDriverUsed = false;
   readonly #inbox: InboxMessage[] = [];
   /**
    * Everything the human has said this session, delivered or not.
@@ -70,6 +73,29 @@ export class LiveControl {
   /** Set the lifecycle state. Echoing it to the presenter is the caller's job (one push per change). */
   setState(next: SessionState): void {
     this.#state = next;
+  }
+
+  /** Whether another automation driver shares this tab (stops only automatic takeover pauses). */
+  sharedDriver(): boolean {
+    return this.#sharedDriver;
+  }
+
+  /** Whether `sharedDriver` was active at any point in this agent session. */
+  usedSharedDriver(): boolean {
+    return this.#sharedDriverUsed;
+  }
+
+  /** Record `sharedDriver` without resuming an active pause; sticky for this session's limitations. */
+  setSharedDriver(shared: boolean): void {
+    this.#sharedDriver = shared;
+    if (shared) {
+      this.#sharedDriverUsed = true;
+    }
+  }
+
+  /** Called after an agent session ends: the next session starts clean unless still active. */
+  resetSharedDriverUsed(): void {
+    this.#sharedDriverUsed = this.#sharedDriver;
   }
 
   /** Queue a human note. Empty/whitespace-only text is ignored so a stray enter cannot spam the agent. */

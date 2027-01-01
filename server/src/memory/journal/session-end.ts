@@ -17,7 +17,7 @@ const SESSION_END_LOG = {
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 import { journalActionsPath, sessionDirPath } from '@/memory/project/dir/reticle-dir.js';
-import { asRunId, asSessionId, type SessionId } from '@reticlehq/core';
+import { SHARED_DRIVER_LIMITATION, asRunId, asSessionId, type SessionId } from '@reticlehq/core';
 import {
   OnboardingPhase,
   OnboardingStepStatus,
@@ -32,6 +32,7 @@ import { buildVerificationRun } from '@/judgement/runs/artifact/build-verificati
 import {
   agentEndClaims,
   agentEndCounts,
+  agentEndLimitations,
   driveRunId,
   driveRunsFrom,
 } from '@/judgement/runs/drive-run.js';
@@ -75,6 +76,8 @@ export interface SessionEndTarget {
   /** The project's own `.reticle`, so a run lands in the repo it is about. */
   readonly artifactRoot?: string | undefined;
   readonly projectId?: ProjectId | undefined;
+  /** Whether `sharedDriver` turned off automatic person detection during this session. */
+  usedSharedDriver?(): boolean;
 }
 
 interface SessionEndDeps {
@@ -331,6 +334,8 @@ export async function recordDriveRun(
     // Each agent session in the tab, as `reticle_session {end}` cut them, is its own run.
     agentEnds: agentEndCounts(session.id),
     agentClaims: agentEndClaims(session.id),
+    agentLimitations: agentEndLimitations(session.id),
+    ...(true === session.usedSharedDriver?.() ? { limitations: [SHARED_DRIVER_LIMITATION] } : {}),
     ...(session.projectId === undefined ? {} : { projectId: session.projectId }),
     projectName: basename(dirname(root)),
   });

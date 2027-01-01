@@ -57,6 +57,8 @@ export const RunReportSchema = z.object({
   wallMs: z.number().int().min(0),
   /** From the run's first Reticle call to its first decided claim or replay. Absent when none. */
   firstVerdictMs: z.number().int().min(0).optional(),
+  /** Conditions that weakened what this run could rule out (rule 11). Absent when none. */
+  limitations: z.array(z.string()).optional(),
   /** `CLOUD_VALUE_LINE`, only when the project is not linked. */
   cloud: z.string().optional(),
 });

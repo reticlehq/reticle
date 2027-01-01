@@ -624,6 +624,11 @@ export const ReticleVerificationRunSchema = z.object({
    * beside the graded `verdict` so claimed-vs-graded can be compared. Never read as the verdict.
    */
   agentClaim: z.nativeEnum(VerdictStatus).optional(),
+  /**
+   * Conditions that weakened what this run could rule out (for example, person detection was
+   * turned off with `sharedDriver`). Optional and additive; absent when none apply.
+   */
+  limitations: z.array(z.string()).optional(),
 });
 export type ReticleVerificationRun = z.infer<typeof ReticleVerificationRunSchema>;
 

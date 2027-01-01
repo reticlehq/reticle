@@ -16,6 +16,8 @@ import {
   ReticleDir,
   ReticleTool,
   RunReportSchema,
+  SHARED_DRIVER_ARG,
+  SHARED_DRIVER_LIMITATION,
   UPGRADE_HINT_SILENCE_ENV,
   Verified,
   type RunReport,
@@ -221,5 +223,33 @@ describe('the call that ends an agent run carries the report', () => {
       claim: 'pass',
     })) as Record<string, unknown>;
     expect(ended[RUN_REPORT_FIELD]).toBeUndefined();
+  });
+
+  it('records a limitation in runReport and markdown only when sharedDriver was confirmed', () => {
+    const confirmed = new RunLedger();
+    confirmed.begin(0, 'a1');
+    noteToolResult(
+      confirmed,
+      ReticleTool.SESSION,
+      { action: 'tune', [SHARED_DRIVER_ARG]: true },
+      { applied: true, [SHARED_DRIVER_ARG]: true },
+    );
+    const out = runReportField(confirmed, project(true), {}, 100, 'a1')[RUN_REPORT_FIELD];
+    expect(out?.report.limitations).toEqual([SHARED_DRIVER_LIMITATION]);
+    expect(out?.markdown).toContain(`- Limitations: ${SHARED_DRIVER_LIMITATION}`);
+    expect(RunReportSchema.safeParse(out?.report).success).toBe(true);
+
+    // An older page SDK that does not confirm sharedDriver adds no limitation.
+    const unconfirmed = new RunLedger();
+    unconfirmed.begin(0, 'a2');
+    noteToolResult(
+      unconfirmed,
+      ReticleTool.SESSION,
+      { action: 'tune', [SHARED_DRIVER_ARG]: true },
+      { applied: true },
+    );
+    const clean = runReportField(unconfirmed, project(true), {}, 100, 'a2')[RUN_REPORT_FIELD];
+    expect(clean?.report.limitations).toBeUndefined();
+    expect(clean?.markdown).not.toContain('Limitations:');
   });
 });

@@ -6,11 +6,13 @@ import {
   RETICLE_PROTOCOL_VERSION,
   ReticleCommand,
   MessageKind,
+  SHARED_DRIVER_ARG,
   SessionState,
   type CommandResult,
   type HelloMessage,
 } from '@reticlehq/core';
 import { Session } from './session.js';
+import { SessionManager } from './session-manager.js';
 
 const HELLO: HelloMessage = {
   kind: MessageKind.HELLO,
@@ -256,5 +258,80 @@ describe('Live-control unknown / invalid control via pushEvent', () => {
     const { session } = makeSession();
     session.pushEvent(controlEvent({ kind: 'message', text: 'check the date picker too' }));
     expect(session.drainInbox().map((m) => m.text)).toEqual(['check the date picker too']);
+  });
+});
+
+describe('Live-control sharedDriver — another automation tool on the same tab (#2783)', () => {
+  it('still honors explicit Pause agent (TAKEOVER) while sharedDriver is true', () => {
+    const { session, presenterPushes } = makeSession();
+    session.setSharedDriver(true);
+    expect(session.sharedDriver()).toBe(true);
+    expect(session.usedSharedDriver()).toBe(true);
+
+    // Pressing "Pause agent" on the ask card sends TAKEOVER and must still pause the session.
+    session.applyHumanControl({ kind: HumanControlKind.TAKEOVER });
+    expect(session.getState()).toBe(SessionState.PAUSED);
+    expect(session.inboxSize()).toBe(1);
+    expect(presenterPushes()).toHaveLength(1);
+  });
+
+  it('does not resume an active takeover or human pause when sharedDriver is turned on', () => {
+    const takeover = makeSession();
+    takeover.session.applyHumanControl({ kind: HumanControlKind.TAKEOVER });
+    expect(takeover.session.getState()).toBe(SessionState.PAUSED);
+
+    takeover.session.setSharedDriver(true);
+    expect(takeover.session.getState()).toBe(SessionState.PAUSED);
+    expect(takeover.presenterPushes()).toHaveLength(1);
+
+    // Handback from the person resumes the session.
+    takeover.session.applyHumanControl({ kind: HumanControlKind.HANDBACK });
+    expect(takeover.session.getState()).toBe(SessionState.ACTIVE);
+    expect(takeover.presenterPushes()).toHaveLength(2);
+
+    const humanPause = makeSession();
+    humanPause.session.applyHumanControl({ kind: HumanControlKind.PAUSE });
+    expect(humanPause.session.getState()).toBe(SessionState.PAUSED);
+
+    humanPause.session.setSharedDriver(true);
+    expect(humanPause.session.getState()).toBe(SessionState.PAUSED);
+    expect(humanPause.presenterPushes()).toHaveLength(1);
+  });
+
+  it('keeps usedSharedDriver sticky until reset after session end, and carries it across reload', () => {
+    const { session } = makeSession();
+    session.setSharedDriver(true);
+    session.setSharedDriver(false);
+    expect(session.sharedDriver()).toBe(false);
+    expect(session.usedSharedDriver()).toBe(true);
+
+    session.resetSharedDriverUsed();
+    expect(session.usedSharedDriver()).toBe(false);
+  });
+
+  it('carries sharedDriver and sticky limitation across a tab reload', () => {
+    const manager = new SessionManager();
+    const first = makeSession();
+    manager.add(first.session);
+    first.session.setSharedDriver(true);
+
+    // Reload where the old socket closed before the new page's HELLO arrived (departed path).
+    manager.remove(first.session);
+    const reloaded = makeSession();
+    manager.add(reloaded.session);
+
+    expect(reloaded.session.sharedDriver()).toBe(true);
+    expect(reloaded.session.usedSharedDriver()).toBe(true);
+    const configPushes = reloaded.sent.filter((m) => m.name === ReticleCommand.SESSION_CONFIG);
+    expect(configPushes).toHaveLength(1);
+    expect(configPushes[0]?.args).toEqual({ [SHARED_DRIVER_ARG]: true });
+
+    // Turning sharedDriver off before the next reload still carries usedSharedDriver (rule 11).
+    reloaded.session.setSharedDriver(false);
+    const replaced = makeSession();
+    manager.add(replaced.session);
+    expect(replaced.session.sharedDriver()).toBe(false);
+    expect(replaced.session.usedSharedDriver()).toBe(true);
+    expect(replaced.sent.filter((m) => m.name === ReticleCommand.SESSION_CONFIG)).toHaveLength(0);
   });
 });

@@ -59,6 +59,8 @@ interface Run {
   firstVerdictAt: number | undefined;
   /** Each check, with the session it was made on when its journal knows it. */
   verdicts: { effect: JournalVerdictEffect; sessionId: string | undefined }[];
+  /** Conditions that weakened what this run could rule out (rule 11). */
+  limitations: { note: string; sessionId: string | undefined }[];
   saved: Set<string>;
   replayed: Map<string, Verified>;
   written: number;
@@ -70,6 +72,7 @@ const openRun = (now: number): Run => ({
   lastAt: now,
   firstVerdictAt: undefined,
   verdicts: [],
+  limitations: [],
   saved: new Set(),
   replayed: new Map(),
   written: 0,
@@ -130,6 +133,11 @@ export class RunLedger {
     this.#run()?.saved.add(name);
   }
 
+  /** Record a run limitation (rule 11), scoped to `sessionId` when known. */
+  limitation(note: string, sessionId?: string): void {
+    this.#run()?.limitations.push({ note, sessionId });
+  }
+
   /** The last replay of a flow in this run is its verdict. */
   replayed(name: string, verified: Verified): void {
     this.#run()?.replayed.set(name, verified);
@@ -184,6 +192,14 @@ export class RunLedger {
     const whole = this.#run(owner) ?? openRun(now);
     const others =
       sessionId === undefined ? [] : whole.verdicts.filter((v) => v.sessionId !== sessionId);
+    const otherLimitations =
+      sessionId === undefined
+        ? []
+        : whole.limitations.filter((l) => l.sessionId !== undefined && l.sessionId !== sessionId);
+    const myLimitations =
+      sessionId === undefined
+        ? whole.limitations
+        : whole.limitations.filter((l) => l.sessionId === undefined || l.sessionId === sessionId);
     const run =
       0 === others.length
         ? whole
@@ -192,7 +208,11 @@ export class RunLedger {
       if (0 === others.length) {
         this.#runs.delete(id);
       } else {
-        this.#runs.set(id, { ...openRun(now), verdicts: others });
+        this.#runs.set(id, {
+          ...openRun(now),
+          verdicts: others,
+          limitations: otherLimitations,
+        });
       }
     }
     const started = run.startedAt;
@@ -213,6 +233,7 @@ export class RunLedger {
         : { claim: v.claim, verified: v.verified, evidence };
     });
     const replayed = [...run.replayed].map(([name, verified]) => ({ name, verified }));
+    const limitations = [...new Set(myLimitations.map((l) => l.note))];
     return {
       verified: runVerified([...claims.map((c) => c.verified), ...replayed.map((r) => r.verified)]),
       claims,
@@ -226,6 +247,7 @@ export class RunLedger {
       ...(run.firstVerdictAt === undefined
         ? {}
         : { firstVerdictMs: Math.max(0, run.firstVerdictAt - started) }),
+      ...(0 === limitations.length ? {} : { limitations }),
     };
   }
 }

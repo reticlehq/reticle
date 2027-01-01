@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DisparityKind,
   PredicateKind,
+  SHARED_DRIVER_LIMITATION,
   Verified,
   VerifiedReason,
   type JournalAction,
@@ -22,6 +23,8 @@ import {
 } from './artifact/build-verification-run.js';
 import { renderRunReport } from './artifact/render-report.js';
 import {
+  agentEndCounts,
+  agentEndLimitations,
   driveRunFrom,
   driveRunId,
   driveRunsFrom,
@@ -592,5 +595,29 @@ describe('an agent session ending', () => {
     expect(report).toContain('Not proved:');
     expect(report).toContain('1 check(s) undecided');
     expect(report).not.toContain('Why it failed:');
+  });
+
+  it('records sharedDriver limitations on the run artifact and report (rule 11)', () => {
+    const tab = 'tab-shared-driver-limitation';
+    const actions = [action(Verified.YES, 'button "Save" is visible')];
+    const ended = endAgentSession(tab, actions, 100, undefined, [SHARED_DRIVER_LIMITATION]);
+    const runs = driveRunsFrom(actions, {
+      runId: driveRunId(tab),
+      agentEnds: agentEndCounts(tab),
+      agentLimitations: agentEndLimitations(tab),
+    });
+    expect(runs).toHaveLength(1);
+    const run = buildVerificationRun(runs[0] as VerificationRunInput, () => 100);
+    expect(run.runId).toBe(ended.runId);
+    expect(run.limitations).toEqual([SHARED_DRIVER_LIMITATION]);
+    const report = renderRunReport(run);
+    expect(report).toContain('Limitations:');
+    expect(report).toContain(SHARED_DRIVER_LIMITATION);
+
+    // A clean session without sharedDriver carries no limitations field or section.
+    const clean = driveRunsFrom(actions, { runId: driveRunId('tab-clean-no-limitation') });
+    const cleanRun = buildVerificationRun(clean[0] as VerificationRunInput, () => 100);
+    expect(cleanRun.limitations).toBeUndefined();
+    expect(renderRunReport(cleanRun)).not.toContain('Limitations:');
   });
 });

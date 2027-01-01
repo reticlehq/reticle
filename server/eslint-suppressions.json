@@ -2401,11 +2401,6 @@
       "count": 2
     }
   },
-  "src/portal/session/session-tools.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
   "src/portal/session/session-verdict-facts.ts": {
     "curly": {
       "count": 1
@@ -2413,7 +2408,7 @@
   },
   "src/portal/session/session.ts": {
     "curly": {
-      "count": 38
+      "count": 37
     }
   },
   "src/portal/session/stall-clock.ts": {

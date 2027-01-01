@@ -37,6 +37,7 @@ import {
   PresenterTone,
   SESSION_HEALTH,
   SESSION_LIFECYCLE,
+  SHARED_DRIVER_ARG,
   SessionState,
   type BrowserBrand,
   type CommandResult,
@@ -59,14 +60,17 @@ import { ObservedState, controlLabelsOf } from './facts/observed-state.js';
 import { DepartureNote } from './facts/departure-note.js';
 import { recordBrowserLatency, recordSdkFailure } from '@/telemetry/session-metrics.js';
 import { noteHudTabClosed, noteHudTabHidden, reportHudUse } from '@/telemetry/hud-events.js';
-import { LiveControl, type InboxMessage } from './human/live-control.js';
 import { inboxEntryFor } from './human/human-input.js';
+import { LiveControl, type InboxMessage } from './human/live-control.js';
 export type { InboxMessage } from './human/live-control.js'; // moved; still part of Session's surface
 import { ReviewStore, type ReviewMark } from './human/review-store.js';
 import { buildSessionRecommendation } from './presence/session-recommendation.js';
 import { buildPresenterArgs } from './human/presenter-args.js';
-import { buildSessionLease, type SessionLease } from './presence/session-lease.js';
-import { sessionAgeWarning } from './presence/session-lease.js';
+import {
+  buildSessionLease,
+  sessionAgeWarning,
+  type SessionLease,
+} from './presence/session-lease.js';
 export type { SessionInfo } from './session-info.js';
 import { buildSessionInfo, type SessionInfo } from './session-info.js';
 import { notedAct, probeMarkers, withInstrumentation } from './recorded-gaps.js';
@@ -880,14 +884,22 @@ export class Session implements HandshakeFacts {
     return this.#review.resolve(id);
   }
 
-  /**
-   * Apply a narrowed human control. LiveControl decides the transition; this applies it, so a real
-   * change pushes exactly one PRESENTER command and a no-op pushes none.
-   */
+  sharedDriver = (): boolean => this.#live.sharedDriver();
+  usedSharedDriver = (): boolean => this.#live.usedSharedDriver();
+  resetSharedDriverUsed = (): void => this.#live.resetSharedDriverUsed();
+  setSharedDriver(shared: boolean, push = false): void {
+    this.#live.setSharedDriver(shared);
+    if (push) {
+      this.#send(ReticleCommand.SESSION_CONFIG, { [SHARED_DRIVER_ARG]: shared });
+    }
+  }
+  /** Apply a narrowed human control; LiveControl decides the transition and this pushes PRESENTER. */
   applyHumanControl(data: HumanControlData): void {
     const next = this.#live.nextStateFor(data);
-    if (next !== undefined) this.setState(next);
-    const entry = inboxEntryFor(data); // a message, an answer, a takeover or a handback
+    if (next !== undefined) {
+      this.setState(next);
+    }
+    const entry = inboxEntryFor(data);
     if (entry !== undefined) {
       this.pushMessage(entry.text, entry);
     }
@@ -946,15 +958,7 @@ export class Session implements HandshakeFacts {
     return sessionAgeWarning(this.id, this.#clock() - this.#startedAt);
   }
 
-  /**
-   * The tabs that should SEE what this session is told, supplied by the SessionManager.
-   *
-   * `reticle drive` attaches to the running daemon and is handed a pooled HEADLESS context, so the
-   * whole HUD feed — the narration, the counters, the bug that was just raised — went to a browser
-   * with nobody in front of it, while the developer's own tab showed nothing. The feed is now a
-   * per-project broadcast: the driven tab is still the only one DRIVEN, and any other tab of the
-   * same app is a viewer.
-   */
+  /** Same-project viewer tabs supplied by SessionManager so headless drives mirror HUD feed. */
   #viewers: (() => Session[]) | undefined;
 
   /** Wired by SessionManager.add, the one place every session registers. */
@@ -962,11 +966,7 @@ export class Session implements HandshakeFacts {
     this.#viewers = read;
   }
 
-  /**
-   * Fire-and-forget command send, NOT registered in #pending. Mirrored to this project's other tabs
-   * for the commands that REPORT what happened. PRESENTER is not among them: it says "the agent is
-   * driving THIS tab", and a viewer that showed it would be claiming something untrue about itself.
-   */
+  /** Fire-and-forget send, mirrored to viewer tabs for report commands (never PRESENTER). */
   #post(name: string, args: Record<string, unknown>): void {
     this.#send(name, args);
     if (!MIRRORED_COMMANDS.has(name)) return;
@@ -979,12 +979,7 @@ export class Session implements HandshakeFacts {
 
   #send(name: string, args: Record<string, unknown>): void {
     if (this.#socket.readyState !== WS_OPEN) return;
-    // Shares the same counter as tracked commands, so a fire-and-forget id can never collide with
-    // one that IS awaiting a reply.
-    // Recorded HERE rather than at the tool call sites: this is the one place every driven action
-    // passes through, so act_sequence and flow replay count too. Doing it per-tool missed both, and
-    // an under-counted "exercised" reports worse coverage than reality — the safe direction, but
-    // still wrong, and it made the number depend on which tool the agent happened to use.
+    // Shared counter avoids id collisions; record ACT ref here so sequences and replays count too.
     if (name === ReticleCommand.ACT) {
       const ref = args['ref'];
       if ('string' === typeof ref) this.recordActedRef(ref);

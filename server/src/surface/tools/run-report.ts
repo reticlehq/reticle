@@ -11,6 +11,8 @@ import {
   ReticleTool,
   RUN_REPORT_FIELD,
   RUN_REPORT_INSTRUCTION,
+  SHARED_DRIVER_ARG,
+  SHARED_DRIVER_LIMITATION,
   UPGRADE_HINT_SILENCE_ENV,
   Verified,
   asString,
@@ -32,6 +34,7 @@ const Said = {
   NO_FLOWS: 'Flows: none saved, none replayed',
   MEMORY: 'Memory',
   TIME: 'Time',
+  LIMITATIONS: 'Limitations',
   FIRST_VERDICT: 'first verdict after',
 } as const;
 
@@ -91,6 +94,9 @@ export function renderRunReport(report: RunReport): string {
     ...flows,
     `- ${Said.MEMORY}: ${plural(report.memory.written, 'note')} written, ${String(report.memory.read)} read`,
     `- ${Said.TIME}: ${time}`,
+    ...(0 < (report.limitations?.length ?? 0)
+      ? [`- ${Said.LIMITATIONS}: ${(report.limitations ?? []).join('; ')}`]
+      : []),
     ...(report.cloud === undefined ? [] : [`- ${report.cloud}`]),
   ].join('\n');
 }
@@ -137,6 +143,13 @@ export function noteToolResult(
     return;
   }
   const action = asString(args['action']);
+  if (
+    (ReticleTool.SESSION_TUNE === tool || (ReticleTool.SESSION === tool && 'tune' === action)) &&
+    true === result[SHARED_DRIVER_ARG]
+  ) {
+    ledger.limitation(SHARED_DRIVER_LIMITATION, asString(args['sessionId']));
+    return;
+  }
   if (ReticleTool.INTENT === tool) {
     // The intent ledger in `.reticle/intent/` is the memory an unlinked project has.
     if (IntentWrite.RECORD === action) {

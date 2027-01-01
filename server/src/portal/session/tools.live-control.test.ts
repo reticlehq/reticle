@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LastAct } from './last-act.js';
-import { SessionState, Verified } from '@reticlehq/core';
+import { SHARED_DRIVER_LIMITATION, SessionState, Verified } from '@reticlehq/core';
 import type { CommandResult } from '@reticlehq/core';
 import { TOOLS, type ToolDeps } from '@/surface/tools/tools.js';
 import { ReticleTool } from '@reticlehq/core';
@@ -468,6 +468,26 @@ describe('live-control: agent tools', () => {
       state: SessionState.ENDED,
       text: 'no claims this session, so nothing was verified',
     });
+  });
+
+  it('reticle_end_session adds a limitation line to reticleResult when sharedDriver was used', async () => {
+    let used = true;
+    const session = fakeSession({ state: SessionState.ACTIVE });
+    (session as unknown as Record<string, unknown>)['usedSharedDriver'] = () => used;
+    (session as unknown as Record<string, unknown>)['resetSharedDriverUsed'] = () => {
+      used = false;
+    };
+    const res = (await tool(ReticleTool.SESSION).handler(fakeDeps(session), { action: 'end' })) as {
+      reticleResult: string;
+    };
+    expect(res.reticleResult).toContain(`- Limitations: ${SHARED_DRIVER_LIMITATION}`);
+    expect(used).toBe(false);
+
+    // A clean session without sharedDriver emits no Limitations line.
+    const clean = (await tool(ReticleTool.SESSION).handler(fakeDeps(session), {
+      action: 'end',
+    })) as { reticleResult: string };
+    expect(clean.reticleResult).not.toContain('Limitations:');
   });
 
   it('reticle_end_session is idempotent', async () => {

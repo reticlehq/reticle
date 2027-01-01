@@ -32,6 +32,7 @@ import {
   PresenterMode,
   CommandActor,
   HUD_ELSEWHERE_ARG,
+  SHARED_DRIVER_ARG,
   HudCorner,
   HudVisibility,
 } from '@reticlehq/core/page';
@@ -225,6 +226,7 @@ export class Reticle {
   }[] = [];
   /** The HUD asked for (by the page's address, or a command) before the panel mounted. */
   #pendingHud: HudVisibility | undefined;
+  #pendingSharedDriver: boolean | undefined;
   /**
    * Reading the panel's settings, once the panel has arrived.
    *
@@ -557,8 +559,9 @@ export class Reticle {
         }
         if (this.#pendingHud !== undefined) {
           panel.placeHud(this.#pendingHud, undefined);
+          this.#pendingHud = undefined;
         }
-        this.#pendingHud = undefined;
+        panel.setSharedDriver(this.#pendingSharedDriver);
         /*
          * The first-run tour, once, over the app the person just wired up.
          *
@@ -875,14 +878,17 @@ export class Reticle {
       const presenter = this.#presenter;
       // One HUD for a run: while a desktop app is joined, its HUD shows the run (start-wiring.ts).
       presenter?.setElsewhere(command.args[HUD_ELSEWHERE_ARG]);
+      const sharedDriver = command.args[SHARED_DRIVER_ARG];
+      if ('boolean' === typeof sharedDriver) {
+        this.#pendingSharedDriver = sharedDriver;
+        presenter?.setSharedDriver(sharedDriver);
+      }
       let placed: string[];
       if (presenter !== undefined) {
         placed = presenter.placeHud(hud, corner);
       } else {
         const early = hudWithoutPanel(hud);
-        if (early.remember !== undefined) {
-          this.#pendingHud = early.remember;
-        }
+        this.#pendingHud = early.remember ?? this.#pendingHud;
         placed = early.placed;
       }
       return {
@@ -891,6 +897,7 @@ export class Reticle {
           applied: this.#presenter !== undefined,
           idleEndMs,
           ...(0 < placed.length ? { hud: placed } : {}),
+          ...('boolean' === typeof sharedDriver ? { [SHARED_DRIVER_ARG]: sharedDriver } : {}),
         },
       };
     }

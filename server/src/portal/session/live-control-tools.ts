@@ -7,6 +7,7 @@ import {
   AGENT_ASK_NOTICE,
   AGENT_WAITING_NOTICE,
   PresenterTone,
+  SHARED_DRIVER_LIMITATION,
   SessionState,
   VerdictStatus,
   YIELD_WITHOUT_SESSION_NOTE,
@@ -477,9 +478,11 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
       // A verdict still being decided (an assert waiting out its budget) is one of this session's
       // checks: decided and journaled before the session's result is folded, never after it.
       return settledJournal(deps.sessions, session).then(async (all) => {
+        const limitations = true === session.usedSharedDriver?.() ? [SHARED_DRIVER_LIMITATION] : [];
         // This agent session only: its own calls since its last end, never the Harness drives the
         // tab also holds, and under its own run id so a later end does not overwrite this run.
-        const ended = endedAgentSession(session.id, all, session.elapsed?.(), claim);
+        const ended = endedAgentSession(session.id, all, session.elapsed?.(), claim, limitations);
+        session.resetSharedDriverUsed?.();
         const actions = ended.actions;
         // The moment the agent calls the task complete is when "and what did not hold" is worth a
         // line: the same fold `reticle_context` and `reticle report` serve, so they cannot disagree.
@@ -499,7 +502,9 @@ export const LIVE_CONTROL_TOOLS: ToolDef[] = [
           // No founder's-call invite here: it is offered to someone stuck (an error, an empty
           // session list), never at the end of every task.
           ...(claim === undefined ? {} : { claim: claimAgainstGrade(claim, actions) }),
-          ...resultField(() => sessionResult(deps, session.id, actions, ended.wallMs, ended.runId)),
+          ...resultField(() =>
+            sessionResult(deps, session.id, actions, ended.wallMs, ended.runId, limitations),
+          ),
         };
         // An ended lease left connected kept the tab registered until the reaper took it, so the
         // next agent's every id-less call was refused as ambiguous. Released after the answer is

@@ -115,6 +115,7 @@ export const PANEL_WORDS = {
   NOTE_PLACEHOLDER: 'Note for the agent…',
   SEND: 'Send',
   NOTE_HINT: 'The agent reads this at its next step. To stop it here, press Pause first.',
+  SHARED_DRIVER: 'Person detection is off (shared driver). Press Pause to stop the agent.',
   NOTES_WAITING: 'Your notes · wait for the next step',
   ASKS: 'Your agent asks',
   ASKS_PRIVATE: 'Your agent asks · private',
@@ -317,6 +318,9 @@ function askHtml(ask: HudAsk, canFill: boolean, chosen: readonly string[]): stri
 
 function nowHtml(state: HudState, canFill: boolean, chosen: readonly string[]): string {
   const ask = state.ask === undefined ? '' : askHtml(state.ask, canFill, chosen);
+  const shared = state.sharedDriver
+    ? `<p class="rh-sub rh-hint">${PANEL_WORDS.SHARED_DRIVER}</p>`
+    : '';
   const run = state.run;
   if (run === undefined || 0 === run.steps.length) {
     const harness = state.impact?.harness;
@@ -324,7 +328,7 @@ function nowHtml(state: HudState, canFill: boolean, chosen: readonly string[]): 
       true === harness?.enabled && harness.entitled
         ? `<div class="rh-row rh-between"><span class="rh-sub">${PANEL_WORDS.RUN_HARNESS_NOTE}</span><button type="button" class="rh-btn rh-btn-reticle" ${act(PanelAct.HARNESS_RUN)}>${PANEL_WORDS.RUN_HARNESS}</button></div>`
         : '';
-    return `${ask}<p class="rh-empty">${PANEL_WORDS.NO_RUN}</p>${agentHtml(state)}${run}${noteBox(state)}`;
+    return `${ask}${shared}<p class="rh-empty">${PANEL_WORDS.NO_RUN}</p>${agentHtml(state)}${run}${noteBox(state)}`;
   }
   const plan = run.plan ?? [];
   const done = run.steps.length;
@@ -357,7 +361,7 @@ function nowHtml(state: HudState, canFill: boolean, chosen: readonly string[]): 
   const why = live ? run.steps.at(-1)?.why : undefined;
   const whyLine = why === undefined ? '' : `<p class="rh-why">${esc(why)}</p>`;
   const time = `<span class="rh-sub">${clock((run.endedAt ?? state.now) - run.startedAt)}</span>`;
-  return `${ask}<div class="rh-row rh-between"><span class="rh-lbl">${head}</span>${time}</div><ol class="rh-steps">${rows}</ol>${whyLine}${noteBox(state)}`;
+  return `${ask}${shared}<div class="rh-row rh-between"><span class="rh-lbl">${head}</span>${time}</div><ol class="rh-steps">${rows}</ol>${whyLine}${noteBox(state)}`;
 }
 
 /** The coding agent, on a page: who is connected, or a prompt to paste into one. */

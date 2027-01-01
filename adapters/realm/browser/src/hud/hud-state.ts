@@ -112,6 +112,8 @@ export interface HudState {
   recording: boolean;
   /** The agent works somewhere this HUD cannot show (Reticle's own browser). */
   elsewhere: boolean;
+  /** Another automation driver shares this tab: automatic person detection is off. */
+  sharedDriver: boolean;
   /** Notes the person sent that the agent has not read yet. */
   outbox: string[];
   panel: { open: boolean; tab: HudTab };
@@ -143,6 +145,7 @@ export type HudEvent =
   | { type: 'notes'; count: number | undefined }
   | { type: 'recording'; on: boolean }
   | { type: 'elsewhere'; on: boolean }
+  | { type: 'sharedDriver'; on: boolean }
   | { type: 'note'; text: string }
   | { type: 'notesRead' }
   | { type: 'panel'; open: boolean; tab?: HudTab }
@@ -167,6 +170,7 @@ export function initialHudState(realm: HudRealm, now: number): HudState {
     takeover: false,
     recording: false,
     elsewhere: false,
+    sharedDriver: false,
     outbox: [],
     panel: { open: false, tab: HudTab.NOW },
     seenEnd: true,
@@ -243,7 +247,11 @@ export function reduceHud(state: HudState, event: HudEvent): HudState {
           seenEnd: run === undefined || 0 === run.steps.length,
         };
       }
-      return { ...state, session: event.state };
+      return {
+        ...state,
+        session: event.state,
+        ...(HudSession.ACTIVE === event.state ? { takeover: false } : {}),
+      };
     }
     case 'plan': {
       // An agent says its plan before its first step: the plan starts the run.
@@ -286,6 +294,8 @@ export function reduceHud(state: HudState, event: HudEvent): HudState {
       return { ...state, recording: event.on };
     case 'elsewhere':
       return { ...state, elsewhere: event.on };
+    case 'sharedDriver':
+      return { ...state, sharedDriver: event.on };
     case 'note':
       return { ...state, outbox: [...state.outbox, event.text] };
     case 'notesRead':

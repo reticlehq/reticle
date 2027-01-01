@@ -273,6 +273,9 @@ export class Presenter {
   }
   /** Drive the panel's live-control visual state (server-push / agent path; never emits). */
   setState(state: SessionState, text?: string, tone?: PresenterTone): void {
+    if (SessionState.ACTIVE === state && this.#takeover.holding()) {
+      this.#takeover.release();
+    }
     this.#panel.setState(state, text, tone);
     this.#tip.follow(state, tone);
   }
@@ -770,12 +773,8 @@ export class Presenter {
     }
     return applied;
   }
-  /**
-   * The run is shown elsewhere: the computer realm's HUD is on the screen, so this page shows no
-   * HUD, no pointer and no glow, until the daemon says it may again (hud-owner.ts).
-   */
+  /** Run is shown elsewhere (computer HUD), so hide this page's HUD, pointer and glow (hud-owner.ts). */
   setElsewhere(elsewhere: unknown): void {
-    // Only a boolean says anything: an older daemon sends no such field.
     if ('boolean' !== typeof elsewhere) {
       return;
     }
@@ -785,6 +784,12 @@ export class Presenter {
       this.#root?.removeAttribute(ELSEWHERE_ATTR);
     }
   }
+  /** Another driver shares this tab: stop only automatic takeover pauses. */
+  setSharedDriver(shared: unknown): void {
+    if ('boolean' === typeof shared) {
+      this.#takeover.setSharedDriver(shared);
+    }
+  }
   /** Agent-tunable idle-end window (reticle_session). Floored so it can't be set uselessly small. */
   setIdleEndMs(ms: number): void {
     if (!Number.isFinite(ms)) {
@@ -792,11 +797,7 @@ export class Presenter {
     }
     this.#idleEndMs = Math.max(IDLE_END_MIN_MS, Math.floor(ms));
   }
-  /**
-   * The exported "run state" for the Copy/Export buttons - everything the page holds about this
-   * run: session id, url, duration, capability surface, per-kind counts, and the full activity log.
-   * (The full network/console ring-buffer lives server-side; this is the in-page run summary.)
-   */
+  /** Exported in-page run summary for Copy/Export (full ring-buffer lives server-side). */
   runState(): PresenterRunState | Record<string, unknown> {
     const base = buildRunState({
       sessionId: this.#sessionId,

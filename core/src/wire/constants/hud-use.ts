@@ -134,3 +134,16 @@ export interface PlanView {
  * or glow of its own. `true` to stand down, `false` to show them again.
  */
 export const HUD_ELSEWHERE_ARG = 'elsewhere';
+
+/**
+ * The `session_config` argument that says another automation driver shares this tab. While `true`,
+ * trusted page input still opens the ask card but does not trigger an automatic takeover pause.
+ */
+export const SHARED_DRIVER_ARG = 'sharedDriver';
+
+/**
+ * Limitation line recorded on a session-end result and verification run whenever `sharedDriver`
+ * turned off automatic person detection during the run (rule 11).
+ */
+export const SHARED_DRIVER_LIMITATION =
+  'Person detection was off (sharedDriver): human input could change the page without pausing the agent.';

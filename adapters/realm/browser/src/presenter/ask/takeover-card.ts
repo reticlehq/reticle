@@ -41,6 +41,7 @@ const TEXT = {
   // The design board's words (PgTips: takeover, human).
   KICKER: "You are in the agent's window",
   ASK: 'Its next step waits 3 s.',
+  ASK_SHARED: 'Person detection is off. Press Pause agent to stop it.',
   PAUSE: 'Pause agent',
   KEEP: 'Keep going',
   YOU_KICKER: 'You have the controls',
@@ -152,6 +153,8 @@ export class TakeoverCard {
   #askedAt = 0;
   /** "Keep going" keeps the card away until this time. */
   #quietUntil = 0;
+  /** Another automation driver shares this tab: stop only the automatic pause after the soft hold. */
+  #sharedDriver = false;
   readonly #onInput = (ev: Event): void => this.#input(ev);
 
   constructor(options: TakeoverCardOptions) {
@@ -194,7 +197,7 @@ export class TakeoverCard {
     }
     const now = this.#now();
     if (Tone.ASK === this.#tone) {
-      if (now - this.#askedAt >= TAKEOVER_TIMING.SOFT_HOLD_MS) {
+      if (!this.#sharedDriver && now - this.#askedAt >= TAKEOVER_TIMING.SOFT_HOLD_MS) {
         this.#pause(); // the person went on working: they have taken over
       }
       return;
@@ -204,7 +207,8 @@ export class TakeoverCard {
       return;
     }
     this.#askedAt = now;
-    const card = cardElement(Tone.ASK, TEXT.KICKER, TEXT.ASK, [
+    const body = this.#sharedDriver ? TEXT.ASK_SHARED : TEXT.ASK;
+    const card = cardElement(Tone.ASK, TEXT.KICKER, body, [
       button(TEXT.KEEP, TakeoverBtn.KEEP, false, () => {
         this.#quietUntil = this.#now() + TAKEOVER_TIMING.KEEP_GOING_MS;
         this.#hide();
@@ -247,6 +251,10 @@ export class TakeoverCard {
   /** The panel handed the controls back itself: forget the takeover, and say nothing. */
   release(): void {
     this.#hide();
+  }
+  /** Another driver shares this tab: stop only the automatic pause; keep any open card. */
+  setSharedDriver(shared: boolean): void {
+    this.#sharedDriver = shared;
   }
   /** Whether a takeover card is on screen: nothing else speaks over it. */
   showing(): boolean {

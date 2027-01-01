@@ -267,6 +267,7 @@ export class SessionManager {
     declareDrivenRedactionKeys(session.id, session.redactKeys);
     this.#attachment.attached(session.id);
     this.#carryDepartedNetwork(session, previous);
+    this.#carrySharedDriver(session, previous, departed);
     this.#tombstones.delete(session.id);
     this.#siblingsAtDeparture.delete(session.id);
     return previous;
@@ -284,6 +285,22 @@ export class SessionManager {
     this.#departedNetwork.delete(session.id);
     if (departed !== undefined) {
       carryOnNewDocument(session, departed);
+    }
+  }
+
+  /** Carry `sharedDriver` (and its sticky limitation) across a reload. */
+  #carrySharedDriver(
+    session: Session,
+    previous: Session | undefined,
+    departed: Session | undefined,
+  ): void {
+    const prior = previous !== undefined && previous !== session ? previous : departed;
+    if (true === prior?.sharedDriver?.()) {
+      session.setSharedDriver?.(true, true);
+    } else if (true === prior?.usedSharedDriver?.()) {
+      // Turned off before reload, but person detection was off earlier in this run (rule 11).
+      session.setSharedDriver?.(true, false);
+      session.setSharedDriver?.(false, false);
     }
   }
 

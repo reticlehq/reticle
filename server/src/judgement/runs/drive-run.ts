@@ -73,8 +73,12 @@ export interface DriveRunDeps {
   agentEnds?: readonly number[];
   /** What the agent claimed at each of those ends (`agentEndClaims`), by the same index. */
   agentClaims?: readonly (VerdictStatus | undefined)[];
+  /** Limitations recorded at each of those ends (`agentEndLimitations`), by the same index. */
+  agentLimitations?: readonly (readonly string[] | undefined)[];
   /** The agent's own claim for this run, carried beside the graded verdict. */
   agentClaim?: VerdictStatus | undefined;
+  /** Conditions that weakened what this run could rule out (rule 11). */
+  limitations?: readonly string[] | undefined;
 }
 
 /**
@@ -157,7 +161,10 @@ function segmentRunId(base: string, segment: number): string {
  * earlier run on the dashboard.
  * ponytail: daemon memory; a restart forgets the ends and the next fold is one run, as before.
  */
-const agentEnds = new Map<string, { count: number; at: number; claim?: VerdictStatus }[]>();
+const agentEnds = new Map<
+  string,
+  { count: number; at: number; claim?: VerdictStatus; limitations?: readonly string[] }[]
+>();
 
 /** The agent's own actions: the Harness drives in the same tab are runs of their own. */
 const agentsOwn = (actions: readonly JournalAction[]): JournalAction[] =>
@@ -190,6 +197,11 @@ export function agentEndClaims(sessionId: string): (VerdictStatus | undefined)[]
   return (agentEnds.get(sessionId) ?? []).map((end) => end.claim);
 }
 
+/** Limitations recorded at each end of a tab, by the index `agentEndCounts` uses. */
+export function agentEndLimitations(sessionId: string): (readonly string[] | undefined)[] {
+  return (agentEnds.get(sessionId) ?? []).map((end) => end.limitations);
+}
+
 /**
  * An agent session ends: its own actions since the previous end, the run they are kept under, and
  * how long it ran. Recorded, so what the agent drives next is the next session's.
@@ -199,15 +211,18 @@ export function endAgentSession(
   actions: readonly JournalAction[],
   at: number | undefined,
   claim?: VerdictStatus,
+  limitations?: readonly string[],
 ): { actions: JournalAction[]; runId: string; wallMs?: number } {
   const own = agentsOwn(actions);
   const ends = agentEnds.get(sessionId) ?? [];
   const last = ends.at(-1);
   const runId = agentRunId(sessionId);
+  const kept = limitations !== undefined && 0 < limitations.length ? [...limitations] : undefined;
   ends.push({
     count: own.length,
     at: at ?? last?.at ?? 0,
     ...(claim === undefined ? {} : { claim }),
+    ...(kept === undefined ? {} : { limitations: kept }),
   });
   agentEnds.set(sessionId, ends);
   // The end splits the tab's runs: written again now, not when the tab disconnects, so the run this
@@ -330,6 +345,9 @@ export function driveRunFrom(
     // failure this artifact is supposed to make impossible. Checks are the evidence here.
     evidence: { consoleErrors: [], networkAnomalies: [], stateAssertions: [], timeline: [] },
     ...(deps.agentClaim === undefined ? {} : { agentClaim: deps.agentClaim }),
+    ...(deps.limitations === undefined || 0 === deps.limitations.length
+      ? {}
+      : { limitations: [...deps.limitations] }),
   };
 }
 
@@ -520,13 +538,16 @@ export function driveRunsFrom(
   const own = agentsOwn(actions);
   // Each agent session in the tab is its own run: cut at the ends `reticle_session {end}` recorded.
   const cuts = [0, ...(deps.agentEnds ?? []).map((n) => Math.min(n, own.length)), own.length];
-  const sessions = cuts.slice(1).map((to, i) =>
-    driveRunFrom(own.slice(cuts[i] ?? 0, to), {
+  const sessions = cuts.slice(1).map((to, i) => {
+    const segLimitations =
+      deps.agentLimitations?.[i] ?? (i === cuts.length - 2 ? deps.limitations : undefined);
+    return driveRunFrom(own.slice(cuts[i] ?? 0, to), {
       ...deps,
       runId: segmentRunId(deps.runId, i),
       agentClaim: deps.agentClaims?.[i],
-    }),
-  );
+      limitations: segLimitations,
+    });
+  });
   const drives = new Map<string, { by: DrivenBy; actions: JournalAction[] }>();
   for (const action of actions) {
     const by = action.drivenBy;
