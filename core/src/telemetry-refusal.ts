@@ -53,6 +53,7 @@ export const RefusalDetail = {
   SESSION_GONE: 'session_gone',
   THROTTLED: 'throttled',
   COMMAND_TIMEOUT: 'command_timeout',
+  NAV_FAILED: 'nav_failed',
   /** The daemon has no browser pool: Reticle did not start through `reticle mcp`. */
   POOL_UNAVAILABLE: 'pool_unavailable',
   /** The browser pool stopped, because the daemon is shutting down. */

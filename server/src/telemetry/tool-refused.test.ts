@@ -145,6 +145,7 @@ describe('tool_refused carries the cause inside the bucket', () => {
         'missing_baseline',
         'missing_recording',
         'multiple_sessions',
+        'nav_failed',
         'no_session',
         'no_such_option',
         'not_editable',

@@ -16,7 +16,6 @@ import {
   RefusalDetail,
   RefusalReason,
   ReticleEnv,
-  TRANSPORT_LIMITS,
   UNISSUED_REF_REFUSAL,
   type CodedRefusal,
 } from '@reticlehq/core';
@@ -50,31 +49,8 @@ import {
   bundledPlaywrightVersion,
 } from '@/command/cli/doctor/browser/chromium-hint.js';
 import { VERSION_SKEW_OPENING } from '@/command/version/version-skew.js';
-
-/** Marks where an over-long message had its middle removed. Named so tests assert it by value. */
-const ELISION = '… [elided] …';
-
-/**
- * Bound a message before the agent ever sees it, keeping BOTH ends.
- *
- * Error messages interpolate caller-supplied values — a ref, a baseline name, a selector — and
- * nothing upstream bounds them, so a 100KB argument came back as a 100KB tool result. Capping here
- * rather than at each throw site is deliberate: this is the single funnel every tool error passes
- * through, so it also covers the tools nobody has written yet.
- *
- * The middle is what goes. Head-truncation would be simpler and wrong: the recovery table keys off
- * substrings that sit at the END of the message ("… no longer resolves to an element"), so cutting
- * the tail severs the part that makes an error recognizable and re-labels a known condition as a
- * possible Reticle defect.
- */
-function capMessage(message: string): string {
-  const max = TRANSPORT_LIMITS.MAX_ERROR_LENGTH;
-  if (max >= message.length) {
-    return message;
-  }
-  const keep = Math.floor((max - ELISION.length) / 2);
-  return `${message.slice(0, keep)}${ELISION}${message.slice(message.length - keep)}`;
-}
+import { capMessage } from './error-cap.js';
+import { NAV_CERT_REFUSED, NAV_FAILED_QUESTION, NAV_TIMEOUT_LEAD } from './lease-seed.js';
 
 /**
  * A fixed phrase as a pattern for the table below, which matches on phrasing.
@@ -410,6 +386,9 @@ export const RECOVERY = {
     'An older Reticle platform locked the Harness on its setup score. Nothing to report: drive the ' +
     'journey yourself with reticle_act_and_wait and an `until` on its last step. Every tool works ' +
     'at any coverage.',
+  LEASE_NAV_FAILED:
+    'Follow the retry/TLS advice in the error above (for a local address, start the project dev ' +
+    'script) and retry reticle_lease { action: "acquire", url }.',
 } as const;
 
 /**
@@ -432,6 +411,7 @@ const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
   THROTTLED: RefusalReason.NOT_READY,
   COMMAND_TIMEOUT: RefusalReason.NOT_READY,
   LEASED_TIMEOUT: RefusalReason.NOT_READY,
+  LEASE_NAV_FAILED: RefusalReason.NOT_READY,
   COMPUTER_BEHIND: RefusalReason.UNSUPPORTED,
   COMPUTER_NO_SUCH_ACTION: RefusalReason.BAD_ARGS,
   COMPUTER_REFUSED: RefusalReason.UNSUPPORTED,
@@ -486,6 +466,7 @@ const DETAIL_OF: Record<keyof typeof RECOVERY, RefusalDetail> = {
   THROTTLED: RefusalDetail.THROTTLED,
   COMMAND_TIMEOUT: RefusalDetail.COMMAND_TIMEOUT,
   LEASED_TIMEOUT: RefusalDetail.COMMAND_TIMEOUT,
+  LEASE_NAV_FAILED: RefusalDetail.NAV_FAILED,
   COMPUTER_BEHIND: RefusalDetail.COVERED_TARGET,
   COMPUTER_NO_SUCH_ACTION: RefusalDetail.BAD_ARGUMENTS,
   COMPUTER_REFUSED: RefusalDetail.UNSUPPORTED_SURFACE,
@@ -561,6 +542,15 @@ const RULES: readonly RecoveryRule[] = [
   { match: /no baseline named/i, hint: RECOVERY.MISSING_BASELINE },
   { match: /no (?:active|compiled) recording named/i, hint: RECOVERY.MISSING_RECORDING },
   { match: /pairing token is required/i, hint: RECOVERY.TOKEN_REQUIRED },
+  {
+    match: new RegExp(
+      [NAV_FAILED_QUESTION, NAV_TIMEOUT_LEAD, NAV_CERT_REFUSED]
+        .map((phrase) => escapeRegExp(phrase))
+        .join('|'),
+      'i',
+    ),
+    hint: RECOVERY.LEASE_NAV_FAILED,
+  },
   {
     // Credits spent, not entitled, or the platform not answering: deliberate refusals, each naming
     // its own way out, never "may be a defect in Reticle".
