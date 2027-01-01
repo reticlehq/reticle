@@ -35,11 +35,13 @@ import {
 } from '@/command/daemon/daemon.js';
 import { readDaemonStartupCause } from '@/command/daemon/lifetime/startup-failure.js';
 import { PortPresence, probePresence } from '@/command/daemon/binding/port-presence.js';
-import { describePortState } from '@/command/daemon/port-state.js';
+import { describePortState, identifyProcess } from '@/command/daemon/port-state.js';
 import { daemonSpawnArgs } from '@/command/cli/daemon-start-options.js';
 import { fetchStatus } from '@/command/daemon/binding/daemon-status-probe.js';
+import { alternateLoopbackHost, resolveProbeHost } from '@/command/daemon/binding/probe-host.js';
 import { requestShutdown, runKill } from '@/command/cli/cli-kill.js';
-import { RETICLE_DEFAULT_PORT } from '@reticlehq/core';
+import { RETICLE_DEFAULT_PORT, ReticleEnv } from '@reticlehq/core';
+import { diagnoseBindTimeout } from './bind-timeout-diagnosis.js';
 
 export function handleServe(parsed: {
   port: number;
@@ -149,19 +151,57 @@ async function serveWithHonestExit(parsed: {
     // into a port conflict against a daemon it cannot see (#1541).
     const childPid = readPid(parsed.port);
     if (childPid !== null && isAlive(childPid)) {
-      log('reticle_daemon_start_failed_parent', {
+      const probeHost = resolveProbeHost();
+      const alternateFamilyHost = alternateLoopbackHost(probeHost);
+      const alternateFamilyAnswered =
+        alternateFamilyHost !== undefined &&
+        (await fetchStatus(parsed.port, alternateFamilyHost)) !== undefined;
+      const recorded = identifyProcess(childPid);
+      const settled = await probePresence(parsed.port, {
+        tcpOpen: probeDaemon,
+        status: fetchStatus,
+      });
+      const configuredHost = process.env[ReticleEnv.HOST]?.trim();
+      const timeoutDiagnosis = diagnoseBindTimeout({
         port: parsed.port,
         pid: childPid,
-        stillStarting: true,
-        reason: `the daemon is still starting after ${String(DAEMON_BIND_TIMEOUT_MS)}ms`,
-        log: logPath(parsed.port),
+        probeHost,
+        ...(configuredHost === undefined || 0 === configuredHost.length ? {} : { configuredHost }),
+        ...(alternateFamilyHost === undefined ? {} : { alternateFamilyHost }),
+        alternateFamilyAnswered,
+        ...(null === recorded
+          ? {}
+          : { pidCommandLine: recorded.commandLine, pidIsReticleDaemon: recorded.reticleDaemon }),
+        presence: settled,
+        portState: describePortState(settled, parsed.port),
       });
-      process.stderr.write(
-        `the daemon is still starting on :${String(parsed.port)} (pid ${String(childPid)}) — ` +
-          `it did not bind within ${String(Math.round(DAEMON_BIND_TIMEOUT_MS / 1000))}s.\n` +
-          `it is still running: run \`reticle status\` to check it, or \`reticle stop\` to stop it.\n` +
-          `see ${logPath(parsed.port)}\n`,
-      );
+      if (timeoutDiagnosis !== undefined) {
+        log('reticle_daemon_start_failed_parent', {
+          port: parsed.port,
+          pid: childPid,
+          stillStarting: false,
+          reason: timeoutDiagnosis,
+          log: logPath(parsed.port),
+        });
+        process.stderr.write(
+          `the daemon did not come up on :${String(parsed.port)} — ${timeoutDiagnosis}\n` +
+            `see ${logPath(parsed.port)}\n`,
+        );
+      } else {
+        log('reticle_daemon_start_failed_parent', {
+          port: parsed.port,
+          pid: childPid,
+          stillStarting: true,
+          reason: `the daemon is still starting after ${String(DAEMON_BIND_TIMEOUT_MS)}ms`,
+          log: logPath(parsed.port),
+        });
+        process.stderr.write(
+          `the daemon is still starting on :${String(parsed.port)} (pid ${String(childPid)}) — ` +
+            `it did not bind within ${String(Math.round(DAEMON_BIND_TIMEOUT_MS / 1000))}s.\n` +
+            `it is still running: run \`reticle status\` to check it, or \`reticle stop\` to stop it.\n` +
+            `see ${logPath(parsed.port)}\n`,
+        );
+      }
       process.exit(1);
       return;
     }

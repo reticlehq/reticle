@@ -483,8 +483,9 @@ const REACHES_FOR: Record<string, readonly string[]> = {
   'two-builds': ['bridge', 'compare', 'daemon-link', 'outside', 'project'],
   // The CLI's link to a running daemon (MCP over HTTP/SSE, the lease calls, the result readers),
   // split out of `adhoc-verdict.ts` so `reticle compare` and its tool do not reach the browser
-  // launcher. `runs` names the client, `bridge` the token, `tools` the lease sentences.
-  'daemon-link': ['bridge', 'runs', 'tools'],
+  // launcher. `binding` resolves the daemon's configured host, `runs` names the client, `bridge`
+  // the token, `tools` the lease sentences.
+  'daemon-link': ['binding', 'bridge', 'runs', 'tools'],
   // Edge cases, driven on the explorer's states and judged by the explorer's own checks.
   edges: ['exhaust'],
   // `ports`: port-state.ts names the process that holds the bridge port, so every surface says the
@@ -771,7 +772,8 @@ const REACHES_FOR: Record<string, readonly string[]> = {
   // `terminal` all reached `launch` for that one function and nothing else) and added four, so the
   // sentence above — that these files import nothing at all — is no longer true of this one, and
   // the trade was worth making anyway.
-  binding: ['surface'],
+  // `bridge`: a client of a daemon bound beyond loopback shows it the stored pairing token.
+  binding: ['bridge', 'surface'],
   /**
    * How long a daemon lasts: the log event when the child cannot start, the pid of a predecessor
    * that died without exiting, the beat that turns silence in the log into evidence, whether this
@@ -840,7 +842,8 @@ const REACHES_FOR: Record<string, readonly string[]> = {
    * because `init` promised it. Each is one command's human-facing answer, which is a different
    * job from doing the work and drifts if it lives next to it.
    */
-  answers: ['session'],
+  // `binding`: the MCP connection hint prints the host the daemon is configured to bind.
+  answers: ['binding', 'session'],
   /**
    * A command sent to the page: whether this page should be asked for it at all, and the
    * in-flight table that correlates the reply, times out the ones that never come back and

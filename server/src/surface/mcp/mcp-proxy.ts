@@ -17,7 +17,6 @@ import { initializeClientName, rememberAgentConnected } from './peer/agents-conn
 import { agentClientOf } from '@/hooks/coding-agents.js';
 import { toolsChangedNotification } from './proxy/proxy-handshake.js';
 import {
-  LOOPBACK_HOST,
   MCP_SSE_PATH,
   MCP_SHUTDOWN_EVENT,
   ReticleEnv,
@@ -54,6 +53,8 @@ import {
   OnRequest,
 } from './proxy/proxy-lifecycle.js';
 import { probePresence } from '@/command/daemon/binding/port-presence.js';
+import { daemonAuthHeaders } from '@/command/daemon/binding/daemon-auth.js';
+import { resolveProbeHost } from '@/command/daemon/binding/probe-host.js';
 import { describePortState } from '@/command/daemon/port-state.js';
 import {
   PROXY_ID,
@@ -642,7 +643,9 @@ export function startMcpProxy(
        * won. Every later stream recovers correctly; you simply have to survive the first one.
        */
       let responded = false;
-      const req = http.get({ host: LOOPBACK_HOST, port, path: announce }, (res) => {
+      const host = resolveProbeHost();
+      const headers = daemonAuthHeaders(host);
+      const req = http.get({ host, port, path: announce, headers }, (res) => {
         responded = true;
         if (!first) {
           proxyLog('reticle_mcp_proxy_reconnected', { port });

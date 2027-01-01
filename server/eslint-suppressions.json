@@ -224,11 +224,6 @@
       "count": 2
     }
   },
-  "src/command/daemon/binding/daemon-status-probe.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
   "src/command/daemon/binding/loopback-alias.test.ts": {
     "curly": {
       "count": 2

@@ -13,7 +13,7 @@
 import { cliRunAuthor } from '@/judgement/runs/verification-sync.js';
 import { join, basename } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { noSessionMessage } from './verify-no-session.js';
+import { expectNeedsDaemonMessage, noSessionMessage } from './verify-no-session.js';
 import { runAdhocVerdict } from './adhoc-verdict.js';
 import { callerArtifactRoot } from '@/memory/project/link-directory.js';
 import { verifyResults } from './verify-results.js';
@@ -38,8 +38,6 @@ import {
 } from '@/portal/bridge/pairing-token.js';
 import { randomUUID } from 'node:crypto';
 import {
-  MCP_SSE_PATH,
-  MCP_MESSAGE_PATH,
   RETICLE_DEFAULT_PORT,
   ReticleEnv,
   bridgeWsUrl,
@@ -52,12 +50,8 @@ import {
   type ReticleVerificationRun,
 } from '@reticlehq/core';
 import { start, type RunningServer } from '@/index.js';
-import {
-  probePresence,
-  describePresence,
-  PortPresence,
-} from '@/command/daemon/binding/port-presence.js';
-import { EXPECT_FLAG } from './cli-parse-grammar.js';
+import { probePresence, PortPresence } from '@/command/daemon/binding/port-presence.js';
+import { describePortState } from '@/command/daemon/port-state.js';
 import { probeDaemon } from '@/surface/mcp/mcp-proxy.js';
 import { fetchStatus, summarizeStatus } from '@/command/daemon/binding/daemon-status-probe.js';
 import {
@@ -652,33 +646,7 @@ export function portBusyMessage(port: number): string {
   );
 }
 
-/**
- * What `--expect` is answered with when the port is not serving a daemon.
- *
- * It used to be answered with nothing at all. The predicate was read only inside the daemon branch,
- * so on a free or foreign port the flag was dropped without a word and the command carried on into
- * the saved-flows path — where it reported, accurately and about something else entirely, that there
- * were no saved flows to verify. Byte-identical output to the same command with no `--expect` on it.
- *
- * That is the documented recovery for a client that never loaded the `reticle_*` tools, so it failed
- * for the people with no other route to a verdict, and it failed in the one way they could not
- * diagnose: the refusal they got was true.
- */
-export function expectNeedsDaemonMessage(port: number, presence: PortPresence): string {
-  return (
-    `${EXPECT_FLAG} asks the Reticle daemon that already owns port ${String(port)} for the ` +
-    'verdict — it binds nothing and launches nothing, which is what lets it answer while the port ' +
-    `is busy. Right now ${describePresence(presence, port)}.\n\n` +
-    '  The predicate did not run, and nothing was proved.\n\n' +
-    '  • Start a daemon on that port, pointed at the app, then re-run this command: ' +
-    `npx @reticlehq/server serve --port ${String(port)} --drive <url>\n` +
-    `  • Or drop ${EXPECT_FLAG}, and verify drives the url itself and replays your saved flows — ` +
-    'a different question, and it proves nothing about your predicate.\n\n' +
-    `  • Once that daemon is running, you can also drive its HTTP MCP transport for anything ` +
-    `${EXPECT_FLAG} cannot do — click, fill, press (${MCP_SSE_PATH}, then ${MCP_MESSAGE_PATH}). ` +
-    'See https://docs.reticle.sh/http-transport.md.'
-  );
-}
+export { expectNeedsDaemonMessage };
 
 /**
  * The platform key is set here but not in the daemon, which is what asks the platform. The daemon is
@@ -745,11 +713,15 @@ export function routeVerify(args: {
   hasSavedFlows?: boolean;
   presence: PortPresence;
   port: number;
+  portState?: string;
 }): VerifyPlan {
   if (args.hasPredicate) {
     return args.presence === PortPresence.DAEMON
       ? { route: VerifyRoute.ADHOC }
-      : { route: VerifyRoute.REFUSE, message: expectNeedsDaemonMessage(args.port, args.presence) };
+      : {
+          route: VerifyRoute.REFUSE,
+          message: expectNeedsDaemonMessage(args.port, args.presence, args.portState),
+        };
   }
   if (args.presence !== PortPresence.DAEMON) {
     return { route: VerifyRoute.FLOWS };
@@ -889,6 +861,7 @@ export function handleVerify(
         (await new FlowStore(createNodeFileSystem(), reticleRoot, { now: Date.now }).list()).length,
       presence,
       port,
+      portState: describePortState(presence, port),
     });
     switch (plan.route) {
       // Either the busy port, or a predicate this state cannot answer. Both are refusals that name

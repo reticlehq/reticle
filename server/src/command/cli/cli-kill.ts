@@ -22,11 +22,16 @@ import { PortPresence, probePresence } from '@/command/daemon/binding/port-prese
 import { isAlive, readPid, removePid } from '@/command/daemon/daemon.js';
 import { probeDaemon } from '@/surface/mcp/mcp-proxy.js';
 import { log } from '@/log.js';
-import { fetchStatus, daemonPidFromStatus } from '@/command/daemon/binding/daemon-status-probe.js';
+import {
+  daemonPidFromStatus,
+  fetchStatus,
+  fetchStatusOrRefusal,
+} from '@/command/daemon/binding/daemon-status-probe.js';
 import { captureLookup, findWindowsListenerPid, type PortHolder } from './ports/port-holder.js';
 import { identifyPortHolder } from '@/command/daemon/port-state.js';
 import * as http from 'node:http';
-import { LOOPBACK_HOST, SHUTDOWN_PATH } from '@reticlehq/core';
+import { SHUTDOWN_PATH } from '@reticlehq/core';
+import { resolveProbeHost } from '@/command/daemon/binding/probe-host.js';
 import { storedPairingToken } from '@/portal/bridge/pairing-token.js';
 
 /** What the plan says to do with the port. */
@@ -190,7 +195,7 @@ export function requestShutdown(
   return new Promise((resolve) => {
     const req = http.request(
       {
-        host: LOOPBACK_HOST,
+        host: resolveProbeHost(),
         port,
         path: SHUTDOWN_PATH,
         method: 'POST',
@@ -277,6 +282,14 @@ const WEDGED_GRACE_MS = 2_000;
  */
 export const WEDGED_STATUS_TIMEOUT_MS = 10_000;
 
+/** Who is on `port`, for `stopWedgedDaemon`: a daemon that refuses our token is not stuck. */
+export function wedgedPresence(port: number, statusTimeoutMs?: number): Promise<PortPresence> {
+  return probePresence(port, {
+    tcpOpen: probeDaemon,
+    status: (p) => fetchStatusOrRefusal(p, resolveProbeHost(), statusTimeoutMs),
+  });
+}
+
 /**
  * Stop a Reticle daemon that holds `port` and does not answer. True when it stopped one (#1937).
  *
@@ -293,11 +306,7 @@ export async function stopWedgedDaemon(
     kill: () => Promise<boolean>;
     wait: (ms: number) => Promise<void>;
   } = {
-    presence: (statusTimeoutMs) =>
-      probePresence(port, {
-        tcpOpen: probeDaemon,
-        status: (p) => fetchStatus(p, LOOPBACK_HOST, false, statusTimeoutMs),
-      }),
+    presence: (statusTimeoutMs) => wedgedPresence(port, statusTimeoutMs),
     holder: () => identifyPortHolder(port, captureLookup),
     kill: () => runKill(port, false),
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
