@@ -14,6 +14,7 @@ import {
   patchViteConfig,
   VitePatchKind,
   VITE_IMPORT,
+  VITE_REQUIRE,
 } from '@/patch/vite-config.js';
 import { viteManual, viteDevModuleFile, VITE_DEV_MODULE_PATH } from '@/patch/snippets.js';
 import { hasOptOut, OPT_OUT_MARKER } from '@/detect/declared/init-opt-out.js';
@@ -145,18 +146,18 @@ export function capabilitiesStep(input: PlanInput, path: string = VITE_DEV_MODUL
   // context provider and the React adapter registers it on the first commit, so `storeHints` no
   // longer names either one and this notice no longer fires for them.
   const nothingToRegister = needsManualStore(stores, wired);
+  let storeNote = 'no state library detected';
+  if (wired.length > 0) {
+    storeNote = `registered ${wired.map((s) => `'${s.key}'`).join(', ')} from your source`;
+  } else if (stores.length > 0) {
+    storeNote = `store: uncomment the ${String(stores.length)} suggested line(s)`;
+  }
   return [
     {
       title: CAPABILITIES_TITLE,
       target: path,
       status: StepStatus.APPLY,
-      detail: `${found}; ${
-        wired.length > 0
-          ? `registered ${wired.map((s) => `'${s.key}'`).join(', ')} from your source`
-          : stores.length > 0
-            ? `store: uncomment the ${String(stores.length)} suggested line(s)`
-            : 'no state library detected'
-      }`,
+      detail: `${found}; ${storeNote}`,
       write: {
         path,
         content: viteDevModuleFile(
@@ -200,6 +201,10 @@ export function viteSteps(
   return [...viteConfigSteps(input, detail, inject), ...capabilitiesStep(input)];
 }
 
+const isCjs = (path: string): boolean => path.endsWith('.cjs');
+/** Added to the manual recipe, which shows an ES module. */
+const CJS_NOTE = `\n\nIn a \`.cjs\` config, keep \`module.exports\` and load the plugin with:\n\n  ${VITE_REQUIRE}`;
+
 function viteConfigSteps(input: PlanInput, detail: string, inject = true): Step[] {
   const cfg = input.viteConfig;
   const port = input.options.port;
@@ -237,7 +242,8 @@ function viteConfigSteps(input: PlanInput, detail: string, inject = true): Step[
             `Reticle could not safely patch the Vite config used by the dev server. ` +
             `Candidate config(s): ${named}. ` +
             `Add the Reticle plugin to the config passed to createServer().\n\n` +
-            viteManual(port, input.detection.uiLibrary, inject, stampSource),
+            viteManual(port, input.detection.uiLibrary, inject, stampSource) +
+            (candidates.some(isCjs) ? CJS_NOTE : ''),
         },
       ];
     }
@@ -275,12 +281,14 @@ function viteConfigSteps(input: PlanInput, detail: string, inject = true): Step[
       },
     ];
   }
+  const load = isCjs(cfg.path) ? VITE_REQUIRE : VITE_IMPORT;
   const patch = patchViteConfig(
     cfg.source,
     port,
     true === input.captureBodies,
     inject,
     stampSource,
+    load,
   );
   if (patch.kind === VitePatchKind.ALREADY) {
     return [
@@ -297,12 +305,13 @@ function viteConfigSteps(input: PlanInput, detail: string, inject = true): Step[
     ];
   }
   if (patch.kind === VitePatchKind.MANUAL) {
+    const recipe = viteManual(port, input.detection.uiLibrary, inject, stampSource);
     return [
       {
         title: StepTitle.VITE_PLUGIN,
         target: cfg.path,
         status: StepStatus.MANUAL,
-        detail: `${patch.reason}\n\n${viteManual(port, input.detection.uiLibrary, inject, stampSource)}`,
+        detail: `${patch.reason}\n\n${recipe}${isCjs(cfg.path) ? CJS_NOTE : ''}`,
       },
     ];
   }
@@ -314,7 +323,7 @@ function viteConfigSteps(input: PlanInput, detail: string, inject = true): Step[
       detail,
       // Both halves, because either alone is a config that does not wire: the import without the
       // call leaves `plugins` untouched, and the call without the import does not build.
-      write: { path: cfg.path, content: patch.code, expect: [VITE_IMPORT, 'reticle('] },
+      write: { path: cfg.path, content: patch.code, expect: [load, 'reticle('] },
       dependsOnInstall: true,
     },
   ];

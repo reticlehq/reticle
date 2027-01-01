@@ -14,11 +14,6 @@
       "count": 3
     }
   },
-  "src/detect/detect.ts": {
-    "curly": {
-      "count": 14
-    }
-  },
   "src/detect/lockfiles.ts": {
     "curly": {
       "count": 3
@@ -27,11 +22,6 @@
   "src/detect/prettier-config.ts": {
     "curly": {
       "count": 2
-    }
-  },
-  "src/detect/workspace-apps.ts": {
-    "no-nested-ternary": {
-      "count": 1
     }
   },
   "src/detect/workspace-redirect-command.test.ts": {
@@ -211,11 +201,6 @@
     "curly": {
       "count": 4
     },
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "src/plan/plan-vite.ts": {
     "no-nested-ternary": {
       "count": 1
     }
