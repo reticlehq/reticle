@@ -90,7 +90,7 @@ List connected tabs. → `{ sessions: [{ sessionId, url, title, lastSeenMs, hidd
 
 A semantic, accessibility-tree view of the page.
 
-- **args:** `mode?: 'full' | 'interactive' | 'status'` (default `full`), `scope?` (CSS selector or ref), `diff?: boolean`, `ids?: boolean` (add `[testid=…]` to each control that has one), `audit?: boolean` (also report text cut off with no ellipsis, controls drawn over each other, and text under WCAG contrast, as `audit: [{ kind, ref, what, detail }]`), `sessionId?`.
+- **args:** `mode?: 'full' | 'interactive' | 'status'` (default `full`), `scope?` (CSS selector or ref), `diff?: boolean`, `ids?: boolean` (add `[testid=…]` to each control that has one), `audit?: boolean` (also report text cut off with no ellipsis, controls drawn over each other, text under WCAG contrast, a last line that holds one word, a date or id split over two lines, and a row hidden under a sticky bar, as `audit: [{ kind, ref, what, detail }]`), `sessionId?`.
 - **returns:** `{ tree, status: { route, title, visibleDialogs?, overlayHidingPage? }, nodes, truncated, cost: { bytes, tokens } }`.
 - **`diff: true`** returns only what changed since your last snapshot of the same scope/mode: `{ mode: 'delta', delta: { added, removed, addedCount, removedCount } }` or `{ mode: 'unchanged' }` (no full tree). The first call (and any call after a route change) still returns the full tree. ~99% fewer tokens to re-look after an action; see [token-efficiency.md](token-efficiency.md).
 - **`cost`** is an estimated size of the result. Re-scope (`mode`/`scope`) before reading if large.

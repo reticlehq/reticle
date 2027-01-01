@@ -153,7 +153,7 @@ export const SNAPSHOT_TOOL: ToolDef = {
       .boolean()
       .optional()
       .describe(
-        'Also measure the page for what a person would see broken: text cut off with no ellipsis, controls drawn over each other, text under WCAG contrast. Returns `audit: [{ kind, ref, what, detail }]`. Off by default; it forces layout.',
+        'Also measure the page for what a person would see broken: text cut off with no ellipsis, controls drawn over each other, text under WCAG contrast, a last line that holds one word, a date or id split over two lines, and a row hidden under a sticky bar. Returns `audit: [{ kind, ref, what, detail }]`. Off by default; it forces layout.',
       ),
     charts: z
       .boolean()
