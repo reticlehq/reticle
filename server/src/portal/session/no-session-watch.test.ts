@@ -722,3 +722,75 @@ describe('a daemon left on the port this project used before', () => {
     expect(hint).toContain('DIFFERENT Reticle daemon (:4441)');
   });
 });
+
+/**
+ * Issue #2409: app runs in Docker on :5173 while frontend/package.json pins :5175.
+ */
+describe('a project with a docker-compose file publishing a web port', () => {
+  it('prefers the compose URL and docker compose up over cd frontend && npm run dev', async () => {
+    const dir = projectDir(undefined);
+    const frontend = join(dir, 'frontend');
+    mkdirSync(frontend, { recursive: true });
+    writeFileSync(
+      join(frontend, 'package.json'),
+      JSON.stringify({
+        scripts: { dev: 'vite --port 5175' },
+        devDependencies: { vite: '^7.0.0' },
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      join(dir, 'docker-compose.yml'),
+      'services:\n  frontend:\n    build: ./frontend\n    ports:\n      - "5173:5173"\n',
+      'utf8',
+    );
+    const { manager, hint, next } = stubSessions();
+    const stop = startNoSessionWatch({
+      sessions: manager,
+      port: 4400,
+      initialized: false,
+      directory: dir,
+      probe: () => Promise.resolve([5173]),
+      occupiedSiblings: () => Promise.resolve([]),
+      listenerDirectory: () => undefined,
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const action = runWithClientDirectory(dir, () => next());
+    const message = runWithClientDirectory(dir, () => hint());
+    stop();
+    expect(action?.action).toBe(NoSessionAction.START_DEV_SERVER);
+    expect(action?.command).toBe('docker compose up');
+    expect(action?.port).toBe(5173);
+    expect(action?.reason).toContain('http://localhost:5173');
+    expect(action?.reason).toContain('docker compose up');
+    expect(action?.reason).not.toContain('5175');
+    expect(action?.command).not.toContain('npm run dev');
+    expect(message).toContain('docker compose up');
+    expect(message).toContain('http://localhost:5173');
+    expect(message).not.toContain('npm run dev');
+  });
+
+  it('probes custom host ports published by compose.yaml', async () => {
+    const dir = projectDir(undefined);
+    writeFileSync(
+      join(dir, 'compose.yaml'),
+      'services:\n  web:\n    ports:\n      - "5180:5173"\n',
+      'utf8',
+    );
+    const seen: (readonly number[])[] = [];
+    const { manager } = stubSessions();
+    const stop = startNoSessionWatch({
+      sessions: manager,
+      port: 4400,
+      initialized: false,
+      directory: dir,
+      probe: (ports) => {
+        seen.push(ports);
+        return Promise.resolve([]);
+      },
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    stop();
+    expect(seen[0]).toContain(5180);
+  });
+});

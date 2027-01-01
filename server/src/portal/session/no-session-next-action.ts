@@ -21,6 +21,7 @@ import {
   redactUrl,
 } from '@reticlehq/core';
 import { detectNonJsEcosystem, noPackageJsonMessage } from '@reticlehq/init';
+import type { ComposeDevServer } from './dev-server/compose-ports.js';
 import type { DevCommand } from './dev-server/dev-command.js';
 import { claimedSessionOf, LEASE_ID_PREFIX } from './session-successor.js';
 
@@ -44,6 +45,8 @@ interface NextActionFacts {
   /** Ports that processes in this folder listen on. See `NoSessionFacts.folderListeners`. */
   folderListeners?: readonly number[];
   dev: DevCommand | undefined;
+  /** The project's Docker Compose file when it publishes a web port (reticle#2409). */
+  compose?: ComposeDevServer;
   /**
    * File-existence predicate for the project root, pure for testing.
    * Used to recognize non-JS ecosystems (e.g. Flutter) when no dev script exists.
@@ -215,6 +218,16 @@ export function firstSessionOffer(init: string = INIT_COMMAND): string {
 const OPEN_COMMAND = `${CLI} open`;
 const LOCALHOST = 'http://localhost';
 
+function localhostUrl(port: number): string {
+  if (443 === port) {
+    return 'https://localhost';
+  }
+  if (80 === port) {
+    return LOCALHOST;
+  }
+  return `${LOCALHOST}:${String(port)}`;
+}
+
 /**
  * What a lease on an app with no SDK can see. The lease supplies the SDK itself (the zero-install
  * reader), so an unwired app still gets a verdict — on what the page does, not on its source.
@@ -307,11 +320,24 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
     // The departed session's own url first: it is where this project's app demonstrably was, while
     // a lone port from the scan may belong to anybody.
     const known = reopenableUrl(facts.lastKnownUrl);
-    // The port the project's own dev script pins ranks next: it is this project's claim about where
-    // the app lives, while the scan is machine-wide. When nothing listens on the pinned port, the
-    // lone listener is another project's server, so it must not become the command (#1687).
-    const pinnedPort = known === undefined ? facts.dev?.port : undefined;
+    // The port the project's own compose file or dev script pins ranks next: it is this project's
+    // claim about where the app lives, while the scan is machine-wide. When nothing listens on the
+    // pinned port, the lone listener is another project's server, so it must not become the command
+    // (#1687, #2409).
+    const compose = facts.compose;
+    const pinnedPort = known === undefined ? (compose?.port ?? facts.dev?.port) : undefined;
     if (pinnedPort !== undefined && !listening.includes(pinnedPort)) {
+      if (compose !== undefined && pinnedPort === compose.port) {
+        const url = localhostUrl(compose.port);
+        return {
+          action: NoSessionAction.REOPEN_APP,
+          reason:
+            'a session was connected to this daemon earlier, so the wiring is correct — but ' +
+            `\`${compose.file}\` publishes ${url} and nothing listens on that port. A page on ` +
+            `another port is not this project. Start it with \`${compose.command}\`, then reopen ` +
+            'the app.',
+        };
+      }
       return {
         action: NoSessionAction.REOPEN_APP,
         reason:
@@ -450,6 +476,7 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
 
   if (0 === facts.listening.length || departedPortIsGone) {
     const dev = facts.dev;
+    const compose = facts.compose;
     // The start advice below follows a departed session whose port is gone. Name it, so the restart
     // does not read as if nothing had ever run here (#1421).
     const stopped = departedPortIsGone ? reopenableUrl(facts.lastKnownUrl) : undefined;
@@ -458,10 +485,36 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
         ? ''
         : ` The session that was on ${redactUrl(stopped.url)} is gone and nothing listens there now.`;
     const folder = facts.folderListeners ?? [];
-    const notRunning =
-      departedPortIsGone && 0 === folder.length
-        ? "nothing answers on the port this project's app was last on, so the app is probably not running — "
-        : notThisProject(facts.otherListeners, folder);
+    const composeOtherListening =
+      compose !== undefined && (facts.otherListeners ?? []).includes(compose.port);
+    let notRunning: string;
+    if (departedPortIsGone && 0 === folder.length) {
+      notRunning =
+        "nothing answers on the port this project's app was last on, so the app is probably not running — ";
+    } else if (compose !== undefined && composeOtherListening) {
+      notRunning = `:${String(compose.port)} serves a page outside this folder's process tree — `;
+    } else {
+      notRunning = notThisProject(facts.otherListeners, folder);
+    }
+    if (compose !== undefined) {
+      const url = localhostUrl(compose.port);
+      return {
+        action: NoSessionAction.START_DEV_SERVER,
+        command: compose.command,
+        port: compose.port,
+        reason:
+          notRunning +
+          `\`${compose.file}\` publishes ${url}. Open ${url} if the container is already up. ` +
+          `Otherwise run \`${compose.command}\` in the background, tell the human it is running, ` +
+          'then call reticle_session { action: "list" } again.' +
+          stoppedNote +
+          (neverWired(facts)
+            ? ` Once it is up, ${zeroInstallLease(url)} ` +
+              `gets a verdict with nothing installed (${ZERO_INSTALL_SEES}); ` +
+              `To wire it for good: ${wiringConsent(facts.init ?? INIT_COMMAND)} Then restart the dev server and reload.`
+            : ''),
+      };
+    }
     if (dev === undefined) {
       const childApps = facts.childApps ?? [];
       if (1 < childApps.length) {
@@ -540,29 +593,47 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
   // Something IS up. Whatever else is true, do NOT hand back a start command: a second dev server on
   // a second port is the exact confusion the probe exists to prevent.
   if (!facts.initialized && true !== facts.previouslyConnected) {
-    // The port the project's own dev script pins outranks a lone listener: the scan is machine-wide.
-    const pinned = facts.dev?.port;
+    // The port the project's own compose file or dev script pins outranks a lone listener: the scan
+    // is machine-wide.
+    const compose = facts.compose;
+    const pinned = compose?.port ?? facts.dev?.port;
     const target = pinned !== undefined && facts.listening.includes(pinned) ? pinned : only;
+    const composeNote =
+      compose === undefined
+        ? ''
+        : ` \`${compose.file}\` publishes ${localhostUrl(compose.port)} (\`${compose.command}\`).`;
     return {
       action: NoSessionAction.RUN_INIT,
       command: facts.init ?? INIT_COMMAND,
       ...(target === undefined ? {} : { port: target }),
       reason:
         `something is listening (${ports}) but no \`.reticle.json\` was found, so the app may ` +
-        'carry no Reticle SDK. For a verdict NOW with nothing installed: ' +
-        `${zeroInstallLease(target === undefined ? undefined : `${LOCALHOST}:${String(target)}`)} — ` +
+        `carry no Reticle SDK.${composeNote} For a verdict NOW with nothing installed: ` +
+        `${zeroInstallLease(target === undefined ? undefined : localhostUrl(target))} — ` +
         `${ZERO_INSTALL_SEES}. To wire it for good: ${wiringConsent(facts.init ?? INIT_COMMAND)} ` +
         "The app's folder is not always where this daemon stands. Then restart the dev server and " +
         'reload the page.',
     };
   }
 
-  // The port the project's own dev script pins outranks the scan, which is machine-wide (#1687):
-  // with `next dev -p 3001` and nothing on :3001, a lone :8080 belongs to another project, and
-  // naming it opened the wrong app. A pinned port that is not listening is also positive evidence
-  // that the dev server is not running, so no URL may be offered at all.
-  const pinnedPort = facts.dev?.port;
+  // The port the project's own compose file or dev script pins outranks the scan, which is
+  // machine-wide (#1687, #2409): with `next dev -p 3001` and nothing on :3001, a lone :8080 belongs
+  // to another project, and naming it opened the wrong app. A pinned port that is not listening is
+  // also positive evidence that the app is not running, so no URL may be offered at all.
+  const compose = facts.compose;
+  const pinnedPort = compose?.port ?? facts.dev?.port;
   if (pinnedPort !== undefined && !facts.listening.includes(pinnedPort)) {
+    if (compose !== undefined && pinnedPort === compose.port) {
+      const url = localhostUrl(compose.port);
+      return {
+        action: NoSessionAction.OPEN_APP,
+        reason:
+          `this project is wired and \`${compose.file}\` publishes ${url}, but nothing listens ` +
+          `on that port. ${ports} ${1 === facts.listening.length ? 'is' : 'are'} listening, and ` +
+          'no listener can be attributed to this project, so there is no URL to open. Start it ' +
+          `with \`${compose.command}\`, then call reticle_session { action: "list" } again.`,
+      };
+    }
     return {
       action: NoSessionAction.OPEN_APP,
       reason:

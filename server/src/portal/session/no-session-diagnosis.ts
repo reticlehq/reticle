@@ -366,7 +366,7 @@ const SCANNED_PORTS = [...DEV_SERVER_PORTS].join(', ');
  * Named in the "nothing else" sentences so that "the scan is partial" says what it did check.
  */
 const PROJECT_PORT_SOURCES =
-  "the port in this project's dev script and `.env` files, and the ports of earlier sessions";
+  "the port in this project's dev script, `.env` files and compose file, and the ports of earlier sessions";
 
 /**
  * How to say "open the app" to an agent that may have no `reticle` binary.
