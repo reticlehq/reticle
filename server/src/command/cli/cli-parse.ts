@@ -5,7 +5,12 @@
  */
 import { parseFeedbackArgs, type ParsedFeedback } from './cli-parse-feedback.js';
 import { HEADLESS_FLAG, parseServeFlags } from './cli-parse-serve.js';
-import { parseVerifySuffix, type VerifySuffix } from './cli-parse-verify.js';
+import {
+  STORAGE_STATE_FLAG,
+  TIMEOUT_FLAG,
+  parseVerifySuffix,
+  type VerifySuffix,
+} from './cli-parse-verify.js';
 import { COMPARE_COMMAND, parseCompareArgs, type CompareArgs } from './cli-parse-compare.js';
 import { GRADE_COMMAND, parseGradeArgs, type GradeArgs } from './cli-parse-grade.js';
 import { DAEMON_INNER_COMMAND } from '@/command/daemon/daemon-argv.js';
@@ -848,6 +853,23 @@ export function parseCliArgs(
       const port = parsePortFlag(rest, defaultPort);
       if (typeof port !== 'number') {
         return port;
+      }
+      for (const arg of rest) {
+        if (!arg.startsWith('--')) {
+          continue;
+        }
+        const flag = arg.split('=', 1)[0] ?? arg;
+        if (PORT_FLAG === flag || NAVIGATE_FLAG === arg) {
+          continue;
+        }
+        if (STORAGE_STATE_FLAG === flag || HEADED_FLAG === flag || TIMEOUT_FLAG === flag) {
+          const seed = STORAGE_STATE_FLAG === flag ? ', or `reticle_lease` with `seedStorage`' : '';
+          return {
+            kind: 'error',
+            message: `${flag} is not an \`open\` flag. Use \`verify ${flag}\`${seed}.`,
+          };
+        }
+        return unknownArgument(arg);
       }
       // The first non-flag arg is the url (optional — omitting reuses a connected tab).
       const url = rest.find((a) => !a.startsWith('--') && a !== String(port));
