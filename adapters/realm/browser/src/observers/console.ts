@@ -41,18 +41,74 @@ const METHOD_EVENT: Record<ConsoleMethod, EventType> = {
   assert: EventType.CONSOLE_ERROR,
 };
 
+/** One argument as DevTools prints it after `%s`, or on its own. */
+function argText(a: unknown): string {
+  if ('string' === typeof a) {
+    return a;
+  }
+  if (a instanceof Error) {
+    return a.message;
+  }
+  return safeStringify(a);
+}
+
+/** The printf-style specifiers DevTools applies when the first argument is a string. */
+const FORMAT_SPECIFIER = /%[sdifoOc%]/g;
+
+const SPEC_PERCENT = '%%';
+const SPEC_STRING = '%s';
+const SPEC_DECIMAL = '%d';
+const SPEC_INTEGER = '%i';
+const SPEC_FLOAT = '%f';
+const SPEC_STYLE = '%c';
+
+/**
+ * `Number(arg)` as DevTools prints it for `%d`/`%i`/`%f`: a value that cannot convert (a null-prototype
+ * object, a Symbol, a throwing `valueOf`) is `NaN`, not an exception that would drop the whole event.
+ */
+function numberOf(arg: unknown): number {
+  try {
+    return Number(arg);
+  } catch {
+    return Number.NaN;
+  }
+}
+
+/**
+ * The message as DevTools shows it: a string first argument is a format string, so
+ * `console.error('Failed %s', url)` is "Failed <url>" and a `%c` style is consumed, not printed.
+ * A specifier with no argument left stays as written; the arguments it did not use follow, space-separated.
+ */
 function stringifyArgs(args: unknown[]): string {
-  return args
-    .map((a) => {
-      if ('string' === typeof a) {
-        return a;
-      }
-      if (a instanceof Error) {
-        return a.message;
-      }
-      return safeStringify(a);
-    })
-    .join(' ');
+  const [first, ...rest] = args;
+  if ('string' !== typeof first) {
+    return args.map(argText).join(' ');
+  }
+  let used = 0;
+  const message = first.replace(FORMAT_SPECIFIER, (spec) => {
+    if (SPEC_PERCENT === spec) {
+      return '%';
+    }
+    if (used >= rest.length) {
+      return spec;
+    }
+    const arg = rest[used];
+    used += 1;
+    switch (spec) {
+      case SPEC_STRING:
+        return argText(arg);
+      case SPEC_DECIMAL:
+      case SPEC_INTEGER:
+        return String(Math.trunc(numberOf(arg)));
+      case SPEC_FLOAT:
+        return String(numberOf(arg));
+      case SPEC_STYLE:
+        return '';
+      default:
+        return safeStringify(arg);
+    }
+  });
+  return [message, ...rest.slice(used).map(argText)].join(' ');
 }
 
 /** Stacks can be long; cap so a deep async trace never blows the event budget. */
@@ -99,11 +155,17 @@ export function installConsole(emit: Emit): Teardown {
   // The pre-attach fields (#1540): set only while the buffer hands its entries over, and spread
   // FIRST, so they can never replace a field of the event itself.
   let marks: Record<string, unknown> = {};
-  const report = (method: ConsoleMethod, args: unknown[]): void => {
+  // `prefix` goes before the formatted message (a failed assert's ASSERTION_FAILED): the args keep
+  // their format string, and the stack still comes from the args themselves.
+  const report = (method: ConsoleMethod, args: unknown[], prefix?: string): void => {
     observeSafely(() => {
+      let message = stringifyArgs(args);
+      if (undefined !== prefix) {
+        message = 0 === args.length ? prefix : `${prefix}: ${message}`;
+      }
       emit(METHOD_EVENT[method], {
         ...marks,
-        message: stringifyArgs(args),
+        message,
         // Only console.error carries a stack, of its first Error argument — the diagnosis case,
         // near-zero cost. log/warn stay lean.
         ...('error' === method || 'assert' === method
@@ -138,10 +200,7 @@ export function installConsole(emit: Emit): Teardown {
         // prefixes with ASSERTION_FAILED. `console.assert(true, ...)` prints nothing, so it emits nothing.
         if (false === Boolean(args[0])) {
           const [, ...detail] = args;
-          report(
-            method,
-            0 === detail.length ? [ASSERTION_FAILED] : [`${ASSERTION_FAILED}:`, ...detail],
-          );
+          report(method, detail, ASSERTION_FAILED);
         }
         return;
       }
