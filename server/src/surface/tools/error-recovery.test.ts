@@ -34,6 +34,13 @@ import {
   MSG_NO_HARNESS_KEY,
 } from './harness-explore.js';
 import { VERSION_SKEW_OPENING } from '@/command/version/version-skew.js';
+import {
+  NAV_CERT_REFUSED,
+  NAV_COMPILING_ADVICE,
+  NAV_FAILED_QUESTION,
+  NAV_TIMEOUT_ADVICE,
+  NAV_TIMEOUT_LEAD,
+} from './lease-seed.js';
 
 describe('recoveryFor — every known error carries an actionable next move', () => {
   it('maps the no-session footgun to a concrete recovery', () => {
@@ -1133,5 +1140,37 @@ describe('a non-string field inside target is a bad-arguments refusal (#1777)', 
     expect(payload.feedback).toBeUndefined();
     expect(payload.recovery).toBe(RECOVERY.BAD_ARGUMENTS);
     expect(refusalReasonFor(message)).toBe(RefusalReason.BAD_ARGS);
+  });
+});
+
+describe('lease navigation failures are not Reticle defects (#1678)', () => {
+  it('maps unreachable-app failures to NO_SESSION without asking for a defect report', () => {
+    const message = `could not open http://localhost:3999/ — ${NAV_FAILED_QUESTION} (net::ERR_CONNECTION_REFUSED)`;
+    expect(recoveryFor(message)).toBe(RECOVERY.NO_SESSION);
+    expect(refusalReasonFor(message)).toBe(RefusalReason.NO_SESSION);
+    const payload = buildErrorPayload(message);
+    expect(payload.recovery).toBe(RECOVERY.NO_SESSION);
+    expect(payload.feedback).toBeUndefined();
+  });
+
+  it.each([
+    [
+      'certificate refused (ignoreHTTPSErrors advice in message)',
+      `could not open https://localhost:3999/ — ${NAV_CERT_REFUSED} (net::ERR_CERT_AUTHORITY_INVALID)`,
+    ],
+    [
+      'navigation timeout with compiling advice',
+      `could not open http://localhost:3999/ — ${NAV_TIMEOUT_LEAD} within 30 s (navigation timed out). ${NAV_COMPILING_ADVICE}`,
+    ],
+    [
+      'navigation timeout with generic retry advice',
+      `could not open http://localhost:3999/ — ${NAV_TIMEOUT_LEAD} within 30 s (navigation timed out). ${NAV_TIMEOUT_ADVICE}`,
+    ],
+  ])('removes only the defect ask and keeps self-recovery for %s', (_label, message) => {
+    expect(recoveryFor(message)).toBeUndefined();
+    expect(refusalReasonFor(message)).toBe(RefusalReason.NOT_READY);
+    const payload = buildErrorPayload(message);
+    expect(payload.recovery).toBeUndefined();
+    expect(payload.feedback).toBeUndefined();
   });
 });
