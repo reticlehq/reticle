@@ -19,7 +19,7 @@
  */
 
 import { PortPresence, probePresence } from '@/command/daemon/binding/port-presence.js';
-import { isAlive, readPid, removePid } from '@/command/daemon/daemon.js';
+import { isAlive, checkReticleDaemonPid, readPid, removePid } from '@/command/daemon/daemon.js';
 import { probeDaemon } from '@/surface/mcp/mcp-proxy.js';
 import { log } from '@/log.js';
 import { fetchStatus, daemonPidFromStatus } from '@/command/daemon/binding/daemon-status-probe.js';
@@ -332,6 +332,7 @@ interface KillDeps {
   /** The host listener from `netstat`, asked only when `lsof` named none. */
   hostListenerPid: () => number | null;
   recordedPid: () => number | null;
+  recordedIdentity?: () => 'daemon' | 'not-daemon' | 'unknown';
   shutdown: (port: number) => Promise<boolean>;
   terminate: (pid: number, asked: boolean) => Promise<{ gone: boolean; escalated: boolean }>;
   removePid: (port: number) => void;
@@ -349,7 +350,11 @@ export async function runKill(
     hostListenerPid: () => findWindowsListenerPid(port, captureLookup),
     recordedPid: () => {
       const recorded = readPid(port);
-      return null !== recorded && isAlive(recorded) ? recorded : null;
+      return null !== recorded && 'daemon' === checkReticleDaemonPid(recorded) ? recorded : null;
+    },
+    recordedIdentity: () => {
+      const recorded = readPid(port);
+      return null !== recorded ? checkReticleDaemonPid(recorded) : 'not-daemon';
     },
     shutdown: (target) => requestShutdown(target),
     terminate: (pid, asked) => terminate(pid, asked),
@@ -375,6 +380,14 @@ export async function runKill(
     hostListenerPid,
   });
   if (KillAction.NOTHING === plan.action) {
+    if ('unknown' === deps.recordedIdentity?.()) {
+      deps.log('reticle_kill_refused', {
+        port,
+        reason:
+          'Could not identify the recorded process; leaving the pid file untouched and not signalling it.',
+      });
+      return false;
+    }
     deps.removePid(port);
     deps.log('reticle_kill_nothing_to_do', { port, presence });
     // "Nothing to do" is a claim about the PLAN. Whether the command succeeded is a claim about the

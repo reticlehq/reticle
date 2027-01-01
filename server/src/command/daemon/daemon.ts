@@ -27,6 +27,8 @@ import { deathCauseFromLog, readLogTail, type DeathCause } from './lifetime/deat
 import { reportDaemonDiedUnclean } from '@/telemetry/proxy-telemetry.js';
 import { MAX_DAEMON_LOG_BYTES, pruneOldDaemonLogs } from './lifetime/log-cap.js';
 import { escapeJobViaWmi, type EscapeRequest, type EscapeResult } from './win32-escape.js';
+import { captureLookup } from '@/command/cli/ports/port-holder.js';
+import { isReticleDaemonCommand } from './daemon-argv.js';
 
 // Re-exported from their owner so callers outside this directory — the proxy log, the rotation
 // tests — keep reaching `daemon` rather than `lifetime`, which is a sink. See lifetime/log-cap.ts.
@@ -101,6 +103,38 @@ export function isAlive(pid: number): boolean {
   }
 }
 
+/** Three-way result of checking whether a PID belongs to a Reticle daemon. */
+export type PidIdentity = 'daemon' | 'not-daemon' | 'unknown';
+
+/**
+ * Classify whether `pid` is alive and running a Reticle daemon (`_daemon`).
+ *
+ * A PID recorded inside another PID namespace can collide with an unrelated host process (including
+ * root kernel threads that answer `EPERM` to `kill(pid, 0)`). Distinguishing `'not-daemon'` from
+ * `'unknown'` prevents treating a missing or failed `ps` lookup (e.g. in slim containers) as a
+ * stale pidfile.
+ *
+ * On Windows (`win32`), command-line inspection is not performed here and live PIDs return
+ * `'daemon'` (falling back to `isAlive`).
+ */
+export function checkReticleDaemonPid(
+  pid: number,
+  exec: (command: string, args: readonly string[]) => string | null = captureLookup,
+  platform: NodeJS.Platform = process.platform,
+): PidIdentity {
+  if (!isAlive(pid)) {
+    return 'not-daemon';
+  }
+  if ('win32' === platform) {
+    return 'daemon';
+  }
+  const commandLine = exec('ps', ['-o', 'command=', '-p', String(pid)]);
+  if (null === commandLine) {
+    return 'unknown';
+  }
+  return isReticleDaemonCommand(commandLine) ? 'daemon' : 'not-daemon';
+}
+
 export function writePid(port: number): void {
   mkdirSync(reticleStateHome(), { recursive: true });
   writeFileSync(pidPath(port), String(process.pid), 'utf8');
@@ -123,7 +157,15 @@ export function removePid(port: number, expectedPid = process.pid): void {
   const path = pidPath(port);
   if (existsSync(path)) {
     const owner = readPid(port);
-    if (shouldRemovePid(owner, expectedPid, owner !== null && isAlive(owner))) unlinkSync(path);
+    if (
+      shouldRemovePid(
+        owner,
+        expectedPid,
+        owner !== null && 'not-daemon' !== checkReticleDaemonPid(owner),
+      )
+    ) {
+      unlinkSync(path);
+    }
   }
   // The discovery registry entry shares this daemon's lifetime — clean both so a dead daemon never
   // lingers in discovery. Keyed by port, so this is safe from the parent (stop) or the child (shutdown).
@@ -163,9 +205,19 @@ function removeDaemonRegistry(port: number): void {
   }
 }
 
-export function isRunning(port: number): boolean {
+export function isRunning(
+  port: number,
+  exec: (command: string, args: readonly string[]) => string | null = captureLookup,
+): boolean {
   const pid = readPid(port);
-  return pid !== null && isAlive(pid);
+  if (null === pid) {
+    return false;
+  }
+  if ('not-daemon' === checkReticleDaemonPid(pid, exec)) {
+    removePid(port, pid);
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -318,7 +370,7 @@ function defaultSpawnDaemonDeps(): SpawnDaemonDeps {
         stdio: [...options.stdio],
         ...(options.env === undefined ? {} : { env: options.env }),
       }),
-    pidAlive: isAlive,
+    pidAlive: (pid) => 'not-daemon' !== checkReticleDaemonPid(pid),
     platform: process.platform,
     escapeJob: escapeJobViaWmi,
     onUncleanDeath: (ageMs, cause) => void reportDaemonDiedUnclean(ageMs, cause),
