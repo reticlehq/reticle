@@ -214,7 +214,9 @@ export const VITE_CONFIGS = [
   'vite.config.js',
   'vite.config.ts',
   'vite.config.mjs',
+  'vite.config.cjs',
   'vite.config.mts',
+  'vite.config.cts',
 ];
 const ELECTRON_VITE_CONFIGS = [
   'electron.vite.config.ts',
@@ -404,9 +406,13 @@ export const DETECTION_ORDER: readonly Framework[] = [
 
 /** Extract the leading major version from a semver range like "^19.0.0" or "19.1.1". */
 export function parseMajor(range: string | undefined): number | undefined {
-  if (range === undefined) return undefined;
+  if (range === undefined) {
+    return undefined;
+  }
   const match = range.match(/(\d+)/);
-  if (null === match || match[1] === undefined) return undefined;
+  if (null === match || match[1] === undefined) {
+    return undefined;
+  }
   const major = parseInt(match[1], 10);
   return isNaN(major) ? undefined : major;
 }
@@ -428,7 +434,11 @@ const NODE_MODULES_MARKERS: readonly (readonly [string, PackageManager])[] = [
 
 /** Marker basenames present inside the project's `node_modules`, if it has one. */
 function packageManagerFromNodeModules(markers: ReadonlySet<string>): PackageManager | undefined {
-  for (const [name, pm] of NODE_MODULES_MARKERS) if (markers.has(name)) return pm;
+  for (const [name, pm] of NODE_MODULES_MARKERS) {
+    if (markers.has(name)) {
+      return pm;
+    }
+  }
   return undefined;
 }
 
@@ -453,9 +463,13 @@ export function namesAPackageManager(markers: ReadonlySet<string>): boolean {
  * must not quietly become npm; that is how a pnpm repo gets an `npm i`.
  */
 function packageManagerFromField(pkg: unknown): PackageManager | undefined {
-  if ('object' !== typeof pkg || null === pkg) return undefined;
+  if ('object' !== typeof pkg || null === pkg) {
+    return undefined;
+  }
   const declared = (pkg as Record<string, unknown>)['packageManager'];
-  if ('string' !== typeof declared) return undefined;
+  if ('string' !== typeof declared) {
+    return undefined;
+  }
   // `name@version`, and the version is not ours to care about — only which binary runs.
   const name = declared.split('@')[0]?.trim().toLowerCase();
   const known: Record<string, PackageManager> = {
@@ -477,10 +491,18 @@ export function detectPackageManager(
   // moved its `node_modules` aside and broke the dev server. Moving an installed tree is not
   // something a scaffolder may do to a working checkout.
   const declared = packageManagerFromField(pkg);
-  if (declared !== undefined) return declared;
-  if (lockfiles.has('pnpm-lock.yaml')) return PackageManager.PNPM;
-  if (lockfiles.has('yarn.lock')) return PackageManager.YARN;
-  if (lockfiles.has('bun.lockb') || lockfiles.has('bun.lock')) return PackageManager.BUN;
+  if (declared !== undefined) {
+    return declared;
+  }
+  if (lockfiles.has('pnpm-lock.yaml')) {
+    return PackageManager.PNPM;
+  }
+  if (lockfiles.has('yarn.lock')) {
+    return PackageManager.YARN;
+  }
+  if (lockfiles.has('bun.lockb') || lockfiles.has('bun.lock')) {
+    return PackageManager.BUN;
+  }
   // No lockfile is not the same as "npm". An already-installed tree says which manager built it.
   return packageManagerFromNodeModules(nodeModulesMarkers) ?? PackageManager.NPM;
 }
@@ -515,10 +537,18 @@ function detectFramework(input: DetectInput): Framework {
  * directly.
  */
 function detectUiLibrary(pkg: PackageJsonLike): UiLibrary {
-  if (depVersion(pkg, 'react') !== undefined) return UiLibrary.REACT;
-  if (depVersion(pkg, 'preact') !== undefined) return UiLibrary.PREACT;
-  if (depVersion(pkg, 'vue') !== undefined) return UiLibrary.VUE;
-  if (depVersion(pkg, 'svelte') !== undefined) return UiLibrary.SVELTE;
+  if (depVersion(pkg, 'react') !== undefined) {
+    return UiLibrary.REACT;
+  }
+  if (depVersion(pkg, 'preact') !== undefined) {
+    return UiLibrary.PREACT;
+  }
+  if (depVersion(pkg, 'vue') !== undefined) {
+    return UiLibrary.VUE;
+  }
+  if (depVersion(pkg, 'svelte') !== undefined) {
+    return UiLibrary.SVELTE;
+  }
   return UiLibrary.UNKNOWN;
 }
 
