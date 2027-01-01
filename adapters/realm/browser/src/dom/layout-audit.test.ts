@@ -1,6 +1,7 @@
 /**
  * What a person sees wrong at a glance, measured: text cut mid-word, controls on top of each other,
- * text too faint for its background. jsdom lays nothing out, so each box is given its size here.
+ * text too faint for its background, a lone last word, a split date or id, and a row under a sticky
+ * bar. jsdom lays nothing out, so each box is given its size here.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { LayoutDefect, auditLayout } from './layout-audit.js';
@@ -8,6 +9,8 @@ import { buildSnapshot } from './snapshot.js';
 
 afterEach(() => {
   document.body.innerHTML = '';
+  Reflect.deleteProperty(Range.prototype, 'getClientRects');
+  Reflect.deleteProperty(document, 'elementFromPoint');
 });
 
 const box = (el: Element, left: number, top: number, width: number, height: number): void => {
@@ -111,4 +114,114 @@ describe('the layout audit', () => {
     expect(buildSnapshot({ mode: 'interactive' }).audit).toBeUndefined();
     expect(buildSnapshot({ mode: 'interactive', audit: true }).audit).toEqual([]);
   });
+
+  it('finds a heading whose last line is one word at 390 px', () => {
+    document.body.innerHTML = '<h1 id="h">Ship the weekly report today</h1>';
+    const heading = document.getElementById('h') as HTMLElement;
+    box(heading, 0, 0, 390, 64);
+    stubWordLines({
+      Ship: line(0, 0, 48, 32),
+      the: line(52, 0, 36, 32),
+      weekly: line(92, 0, 72, 32),
+      report: line(168, 0, 70, 32),
+      today: line(0, 32, 56, 32),
+    });
+    const found = auditLayout().filter((f) => LayoutDefect.ORPHAN === f.kind);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.what).toBe('Ship the weekly report today');
+    expect(found[0]?.detail).toMatch(/today/);
+  });
+
+  it('leaves a heading whose last line has two words', () => {
+    document.body.innerHTML = '<h1 id="h">Ship the weekly report today</h1>';
+    const heading = document.getElementById('h') as HTMLElement;
+    box(heading, 0, 0, 390, 64);
+    stubWordLines({
+      Ship: line(0, 0, 48, 32),
+      the: line(52, 0, 36, 32),
+      weekly: line(92, 0, 72, 32),
+      report: line(0, 32, 70, 32),
+      today: line(74, 32, 56, 32),
+    });
+    expect(auditLayout().filter((f) => LayoutDefect.ORPHAN === f.kind)).toEqual([]);
+  });
+
+  it('finds a date split over two lines', () => {
+    document.body.innerHTML = '<p id="p">Invoice due 2026-11-13</p>';
+    const p = document.getElementById('p') as HTMLElement;
+    box(p, 0, 0, 120, 40);
+    stubTokenLines({
+      '2026-11-13': [line(80, 0, 40, 20), line(0, 20, 70, 20)],
+    });
+    const found = auditLayout().filter((f) => LayoutDefect.SPLIT === f.kind);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.detail).toMatch(/2026-11-13/);
+  });
+
+  it('finds an id split over two lines, and leaves a date that stays on one line', () => {
+    document.body.innerHTML =
+      '<p id="split">Order INV-10482 shipped</p><p id="ok">Invoice due 2026-11-13</p>';
+    const split = document.getElementById('split') as HTMLElement;
+    const ok = document.getElementById('ok') as HTMLElement;
+    box(split, 0, 0, 90, 40);
+    box(ok, 0, 48, 200, 20);
+    stubTokenLines({
+      'INV-10482': [line(50, 0, 40, 20), line(0, 20, 50, 20)],
+      '2026-11-13': [line(80, 48, 90, 20)],
+    });
+    const found = auditLayout().filter((f) => LayoutDefect.SPLIT === f.kind);
+    expect(found.map((f) => f.what)).toEqual(['Order INV-10482 shipped']);
+  });
+
+  it('finds a row hidden under a sticky app bar, and leaves a row below the bar', () => {
+    document.body.innerHTML =
+      '<header id="bar" style="position:sticky;top:0">App</header>' +
+      '<div id="hidden">First row</div>' +
+      '<div id="clear">Second row</div>';
+    const bar = document.getElementById('bar') as HTMLElement;
+    const hidden = document.getElementById('hidden') as HTMLElement;
+    const clear = document.getElementById('clear') as HTMLElement;
+    box(bar, 0, 0, 390, 56);
+    box(hidden, 0, 0, 390, 40);
+    box(clear, 0, 64, 390, 40);
+    document.elementFromPoint = (_x, y) => {
+      if (y < 56) {
+        return bar;
+      }
+      if (y < 104) {
+        return clear;
+      }
+      return hidden;
+    };
+    const found = auditLayout().filter((f) => LayoutDefect.COVERED === f.kind);
+    expect(found.map((f) => f.what)).toEqual(['First row']);
+    expect(found[0]?.detail).toMatch(/sticky|bar/i);
+  });
 });
+
+const line = (left: number, top: number, width: number, height: number): DOMRect => ({
+  left,
+  top,
+  width,
+  height,
+  right: left + width,
+  bottom: top + height,
+  x: left,
+  y: top,
+  toJSON: () => ({}),
+});
+
+const stubWordLines = (words: Record<string, DOMRect>): void => {
+  Range.prototype.getClientRects = function getClientRects(this: Range): DOMRectList {
+    const rect = words[this.toString()];
+    const list = undefined === rect ? [] : [rect];
+    return list as unknown as DOMRectList;
+  };
+};
+
+const stubTokenLines = (tokens: Record<string, DOMRect[]>): void => {
+  Range.prototype.getClientRects = function getClientRects(this: Range): DOMRectList {
+    const list = tokens[this.toString()] ?? [];
+    return list as unknown as DOMRectList;
+  };
+};
