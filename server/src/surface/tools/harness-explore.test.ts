@@ -3,9 +3,10 @@ import { HarnessRunReason } from '@reticlehq/core/telemetry';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ReticleEnv, Verified } from '@reticlehq/core';
+import { EventType, MessageKind, NetInitiator, ReticleEnv, Verified } from '@reticlehq/core';
 import { driveRunsFrom } from '@/judgement/runs/drive-run.js';
 import { createMemoryFs } from '@/memory/project/memory-fs.js';
+import { createFakeSession } from '@/portal/session/fake-session.js';
 import type { ToolDeps } from './tools.js';
 import {
   DEFAULT_MAX_STEPS,
@@ -865,5 +866,132 @@ describe('a saved plan the platform refuses', () => {
     await expect(run.catch((error: unknown) => String(error))).resolves.not.toContain(
       MSG_HARNESS_DISABLED,
     );
+  });
+});
+
+describe('exploreApp with Check every link on a page (#2836)', () => {
+  it('grades broken same-origin links as a decided no goal instead of an empty goals list', async () => {
+    const BASE = 'https://the-internet.herokuapp.com/status_codes';
+    const { fs } = createMemoryFs();
+    const eventsPath = join('/app/.reticle', 'sessions', 'tab-links', 'events.jsonl');
+    const doc = (url: string, status: number, documentId: string): string =>
+      JSON.stringify({
+        t: 1,
+        seq: 1,
+        type: EventType.NET_REQUEST,
+        sessionId: 'tab-links',
+        documentId,
+        data: { method: 'GET', url, status, ok: status < 400, initiator: NetInitiator.DOCUMENT },
+      });
+    const eventLines = [doc(BASE, 200, 'doc-start')];
+    await fs.mkdir(join('/app/.reticle', 'sessions', 'tab-links'));
+    await fs.writeFile(eventsPath, `${eventLines.join('\n')}\n`);
+    const session = createFakeSession(
+      {
+        artifactRoot: '/app/.reticle',
+        command: (type: string) => {
+          if ('query' === type) {
+            return Promise.resolve({
+              kind: MessageKind.COMMAND_RESULT,
+              id: 'cmd-1',
+              ok: true,
+              result: {
+                elements: [
+                  {
+                    ref: 'e1',
+                    role: 'link',
+                    name: '200',
+                    visible: true,
+                    states: [],
+                    attrs: { href: 'status_codes/200' },
+                  },
+                  {
+                    ref: 'e2',
+                    role: 'link',
+                    name: '301',
+                    visible: true,
+                    states: [],
+                    attrs: { href: 'status_codes/301' },
+                  },
+                  {
+                    ref: 'e3',
+                    role: 'link',
+                    name: '404',
+                    visible: true,
+                    states: [],
+                    attrs: { href: 'status_codes/404' },
+                  },
+                  {
+                    ref: 'e4',
+                    role: 'link',
+                    name: '500',
+                    visible: true,
+                    states: [],
+                    attrs: { href: 'status_codes/500' },
+                  },
+                ],
+              },
+            });
+          }
+          return Promise.resolve({
+            kind: MessageKind.COMMAND_RESULT,
+            id: 'cmd-2',
+            ok: true,
+            result: {
+              tree: '- heading "Status Codes"',
+              nodes: 1,
+              status: { route: '/status_codes' },
+            },
+          });
+        },
+      },
+      { sessionId: 'tab-links', url: BASE },
+    );
+    const deps = {
+      ...depsWithFlows([]),
+      fs,
+      reticleRoot: '/app/.reticle',
+      sessions: {
+        resolve: () => session,
+        get: () => session,
+        all: () => [session],
+        count: () => 1,
+      },
+    } as unknown as ToolDeps;
+    let opened = false;
+    const driver: ModelDriver = {
+      turn: async (): Promise<ModelTurn> => {
+        if (!opened) {
+          opened = true;
+          eventLines.push(
+            doc(`${BASE}/200`, 200, 'doc-200'),
+            doc(`${BASE}/301`, 301, 'doc-301'),
+            doc(`${BASE}/404`, 404, 'doc-404'),
+            doc(`${BASE}/500`, 500, 'doc-500'),
+          );
+          await fs.writeFile(eventsPath, `${eventLines.join('\n')}\n`);
+        }
+        return {
+          text: '',
+          calls: [{ id: '1', name: FINISH_TOOL.name, args: { summary: 'opened all 4 links' } }],
+        };
+      },
+    };
+    const result = await exploreApp(
+      deps,
+      {},
+      {
+        sessionId: 'tab-links',
+        focus: 'Check every link on a page',
+        driver,
+        skipPlatformConfig: true,
+      },
+    );
+    expect(result.goals).toHaveLength(1);
+    expect(result.goals[0]?.verified).toBe(Verified.NO);
+    expect(result.goals[0]?.reason).toContain('2 of 4 link(s) broken');
+    expect(result.goals[0]?.reason).toContain('/status_codes/404');
+    expect(result.goals[0]?.reason).toContain('/status_codes/500');
+    expect(result.drive.goalMet).toBe(false);
   });
 });

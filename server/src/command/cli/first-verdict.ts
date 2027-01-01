@@ -10,9 +10,18 @@
  * The decisions are here, behind `FirstVerdictPorts`, so each one is a unit test. The browser, the
  * daemon and the dev server are in `first-verdict-node.ts`.
  */
-import { CRAWL_DEFAULTS, EventType, NetInitiator, type ReticleEvent } from '@reticlehq/core';
 import { OnboardingStop } from '@reticlehq/core/telemetry';
+import {
+  MAX_LINKS_OPENED,
+  faultsOf,
+  linksToOpen,
+  pageFactsOf,
+  pathOf,
+  type PageFacts,
+} from '@/features/harness/goals-links.js';
 import { isAuthPath } from '@/surface/tools/lease-seed.js';
+
+export { MAX_LINKS_OPENED, linksToOpen, pageFactsOf, type PageFacts };
 
 /** Bare `reticle` runs the first verdict only with no arguments, in a folder with no Reticle config. */
 export function bareRunsFirstVerdict(argv: readonly string[], wired: boolean): boolean {
@@ -78,121 +87,6 @@ export function chooseApp(facts: {
   return { action: AppChoice.NONE, stop: OnboardingStop.NO_WEB_APP, lines: MSG_NO_APP };
 }
 
-/** What one page did, read from its own document's events. */
-export interface PageFacts {
-  /** The url the check opened. */
-  url: string;
-  /** The page came back with Reticle connected, at the url asked for. */
-  arrived: boolean;
-  /** Where the page went instead, when it went somewhere else. */
-  landedOn?: string;
-  /** The HTTP status of the document, when the browser reported one. */
-  documentStatus?: number;
-  consoleErrors: string[];
-  failedRequests: string[];
-}
-
-const ABORTED = /abort/i;
-const text = (value: unknown): string | undefined =>
-  'string' === typeof value ? value : undefined;
-const num = (value: unknown): number | undefined => ('number' === typeof value ? value : undefined);
-
-/** A request that failed: an error status, or no answer that the page did not cancel itself. */
-function failure(e: ReticleEvent): string | undefined {
-  if (EventType.NET_REQUEST !== e.type || NetInitiator.DOCUMENT === e.data['initiator']) {
-    return undefined;
-  }
-  const where = `${text(e.data['method']) ?? 'GET'} ${text(e.data['url']) ?? ''}`;
-  const status = num(e.data['status']);
-  if (status !== undefined && status >= CRAWL_DEFAULTS.FAILED_STATUS) {
-    return `${where}: HTTP ${String(status)}`;
-  }
-  const error = text(e.data['error']);
-  if (0 === status && error !== undefined && !ABORTED.test(error)) {
-    return `${where}: ${error}`;
-  }
-  return undefined;
-}
-
-/**
- * The facts of the page now on screen. Events of an earlier document are left out: the check
- * reloads each page, and what the old document did is not this page's fault.
- */
-export function pageFactsOf(
-  url: string,
-  events: readonly ReticleEvent[],
-  nav: { arrived: boolean; landedOn?: string },
-): PageFacts {
-  const loads = events.filter(
-    (e) => EventType.NET_REQUEST === e.type && NetInitiator.DOCUMENT === e.data['initiator'],
-  );
-  const load = loads.at(-1);
-  const documentId = load?.documentId ?? events.at(-1)?.documentId;
-  const current = events.filter(
-    (e) => documentId === undefined || e.documentId === undefined || e.documentId === documentId,
-  );
-  const documentStatus = num(load?.data['status']);
-  return {
-    url,
-    arrived: nav.arrived,
-    ...(nav.landedOn === undefined ? {} : { landedOn: nav.landedOn }),
-    ...(documentStatus === undefined ? {} : { documentStatus }),
-    consoleErrors: current
-      .filter((e) => EventType.CONSOLE_ERROR === e.type || EventType.ERROR_UNCAUGHT === e.type)
-      .map((e) => text(e.data['message']) ?? e.type),
-    failedRequests: current.flatMap((e) => {
-      const failed = failure(e);
-      return failed === undefined ? [] : [failed];
-    }),
-  };
-}
-
-/**
- * A link that ends the signed-in session. Opening it would check the rest of the app signed out.
- * ponytail: the same words the crawl leaves alone; `cli` does not reach `crawl`, so it is said here.
- */
-const ENDS_SESSION = /\b(?:sign ?out|log ?out|sign ?off|log ?off)\b/i;
-
-/** The most links one check opens. Each one is a page load. */
-export const MAX_LINKS_OPENED = 8;
-const WEB_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:']);
-
-/**
- * The same-origin pages the links on `pageUrl` lead to, once each, without the page itself and
- * without a link that ends the session. `found` counts them all, so a capped list says so.
- */
-export function linksToOpen(
-  pageUrl: string,
-  links: readonly { name: string; href: string }[],
-  max: number = MAX_LINKS_OPENED,
-): { open: string[]; found: number } {
-  const here = new URL(pageUrl);
-  const key = (u: URL): string => `${u.pathname.replace(/\/+$/, '')}${u.search}`;
-  const seen = new Set<string>([key(here)]);
-  const pages: string[] = [];
-  for (const link of links) {
-    let target: URL;
-    try {
-      target = new URL(link.href, here);
-    } catch {
-      continue;
-    }
-    if (!WEB_PROTOCOLS.has(target.protocol) || target.origin !== here.origin) {
-      continue;
-    }
-    if (ENDS_SESSION.test(link.name) || ENDS_SESSION.test(target.pathname.replace(/[/-]/g, ' '))) {
-      continue;
-    }
-    if (seen.has(key(target))) {
-      continue;
-    }
-    seen.add(key(target));
-    target.hash = '';
-    pages.push(target.href);
-  }
-  return { open: pages.slice(0, max), found: pages.length };
-}
-
 /** What the smoke check saw: the start page, and each link it opened. */
 export interface SmokeFacts {
   start: PageFacts;
@@ -210,37 +104,6 @@ const PASS = '  ✓';
 const FAIL = '  ✗';
 const NOTE = '  -';
 
-const pathOf = (url: string): string => {
-  try {
-    const u = new URL(url);
-    return `${u.pathname}${u.search}`;
-  } catch {
-    return url;
-  }
-};
-
-/** Why a page did not load, or undefined when it loaded. */
-function notLoaded(page: PageFacts): string | undefined {
-  // A page that went somewhere else (a redirect to a dashboard, or to sign in) did open.
-  if (!page.arrived && page.landedOn === undefined) {
-    return 'it did not load, or Reticle could not connect to it';
-  }
-  if (page.documentStatus !== undefined && page.documentStatus >= CRAWL_DEFAULTS.FAILED_STATUS) {
-    return `the server answered HTTP ${String(page.documentStatus)}`;
-  }
-  return undefined;
-}
-
-/** The faults of one page, one line each. */
-function faultsOf(page: PageFacts, label: string): string[] {
-  const missed = notLoaded(page);
-  return [
-    ...(missed === undefined ? [] : [`${FAIL} ${label} did not open: ${missed}.`]),
-    ...page.consoleErrors.map((message) => `${FAIL} Console error on ${label}: ${message}`),
-    ...page.failedRequests.map((request) => `${FAIL} Failed request on ${label}: ${request}`),
-  ];
-}
-
 /**
  * The verdict. "yes" only when the start page loaded with no console error and no failed request,
  * and every link it opened did the same. A page that sends a visitor to sign in is a verdict too:
@@ -254,7 +117,7 @@ export function judgeSmoke(facts: SmokeFacts): SmokeVerdict {
   const faults = [
     ...faultsOf(start, pathOf(start.url)),
     ...facts.links.flatMap((link) => faultsOf(link, pathOf(link.url))),
-  ];
+  ].map((fault) => `${FAIL} ${fault}`);
   const lines: string[] = [];
   if (signIn && landed !== undefined) {
     lines.push(

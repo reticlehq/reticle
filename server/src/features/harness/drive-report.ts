@@ -19,6 +19,7 @@
  */
 
 import { appFindings } from './app-findings.js';
+import { LINKS_GOAL_TEXT } from './goals-links.js';
 import { MSG_OPENED_MENU, MSG_ROUTE_GUESS_MISSED, claimsOnlyRoute } from './route-guess.js';
 import {
   asRecord,
@@ -502,6 +503,38 @@ export interface JourneyStatus {
   status: string;
 }
 
+/** One graded goal, as `runVerdict` reads it. */
+export interface GoalVerdict {
+  text?: string;
+  verified: string;
+  reason?: string;
+}
+
+const DEFAULT_GOAL_LABEL = 'goal check';
+const isLinksGoal = (g: GoalVerdict): boolean => LINKS_GOAL_TEXT === g.text;
+
+function describeGoals(list: readonly GoalVerdict[]): string {
+  return list.map((g) => (g.reason ?? g.text ?? DEFAULT_GOAL_LABEL).replace(/\.$/, '')).join('; ');
+}
+
+function goalsVerdict(goals: readonly GoalVerdict[]): RunVerdict | undefined {
+  if (0 === goals.length || !goals.every(isLinksGoal)) {
+    return undefined;
+  }
+  const failed = goals.filter((g) => Verified.NO === g.verified);
+  if (0 < failed.length) {
+    return {
+      verified: Verified.NO,
+      line: `NOT PROVED — ${describeGoals(failed)}. The failures below are findings.`,
+    };
+  }
+  if (goals.every((g) => Verified.YES === g.verified)) {
+    return { verified: Verified.YES, line: `PROVED — ${describeGoals(goals)}.` };
+  }
+  const missed = goals.filter((g) => Verified.YES !== g.verified);
+  return { verified: Verified.UNKNOWN, line: `NOT PROVED — ${describeGoals(missed)}.` };
+}
+
 /** A run's verdict and the line that says it: the word is decided once, never read back out of the line. */
 export interface RunVerdict {
   verified: Verified;
@@ -555,26 +588,65 @@ export function runVerdict(
   goalMet?: boolean,
   /** A plan's journeys: when there are any, their verdict is the run's. */
   journeys: readonly JourneyStatus[] = [],
+  /** End-state goals graded by the harness: a decided `no` is always a finding. */
+  goals: readonly GoalVerdict[] = [],
 ): RunVerdict {
   const total = tally.held + tally.failed + tally.undecided;
   const counts = `${String(tally.held)} of ${String(total)} check(s) held, ${String(tally.failed)} failed, ${String(tally.undecided)} undecided`;
   const planned = journeysVerdict(journeys, 0 === total ? '' : `; ${counts}`);
   const not = (line: string): RunVerdict => ({ verified: Verified.UNKNOWN, line });
+  const failedGoals = goals.filter((g) => Verified.NO === g.verified);
+  if (planned !== undefined && Verified.NO === planned.verified) {
+    return planned;
+  }
+  if (0 < failedGoals.length) {
+    const prefix = 0 === total ? '' : `${counts}; `;
+    return {
+      verified: Verified.NO,
+      line: `NOT PROVED — ${prefix}${describeGoals(failedGoals)}. The failures below are findings.`,
+    };
+  }
   // Journeys that passed are not the run's goal reached: the goals the run was asked decide it too.
-  if (Verified.YES === planned?.verified && false === goalMet)
+  if (Verified.YES === planned?.verified && false === goalMet) {
     return not(
       `NOT PROVED — ${planned.line.slice('PROVED — '.length).replace(/\.$/, '')}, but the goal was not reached.`,
     );
-  if (planned !== undefined) return planned;
-  if (0 === total) return not('NOT PROVED: the drive ran no check.');
-  if (0 < tally.failed)
+  }
+  if (planned !== undefined) {
+    const unsettled = journeys.some(
+      (j) =>
+        ScriptStatus.FAILED === j.status ||
+        ScriptStatus.BLOCKED === j.status ||
+        ScriptStatus.PENDING === j.status,
+    );
+    if (Verified.UNKNOWN === planned.verified && 0 === total && !unsettled) {
+      const fromGoals = goalsVerdict(goals);
+      if (fromGoals !== undefined) {
+        return fromGoals;
+      }
+    }
+    return planned;
+  }
+  if (0 === total) {
+    const fromGoals = goalsVerdict(goals);
+    if (fromGoals !== undefined) {
+      return fromGoals;
+    }
+    return not('NOT PROVED: the drive ran no check.');
+  }
+  if (0 < tally.failed) {
     return {
       verified: Verified.NO,
       line: `NOT PROVED — ${counts}. The failures below are findings.`,
     };
-  if (0 < tally.undecided) return not(`NOT PROVED — ${counts}.`);
+  }
+  if (0 < tally.undecided) {
+    return not(`NOT PROVED — ${counts}.`);
+  }
   // Checks that held on the way are not the journey done.
-  if (false === goalMet) return not(`NOT PROVED — ${counts}, but the goal was not reached.`);
+  if (false === goalMet) {
+    return not(`NOT PROVED — ${counts}, but the goal was not reached.`);
+  }
   return { verified: Verified.YES, line: `PROVED — ${counts}.` };
 }
 
@@ -583,8 +655,9 @@ export function verdictLine(
   tally: { held: number; failed: number; undecided: number },
   goalMet?: boolean,
   journeys: readonly JourneyStatus[] = [],
+  goals: readonly GoalVerdict[] = [],
 ): string {
-  return runVerdict(tally, goalMet, journeys).line;
+  return runVerdict(tally, goalMet, journeys, goals).line;
 }
 
 /** Whether the run is proved, exactly as its headline says: the `proved` an answer carries. */
@@ -592,8 +665,9 @@ export function runProved(
   tally: { held: number; failed: number; undecided: number },
   goalMet?: boolean,
   journeys: readonly JourneyStatus[] = [],
+  goals: readonly GoalVerdict[] = [],
 ): boolean {
-  return Verified.YES === runVerdict(tally, goalMet, journeys).verified;
+  return Verified.YES === runVerdict(tally, goalMet, journeys, goals).verified;
 }
 
 export function describeDrive(
@@ -602,6 +676,7 @@ export function describeDrive(
   unverifiedFlows: readonly string[] = [],
   goalMet?: boolean,
   journeys: readonly JourneyStatus[] = [],
+  goals: readonly GoalVerdict[] = [],
 ): string {
   const steps = drivenSteps(toolCalls);
   const replays = replayedFlows(toolCalls);
@@ -651,7 +726,9 @@ export function describeDrive(
   // a journey a guard stopped, are a result, never "no action against the app".
   if (0 === steps.length) {
     const lead =
-      0 === journeys.length ? undefined : verdictLine(checkTally(toolCalls), goalMet, journeys);
+      0 === journeys.length && 0 === goals.length
+        ? undefined
+        : verdictLine(checkTally(toolCalls), goalMet, journeys, goals);
     return [
       lead,
       replayLine ??
@@ -674,7 +751,7 @@ export function describeDrive(
 
   const pages = pagesReached(toolCalls);
   const lines: string[] = [
-    verdictLine(checkTally(toolCalls), goalMet, journeys),
+    verdictLine(checkTally(toolCalls), goalMet, journeys, goals),
     ...(replayLine === undefined ? [] : [replayLine]),
     // The outcomes are counted once, in the checks line above: no second breakdown here.
     `Drove ${String(steps.length)} action(s)` +

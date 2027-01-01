@@ -78,10 +78,12 @@ import {
   type JourneyResult,
 } from '@/features/harness/platform/script.js';
 import { endOf, goalOfDrive, parseGoals, readOpening } from '@/features/harness/goals.js';
+import { asksToCheckLinks } from '@/features/harness/goals-links.js';
 import {
   bestOfLanes,
   huntAndGrade,
   knownRoutes,
+  readOpeningLinks,
   refreshMap,
   siteMapFor,
   type Graded,
@@ -312,9 +314,11 @@ async function runPlan(
 
   const lanes = laneIds(harness, leasing);
   const endGoalsAsked = options.goals ?? parseGoals(focus);
+  const checksLinks = asksToCheckLinks(focus);
   const laneGrades: Graded[] = [];
   // Keyed by the tool list, which the script runner's recording wrapper passes through unchanged.
   const harnessOf = new WeakMap<object, string>();
+  const sessionOf = new WeakMap<object, string | undefined>();
 
   const own = [...(focus === undefined ? [] : [focus]), ...scriptTexts(script)];
   const ports: ScriptPorts = {
@@ -348,6 +352,7 @@ async function runPlan(
         ...(focus === undefined ? {} : { asked: focus }),
       });
       harnessOf.set(toolset.tools, id);
+      sessionOf.set(toolset.tools, sessionId);
       return toolset;
     },
     drive: async (toolset, goal, steps) => {
@@ -357,6 +362,11 @@ async function runPlan(
           ? undefined
           : goal);
       const ahead = new Set(await reads.flows.list());
+      const laneSession = sessionOf.get(toolset.tools) ?? options.sessionId;
+      const laneOpeningLinks =
+        leasing && checksLinks
+          ? await readOpeningLinks(deps, (name, args) => toolset.invoke(name, args), laneSession)
+          : undefined;
       const driven = await runHarness(driverFor(persona, goal).driver, toolset, {
         ...steering(options),
         ...drivesDesktopApplication(deps, options.sessionId),
@@ -373,21 +383,24 @@ async function runPlan(
       noteHarnessGoal(harnessOf.get(toolset.tools) ?? harness, result.goalMet);
       const banked = await bankOpenRecording(toolset, result, persona, goal);
       // A lane in its own browser is graded where it drove: the caller's tab never saw its pages.
-      if (leasing && 0 < endGoalsAsked.length)
+      if (leasing && (0 < endGoalsAsked.length || checksLinks)) {
         laneGrades.push(
           await huntAndGrade(deps, (name, args) => toolset.invoke(name, args), {
-            sessionId: options.sessionId,
+            sessionId: laneSession,
             goals: endGoalsAsked,
             expect: options.expect,
             opening,
-            journey: goal,
+            openingLinks: laneOpeningLinks,
+            journey: checksLinks ? focus : goal,
             map,
             own,
             reached: pagesReached(result.toolCalls),
             typed: typedValues(result.toolCalls),
             proved: provedTexts(result.toolCalls),
+            toolCalls: result.toolCalls,
           }),
         );
+      }
       if (persona !== undefined) {
         const saved = reconcileFlows(ahead, await reads.flows.list(), [
           ...result.toolCalls,
@@ -407,6 +420,10 @@ async function runPlan(
   const endInvoke = (name: string, args: Record<string, unknown>): Promise<unknown> =>
     ports.toolset(pinned(options).sessionId, focus).invoke(name, args);
   const opening = await readOpening(endInvoke);
+  const openingLinks =
+    !leasing && checksLinks
+      ? await readOpeningLinks(deps, endInvoke, pinned(options).sessionId)
+      : undefined;
   const runStarted = deps.now();
   let run: ScriptRun;
   try {
@@ -512,12 +529,14 @@ async function runPlan(
           goals: endGoalsAsked,
           expect: options.expect,
           opening,
+          openingLinks,
           journey: focus,
           map,
           own,
           reached: pagesReached(run.toolCalls),
           typed: typedValues(run.toolCalls),
           proved: provedTexts(run.toolCalls),
+          toolCalls: run.toolCalls,
         });
   const goals = graded.goals;
   for (const id of lanes.all()) noteHarnessDisparity(id, graded.disparity);
