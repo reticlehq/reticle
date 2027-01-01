@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PlatformRefusalCode, refusalSentence } from '@/features/harness/platform/refusal.js';
 import {
+  RefusalDetail,
   RefusalReason,
   TRANSPORT_LIMITS,
   isDangerousActionText,
@@ -10,11 +11,13 @@ import {
   FEEDBACK_ASK,
   RECOVERY,
   buildErrorPayload,
+  classifyRefusal,
   codedRefusalOf,
   recoveryFor,
   refusalReasonFor,
 } from './error-recovery.js';
 import { DESKTOP_TIMEOUT_LEAD } from '@/portal/session/timing/command-timeout.js';
+import { navFailureMessage } from './lease-seed.js';
 import {
   CHROMIUM_PATH_REFUSAL_PREFIX,
   ChromiumPathProblem,
@@ -1133,5 +1136,26 @@ describe('a non-string field inside target is a bad-arguments refusal (#1777)', 
     expect(payload.feedback).toBeUndefined();
     expect(payload.recovery).toBe(RECOVERY.BAD_ARGUMENTS);
     expect(refusalReasonFor(message)).toBe(RefusalReason.BAD_ARGS);
+  });
+});
+
+describe('lease navigation failures do not ask for a Reticle defect report (#1678)', () => {
+  it.each([
+    [
+      'connection refused',
+      new Error('page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:3999/'),
+    ],
+    ['timed out', new Error('page.goto: Timeout 30000ms exceeded.')],
+    [
+      'certificate refused',
+      new Error('page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://localhost:3999/'),
+    ],
+  ])('maps %s to LEASE_NAV_FAILED and RefusalReason.NOT_READY', (_label, err) => {
+    const message = navFailureMessage('http://localhost:3999/', err);
+    const payload = buildErrorPayload(message);
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toBe(RECOVERY.LEASE_NAV_FAILED);
+    expect(refusalReasonFor(message)).toBe(RefusalReason.NOT_READY);
+    expect(classifyRefusal(message).detail).toBe(RefusalDetail.NAV_FAILED);
   });
 });
