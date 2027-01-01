@@ -72,7 +72,8 @@ import {
   unprovedGoals,
   type GoalCheck,
 } from '@/features/harness/goals.js';
-import type { RunDisparity } from '@reticlehq/core';
+import { answerLine } from '@/features/harness/goals-answer.js';
+import type { HarnessAnswer, RunDisparity } from '@reticlehq/core';
 import type { HarnessMap } from '@reticlehq/core/artifacts';
 import { mapForPlatform } from '@/features/harness/explore/site-map.js';
 import { huntAndGrade, knownRoutes, refreshMap, siteMapFor } from './harness-hunt.js';
@@ -168,6 +169,8 @@ export interface ExploreResult {
   rewroteFlows: readonly string[];
   /** One verdict per goal, checked by the harness after the drive rather than taken on its word. */
   goals: readonly GoalCheck[];
+  /** Verified answer for a question task, present only when a held check agrees with finish. */
+  answer?: HarnessAnswer;
   /** The persona plan and how each persona ended, when the platform proposed the personas. */
   planLines?: readonly string[];
   /**
@@ -346,6 +349,8 @@ export async function exploreApp(
     reached: pagesReached(drive.toolCalls),
     typed: typedValues(drive.toolCalls),
     proved: provedTexts(drive.toolCalls),
+    toolCalls: drive.toolCalls,
+    ...(drive.answer === undefined ? {} : { answer: drive.answer }),
   });
   const goals = graded.goals;
   noteHarnessDisparity(harnessId, graded.disparity);
@@ -354,8 +359,13 @@ export async function exploreApp(
   const goalMet = goalOfDrive(drive.goalMet, goals, actedOnApp(drive.toolCalls));
   noteHarnessGoal(harnessId, goalMet);
   noteHarnessSpan(harnessId, deps.now() - driveStarted);
+  if (graded.answer !== undefined) {
+    narrate(answerLine(graded.answer), true);
+  }
   const unproved = unprovedGoals(goals);
-  if (unproved !== undefined) narrate(unproved, true);
+  if (unproved !== undefined) {
+    narrate(unproved, true);
+  }
 
   const after = await reads.flows.list();
   const reconciled = reconcileFlows(before, after, [...drive.toolCalls, ...banked]);
@@ -384,6 +394,7 @@ export async function exploreApp(
     ...reconciled,
     unverifiedFlows,
     goals,
+    ...(graded.answer === undefined ? {} : { answer: graded.answer }),
     ...(0 === graded.disparity.length ? {} : { disparity: graded.disparity }),
     ...(runId === undefined ? {} : { runIds: [runId] }),
     ...runUrlFor(deps, options.sessionId, runId),

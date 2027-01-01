@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import type { RunDisparity } from '@reticlehq/core';
+import type { HarnessAnswer, RunDisparity } from '@reticlehq/core';
 import type { HarnessMap } from '@reticlehq/core/artifacts';
 import {
   asksOnlyToCheck,
@@ -19,8 +19,9 @@ import {
   withNear,
   withoutOptions,
 } from '@/features/harness/goals.js';
+import { gradeAnswerGoal } from '@/features/harness/goals-answer.js';
 import type { ToolOutcome } from '@/features/harness/harness.js';
-import { ReticleTool } from '@reticlehq/core';
+import { GoalKind, ReticleTool } from '@reticlehq/core';
 import { searchForGoal } from '@/features/harness/explore/goal-search.js';
 import {
   MAP_FRESH_MS,
@@ -213,6 +214,8 @@ export interface Graded {
   disparity: RunDisparity[];
   /** The navigations and clicks the hunt made: the Harness driving the app, said as such. */
   moved: ToolOutcome[];
+  /** Verified answer for a question goal, present only when a held check agrees with finish. */
+  answer?: HarnessAnswer;
 }
 
 /** What the hunt does to the app. Its asserts are not kept here: they would count as checks. */
@@ -250,7 +253,13 @@ export function bestOfLanes(lanes: readonly Graded[]): Graded {
     const lane = lanes.find((l) => l.goals.includes(g));
     return lane?.disparity.filter((d) => d.goal === g.text) ?? [];
   });
-  return { goals, disparity, moved: lanes.flatMap((l) => l.moved) };
+  const answer = lanes.find((l) => l.answer !== undefined)?.answer;
+  return {
+    goals,
+    disparity,
+    moved: lanes.flatMap((l) => l.moved),
+    ...(answer === undefined ? {} : { answer }),
+  };
 }
 
 /** Why a goal before the end is proved though the drive ended elsewhere. */
@@ -279,6 +288,10 @@ export async function huntAndGrade(
     typed?: readonly string[] | undefined;
     /** Texts the drive asserted where the assert held (`provedTexts`). See `PROVED_ON_THE_WAY`. */
     proved?: readonly string[] | undefined;
+    /** Calls the drive made, used to find a held check backing an `answer` goal. */
+    toolCalls?: readonly ToolOutcome[] | undefined;
+    /** Claimed answer from `finish { answer }`, checked against held checks for `answer` goals. */
+    answer?: string | undefined;
   },
 ): Promise<Graded> {
   const moved: ToolOutcome[] = [];
@@ -289,7 +302,12 @@ export async function huntAndGrade(
   const opening = asksOnlyToCheck(ask.journey) ? undefined : ask.opening;
   // The journey names the plan and the flows this run saves: shown back on a page, it proves nothing.
   const own = [...(ask.own ?? []), ...(ask.journey === undefined ? [] : [ask.journey])];
-  const goals = endGoalsOf(withNear(ask.goals, ask.journey), ask.typed ?? []);
+  const parsed = withNear(ask.goals, ask.journey);
+  const answerGoals = parsed.filter((g) => GoalKind.ANSWER === g.kind);
+  const goals = endGoalsOf(
+    parsed.filter((g) => GoalKind.ANSWER !== g.kind),
+    ask.typed ?? [],
+  );
   // A value in a field is in no text, so it is not hunted by its word: the field is checked.
   // An option of a closed dropdown is in the page read but not shown.
   const shown = opening === undefined ? undefined : withoutOptions(opening);
@@ -311,18 +329,21 @@ export async function huntAndGrade(
   if (search !== undefined && !search.found)
     for (const earlier of goals.filter((g) => g !== end && true !== g.absent).reverse())
       if ((await hunt(earlier.text)).found) break;
-  const graded = (await checkGoals(invoke, goals, opening, own)).map((c) =>
-    end !== undefined &&
-    c.text === end.text &&
-    Verified.YES !== c.verified &&
-    search !== undefined &&
-    !search.found
-      ? {
-          ...c,
-          reason: `${VerifiedReason.INCONCLUSIVE}: not found after searching ${search.searched.join(' → ')}`,
-        }
-      : c,
-  );
+  const graded =
+    0 === goals.length
+      ? []
+      : (await checkGoals(invoke, goals, opening, own)).map((c) =>
+          end !== undefined &&
+          c.text === end.text &&
+          Verified.YES !== c.verified &&
+          search !== undefined &&
+          !search.found
+            ? {
+                ...c,
+                reason: `${VerifiedReason.INCONCLUSIVE}: not found after searching ${search.searched.join(' → ')}`,
+              }
+            : c,
+        );
   // A goal before the end, checked where it showed during the drive, can be gone from the page the
   // drive ends on: the journey moved past it ("log in ... then log out"). The end goal must still
   // hold where the drive ends, and a goal the page showed before the drive proves nothing.
@@ -336,6 +357,8 @@ export async function huntAndGrade(
       ? { ...c, verified: Verified.YES, reason: PROVED_ON_THE_WAY }
       : c,
   );
+  const gradedAnswers = answerGoals.map((g) => gradeAnswerGoal(g, ask.answer, ask.toolCalls ?? []));
+  const answer = gradedAnswers.find((entry) => entry.answer !== undefined)?.answer;
   const agent = await agentVerdicts(deps, ask.sessionId);
   const disparity = checks.flatMap((c) => {
     const d = disparityFor(c, agent, c.text === end?.text ? search : undefined);
@@ -344,10 +367,12 @@ export async function huntAndGrade(
   return {
     goals: [
       ...checks,
+      ...gradedAnswers.map((entry) => entry.check),
       ...(await checkCounts(invoke, countGoalsIn(ask.journey), opening)),
       ...(ask.expect === undefined ? [] : [await checkExpect(invoke, ask.expect)]),
     ],
     disparity,
     moved,
+    ...(answer === undefined ? {} : { answer }),
   };
 }

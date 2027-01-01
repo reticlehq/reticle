@@ -22,6 +22,7 @@ import { ReticleTool, Verified, WRITING_RULE, asRecord } from '@reticlehq/core';
 import { claimsOnlyRoute, knownPagesLine, routeHint } from './route-guess.js';
 import { withTimeout } from './with-timeout.js';
 import { lookFor } from './goals.js';
+import { asksQuestion } from './goals-answer.js';
 
 /** One tool as the model sees it. JSON Schema, because that is what the wire wants. */
 export interface HarnessTool {
@@ -148,15 +149,23 @@ export interface HarnessResult {
   goalMet?: boolean;
   /** The credits the platform says the drive spent; absent for a local model or an older platform. */
   creditsSpent?: number;
+  /** The model's claimed answer from `finish { answer }`; never a verdict without a matching held check. */
+  answer?: string;
 }
 
-/** The finish's judgement of the goal, and what the drive cost, when it carried them. */
-function goalMetOf(args: Record<string, unknown>): { goalMet?: boolean; creditsSpent?: number } {
+/** The finish's judgement of the goal, what it cost, and any claimed answer. */
+function goalMetOf(args: Record<string, unknown>): {
+  goalMet?: boolean;
+  creditsSpent?: number;
+  answer?: string;
+} {
   const met = args['goalMet'];
   const spent = args['creditsSpent'];
+  const answer = 'string' === typeof args['answer'] ? args['answer'].trim() : '';
   return {
     ...('boolean' === typeof met ? { goalMet: met } : {}),
     ...('number' === typeof spent ? { creditsSpent: spent } : {}),
+    ...(0 < answer.length ? { answer } : {}),
   };
 }
 
@@ -257,6 +266,11 @@ export const FINISH_TOOL: HarnessTool = {
         type: 'string',
         description:
           'What you drove, in a few sentences: which flows you exercised, what you asserted, and anything you could not reach.',
+      },
+      answer: {
+        type: 'string',
+        description:
+          'When the task asks a question, the exact answer text proved by a held check on the page.',
       },
     },
     required: ['summary'],
@@ -381,6 +395,12 @@ export function systemPrompt(
           `Pages this app has: ${knownPagesLine(routes)}. To reach one, press its link or reticle_navigate to it; do not guess which control leads there.`,
         ]),
     ...(focus === undefined ? [] : ['', `Focus for this run: ${focus}`]),
+    ...(asksQuestion(focus)
+      ? [
+          '',
+          'This task asks a question: verify the exact answer on the page with `reticle_assert` (for example `{ kind: "text", contains: "<the answer>" }`) and pass that same text as `finish { answer }`.',
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -466,6 +486,12 @@ function desktopPrompt(focus?: string): string {
     '',
     WRITING_RULE,
     ...(focus === undefined ? [] : ['', `Focus for this run: ${focus}`]),
+    ...(asksQuestion(focus)
+      ? [
+          '',
+          'This task asks a question: verify the exact answer on the page with `reticle_assert` (for example `{ kind: "text", contains: "<the answer>" }`) and pass that same text as `finish { answer }`.',
+        ]
+      : []),
   ].join('\n');
 }
 

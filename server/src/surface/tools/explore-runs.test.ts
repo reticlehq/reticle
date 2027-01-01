@@ -328,6 +328,50 @@ describe('the answer of a drive that ran the platform plan', () => {
     expect(out['plan']).toEqual({ summary: '15 replays', steps: base.plan.steps });
     expect(out['driverAccount']).toBe(drive.summary);
   });
+
+  it('carries a verified answer with its proof and withholds an unproved reading (#2862)', () => {
+    const verified = exploreReport({
+      ...base,
+      drive: { ...drive, goalMet: true },
+      goals: [{ kind: 'answer', text: 'Show HN: Proof', verified: 'yes' }],
+      answer: {
+        text: 'Show HN: Proof',
+        proof: {
+          tool: 'reticle_assert',
+          kind: 'text',
+          contains: 'Show HN: Proof',
+          verified: 'yes',
+        },
+      },
+    });
+    expect(verified['answer']).toEqual({
+      text: 'Show HN: Proof',
+      proof: {
+        tool: 'reticle_assert',
+        kind: 'text',
+        contains: 'Show HN: Proof',
+        verified: 'yes',
+      },
+    });
+    expect(String(verified['summary'])).toContain('Answer: Show HN: Proof');
+
+    const unproved = exploreReport({
+      ...base,
+      drive: { ...drive, goalMet: false },
+      goals: [
+        {
+          kind: 'answer',
+          text: 'the title of the top story',
+          verified: 'unknown',
+          reason: 'Reticle could not show the answer on the page; unproved reading: "Guess"',
+        },
+      ],
+    });
+    expect(unproved['answer']).toBeUndefined();
+    expect(String(unproved['summary'])).toContain(
+      'Not proved: Reticle could not show the answer on the page; unproved reading: "Guess"',
+    );
+  });
 });
 
 /*

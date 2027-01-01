@@ -2946,7 +2946,7 @@
   },
   "src/surface/tools/harness-explore.ts": {
     "curly": {
-      "count": 23
+      "count": 22
     },
     "no-nested-ternary": {
       "count": 2

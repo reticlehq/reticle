@@ -357,4 +357,40 @@ describe('the block on a single replay and on a Harness drive', () => {
     expect(block.split('\n')[0]).toContain(ResultWord.NOT_PROVED);
     expect(block.split('\n')[0]).toContain('goal');
   });
+
+  it('shows a verified answer with its proof, and explains an unproved question (#2862)', () => {
+    const proved = exploreResult(unlinked(), {
+      checks: { held: 1, failed: 0, undecided: 0 },
+      goals: [{ kind: 'answer', verified: Verified.YES }],
+      goalMet: true,
+      answer: {
+        text: 'Show HN: Proof',
+        proof: {
+          tool: 'reticle_assert',
+          kind: 'text',
+          contains: 'Show HN: Proof',
+          verified: Verified.YES,
+        },
+      },
+    });
+    expect(proved.split('\n')[0]).toBe(
+      `**Reticle result: ${ResultWord.PROVED}** · 1 of 1 check held`,
+    );
+    expect(proved).toContain('- Answer: Show HN: Proof');
+    expect(proved).toContain('reticle_assert');
+
+    const unproved = exploreResult(unlinked(), {
+      checks: { held: 0, failed: 0, undecided: 0 },
+      goals: [
+        {
+          kind: 'answer',
+          verified: Verified.UNKNOWN,
+          reason: 'Reticle could not show the answer on the page',
+        },
+      ],
+      goalMet: false,
+    });
+    expect(unproved.split('\n')[0]).toContain(ResultWord.NOT_PROVED);
+    expect(unproved.split('\n')[0]).toContain('Reticle could not show the answer on the page');
+  });
 });

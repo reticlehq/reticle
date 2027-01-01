@@ -16,6 +16,30 @@ import { PredicateKind } from './consequence.js';
 import { Verified } from './verified-constants.js';
 import { RunDisparitySchema } from './disparity.js';
 
+/** The kind of goal a Harness drive is asked to satisfy. */
+export const GoalKind = {
+  /** A question the task asks the drive to answer with page evidence. */
+  ANSWER: 'answer',
+} as const;
+export type GoalKind = (typeof GoalKind)[keyof typeof GoalKind];
+
+/** The held check that proved an answer on the page. */
+export const AnswerProofSchema = z.object({
+  tool: z.string().min(1),
+  kind: z.string().min(1),
+  contains: z.string().min(1).optional(),
+  count: z.number().int().min(0).optional(),
+  verified: z.literal(Verified.YES),
+});
+export type AnswerProof = z.infer<typeof AnswerProofSchema>;
+
+/** A question task's verified answer, carried only when a held check agrees. */
+export const HarnessAnswerSchema = z.object({
+  text: z.string().min(1).max(500),
+  proof: AnswerProofSchema,
+});
+export type HarnessAnswer = z.infer<typeof HarnessAnswerSchema>;
+
 /** Schema version stamped into every run file so a reader can reject/upgrade old artifacts. */
 export const RUN_FILE_VERSION = 3;
 

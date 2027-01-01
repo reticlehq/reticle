@@ -225,6 +225,28 @@ describe('the harness loop', () => {
 
     expect(advertised.map((tool) => tool.name)).toEqual(['reticle_snapshot', FINISH_TOOL.name]);
   });
+
+  it('keeps the claimed answer from finish and prompts for proof on question tasks (#2862)', async () => {
+    const result = await runHarness(
+      scripted([
+        {
+          text: '',
+          calls: [
+            call(ReticleTool.ASSERT, { predicate: { kind: 'text', contains: 'Show HN: Proof' } }),
+          ],
+        },
+        {
+          text: 'done',
+          calls: [call(FINISH_TOOL.name, { summary: 'read top story', answer: 'Show HN: Proof' })],
+        },
+      ]),
+      toolset(OK),
+    );
+    expect(result.stopReason).toBe(StopReason.FINISHED);
+    expect(result.answer).toBe('Show HN: Proof');
+    expect(systemPrompt('Go to https://example.com and tell me the heading')).toContain('finish');
+    expect(systemPrompt('Go to https://example.com and tell me the heading')).toContain('answer');
+  });
 });
 
 /*

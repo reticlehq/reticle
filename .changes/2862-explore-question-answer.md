@@ -1,0 +1,3 @@
+### Added
+
+- **`@reticlehq/core`, `@reticlehq/server` — `reticle_verify { action: "explore" }` answers question tasks with page evidence.** Tasks phrased as questions ("tell me", "what is", "find out", "how many") now parse as `answer` goals instead of leaving `goals` empty. The harness accepts `finish { answer }` and returns `answer: { text, proof }` only when a held positive check (`reticle_assert` or `reticle_act_and_wait`) agrees with that answer. Otherwise it omits `answer` and reports `Not proved: Reticle could not show the answer on the page` with any unproved reading noted separately. Closes [#2862](https://github.com/reticlehq/reticle/issues/2862).

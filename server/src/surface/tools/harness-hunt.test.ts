@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DisparityKind, Verified, type JournalAction } from '@reticlehq/core';
 import type { ToolDeps } from './tool-kit.js';
 import { fakeApp } from '@/features/harness/explore/fake-app.js';
+import type { ToolOutcome } from '@/features/harness/harness.js';
 import { bestOfLanes, huntAndGrade, mapFileFor } from './harness-hunt.js';
 
 /** The agent's own tab: it asserted the goal and it held. */
@@ -109,6 +110,52 @@ describe('grading a Harness drive after the hunt', () => {
     );
     expect(graded.goals).toEqual([{ text: 'Things it did in your app', verified: Verified.YES }]);
     expect(graded.disparity[0]?.kind).toBe(DisparityKind.FINDABLE);
+  });
+
+  it('grades an answer goal from a matching held check without hunting the question text (#2862)', async () => {
+    const app = fakeApp({ '/': { tree: '- link "Show HN: Proof layer" (ref=e1)' } }, '/');
+    const heldCheck: ToolOutcome = {
+      id: 'a1',
+      name: 'reticle_assert',
+      args: { predicate: { kind: 'text', contains: 'Show HN: Proof layer' } },
+      result: { verified: Verified.YES },
+      isError: false,
+    };
+    const matched = await huntAndGrade(deps([]), app.invoke, {
+      goals: [{ text: 'the title of the top story', kind: 'answer' }],
+      journey: 'Go to https://news.ycombinator.com and tell me the title of the top story',
+      toolCalls: [heldCheck],
+      answer: 'Show HN: Proof layer',
+    });
+    expect(matched.goals[0]).toMatchObject({
+      kind: 'answer',
+      text: 'Show HN: Proof layer',
+      verified: Verified.YES,
+    });
+    expect(matched.answer).toEqual({
+      text: 'Show HN: Proof layer',
+      proof: {
+        tool: 'reticle_assert',
+        kind: 'text',
+        contains: 'Show HN: Proof layer',
+        verified: Verified.YES,
+      },
+    });
+    expect(app.calls.some(([name]) => 'reticle_scroll_to' === name)).toBe(false);
+
+    const mismatched = await huntAndGrade(deps([]), app.invoke, {
+      goals: [{ text: 'the title of the top story', kind: 'answer' }],
+      journey: 'Go to https://news.ycombinator.com and tell me the title of the top story',
+      toolCalls: [heldCheck],
+      answer: 'Different story',
+    });
+    expect(mismatched.answer).toBeUndefined();
+    expect(mismatched.goals[0]).toMatchObject({
+      kind: 'answer',
+      verified: Verified.UNKNOWN,
+    });
+    expect(mismatched.goals[0]?.reason).toContain('Reticle could not show the answer on the page');
+    expect(mismatched.goals[0]?.reason).toContain('Different story');
   });
 });
 

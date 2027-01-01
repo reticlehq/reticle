@@ -287,6 +287,10 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // cycle. Same trade as `language/flows` below — a cycle is paid for in files.
   // 13 with `resume.ts`: the block an agent gets back after a compaction, folded from the run records.
   // 14 with `run-ledger.ts`: what one agent run checked, saved and read, folded from the same records.
+  // 11 with `goals-answer.ts`: question-goal parsing and answer-proof grading, split out of
+  // `goals.ts` at its 1,000-line cap (#2862). Keeping it beside `goals.ts` avoids a mutual pair
+  // with `explore/`.
+  'server/src/features/harness': 11,
   'server/src/judgement/runs': 14,
   // 33 since `act-merged.ts`: `reticle_act` absorbing `reticle_act_sequence`, routed on the shape of
   // the call rather than on an `action` name because `act` already owns that parameter. It is its

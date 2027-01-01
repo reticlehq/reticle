@@ -5,6 +5,7 @@
  */
 import {
   ElementState,
+  GoalKind,
   PredicateKind,
   QueryBy,
   ReticleTool,
@@ -12,6 +13,7 @@ import {
   VerifiedReason,
   asRecord,
 } from '@reticlehq/core';
+import { parseQuestionGoals, unprovedGoalsMessage } from './goals-answer.js';
 
 /** More than this and the persona is a document, not a set of goals. */
 const MAX_GOALS = 10;
@@ -23,7 +25,7 @@ const MAX_GOAL_LENGTH = 200;
  * punctuation, so a title with quotes inside (`{"testid":"pay"}`) stays one goal.
  */
 // Mixed pairs too: macOS makes the first `"` typed in a WebKit text area a curly one.
-const QUOTED =
+export const QUOTED =
   /(?<![^\s([])"([^\n]{1,200}?)"(?![^\s.,;!?)\]])|“([^”"\n]{1,200})[”"]|"([^"”\n]{1,200})”/g;
 
 /**
@@ -65,6 +67,7 @@ const COUNT_BEFORE =
 /** One goal: text the page must show, or — when the persona negated it — must not. */
 export interface Goal {
   text: string;
+  kind?: GoalKind;
   /** The persona said the page must NOT show it: an absence goal, graded by asserting it is not there. */
   absent?: true;
   /** The persona named where it stands: `the first row is "Bach"`. Checked in that item only. */
@@ -171,6 +174,7 @@ export function positionItem(
 export interface GoalCheck {
   /** The text that had to be on the page (or, for an absence goal, not on it). */
   text: string;
+  kind?: GoalKind;
   /** Set for an absence goal. */
   absent?: true;
   /** The engine's verdict on it: only `yes` is proved. */
@@ -414,7 +418,7 @@ export function asksOnlyToCheck(persona: string | undefined): boolean {
  */
 export function endOf(goal: string): string | undefined {
   return parseGoals(goal)
-    .filter((g) => true !== g.absent && g.position === undefined)
+    .filter((g) => true !== g.absent && g.position === undefined && GoalKind.ANSWER !== g.kind)
     .at(-1)?.text;
 }
 
@@ -461,10 +465,10 @@ export function parseGoals(persona: string | undefined): Goal[] {
       controls.add(text);
     }
   }
-  // A quoted control is a goal only when no other quote names an end to show.
+  const answers = parseQuestionGoals(persona);
+  // A quoted control is a goal only when no other quote or question names an end to show.
   const ends = [...out.values()].filter((g) => true !== g.absent && !controls.has(g.text));
-  // A count named the end: the controls the persona clicks on the way are not goals either.
-  if (0 < ends.length || counted) {
+  if (0 < ends.length || counted || 0 < answers.length) {
     for (const text of controls) {
       out.delete(text);
     }
@@ -481,7 +485,7 @@ export function parseGoals(persona: string | undefined): Goal[] {
       out.set(text, absent ? { text, absent } : { text });
     }
   }
-  return [...out.values()].slice(0, MAX_GOALS);
+  return [...out.values(), ...answers].slice(0, MAX_GOALS);
 }
 
 /** Plain-text goals (a planned journey's), each short number with the words the journey put before it. */
@@ -498,7 +502,9 @@ export function withNear(goals: readonly (string | Goal)[], journey: string | un
 
 /** The texts a persona says must be on the page: the quoted goals it did not negate. */
 export function goalsIn(persona: string | undefined): string[] {
-  return parseGoals(persona).flatMap((g) => (true === g.absent ? [] : [g.text]));
+  return parseGoals(persona).flatMap((g) =>
+    true === g.absent || GoalKind.ANSWER === g.kind ? [] : [g.text],
+  );
 }
 
 /** A count the persona names: `exactly two "Delete" buttons`. */
@@ -960,14 +966,7 @@ export function goalOfDrive(
 
 /** One line naming the goals the drive did not prove, or undefined when it proved them all. */
 export function unprovedGoals(checks: readonly GoalCheck[]): string | undefined {
-  const missed = checks.filter((c) => Verified.YES !== c.verified);
-  if (0 === missed.length) {
-    return undefined;
-  }
-  return (
-    `Not proved: ${missed.map((c) => `${true === c.absent ? 'no ' : ''}"${c.text}" (${c.reason ?? c.verified})`).join(', ')}. ` +
-    'The drive did not finish the job it was given, whatever its own account says.'
-  );
+  return unprovedGoalsMessage(checks);
 }
 
 /**
