@@ -277,6 +277,32 @@ describe('takeStepShot', () => {
     expect(error).toContain('renderer busy');
   });
 
+  it('does not ask a page SDK older than render to draw itself', async () => {
+    const { deps, sessionId, sent } = await setup({
+      sdkVersion: '3.6.2',
+      render: rendered(fakeJpeg(8, 6)),
+    });
+
+    const shot = await takeStepShot(deps, sessionId, 'reticle_assert');
+    const error = 'error' in shot ? shot.error : '';
+
+    expect(sent).toEqual([]);
+    expect(error).toContain('needs page SDK 3.7.0 or newer');
+    expect(error).toContain('reticle update');
+  });
+
+  it('still asks a page SDK 3.7.0 that declares no commands to render', async () => {
+    const { deps, sessionId, sent } = await setup({
+      sdkVersion: '3.7.0',
+      render: rendered(fakeJpeg(8, 6)),
+    });
+
+    const shot = await takeStepShot(deps, sessionId, 'reticle_assert');
+
+    expect(shot).toMatchObject({ source: ScreenshotSource.RENDERED });
+    expect(sent).toEqual([ReticleCommand.RENDER]);
+  });
+
   it('asks for render when the page declares it', async () => {
     const image = fakeJpeg(8, 6);
     const { deps, sessionId, sent } = await setup({
