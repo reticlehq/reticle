@@ -22,6 +22,7 @@ import {
 } from '@reticlehq/core';
 import { detectNonJsEcosystem, noPackageJsonMessage } from '@reticlehq/init';
 import type { DevCommand } from './dev-server/dev-command.js';
+import { claimedSessionOf, LEASE_ID_PREFIX } from './session-successor.js';
 
 /** The executable half of the no-session payload. */
 export interface NoSessionNextAction {
@@ -112,8 +113,9 @@ interface NextActionFacts {
    */
   init?: string;
   /**
-   * Several direct child folders are apps with a dev script, and this folder has no package.json.
-   * Absent or short means there is no choice to hand the agent. See `childDevApps`.
+   * The apps in this project that have a dev script: child folders of a task folder, or the
+   * packages of a workspace. Absent or short means there is no choice to hand the agent. See
+   * `projectDevApps`.
    */
   childApps?: readonly string[];
 }
@@ -305,20 +307,35 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
     // The departed session's own url first: it is where this project's app demonstrably was, while
     // a lone port from the scan may belong to anybody.
     const known = reopenableUrl(facts.lastKnownUrl);
+    // The port the project's own dev script pins ranks next: it is this project's claim about where
+    // the app lives, while the scan is machine-wide. When nothing listens on the pinned port, the
+    // lone listener is another project's server, so it must not become the command (#1687).
+    const pinnedPort = known === undefined ? facts.dev?.port : undefined;
+    if (pinnedPort !== undefined && !listening.includes(pinnedPort)) {
+      return {
+        action: NoSessionAction.REOPEN_APP,
+        reason:
+          'a session was connected to this daemon earlier, so the wiring is correct — but the ' +
+          `dev server is not running: this project's dev script pins :${String(pinnedPort)} and ` +
+          'nothing listens on that port. A page on another port is not this project. Start the ' +
+          'dev server, then reopen the app.',
+      };
+    }
+    const fallback = pinnedPort ?? only;
     const bound =
       known !== undefined
         ? ` It was last on ${known.url}; reopen that — do not start a second stack.`
         : 0 === listening.length
           ? ''
-          : only === undefined
+          : fallback === undefined
             ? ` Something is serving a page on ${listening.map((p) => `:${String(p)}`).join(', ')}; it may not be this app — open the URL the human names rather than starting a second stack.`
-            : ` Something is serving a page on :${String(only)}; it may not be this app — just open ${LOCALHOST}:${String(only)} rather than starting a second stack.`;
+            : ` Something is serving a page on :${String(fallback)}; it may not be this app — just open ${LOCALHOST}:${String(fallback)} rather than starting a second stack.`;
     const target =
       known !== undefined
         ? { command: `${OPEN_COMMAND} ${known.url}`, port: known.port }
-        : only === undefined
+        : fallback === undefined
           ? {}
-          : { command: `${OPEN_COMMAND} ${LOCALHOST}:${String(only)}`, port: only };
+          : { command: `${OPEN_COMMAND} ${LOCALHOST}:${String(fallback)}`, port: fallback };
     // Where the tab was seen heading, when the SDK reported it fresh — the next action must
     // tell the same story as the diagnosis (#1256).
     const departedTo = facts.departedTo;
@@ -358,7 +375,7 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
     return {
       action: NoSessionAction.OPEN_APP,
       reason:
-        `a \`.reticle.json\` was found outside this daemon's directory: ${named}. This is a ` +
+        `a \`.reticle.json\` is in another folder than this daemon's: ${named}. This is a ` +
         "scope problem, not an install problem. Restart the daemon from the app's directory (or " +
         `point it there), then open the app.${leaseAlternative}`,
     };
@@ -452,8 +469,8 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
           action: NoSessionAction.START_DEV_SERVER,
           reason:
             notRunning +
-            `but this folder has no package.json, and ${childApps.length} child folders are apps ` +
-            `with a dev script: ${childApps.join(', ')}. Reticle cannot tell which one you mean, so ` +
+            `but ${childApps.length} apps in this project have a dev script: ` +
+            `${childApps.join(', ')}. Reticle cannot tell which one you mean, so ` +
             'there is no command to hand you. Pick one, then run Reticle from that folder or ask ' +
             'the human which app to start.' +
             stoppedNote,
@@ -540,7 +557,24 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
     };
   }
 
-  if (only === undefined) {
+  // The port the project's own dev script pins outranks the scan, which is machine-wide (#1687):
+  // with `next dev -p 3001` and nothing on :3001, a lone :8080 belongs to another project, and
+  // naming it opened the wrong app. A pinned port that is not listening is also positive evidence
+  // that the dev server is not running, so no URL may be offered at all.
+  const pinnedPort = facts.dev?.port;
+  if (pinnedPort !== undefined && !facts.listening.includes(pinnedPort)) {
+    return {
+      action: NoSessionAction.OPEN_APP,
+      reason:
+        `this project is wired and its dev script pins :${String(pinnedPort)}, but nothing listens ` +
+        `on that port, so the dev server is not running. ${ports} ` +
+        `${1 === facts.listening.length ? 'is' : 'are'} listening, and no listener can be ` +
+        'attributed to this project, so there is no URL to open. Start the dev server, then call ' +
+        'reticle_session { action: "list" } again.',
+    };
+  }
+  const target = pinnedPort ?? only;
+  if (target === undefined) {
     return {
       action: NoSessionAction.OPEN_APP,
       reason:
@@ -563,8 +597,8 @@ export function nextActionFor(facts: NextActionFacts): NoSessionNextAction {
   const neverConnected = true !== facts.previouslyConnected;
   return {
     action: NoSessionAction.OPEN_APP,
-    command: `${OPEN_COMMAND} ${LOCALHOST}:${String(only)}`,
-    port: only,
+    command: `${OPEN_COMMAND} ${LOCALHOST}:${String(target)}`,
+    port: target,
     reason: neverConnected
       ? 'this project is wired and something is listening on that port (it may not be this app), but no app has ever connected to ' +
         'this daemon — Reticle only ever sees a page a browser has LOADED, and nothing has loaded ' +
@@ -596,10 +630,73 @@ export function leaseEndedReason(sessionId: string): string {
   return `Lease '${sessionId}' has ended (it expired or was released); lease a new tab to go on.`;
 }
 
+/**
+ * One sentence for a lease that is still open while its page has no reader: a form answered with
+ * JSON, a file, or a page that blocks scripts. It is not ended, so the caller keeps the tab.
+ */
+export function leaseOpenNoReaderReason(sessionId: string, pageUrl: string): string {
+  return (
+    `Lease '${sessionId}' is still open on ${pageUrl}, but that page has no Reticle reader: it can ` +
+    'be data or a file, not a web page. Navigate the lease back to a web page to go on.'
+  );
+}
+
 /** The ended-lease sentence, and the call that leases a new tab. */
 export function leaseEndedRefusal(sessionId: string): string {
   return (
     `${leaseEndedReason(sessionId)} ` +
     `Call ${ReticleTool.LEASE} { action: "${LeaseAction.ACQUIRE}" } for a new one.`
+  );
+}
+
+/** What `unknownSessionMessage` needs to know at the moment it refuses. */
+export interface UnknownSessionFacts {
+  readonly sessionId: string;
+  /** Every connected session. */
+  readonly live: readonly { readonly id: string; readonly url: string }[];
+  /** Where the last session was, when none is connected. */
+  readonly lastKnownUrl?: string | undefined;
+  /** The page of the lease with this id, when it is still open. */
+  readonly leasePage?: string | undefined;
+}
+
+/**
+ * A dead `sessionId`, answered with what the caller needs to recover, not with an errand.
+ *
+ * Reported from telemetry: one agent called `reticle_navigate` again and again against an id that
+ * was no longer connected. The refusal said only `no connected session with id 'x'`, and the hint
+ * told it to list the sessions and retry: two round trips to learn what the refusal knows.
+ * So: name the live ids inline, and when there are none say that instead. A lease that is still
+ * open says so, with its page, so the caller keeps the tab.
+ */
+export function unknownSessionMessage(facts: UnknownSessionFacts): string {
+  const { sessionId, live } = facts;
+  if (facts.leasePage !== undefined) {
+    return `no connected session with id '${sessionId}'. ${leaseOpenNoReaderReason(sessionId, facts.leasePage)}`;
+  }
+  if (0 === live.length) {
+    const where = undefined === facts.lastKnownUrl ? '' : ` Last seen on ${facts.lastKnownUrl}.`;
+    return (
+      `no connected session with id '${sessionId}', and no sessions are connected at all — so ` +
+      'there is no other id to retry with.' +
+      where +
+      ` The app is not dialling this daemon; call ${ReticleTool.SESSION} { action: "list" } ` +
+      'for the diagnosis rather than retrying this call.'
+    );
+  }
+  // A leased tab belongs to whoever holds the lease: naming it, and the page it is on, told one
+  // agent what every other agent on this daemon was doing. Only the app's own tabs are offered.
+  const own = live.filter((s) => claimedSessionOf(s.url) === undefined);
+  const ended = sessionId.startsWith(LEASE_ID_PREFIX) ? ` ${leaseEndedReason(sessionId)}` : '';
+  if (0 === own.length) {
+    return (
+      `no connected session with id '${sessionId}'.${ended} ` +
+      'Omit sessionId to let Reticle scope to your project, or lease a tab of your own.'
+    );
+  }
+  const named = own.map((s) => `'${s.id}' (${s.url})`).join(', ');
+  return (
+    `no connected session with id '${sessionId}'.${ended} Your app's tabs: ${named}. ` +
+    'Retry with one of those, or omit sessionId entirely and let Reticle scope to your project.'
   );
 }

@@ -31,7 +31,7 @@ import {
   RETICLE_URL_PARAM,
   type ReticleEvent,
 } from '@reticlehq/core';
-import type { AnsweredDialog, PooledPageError } from './pool-contract.js';
+import type { AnsweredDialog, DownloadedUrl, PooledPageError } from './pool-contract.js';
 
 /**
  * What a dismissal answers, per dialog kind the wire knows. The same replies the SDK gives
@@ -79,6 +79,12 @@ export interface PageErrorJournal {
    * (#2167). A dialog before the session connects is dropped: no action window can hold it.
    */
   onPoolDialog(leaseId: string, dialog: AnsweredDialog): void;
+  /**
+   * The pool's download sink — hand it to `BrowserPoolOptions.onDownload`. Tells the lease's session
+   * the URL ended as a file, so a pending navigation to it is not reported as stuck (#2649). A
+   * download before the session connects is dropped: that session holds no pending for it.
+   */
+  onPoolDownload(leaseId: string, download: DownloadedUrl): void;
 }
 
 /**
@@ -131,6 +137,11 @@ const realSleep = (ms: number): Promise<void> => {
 export function makePageErrorJournal(deps: {
   resolveSession: (leaseId: string) => JournalableSession | undefined;
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Tell a session that its tab turned `url` into a download (#2649). Injected: the health rule that
+   * reads it lives with the session, and the pool does not reach into it. Absent: downloads drop.
+   */
+  noteDownload?: (session: JournalableSession, url: string) => void;
 }): PageErrorJournal {
   const sleep = deps.sleep ?? realSleep;
   /** Errors heard before their session connected, keyed by lease id. */
@@ -269,6 +280,13 @@ export function makePageErrorJournal(deps: {
         sessionId: session.id,
         data: { kind: dialog.kind, message: dialog.message, ...answer },
       });
+    },
+
+    onPoolDownload(leaseId, download) {
+      const session = deps.resolveSession(leaseId);
+      if (session !== undefined) {
+        deps.noteDownload?.(session, download.url);
+      }
     },
   };
 }

@@ -6,9 +6,16 @@ import {
   RETICLE_MIN_PROTOCOL_VERSION,
   RETICLE_PROTOCOL_VERSION,
   MessageKind,
+  ReticleCommand,
   TRANSPORT_LIMITS,
 } from './constants/constants.js';
-import { HumanControlKind, MarkAnchorStrategy } from './constants/session-constants.js';
+import {
+  AskKind,
+  ASK_LIMITS,
+  HumanControlKind,
+  MarkAnchorStrategy,
+} from './constants/session-constants.js';
+import { DEFAULT_PASTE_TYPE, PasteArg, PasteRefusal } from './constants/paste.js';
 import { MAX_WIRE_REDACT_KEYS, MAX_WIRE_REDACT_KEY_LENGTH } from './redaction.js';
 import { DOCUMENT_ID_LENGTH } from '@/identity/document-identity.js';
 import { NO_EDITS_OBSERVED } from '@/identity/edit-epoch.js';
@@ -29,8 +36,97 @@ const documentIdSchema = z.string().min(1).max(DOCUMENT_ID_LENGTH);
 export const HumanControlDataSchema = z.object({
   kind: z.nativeEnum(HumanControlKind),
   text: z.string().optional(),
+  /** ANSWER: the ask this answers. */
+  askId: z.string().min(1).max(ASK_LIMITS.MAX_ID_LENGTH).optional(),
+  /** ANSWER: the text, or the chosen option labels. Never a secret's value (see AskKind.SECRET). */
+  value: z
+    .union([
+      z.string().max(ASK_LIMITS.MAX_ANSWER_LENGTH),
+      z.array(z.string().max(ASK_LIMITS.MAX_OPTION_LENGTH)).max(ASK_LIMITS.MAX_OPTIONS),
+    ])
+    .optional(),
+  /** ANSWER: the person chose not to answer. */
+  skipped: z.boolean().optional(),
+  /** HANDBACK: what the person changed while they had the controls. */
+  changes: z
+    .array(z.string().max(ASK_LIMITS.MAX_CHANGE_LENGTH))
+    .max(ASK_LIMITS.MAX_CHANGES)
+    .optional(),
 });
 export type HumanControlData = z.infer<typeof HumanControlDataSchema>;
+
+/** One option, as the person reads it. Its number on the card (1–9) is its place in the list. */
+const askOptionSchema = z.string().min(1).max(ASK_LIMITS.MAX_OPTION_LENGTH);
+
+/** The kinds that are answered by picking options. */
+const OPTION_KINDS: ReadonlySet<AskKind> = new Set([AskKind.CHOICE, AskKind.MULTI]);
+
+/**
+ * What an agent asks a person, as one card the HUD can draw (the `ask` argument of a yield).
+ *
+ * Checked here so a malformed ask is refused at the tool boundary with a reason, never drawn as a
+ * card a person cannot answer: a choice with one option, two options with one id, a secret with no
+ * field to fill.
+ */
+export const AskSpecBaseSchema = z.object({
+  kind: z.nativeEnum(AskKind),
+  question: z.string().min(1).max(ASK_LIMITS.MAX_QUESTION_LENGTH),
+  /** One line under the question: why the agent asks. Shown only when sent. */
+  why: z.string().min(1).max(ASK_LIMITS.MAX_WHY_LENGTH).optional(),
+  options: z.array(askOptionSchema).max(ASK_LIMITS.MAX_OPTIONS).optional(),
+  /** SECRET: the ref of the field Reticle fills with the answer. */
+  target: z.string().min(1).max(TRANSPORT_LIMITS.MAX_REF_LENGTH).optional(),
+});
+
+/** AskSpecBaseSchema with the rules between its fields: what every ask is checked against. */
+export const AskSpecSchema = AskSpecBaseSchema.superRefine((ask, ctx) => {
+  const options = ask.options ?? [];
+  if (OPTION_KINDS.has(ask.kind)) {
+    if (options.length < ASK_LIMITS.MIN_OPTIONS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['options'],
+        message: `a ${ask.kind} needs at least ${ASK_LIMITS.MIN_OPTIONS} options`,
+      });
+    }
+    if (new Set(options).size !== options.length) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['options'],
+        message: 'each option needs its own label',
+      });
+    }
+  } else if (options.length > 0) {
+    ctx.addIssue({ code: 'custom', path: ['options'], message: `a ${ask.kind} takes no options` });
+  }
+  if (ask.kind === AskKind.SECRET && ask.target === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['target'],
+      message: 'a secret needs the field to fill: Reticle fills it, the agent never sees the value',
+    });
+  }
+});
+export type AskSpec = z.infer<typeof AskSpecSchema>;
+
+/** How long an agent's plan may be: the run bar shows a count, the panel a short list. */
+export const AGENT_PLAN_LIMITS = { STEPS: 20, LABEL: 80 } as const;
+
+/** The steps an agent plans for this run, in order (`plan` on reticle_intent, `agent.plan` push). */
+export const AgentPlanSchema = z.object({
+  steps: z
+    .array(z.string().min(1).max(AGENT_PLAN_LIMITS.LABEL))
+    .min(1)
+    .max(AGENT_PLAN_LIMITS.STEPS),
+});
+export type AgentPlan = z.infer<typeof AgentPlanSchema>;
+
+/** The pushes the daemon sends a tab's HUD as pictures it redraws: replay progress, plans, asks. */
+export type HudViewCommand =
+  | typeof ReticleCommand.FLOW_PROGRESS
+  | typeof ReticleCommand.PLAN
+  | typeof ReticleCommand.ASK
+  | typeof ReticleCommand.AGENT_PLAN;
 
 /**
  * The narrowed payload of a HUD_USED event: a control pressed, or where the HUD now sits.
@@ -228,6 +324,11 @@ export const HelloMessageSchema = z.object({
   /** Whether the app has advertised a capability registry (reticle.describe). */
   hasCapabilities: z.boolean().optional(),
   /**
+   * Whether this SDK supports `UPLOAD_LEASE_TARGET_ARG` (marking the resolved `<input type="file">`
+   * for Playwright `setInputFiles` on a leased tab, #1556). Absent means an older SDK.
+   */
+  leaseUpload: z.boolean().optional(),
+  /**
    * Whether this page records request/response bodies (`connect({ captureNetworkBodies: true })`).
    *
    * Announced so an assertion that can only be answered from a body is refused BEFORE the action is
@@ -239,6 +340,13 @@ export const HelloMessageSchema = z.object({
    * silence as "off" would refuse a clause every one of those sessions can satisfy.
    */
   captureBodies: z.boolean().optional(),
+  /**
+   * Whether this page keeps the response body of a failed request while `captureBodies` is off.
+   *
+   * On by default in the SDK. Announced so a body clause on an expected failure is refused only on a
+   * page that turned it off. ABSENT means unknown, never false, as for `captureBodies`.
+   */
+  captureErrorBodies: z.boolean().optional(),
   /**
    * Whether the build plugin's `data-reticle-source` stamp is switched OFF for this project.
    *
@@ -330,6 +438,23 @@ export const HistoryReplySchema = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(false), reason: z.string().optional() }),
 ]);
 export type HistoryReply = z.infer<typeof HistoryReplySchema>;
+
+/**
+ * The `args` of a `paste` act (#2285). The server parses them before it sends the act, so a
+ * malformed paste is refused with a `PasteRefusal` and never reaches the page. Each issue carries
+ * that refusal as its message. Other keys pass through: a paste also takes the generic action args,
+ * such as `confirmDangerous` and `settleMs`.
+ */
+export const PasteArgsSchema = z
+  .object({
+    [PasteArg.TEXT]: z.string({ error: PasteRefusal.TEXT_REQUIRED }),
+    [PasteArg.TYPE]: z
+      .string({ error: PasteRefusal.TYPE_INVALID })
+      .min(1, { error: PasteRefusal.TYPE_INVALID })
+      .default(DEFAULT_PASTE_TYPE),
+  })
+  .passthrough();
+export type PasteArgs = z.infer<typeof PasteArgsSchema>;
 
 /** Browser -> bridge streamed observation. */
 export const EventMessageSchema = z.object({

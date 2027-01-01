@@ -30,6 +30,15 @@ import {
   type ChromiumPathProblem,
   type ChromiumProbe,
 } from './command/cli/doctor/browser/chromium-hint.js';
+import {
+  BrowserSource,
+  preferredBrowser,
+  runsNow,
+  readBrowserFacts,
+  type BrowserFacts,
+} from './machine/browser-preference.js';
+
+export { BrowserSource, type BrowserFacts };
 
 /** The installed-browser channels Playwright can drive in place of its own build. */
 export const ChromiumChannel = {
@@ -78,8 +87,12 @@ export function channelExecutableCandidates(
   env: NodeJS.ProcessEnv,
 ): string[] {
   const paths = CHANNEL_PATHS[channel];
-  if ('darwin' === platform) return darwinChannelCandidates(paths.darwin, env);
-  if ('linux' === platform) return [paths.linux];
+  if ('darwin' === platform) {
+    return darwinChannelCandidates(paths.darwin, env);
+  }
+  if ('linux' === platform) {
+    return [paths.linux];
+  }
   if ('win32' === platform) {
     return WINDOWS_INSTALL_ROOTS.flatMap((key) => {
       const root = env[key];
@@ -132,6 +145,41 @@ export interface ChromiumTargetDeps {
   install: () => Promise<boolean>;
   /** A progress line for a human — stderr in production. */
   announce: (line: string) => void;
+  /**
+   * The running browsers and the default browser, read from the OS. Absent: none are known, so the
+   * search starts at Playwright's own build.
+   */
+  browserFacts?: () => Promise<BrowserFacts>;
+  /** How long an installed browser may take to start. Injected so a test does not wait. */
+  launchTimeoutMs?: number;
+}
+
+/**
+ * How long an installed browser may take to start before Playwright's own Chromium is used. With
+ * the screen locked, an installed Chrome took 17 minutes to start and then loaded no page, while
+ * Playwright's own build started in 0.2 s. A start well within this is normal.
+ */
+export const INSTALLED_BROWSER_LAUNCH_MS = 30_000;
+
+/** Said when an installed browser did not start in time. */
+const slowLaunchLine = (label: string): string =>
+  `[reticle] ${label} did not start in ${String(INSTALLED_BROWSER_LAUNCH_MS / 1000)} s; using Playwright's Chromium instead.\n`;
+
+/** The launch, or undefined when it did not finish in `ms`. A launch that finishes later is closed. */
+async function launchWithin<B>(launching: Promise<B>, ms: number): Promise<B | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+  });
+  const first = await Promise.race([launching, late]);
+  clearTimeout(timer);
+  if (first === undefined) {
+    void launching.then(
+      (browser) => (browser as { close?: () => unknown }).close?.(),
+      () => undefined,
+    );
+  }
+  return first;
 }
 
 /**
@@ -140,7 +188,14 @@ export interface ChromiumTargetDeps {
  * cannot be launched, and why.
  */
 export type ChromiumTarget =
-  | { found: true; channel?: ChromiumChannel; executablePath?: string }
+  | {
+      found: true;
+      channel?: ChromiumChannel;
+      executablePath?: string;
+      /** Set when a browser the person uses was chosen, and why. Absent: the Playwright path. */
+      source?: BrowserSource;
+      label?: string;
+    }
   | { found: false; unusableConfigured?: { path: string; problem: ChromiumPathProblem } };
 
 const usingChannelLine = (channel: ChromiumChannel): string =>
@@ -152,20 +207,86 @@ const installingLine = (command: string): string =>
 const INSTALL_FAILED_LINE = '[reticle] The Chromium install did not complete.\n';
 
 /**
+ * The installed browsers a headed launch on macOS does not open. A headed window in the installed
+ * Google Chrome aborted under automation and showed crash dialogs to the person at the machine
+ * (#2333). Edge is the same fallback into the person's own browser, so it is skipped too.
+ */
+const NOT_HEADED_ON_DARWIN: ReadonlySet<string> = new Set(Object.values(CHANNEL_LABEL));
+
+/** True when a headed launch on macOS must not open the installed browser named `label`. */
+function skipsHeaded(label: string, headless: boolean, platform: NodeJS.Platform): boolean {
+  return !headless && 'darwin' === platform && NOT_HEADED_ON_DARWIN.has(label);
+}
+
+const headedSkipLine = (label: string): string =>
+  `[reticle] Reticle does not open a headed window in the installed ${label} on macOS; using Playwright's Chromium instead.\n`;
+
+const installingInsteadLine = (command: string): string =>
+  `[reticle] Installing Playwright's Chromium (${command}), a one-time download…\n`;
+
+const PREFERRED_LINE: Record<BrowserSource, (label: string) => string> = {
+  [BrowserSource.DEFAULT]: (label) =>
+    `[reticle] Using ${label}, the default browser, as a separate instance with its own profile.\n`,
+};
+
+const preferredFailedLine = (label: string): string =>
+  `[reticle] ${label} did not start for automation; using Playwright's Chromium instead.\n`;
+
+/** The browser the person uses, when the OS can name one that is Chromium-family. */
+async function factsOf(deps: ChromiumTargetDeps): Promise<BrowserFacts | undefined> {
+  if (deps.browserFacts === undefined) {
+    return undefined;
+  }
+  try {
+    return await deps.browserFacts();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Decide which browser a launch will use, installing the pinned Chromium only as the last resort.
- * Order: RETICLE_CHROMIUM_PATH → bundled build on disk → installed Chrome → installed Edge →
- * install, then bundled.
+ * Order: RETICLE_CHROMIUM_PATH → the default browser when it is Chromium-family and does not run
+ * now (never a copy of a running browser, never Dia or Arc) → bundled build on disk → installed
+ * Chrome → installed Edge → install, then bundled. See `machine/browser-preference.ts`.
+ *
+ * A headed launch on macOS skips the installed Chrome and Edge in both steps, also when one is the
+ * default browser (#2333). `headless` is true for a caller that does not launch, such as a probe.
  *
  * A named executable ends the search either way. It is set on a machine where the usual places are
  * empty or unusable, so falling back from a typo to a download would only hide the typo.
  */
-export async function resolveChromiumTarget(deps: ChromiumTargetDeps): Promise<ChromiumTarget> {
+export async function resolveChromiumTarget(
+  deps: ChromiumTargetDeps,
+  headless = true,
+): Promise<ChromiumTarget> {
   const configured = configuredChromiumPath(deps.env);
   if (configured !== undefined) {
     const problem = deps.pathProblem(configured);
     return problem === undefined
       ? { found: true, executablePath: configured }
       : { found: false, unusableConfigured: { path: configured, problem } };
+  }
+  const facts = await factsOf(deps);
+  const preferred = facts === undefined ? undefined : preferredBrowser(facts, deps);
+  // Each skipped browser is named once, also when both steps below meet the same one.
+  const skipped = new Set<string>();
+  const skip = (label: string): void => {
+    if (!skipped.has(label)) {
+      skipped.add(label);
+      deps.announce(headedSkipLine(label));
+    }
+  };
+  if (preferred !== undefined && skipsHeaded(preferred.label, headless, deps.platform)) {
+    skip(preferred.label);
+  } else if (preferred !== undefined) {
+    deps.announce(PREFERRED_LINE[preferred.source](preferred.label));
+    return {
+      found: true,
+      executablePath: preferred.executablePath,
+      source: preferred.source,
+      label: preferred.label,
+    };
   }
   let bundled: string;
   try {
@@ -176,17 +297,36 @@ export async function resolveChromiumTarget(deps: ChromiumTargetDeps): Promise<C
     // rather than download ~150 MiB on a guess.
     return { found: true };
   }
-  if (deps.exists(bundled)) return { found: true };
-  const installed = findInstalledBrowser(deps);
+  if (deps.exists(bundled)) {
+    return { found: true };
+  }
+  // An installed Chrome or Edge that runs now is not launched again: a copy with its own profile
+  // would open next to the person's. Playwright's own Chromium is installed instead.
+  // The headed skip is checked first, so a skipped browser that also runs is still named.
+  const found = findInstalledBrowser(deps);
+  let installed = found;
+  if (found !== undefined && skipsHeaded(CHANNEL_LABEL[found.channel], headless, deps.platform)) {
+    skip(CHANNEL_LABEL[found.channel]);
+    installed = undefined;
+  } else if (
+    found !== undefined &&
+    facts !== undefined &&
+    runsNow(CHANNEL_LABEL[found.channel], facts, deps)
+  ) {
+    installed = undefined;
+  }
   if (undefined !== installed) {
     deps.announce(usingChannelLine(installed.channel));
     return undefined === installed.executablePath
       ? { found: true, channel: installed.channel }
       : { found: true, executablePath: installed.executablePath };
   }
-  deps.announce(installingLine(chromiumInstallCommand(bundledPlaywrightVersion())));
+  const command = chromiumInstallCommand(bundledPlaywrightVersion());
+  deps.announce(0 < skipped.size ? installingInsteadLine(command) : installingLine(command));
   const ok = await deps.install();
-  if (ok && deps.exists(bundled)) return { found: true };
+  if (ok && deps.exists(bundled)) {
+    return { found: true };
+  }
   deps.announce(INSTALL_FAILED_LINE);
   return { found: false };
 }
@@ -231,7 +371,9 @@ function installPinnedChromium(): Promise<boolean> {
       child.on('error', () => resolve(false));
       child.on('exit', (code) => resolve(0 === code));
     }).then((ok) => {
-      if (!ok) installing = undefined;
+      if (!ok) {
+        installing = undefined;
+      }
       return ok;
     });
   }
@@ -252,7 +394,9 @@ export interface LaunchableChromium<B> {
 export function announceOnce(write: (line: string) => void): (line: string) => void {
   const said = new Set<string>();
   return (line) => {
-    if (said.has(line)) return;
+    if (said.has(line)) {
+      return;
+    }
     said.add(line);
     write(line);
   };
@@ -273,6 +417,7 @@ function defaultDeps(chromium: { executablePath: () => string }): ChromiumTarget
     env: process.env,
     install: installPinnedChromium,
     announce: announceToStderr,
+    browserFacts: () => readBrowserFacts(process.platform),
   };
 }
 
@@ -286,16 +431,41 @@ export async function launchChromium<B>(
   headless: boolean,
   deps: ChromiumTargetDeps = defaultDeps(chromium),
 ): Promise<B> {
-  const target = await resolveChromiumTarget(deps);
+  const target = await resolveChromiumTarget(deps, headless);
   // Refused here rather than launched: Playwright's error for a missing executable is the one
   // `chromiumLaunchHint` answers with the install command, which cannot fix a wrong path.
   if (!target.found && target.unusableConfigured !== undefined) {
     const { path, problem } = target.unusableConfigured;
     throw new Error(configuredChromiumRefusal(path, problem));
   }
-  return target.found
-    ? chromium.launch(chromiumLaunchOptions(headless, target.channel, target.executablePath))
-    : chromium.launch(chromiumLaunchOptions(headless));
+  if (!target.found) {
+    return chromium.launch(chromiumLaunchOptions(headless));
+  }
+  try {
+    const started = await launchWithin(
+      chromium.launch(chromiumLaunchOptions(headless, target.channel, target.executablePath)),
+      deps.launchTimeoutMs ?? INSTALLED_BROWSER_LAUNCH_MS,
+    );
+    if (started !== undefined) {
+      return started;
+    }
+    // Playwright's own build, installed first when it is not there: searching again would find
+    // the same installed browser.
+    deps.announce(slowLaunchLine(target.label ?? target.channel ?? 'The installed browser'));
+    if (!deps.exists(deps.executablePath())) {
+      await deps.install();
+    }
+    return await chromium.launch(chromiumLaunchOptions(headless));
+  } catch (error) {
+    // A browser the person uses can refuse automation (an old build, a policy). It was only a
+    // preference, so Playwright's own path takes over. A Playwright-path failure stays as it is.
+    if (target.source === undefined) {
+      throw error;
+    }
+    deps.announce(preferredFailedLine(target.label ?? ''));
+    const { browserFacts: _skip, ...withoutPreference } = deps;
+    return launchChromium(chromium, headless, withoutPreference);
+  }
 }
 
 /** What the probes read off the machine, injected so a test can name a browser that is not there. */
@@ -305,6 +475,9 @@ interface ProbeMachine {
   pathProblem: (path: string) => ChromiumPathProblem | undefined;
   platform?: NodeJS.Platform;
 }
+
+/** A machine a test names has no running or default browser unless the test says so. */
+const NO_BROWSER_FACTS: BrowserFacts = { running: [], defaultId: undefined };
 
 const THIS_MACHINE: ProbeMachine = {
   env: process.env,
@@ -322,7 +495,9 @@ export async function probeLaunchableChromium(
   machine: ProbeMachine = THIS_MACHINE,
 ): Promise<ChromiumProbe> {
   const configured = configuredChromiumProbe(machine.env, machine.pathProblem);
-  if (configured !== undefined) return configured;
+  if (configured !== undefined) {
+    return configured;
+  }
   const platform = machine.platform ?? process.platform;
   try {
     const { chromium } = await import('playwright');
@@ -337,9 +512,12 @@ export async function probeLaunchableChromium(
         : {
             install: () => Promise.resolve(false),
             announce: () => {},
+            browserFacts: () => Promise.resolve(NO_BROWSER_FACTS),
           }),
     });
-    if (target.found) return { exists: true };
+    if (target.found) {
+      return { exists: true };
+    }
   } catch {
     // No playwright at all — probeChromiumWithFallback below says so, with where it looked.
   }
@@ -354,9 +532,13 @@ export async function probeChromiumWithFallback(
   machine: ProbeMachine = THIS_MACHINE,
 ): Promise<ChromiumProbe> {
   const configured = configuredChromiumProbe(machine.env, machine.pathProblem);
-  if (configured !== undefined) return configured;
+  if (configured !== undefined) {
+    return configured;
+  }
   const probe = await probeChromium(machine.exists);
-  if (probe.exists) return probe;
+  if (probe.exists) {
+    return probe;
+  }
   const platform = machine.platform ?? process.platform;
   const channel = findInstalledChannel({
     exists: machine.exists,

@@ -50,6 +50,8 @@ Twenty-five kinds of events, each a single small JSON object. This is the whole 
 | `platform_linked` | A project on this machine is linked to a Reticle workspace | How (`connect`, `hud` or `link`) and the workspace's id; see [The platform side](#the-platform-side) |
 | `harness_run` | A Reticle Harness run starts, and again when it ends | Who started it (`agent`, `hud`, `dashboard`, `cli_try`, `plan`), whether the platform drove it, and at the end how it went (`proved`, `not_proved`, `failed`, `blocked`, `stopped`), how many journeys it answered and replayed, as buckets, and for a `blocked` or `failed` run why it did not drive, from a closed list (`not_linked`, `harness_off`, `no_credits`, and so on) |
 | `gate_completed` | `reticle gate` ends | How it ended (`pass`, `fail`, `nothing_to_check`, `regression` or `error`) and how many saved flows it judged. Never a flow name or a file path |
+| `desktop_opened`, `desktop_task_ended`, `desktop_access_changed`, `desktop_tour_step`, `desktop_signin_changed` | Reticle Desktop opens, a task in it ends, you allow or block an app or a command for agents, a tour step shows, or sign-in changes | The app's version, a first open, signed in or not; where a task started and how it ended; an app or a command, allowed or blocked, and whether it runs any code; which tour step, and if it was shown, skipped or finished; the sign-in state. Sent through the engine the app bundles, so the same opt-outs apply. Never the task's words, a page address, or an app's or a program's name |
+| `recording_completed` | A recorded lease is released, or its session ends | How many frames were kept, how many were left out and why, how many things the page blurred, how many steps were marked, and whether a video was made. Counts only: never the folder, a frame, a URL or a selector |
 | `identified` | **Never** from this version. Only an earlier version's `reticle identify`, which has been removed | What you chose to tell us then; see [Telling us who you are](#telling-us-who-you-are) |
 
 **There is no per-tool-call event.** Tool usage is counted in memory and leaves once, inside `daemon_stopped`, as a histogram like `{"reticle_act": 40, "reticle_assert": 12}`. That is counts of tool NAMES from a fixed list we define, never arguments, results, selectors, or URLs.
@@ -161,7 +163,7 @@ Alongside the report, a feedback event carries context about the environment it 
 | Field | Example | Why |
 | --- | --- | --- |
 | `stack` / `stackMajor` | `next` / `15` | Which frameworks a bug actually affects. Major version only |
-| `runtime` | `web`, `electron`, `tauri` | Desktop bugs look nothing like browser bugs |
+| `runtime` | `web`, `electron`, `tauri`, `computer`, `other` | Desktop bugs look nothing like browser bugs. `computer` is an application read through the operating system. `other` is a realm that a host registered; its name is never sent |
 | `engine` | `blink`, `gecko`, `webkit` | Coarse bucket, never the user-agent string |
 | `driver` | `cdp`, `sdk` | Whether Reticle drove the page or observed your own browser |
 | `client` / `clientVersion` | `claude-code` / `1.0.0` | The MCP client's own name and version from its handshake |

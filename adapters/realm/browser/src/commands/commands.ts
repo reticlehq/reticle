@@ -1,11 +1,15 @@
 import { type ComponentStateResult, type ElementQuery, type ElementState } from '@reticlehq/core';
+import { setRedacting } from '../dom/redaction-state.js';
 import {
   ANIMATION_TARGET_ARG,
   ComponentStateReason,
   HISTORY_DIRECTION_ARG,
   INSPECT_IN_VIEWPORT_FIELD,
+  INSPECT_MEDIA_FIELD,
   INSPECT_REVEAL_ARG,
   MatchArg,
+  MediaStateField,
+  isDeployedHostname,
   ReticleCommand,
   SnapshotMode,
   SESSION_REF,
@@ -14,9 +18,12 @@ import {
   selectPath,
   capDepth,
 } from '@reticlehq/core/page';
+import { ACT_SEQ_FIELD } from '@reticlehq/core/page';
+import { currentAct } from '@/observers/act-seq.js';
 import { buildSnapshot } from '@/dom/snapshot.js';
 import { paintContextOf } from '@/dom/paint-context.js';
 import { embeddedRootsUnder, matchQuery, runQuery } from '@/dom/query.js';
+import { projectAttrs } from '@/dom/project-attrs.js';
 import { executeAction, executeSequence, type ActionStep } from '@/actions/actions.js';
 import { describe } from '@/dom/a11y.js';
 import { documentHasSourceStamps, sourceFor, formatSource } from '@/dom/addressing/source.js';
@@ -104,7 +111,39 @@ function sourceUnavailableReason(doc: Document): string {
   if (documentHasSourceStamps(doc)) {
     return 'This element has no source stamp. Others on the page do, so the stamping loader is running — the nearest stamped ancestor is out of range, or this element is rendered outside instrumented code.';
   }
+  // A deployed site has no build here to add the plugin to. Say that once, with no remedy.
+  if (isDeployedHostname(doc.location.hostname)) {
+    return 'No element in this document carries a source stamp. This site is deployed, so it cannot be instrumented from here.';
+  }
   return 'No element in this document carries a source stamp, so the stamping loader is not running: an older adapter, a bundler whose hook never ran, or a build the plugin was dropped from. Add @reticlehq/vite-plugin (or @reticlehq/babel-plugin) to the dev build and restart the dev server to get `file:line` back.';
+}
+
+/**
+ * Playback state of a `<video>` or `<audio>`, or undefined for every other element.
+ *
+ * The DOM exposes it only while the media is loaded; the numbers an agent can see are the ones it
+ * needs to tell "still playing", "paused at the end" and "buffered only this range" apart. A duration
+ * of Infinity/NaN is metadata that has not loaded yet, and is reported as null rather than a value
+ * a caller would read as fact.
+ */
+function mediaStateOf(el: Element): Record<string, unknown> | undefined {
+  if ('video' !== el.localName && 'audio' !== el.localName) {
+    return undefined;
+  }
+  const media = el as HTMLMediaElement;
+  const seekable: Record<string, number>[] = [];
+  for (let i = 0; i < media.seekable.length; i += 1) {
+    seekable.push({
+      [MediaStateField.START]: media.seekable.start(i),
+      [MediaStateField.END]: media.seekable.end(i),
+    });
+  }
+  return {
+    [MediaStateField.CURRENT_TIME]: media.currentTime,
+    [MediaStateField.DURATION]: Number.isFinite(media.duration) ? media.duration : null,
+    [MediaStateField.PAUSED]: media.paused,
+    [MediaStateField.SEEKABLE]: seekable,
+  };
 }
 
 function inspect(ref: string, reveal = false): unknown {
@@ -187,6 +226,8 @@ function inspect(ref: string, reveal = false): unknown {
    * something an agent can act on; the first is something it has to guess about.
    */
   const paintContext = paintContextOf(el);
+  // Playback state is meaningful only for media; every other element omits the field entirely.
+  const mediaState = mediaStateOf(el);
   return {
     ...describe(el),
     ...(source !== undefined ? { source } : {}),
@@ -194,6 +235,7 @@ function inspect(ref: string, reveal = false): unknown {
     ...(sourceUnavailable !== undefined ? { sourceUnavailable } : {}),
     tag: el.tagName.toLowerCase(),
     href: el.getAttribute('href') ?? undefined,
+    ...('img' === el.localName ? projectAttrs(el, ['src']) : {}),
     formAction:
       isButton(el) || isInput(el) ? (el.form?.getAttribute('action') ?? undefined) : undefined,
     formText: isButton(el) || isInput(el) ? (el.form?.textContent ?? undefined) : undefined,
@@ -206,6 +248,7 @@ function inspect(ref: string, reveal = false): unknown {
     occluded: isOccluded(el, rect),
     styles,
     scroll,
+    ...(mediaState === undefined ? {} : { [INSPECT_MEDIA_FIELD]: mediaState }),
     // Theme compliance vs the app's design tokens (off-theme colors a DOM tool can't judge).
     theme: cs !== null ? themeReport(cs) : null,
     component,
@@ -452,6 +495,8 @@ export function createCommandRegistry(): Map<string, CommandHandler> {
       ids: true === args['ids'],
       // And a harness looking for what a person would see broken asks for the layout audit.
       audit: true === args['audit'],
+      // `look { action: "page", limit }`: at most this many elements, never more than the walk's cap.
+      maxNodes: num(args['maxNodes']),
       // And a grader comparing two builds of a chart asks for each chart's plotted shapes.
       charts: true === args['charts'],
     }),
@@ -472,11 +517,13 @@ export function createCommandRegistry(): Map<string, CommandHandler> {
     ),
   );
   // Each act ends with a canvas sample, before it answers, so the frame it drew is tied to it.
+  // The act's number goes back with its result: the server keeps it per step, and the engine groups
+  // the step's writes by the same number, stamped on each request when it was sent (#2818).
   reg.set(ReticleCommand.ACT, async (args) => {
     const action = str(args['action']) ?? '';
     const result = await executeAction(str(args['ref']) ?? '', action, record(args['args']));
     canvasAfterAct();
-    return result;
+    return { ...result, [ACT_SEQ_FIELD]: currentAct() };
   });
   reg.set(ReticleCommand.ACT_SEQUENCE, async (args) => {
     const result = await executeSequence(
@@ -511,6 +558,14 @@ export function createCommandRegistry(): Map<string, CommandHandler> {
   reg.set(ReticleCommand.CAPTURE, (args) => captureDesktopWindow(true === args['fullPage']));
   // Lazy: the renderer is downloaded the first time a step screenshot is drawn in-page, never on load.
   reg.set(ReticleCommand.RENDER, () => import('../dom/render-page.js').then((m) => m.renderPage()));
+  // Lazy for the same reason: only a recorded run blurs, and most pages are never recorded.
+  reg.set(ReticleCommand.SCREEN_REDACT, (args) =>
+    import('../dom/screen-redaction.js').then((m) => {
+      const counts = m.screenRedact(args);
+      setRedacting(true === args['on']);
+      return counts;
+    }),
+  );
   reg.set(ReticleCommand.SCROLL, (args) => {
     const dy = args['dy'];
     const fraction = args['fraction'];

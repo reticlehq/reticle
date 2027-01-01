@@ -4,7 +4,13 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { helperLaunch, makeRunnable, mustBuild } from './helper-launch.js';
+import {
+  helperLaunch,
+  makeRunnable,
+  mustBuild,
+  panelMissingMessage,
+  panelProgram,
+} from './helper-launch.js';
 
 // The realm ran only on macOS: every path to the helper was the Swift program.
 describe('the helper for each operating system', () => {
@@ -84,6 +90,43 @@ describe('when a Mac program is built from its source', () => {
   it('builds when the program is not there', () => {
     expect(mustBuild(join(tmpdir(), 'reticle-no-such-program'), join(tmpdir(), 'x.swift'))).toBe(
       true,
+    );
+  });
+});
+
+describe('the control panel program on Windows and Linux', () => {
+  const only = (file: string) => (f: string) => f === file;
+
+  it('takes the packaged program for this system, then the one a checkout built', () => {
+    expect(
+      panelProgram(
+        'linux',
+        'x64',
+        '/n',
+        only(join('/n', 'panel', 'build', 'reticle-panel-linux-x64')),
+      ),
+    ).toBe(join('/n', 'panel', 'build', 'reticle-panel-linux-x64'));
+    expect(
+      panelProgram(
+        'win32',
+        'x64',
+        '/n',
+        only(join('/n', 'panel', 'target', 'release', 'reticle-panel.exe')),
+      ),
+    ).toBe(join('/n', 'panel', 'target', 'release', 'reticle-panel.exe'));
+  });
+
+  it('has none when no program is there, or on macOS, which runs reticle-hud', () => {
+    expect(panelProgram('linux', 'arm64', '/n', () => false)).toBeUndefined();
+    expect(panelProgram('darwin', 'arm64', '/n', () => true)).toBeUndefined();
+  });
+});
+
+describe('a control panel that did not start', () => {
+  it('says so, and on Linux names the library to install', () => {
+    expect(panelMissingMessage('linux')).toMatch(/WebKitGTK.*libwebkit2gtk-4\.1-0/);
+    expect(panelMissingMessage('win32')).toBe(
+      'The control panel did not start. The page shows the run.',
     );
   });
 });

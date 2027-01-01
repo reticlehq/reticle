@@ -65,6 +65,8 @@ interface ActiveRecording {
   steps: RecordedStep[];
   /** The route the journey began on. See CompiledProgram.startPath. */
   startPath?: string;
+  /** The page language at start. See CompiledProgram.startLang. */
+  startLang?: string;
   /**
    * The document the tab was on at start. A full-page load makes a new one even when the SDK keeps
    * its session id, and its clock is from a different connection, so this is how stop tells (#1411).
@@ -101,6 +103,8 @@ export interface CompiledProgram {
    * because it started one route further along.
    */
   startPath?: string;
+  /** The page language when recording started. See FlowFile.startLang. */
+  startLang?: string;
   /**
    * Pages the recording sat on, in order, consecutive stays collapsed. In-memory only — not written
    * to the flow file. Lets save warn about a backtrack (a journey that cannot replay) without a
@@ -179,8 +183,8 @@ const CARRY_CAP = 32;
 export class RecordingStore {
   readonly #active = new Map<string, ActiveRecording>();
   readonly #compiled = new Map<string, CompiledProgram>();
-  /** Why a compiled program was discarded, until a new one takes its name. */
-  readonly #discarded = new Map<string, string>();
+  /** Why a compiled program was discarded, until a new one takes its name. Built on read when lazy. */
+  readonly #discarded = new Map<string, string | (() => string)>();
   /** A navigation came after the last captured step — see markNavigated. */
   #navigatedSinceStep = false;
   /** Tabs with network mocks installed now, keyed by session ('' for none named). See markMocked. */
@@ -222,6 +226,7 @@ export class RecordingStore {
     startPath?: string,
     session?: string,
     document?: string,
+    startLang?: string,
   ): void {
     const openedOver = new Map<string, number>();
     for (const [outer, rec] of this.#targets(session)) {
@@ -232,6 +237,7 @@ export class RecordingStore {
       steps: [],
       openedOver,
       ...(startPath === undefined ? {} : { startPath }),
+      ...(startLang === undefined ? {} : { startLang }),
       ...(session === undefined ? {} : { session }),
       ...(document === undefined ? {} : { document }),
     });
@@ -449,13 +455,14 @@ export class RecordingStore {
   }
 
   /** Drop a compiled program that a newer drive replaced with nothing worth keeping. */
-  discardCompiled(name: string, reason: string): void {
+  discardCompiled(name: string, reason: string | (() => string)): void {
     this.#compiled.delete(name);
     this.#discarded.set(name, reason);
   }
 
   discardReason(name: string): string | undefined {
-    return this.#discarded.get(name);
+    const reason = this.#discarded.get(name);
+    return 'function' === typeof reason ? reason() : reason;
   }
 
   getCompiled(name: string): CompiledProgram | undefined {
@@ -500,6 +507,13 @@ export class RecordingStore {
       this.#carried.delete(oldest);
     }
     return tape;
+  }
+
+  /** The ambient tape of one tab as it is now, left in place: what session end saves if it ends now. */
+  peekAmbient(
+    session: string | undefined,
+  ): { readonly steps: readonly RecordedStep[]; readonly startPath?: string } | undefined {
+    return this.#active.get(ambientRecordingOf(session));
   }
 
   /**

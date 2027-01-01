@@ -9,7 +9,7 @@ const OVERLAY = 'data-reticle-overlay';
  * Same glass as the chat panel and anchored in the same slot above the toolbar, because it is the
  * same object seen a different way: what this session is doing, and what every session has done.
  */
-export const REPORT_CSS = `
+export const REPORT_CSS: string = `
 [${REPORT_PANEL_ATTR}]{
   position:absolute;right:0;left:auto;bottom:calc(100% + 12px);z-index:31;
   box-sizing:border-box;display:flex;flex-direction:column;width:var(--reticle-dock-w);

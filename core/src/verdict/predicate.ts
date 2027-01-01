@@ -33,6 +33,8 @@ export type Predicate =
       query: ElementQuery;
       state?: ElementState;
       absent?: boolean;
+      /** How many elements a person can see match (or in `state`). Zero means none. */
+      count?: number;
     }
   | {
       kind: typeof PredicateKind.TEXT;
@@ -217,8 +219,18 @@ export const ELEMENT_QUERY_FIELDS: readonly (keyof ElementQuery)[] = Object.keys
   ElementQuerySchema.shape,
 ) as (keyof ElementQuery)[];
 
+/**
+ * Other words for a kind. An agent wrote `{ kind: "url" }` to check where the page went,
+ * and spent calls to find `route`. `url` has no other meaning as a kind.
+ */
+const KIND_ALIASES: Readonly<Record<string, string>> = { url: PredicateKind.ROUTE };
+
 /** `type` read as the discriminator when — and only when — `kind` is absent. */
 function renameKindSpelling(obj: Record<string, unknown>): Record<string, unknown> {
+  const aliased = 'string' === typeof obj['kind'] ? KIND_ALIASES[obj['kind']] : undefined;
+  if (aliased !== undefined) {
+    return { ...obj, kind: aliased };
+  }
   if (obj['kind'] !== undefined || 'string' !== typeof obj[KIND_SPELLING]) return obj;
   const out: Record<string, unknown> = { ...obj, kind: obj[KIND_SPELLING] };
   delete out[KIND_SPELLING];
@@ -587,6 +599,11 @@ function predicateUnion() {
         query: ElementQuerySchema,
         state: z.nativeEnum(ElementState).optional(),
         absent: z.boolean().optional(),
+        /**
+         * How many elements match: "exactly two Delete buttons". It counts the elements a person
+         * can see, unless `state` names another. Zero means none. Not with `absent`.
+         */
+        count: z.number().int().nonnegative().optional(),
       })
       .strict(),
     z

@@ -67,6 +67,7 @@ const REPLAY_PASS = [
   'bench/harness/forbidden-call-bench.mjs', // net.count:0 oracle catches a must-never-fire call
   'bench/harness/compound-expect-bench.mjs', // a saved allOf of two net claims keeps both arms
   'bench/harness/console-clean-bench.mjs', // clean-console oracle catches a silent console.error on an action
+  'bench/harness/field-verdicts.mjs', // field false verdicts, each beside a control (#2449)
   'bench/harness/state-blast-radius-bench.mjs', // state invariant catches an action's unintended store side-effect
   'bench/harness/suite-rre.mjs', // suite-scale re-run cost: reticle_flow_verify read-cost ~constant in K (compounding)
   'bench/harness/replay-determinism.mjs', // flake rate: verdict-deterministic across N replays (0% by construction)

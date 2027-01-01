@@ -11,6 +11,7 @@ import { describeSuperseded } from '@/question/predicate/observed-in-window.js';
 import {
   declareFailureHint,
   describe,
+  contentArrived,
   didNothing,
   RETICLE_SIGNAL_NAMESPACE,
   isMutating,
@@ -33,7 +34,7 @@ import {
   successClaims,
   UNNAMED_SIGNAL,
 } from './contradiction-evidence.js';
-import { groupByIdentity, identityOf, type WriteIdentity } from '../write-identity.js';
+import { groupByIdentity } from '../write-identity.js';
 import { answersWrites, movesUi } from '../write-answer.js';
 import { findStaleResponses } from './stale-response.js';
 import { findBodyFailures } from './body-failures.js';
@@ -44,6 +45,8 @@ import { declaredCountFor, isDeclaredRead, matchesDeclaredFailure } from '@/ques
 import { runRegisteredFolds } from './contradiction-folds.js';
 import { boundedList, urlPrefix } from '../bounded-list.js';
 import { isMeaningfulStateChange } from '../state-bookkeeping.js';
+import { doubleSubmitClaim, isDoubleSubmit, landedActsOf, sendTimes } from '../action-slots.js';
+import { writeCallOf, type WriteCall } from '../action-slots.js';
 import type {
   Contradiction,
   OwnContradiction,
@@ -362,9 +365,13 @@ function findWindowContradictions(
   // Checked first and returned alone: nothing is attributable to the action, so every rule below is
   // reasoning about someone else's events.
   const action = (options.action ?? '').toLowerCase();
+  // A declared route that held is an effect of the action; so is declared text or an element that
+  // held while content was seen to arrive (contentArrived). An empty window stays "no effect".
+  const renderSeen = true === options.renderProved && contentArrived(events);
   if (
     MUST_DO_SOMETHING.has(action) &&
     true !== options.routeProved &&
+    !renderSeen &&
     didNothing(events, settled, options)
   ) {
     const measured = options.mutatedWithin !== undefined;
@@ -760,10 +767,8 @@ function findWindowContradictions(
     const navigatedAt = events.find(
       (e) => EventType.ROUTE_CHANGE === e.type && e.t >= actionSince,
     )?.t;
-    const writes = new Map<
-      string,
-      { t: number; landed: boolean; identity: WriteIdentity | undefined }[]
-    >();
+    const writes = new Map<string, WriteCall[]>();
+    const sent = sendTimes(events);
     // How many calls the assertion declared for each endpoint, keyed like `writes`.
     const declaredCount = new Map<string, number>();
     for (const event of events) {
@@ -785,7 +790,7 @@ function findWindowContradictions(
       const calls = writes.get(label) ?? [];
       // `landed` is tracked per call rather than counted here, because the claim is about what
       // APPLIED and a group is only formed once the identities are known.
-      calls.push({ t: event.t, landed: false !== call.ok, identity: identityOf(event) });
+      calls.push(writeCallOf(event, false !== call.ok, sent));
       writes.set(label, calls);
       declaredCount.set(label, declaredCountFor(call, options.repeatableNetUrls));
     }
@@ -808,7 +813,7 @@ function findWindowContradictions(
       const groups = identified ? [...groupByIdentity(calls)] : [calls];
       for (const group of groups) {
         const times = group.map((c) => c.t);
-        const landed = group.filter((c) => c.landed).length;
+        const landedTimes = group.filter((c) => c.landed).map((c) => c.sent);
         if (times.length < 2) {
           continue;
         }
@@ -822,14 +827,11 @@ function findWindowContradictions(
         // failed are not a double submit either — nothing applied even once, so the claim "one user
         // action was performed" is not contradicted by them. A call with no verdict at all still
         // counts, because absence of a status is not evidence the write was rejected.
-        if (landed < 2) {
-          continue;
-        }
-        // The assertion said how many calls it expected here (`net { count: N }`): up to N landed
-        // writes are that declared consequence, not one action submitted twice. Two toggles that
-        // each save with the same body shape, asserted with `count: 2`, read as a double submit
-        // (#2273). A write past N is still reported.
-        if (landed <= (declaredCount.get(label) ?? 0)) {
+        // The assertion's `net { count: N }` excuses up to N landed writes, and the action starts
+        // tell two clicks that each saved once from one click sent twice (#2273).
+        const declared = declaredCount.get(label) ?? 0;
+        const landedActs = landedActsOf(group, options.actionActs);
+        if (!isDoubleSubmit(landedTimes, declared, options.actionStarts, landedActs)) {
           continue;
         }
         // A steady cadence is a POLL, and a poll is not a double submit. An app that polls could not
@@ -850,7 +852,7 @@ function findWindowContradictions(
             ? ContradictionKind.DUPLICATE_REQUEST
             : ContradictionKind.DUPLICATE_REQUEST_UNRELATED,
           claim: related
-            ? 'one user action was performed'
+            ? doubleSubmitClaim(options.actionStarts)
             : 'the assertion did not name this endpoint',
           counter: carriedKnown
             ? `the same write fired ${count} times`

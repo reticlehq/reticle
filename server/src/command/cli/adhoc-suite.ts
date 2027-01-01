@@ -46,7 +46,9 @@ export interface AdhocSuiteOptions {
    * suite runs in a Reticle browser opened at it. It answered "no browser session connected" instead.
    */
   url?: string;
-  sessions?: () => Promise<readonly { url: string }[]>;
+  sessions?: () => Promise<
+    readonly { url: string; hidden?: boolean; lastSeenMs?: number; unresponsive?: boolean }[]
+  >;
   /** The caller's project `.reticle`: a lease opened here writes its runs there. */
   root?: string;
 }
@@ -183,7 +185,9 @@ export interface AdhocExploreOptions {
   token?: string;
   connect?: (endpoint: URL) => Promise<ToolCaller>;
   /** The tabs the daemon has connected. See runAdhocVerdict. */
-  sessions: () => Promise<readonly { url: string }[]>;
+  sessions: () => Promise<
+    readonly { url: string; hidden?: boolean; lastSeenMs?: number; unresponsive?: boolean }[]
+  >;
   /** The caller's project `.reticle`: a lease opened here writes its runs there. */
   root?: string;
 }

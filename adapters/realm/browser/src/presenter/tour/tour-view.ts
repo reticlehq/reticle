@@ -265,7 +265,7 @@ export function slideHtml(slide: TourSlide): string {
  * nothing and sets what it needs. `pointer-events` is explicit on the card because the overlay root
  * turns them off page-wide, and a tour nobody can click is the one failure this cannot ship with.
  */
-export const TOUR_CSS = `
+export const TOUR_CSS: string = `
 [${TOUR_ATTR}]{position:fixed;inset:0;z-index:${String(Z_TOUR)};pointer-events:none;
   font:13px/1.55 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;}
 [${TOUR_ATTR}] .reticle-tour-scrim{position:absolute;inset:0;background:rgba(6,8,14,.55);

@@ -15,14 +15,18 @@ import { z } from 'zod';
 import {
   keptLeaseAnswer,
   notLoadedCause,
+  leaseConnectModuleFailedHint,
   leaseNotConnectedHint,
+  leaseNotConnectedReason,
   leaseReaderFailedHint,
   leaseStillLoadingHint,
   type LeaseEvidence,
 } from './lease-hint.js';
+import { connectFailureOf, type ConnectModuleFailure } from '@/portal/pool/connect-failure.js';
 import {
   LEASE_READY_TIMEOUT_MS,
   awaitLeaseAnswering,
+  appSdkCannotDial,
   connectOrInject,
   connectWaitUntil,
   moveReusedLease,
@@ -33,16 +37,13 @@ import {
 } from './lease-readiness.js';
 import { probeSdkMarker } from './gaps/sdk-marker-probe.js';
 import { observeWebDocument } from '@/portal/session/dev-server/served-document.js';
+import { noteZeroInstall } from '@/portal/session/recorded-gaps.js';
 import { diagnoseObservedWebCsp } from '@reticlehq/init';
 import { readProjectFramework, readProjectId } from '@/command/cli/ports/resolve/cli-port.js';
 import { hasAnyAppConnectedBefore } from '@/memory/recall/prior/connection-memory.js';
-import {
-  AGENT_DRIVING_ELSEWHERE,
-  AGENT_DRIVING_HERE_AGAIN,
-  watchersToNotify,
-} from '@/portal/session/lease-visibility.js';
+import { AGENT_DRIVING_ELSEWHERE } from '@/portal/session/lease-visibility.js';
 import { reticleStateHome } from '@/command/daemon/daemon.js';
-import { claimArtifactRoot, dropArtifactRootClaim } from '@/memory/project/root-claims.js';
+import { claimArtifactRoot } from '@/memory/project/root-claims.js';
 import {
   LeaseNotReadyReason,
   RETICLE_DEFAULT_PORT,
@@ -50,10 +51,21 @@ import {
   originOf,
   type SeedStorage,
 } from '@reticlehq/core';
-import { HudVisibility, ReticleTool, SESSION_HEALTH } from '@reticlehq/core';
+import { HudVisibility, ReticleCommand, ReticleTool } from '@reticlehq/core';
+import {
+  LEASE_RECORD_ARG,
+  RECORDING_SETTING,
+  RECORDING_STARTED_OUTPUT,
+  RECORDING_SUMMARY_OUTPUT,
+  recordLease,
+} from '@/features/visual/lease-recording.js';
+import { sessionRoot } from '@/memory/project/session-root.js';
+import { projectSetting } from '@/memory/intent/record-request.js';
+import { dirname } from 'node:path';
 import { HOST_STUB_NOTE, type ToolDef, type ToolDeps } from './tool-kit.js';
 import { type BrowserPool, PoolAtCapacityError } from '@/portal/pool/browser-pool.js';
-import { asNumber, asString } from '@reticlehq/core';
+import { CdpConnectError } from '@/portal/pool/playwright-launcher.js';
+import { NARRATION_ELSEWHERE, asNumber, asString } from '@reticlehq/core';
 import { timeoutMsSchema } from './args/numeric-bounds.js';
 import { chromiumPreflightRefusal } from '@/command/cli/doctor/browser/chromium-hint.js';
 import {
@@ -67,6 +79,8 @@ import {
 import { LEASE_EMULATE_ARG, leaseEmulationOf } from '@/portal/input/viewport-tools.js';
 import { LEASE_DETERMINISTIC_ARG, leaseDeterminismOf } from '@/portal/pool/determinism.js';
 import { LEASE_COVERAGE_TOOL, LEASE_JS_COVERAGE_ARG } from './lease-coverage-tools.js';
+import { LEASE_RELEASE_TOOL, POOL_UNAVAILABLE } from './lease-release.js';
+import { liveTabFor, PREFER_EXISTING_NOTE, tellWatchers } from './lease-watchers.js';
 export {
   sessionMutationPort,
   sessionPerturbationPort,
@@ -103,10 +117,7 @@ async function observedCspBlock(
   if (document === undefined) {
     return undefined;
   }
-  const refusesSocket = diagnoseObservedWebCsp(document, port).some((finding) =>
-    `${finding.problem} ${finding.fix}`.includes(CONNECT_SRC),
-  );
-  if (!refusesSocket) {
+  if (0 === diagnoseObservedWebCsp(document, port, { inlineSnippet: false }).length) {
     return undefined;
   }
   const allow = `ws://localhost:${String(port)} ws://127.0.0.1:${String(port)}`;
@@ -119,15 +130,30 @@ async function observedCspBlock(
 /** The CSP directive that governs the socket the SDK dials. */
 const CONNECT_SRC = 'connect-src';
 
-async function leaseEvidence(deps: ToolDeps, port: number, url: string): Promise<LeaseEvidence> {
+async function leaseEvidence(
+  deps: ToolDeps,
+  port: number,
+  url: string,
+  since: number,
+): Promise<LeaseEvidence> {
   const cwd = process.cwd();
   const projectId = readProjectId(cwd);
-  const refusal = deps.sessions.lastClosure()?.reason;
+  // Only a refusal from this call counts. The daemon remembers closes of any page, from hours ago.
+  const closure = deps.sessions.lastClosure();
+  const refusal =
+    closure !== undefined &&
+    closure.at >= since &&
+    true !== deps.sessions.connectedSinceLastClosure?.()
+      ? closure.reason
+      : undefined;
   const framework = readProjectFramework(cwd);
   const sdkMarker = await probeSdkMarker(url);
   const cspBlock = await observedCspBlock(url, port);
+  // The CSP is proof about this page, so only a refusal of this page can outrank it (#1532).
+  const refusalCounts =
+    cspBlock === undefined || originOf(closure?.page?.url ?? '') === originOf(url);
   return {
-    ...(refusal === undefined ? {} : { refusal }),
+    ...(refusal === undefined || !refusalCounts ? {} : { refusal }),
     ...(cspBlock === undefined ? {} : { cspBlock }),
     ...(framework === undefined ? {} : { framework }),
     ...(sdkMarker === undefined ? {} : { sdkMarker }),
@@ -135,9 +161,6 @@ async function leaseEvidence(deps: ToolDeps, port: number, url: string): Promise
     initialized: projectId !== undefined,
   };
 }
-
-const POOL_UNAVAILABLE =
-  'browser pool unavailable — the lease tools need the daemon-managed pool (start Reticle via `reticle mcp`).';
 
 const ALREADY_HELD_LEASE = 'you already hold a lease on this origin';
 
@@ -232,7 +255,7 @@ export async function acquireLeasedSession(
   // id comes back, so handing it the lease id for an app that named its own session sent every flow
   // in the run at a session that does not exist.
   let registeredId: string | undefined;
-  await connectOrInject(lease, () => {
+  const { zeroInstall } = await connectOrInject(lease, () => {
     registeredId = resolveLeasedSessionId(sessions, lease.sessionId);
     return registeredId !== undefined;
   });
@@ -240,6 +263,9 @@ export async function acquireLeasedSession(
     pool.alias?.(registeredId, lease.sessionId);
   }
   const effectiveId = registeredId ?? lease.sessionId;
+  if (true === zeroInstall && registeredId !== undefined) {
+    noteZeroInstall(effectiveId);
+  }
   if (seedStorage !== undefined) {
     const session = sessions.get(effectiveId) as
       | {
@@ -278,6 +304,14 @@ const originAcquireLocks = new Map<string, Promise<unknown>>();
 export function hasOriginLock(origin: string): boolean {
   return originAcquireLocks.has(origin);
 }
+
+/** Declared by each tool whose answer prints the lease hint: `reticle_lease` and `reticle_navigate`. */
+export const CONNECT_FAILURE_TRUNCATED_OUTPUT = z
+  .literal(true)
+  .optional()
+  .describe(
+    `Present when the answer gives only the first line of the connect module error. For a script that throws, ${ReticleTool.CONSOLE} has the full error when the session is connected. For a module that does not load, read the dev server log or request the module URL.`,
+  );
 
 export const LEASE_ACQUIRE_TOOL: ToolDef = {
   name: ReticleTool.LEASE_ACQUIRE,
@@ -327,6 +361,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
     emulate: LEASE_EMULATE_ARG,
     deterministic: LEASE_DETERMINISTIC_ARG,
     jsCoverage: LEASE_JS_COVERAGE_ARG,
+    record: LEASE_RECORD_ARG,
     production: production.PRODUCTION_LEASE_ARG,
     timeout_ms: timeoutMsSchema
       .optional()
@@ -343,6 +378,8 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
   outputSchema: {
     sessionId: z.string(),
     url: z.string(),
+    recording: RECORDING_STARTED_OUTPUT,
+    recordingRefused: z.string().optional().describe('record: why nothing is recorded.'),
     ready: z
       .boolean()
       .describe(
@@ -375,14 +412,16 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
     notReadyReason: z
       .enum([
         LeaseNotReadyReason.SDK_NEVER_DIALLED,
+        LeaseNotReadyReason.SDK_DIAL_REFUSED,
         LeaseNotReadyReason.SDK_STOPPED_ANSWERING,
         LeaseNotReadyReason.TAB_HIDDEN,
         LeaseNotReadyReason.NOT_HTML_DOCUMENT,
         LeaseNotReadyReason.READER_FAILED,
+        LeaseNotReadyReason.CONNECT_MODULE_FAILED,
       ])
       .optional()
       .describe(
-        'Present only when ready is false. sdk_never_dialled ⇒ nothing connected within the wait, so check the install (the app may not embed @reticlehq/core), unless the hint says the page was still loading, in which case it is a slow first compile and checking reticle_session { action: "list" } shortly is the next step. sdk_stopped_answering ⇒ an SDK did connect and has stopped replying, so the tab is wedged and needs recovering, not reinstalling. tab_hidden ⇒ the SDK answers but its tab is hidden, so timers and animations are throttled and nothing on it verifies; bring the tab to the front, or release and re-acquire. not_html_document ⇒ the URL is not an HTML page (an `.svg`, for example), so acquire an HTML page of the app instead. reader_failed ⇒ the zero-install reader failed, for example because the tab closed during setup; the hint gives the cause. For both, the lease is already released.',
+        'Present only when ready is false. sdk_never_dialled ⇒ nothing connected within the wait, so check the install (the app may not embed @reticlehq/core), unless the hint says the page was still loading, in which case it is a slow first compile and checking reticle_session { action: "list" } shortly is the next step. sdk_dial_refused ⇒ a page dialled and the bridge refused it; the hint gives the cause, so fix that and do not reinstall. sdk_stopped_answering ⇒ an SDK did connect and has stopped replying, so the tab is wedged and needs recovering, not reinstalling. tab_hidden ⇒ the SDK answers but its tab is hidden, so timers and animations are throttled and nothing on it verifies; bring the tab to the front, or release and re-acquire. not_html_document ⇒ the URL is not an HTML page (an `.svg`, for example), so acquire an HTML page of the app instead. reader_failed ⇒ the zero-install reader failed, for example because the tab closed during setup; the hint gives the cause. For both, the lease is already released. connect_module_failed ⇒ the app\'s Reticle connect module failed to load or threw during import; the hint names the module URL and error.',
       ),
     expiresInMs: z
       .number()
@@ -410,6 +449,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         'Present when a reused lease was on another page. True: its tab was moved to url. False: it could not be moved, and url is the page it is on.',
       ),
     hint: z.string().optional(),
+    connectFailureTruncated: CONNECT_FAILURE_TRUNCATED_OUTPUT,
     production: production.PRODUCTION_LEASE_OUTPUT,
     versionSkew: z
       .string()
@@ -425,8 +465,13 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
     if (pool === undefined) {
       throw new Error(POOL_UNAVAILABLE);
     }
+    const callStartedAt = deps.now();
     const given = asString(args['url']);
-    const url = given === undefined || 0 === given.length ? await deps.projectAppUrl?.() : given;
+    // The app in the folder the caller named, when it named one (see projectAppUrlFinder).
+    const url =
+      given === undefined || 0 === given.length
+        ? await deps.projectAppUrl?.(asString(args['root']))
+        : given;
     if (url === undefined) {
       throw new Error(
         'reticle_lease{action:"acquire"} requires a url: no single dev server runs in this project folder. Start the app, or pass the url it serves.',
@@ -537,6 +582,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           certMismatch ||
           emulate !== undefined ||
           jsCoverage ||
+          true === args['record'] ||
           activated !== undefined) &&
         existing !== undefined
       ) {
@@ -586,6 +632,11 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
             false === moved?.arrived
               ? LeaseNotReadyReason.SDK_NEVER_DIALLED
               : notReadyReason(await probeLeaseAlive(reusedSession), reusedSession);
+          const reusedConnectFailure = connectFailureOf(existing);
+          const reusedHint =
+            reusedConnectFailure === undefined
+              ? alreadyHeldHint(resolved, origin)
+              : `${alreadyHeldHint(resolved, origin)} ${leaseConnectModuleFailedHint(reusedConnectFailure, false)}`;
           return {
             sessionId: resolved,
             url: moved?.url ?? url,
@@ -596,7 +647,8 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
             expiresInMs: pool.leaseTtlMs(),
             leased: pool.activeCount(),
             queued: pool.queuedCount(),
-            hint: alreadyHeldHint(resolved, origin),
+            hint: reusedHint,
+            ...connectFailureLoss(reusedConnectFailure),
             // Asked of the pool, not remembered here: the stub was installed when THIS lease was
             // minted, and the caller reusing it now may be seeing it for the first time.
             ...(true === pool.stubInstalled?.(existing) ? { hostStub: HOST_STUB_NOTE } : {}),
@@ -607,10 +659,24 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           };
         }
         if (reload === HeldLeaseReload.RELOADED || reload === HeldLeaseReload.NOT_LOADED) {
-          const cause =
-            reload === HeldLeaseReload.RELOADED
-              ? await notConnectedHint(deps, url, pool.dialFailureUrl?.(existing))
-              : await notLoadedCause(url, deps.portAccepts);
+          if (reload === HeldLeaseReload.RELOADED) {
+            const answer = await notConnectedAnswer(
+              deps,
+              url,
+              pool.dialFailureUrl?.(existing),
+              callStartedAt,
+              connectFailureOf(existing),
+            );
+            return {
+              ...keptLeaseAnswer(
+                { sessionId: existing, origin, url, reload, notReadyReason: answer.reason },
+                pool,
+                answer.hint,
+              ),
+              ...connectFailureLoss(answer.hintedFailure),
+            };
+          }
+          const cause = await notLoadedCause(url, deps.portAccepts);
           return keptLeaseAnswer({ sessionId: existing, origin, url, reload }, pool, cause);
         }
         // The tab is gone: its page or its context was closed. Free the slot and mint, rather than
@@ -650,6 +716,9 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         if (err instanceof Error && err.message.startsWith('Storage seeding failed')) {
           throw new Error(scrubSeedFromError(err.message, validatedSeed));
         }
+        if (err instanceof CdpConnectError) {
+          throw new Error(navFailureMessage(url, err, validatedSeed));
+        }
         // A raw page.goto failure is noisy and leaks the internal URL params — surface a clean,
         // actionable message instead, one that tells a slow first compile from a missing app. A
         // timeout on a port that accepted the connection is a server still compiling (#2005).
@@ -677,7 +746,14 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         zeroInstall,
         stillLoading,
         readerFailure,
-      } = await connectOrInject(waited, isRegistered, connectWaitUntil(deadline, deps.now));
+      } = await connectOrInject(
+        waited,
+        isRegistered,
+        connectWaitUntil(deadline, deps.now),
+        undefined,
+        deps.appOriginMayDial !== undefined &&
+          appSdkCannotDial(url, deps.appOriginMayDial, activated !== undefined),
+      );
       // Connected is a row in the sessions map. Ready is a reply from it, so the next call works.
       const answerReason = connected
         ? await awaitLeaseAnswering(
@@ -694,6 +770,9 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         pool.alias(registeredId, lease.sessionId);
       }
       const effectiveSessionId = registeredId ?? lease.sessionId;
+      if (true === zeroInstall && registeredId !== undefined) {
+        noteZeroInstall(effectiveSessionId);
+      }
       const session = deps.sessions.get(effectiveSessionId);
       const ready = connected && answerReason === undefined;
       if (validatedSeed !== undefined && session !== undefined) {
@@ -710,15 +789,14 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
       // The lease now exists, so any HUD a human is watching has just gone dark. Say so. A lease whose
       // reader failed is already released, so there is nothing to say.
       if (readerFailure === undefined) {
-        tellWatchers(deps, projectId, AGENT_DRIVING_ELSEWHERE);
+        tellWatchers(deps, projectId, AGENT_DRIVING_ELSEWHERE, NARRATION_ELSEWHERE);
       }
       // ready means the SDK answers — not that contracts match. Carry the skew warning on acquire
       // so the agent does not learn it only after a CDP tool invents a closed page (#688).
-      const mintReason =
-        readerFailure?.reason ?? (connected ? answerReason : LeaseNotReadyReason.SDK_NEVER_DIALLED);
-      const versionSkew =
-        registeredId === undefined ? undefined : deps.sessions.get(registeredId)?.versionSkew;
+      const connectFailure = connectFailureOf(lease.sessionId);
       let notReadyHint: string | undefined;
+      let hintedFailure: ConnectModuleFailure | undefined;
+      let notDialledReason: LeaseNotReadyReason = LeaseNotReadyReason.SDK_NEVER_DIALLED;
       if (!connected) {
         if (readerFailure !== undefined) {
           notReadyHint = leaseReaderFailedHint(url, readerFailure);
@@ -727,9 +805,24 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
         } else if (activated !== undefined) {
           notReadyHint = production.notActivatedHint(url);
         } else {
-          notReadyHint = await notConnectedHint(deps, url, pool.dialFailureUrl?.(lease.sessionId));
+          const answer = await notConnectedAnswer(
+            deps,
+            url,
+            pool.dialFailureUrl?.(lease.sessionId),
+            callStartedAt,
+            connectFailure,
+          );
+          notReadyHint = answer.hint;
+          notDialledReason = answer.reason;
+          hintedFailure = answer.hintedFailure;
         }
+      } else if (connectFailure !== undefined) {
+        notReadyHint = leaseConnectModuleFailedHint(connectFailure, zeroInstall);
+        hintedFailure = connectFailure;
       }
+      const mintReason = readerFailure?.reason ?? (connected ? answerReason : notDialledReason);
+      const versionSkew =
+        registeredId === undefined ? undefined : deps.sessions.get(registeredId)?.versionSkew;
       return {
         sessionId: registeredId ?? lease.sessionId,
         url,
@@ -752,6 +845,12 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
               },
             }),
         ...(versionSkew === undefined ? {} : { versionSkew }),
+        ...(true === args['record']
+          ? await recordLease(
+              recordingSource(deps, pool, effectiveSessionId),
+              mintReason === undefined,
+            )
+          : {}),
         ...production.summary(activated),
         ...(initScript === undefined ? {} : { hostStub: HOST_STUB_NOTE }),
         ...(deterministic === undefined ? {} : { deterministic: DETERMINISTIC_NOTE }),
@@ -760,6 +859,7 @@ export const LEASE_ACQUIRE_TOOL: ToolDef = {
           notReadyHint,
           ready ? await notificationReadBack(pool, lease.sessionId, permissions) : undefined,
         ),
+        ...connectFailureLoss(hintedFailure),
       };
     } finally {
       releaseLock?.();
@@ -776,170 +876,51 @@ function cspWidenedOf(pool: BrowserPool, leaseId: string): { cspWidenedFor?: str
   return origin === undefined ? {} : { cspWidenedFor: origin };
 }
 
-/** The whole not-connected diagnosis, gathered and worded. Split out so the acquire path stays flat. */
-async function notConnectedHint(
+/** `connectFailureTruncated` when the hint prints a connect module error that was shortened. */
+function connectFailureLoss(hinted: ConnectModuleFailure | undefined): {
+  connectFailureTruncated?: true;
+} {
+  return true === hinted?.detailTruncated ? { connectFailureTruncated: true } : {};
+}
+
+/**
+ * The whole not-connected diagnosis, gathered and worded. Split out so the acquire path stays flat.
+ * `hintedFailure` is the connect module failure when the hint prints it, and not another cause.
+ */
+async function notConnectedAnswer(
   deps: ToolDeps,
   url: string,
   dialledUrl: string | undefined,
-): Promise<string> {
+  since: number,
+  connectFailure?: ConnectModuleFailure,
+): Promise<{
+  hint: string;
+  reason: LeaseNotReadyReason;
+  hintedFailure: ConnectModuleFailure | undefined;
+}> {
   const bridgePort = deps.bridgePort ?? RETICLE_DEFAULT_PORT;
-  const evidence = await leaseEvidence(deps, bridgePort, url);
-  return leaseNotConnectedHint(url, bridgePort, {
-    ...evidence,
+  const evidence = {
+    ...(await leaseEvidence(deps, bridgePort, url, since)),
     ...(dialledUrl === undefined ? {} : { dialledUrl }),
-  });
+    ...(connectFailure === undefined ? {} : { connectFailure }),
+  };
+  const reason = leaseNotConnectedReason(url, bridgePort, evidence);
+  return {
+    hint: leaseNotConnectedHint(url, bridgePort, evidence),
+    reason,
+    hintedFailure:
+      LeaseNotReadyReason.CONNECT_MODULE_FAILED === reason ? connectFailure : undefined,
+  };
 }
 
-const LEASE_RELEASE_TOOL: ToolDef = {
-  name: ReticleTool.LEASE_RELEASE,
-  description:
-    'Release a leased browser context by sessionId, closing it and freeing the pool slot for a queued acquire. Call this when a flow finishes so the pool stays within its concurrency cap. With no sessionId, it releases the one lease this agent holds.',
-  inputSchema: {
-    sessionId: z
-      .string()
-      .optional()
-      .describe(
-        'The leased sessionId returned by reticle_lease{action:"acquire"}. Omit it when this agent holds one lease.',
-      ),
-  },
-  outputSchema: {
-    released: z.boolean(),
-    leased: z.number(),
-  },
-  handler: async (deps: ToolDeps, args) => {
-    const pool = deps.pool;
-    if (pool === undefined) {
-      throw new Error(POOL_UNAVAILABLE);
-    }
-    const sessionId = asString(args['sessionId']) ?? ownOnlyLease(deps, pool);
-    // An id that holds no lease (a typo, or one that expired) answered `released: true`.
-    if (pool.leaseUrl(sessionId) === undefined) {
-      const held = pool.leasedSessionIds();
-      throw new Error(
-        `reticle_lease{action:"release"}: no lease '${sessionId}' is held, so nothing was released. ` +
-          (0 === held.length ? 'No lease is held now.' : `Leases held now: ${held.join(', ')}.`),
-      );
-    }
-    return { released: true, leased: await releaseLease(deps, pool, sessionId) };
-  },
-};
-
-/**
- * The one lease this caller holds, for a release with no sessionId. Another agent's lease is never
- * this caller's to release (#1226), so none or several is a refusal that names what is held.
- */
-function ownOnlyLease(deps: ToolDeps, pool: BrowserPool): string {
-  const own = pool.leasedSessionIds().filter((id) => pool.heldBy(id, deps.attachId));
-  const [only] = own;
-  if (only !== undefined && 1 === own.length) {
-    return only;
-  }
-  const held =
-    0 === own.length
-      ? 'this agent holds no lease'
-      : `this agent holds ${String(own.length)} leases: ${own.join(', ')}`;
-  throw new Error(`reticle_lease{action:"release"} needs a sessionId: ${held}.`);
-}
-
-/**
- * Release one lease and everything that hangs off it. Returns how many leases are still held.
- *
- * Shared with `reticle_session { action: "end" }`: an ended session that kept its lease stayed
- * connected until the reaper took it, and every id-less call from the next agent was refused as
- * ambiguous in the meantime.
- */
-export async function releaseLease(
-  deps: ToolDeps,
-  pool: BrowserPool,
-  sessionId: string,
-): Promise<number> {
-  // Read the project BEFORE releasing: afterwards the session is gone and there is nothing to
-  // ask which project it belonged to.
-  const projectId = deps.sessions.get(sessionId)?.projectId;
-  await pool.release(sessionId);
-  dropArtifactRootClaim(sessionId);
-  // Only once the LAST lease is gone. Announcing "live again" while another lease still drives
-  // would be a lie, and a HUD that says the wrong thing is worse than one that says nothing.
-  if (0 === pool.activeCount()) {
-    tellWatchers(deps, projectId, AGENT_DRIVING_HERE_AGAIN);
-  }
-  return pool.activeCount();
-}
-
-/**
- * What to say when a lease was taken while a real tab was already open.
- *
- * Not a refusal. Leases are the highest-value path for autonomous work and an agent that genuinely
- * needs isolation must still get one — but a human watching their own tab cannot see a lease, so
- * when both exist the visible one is the better default and the agent should hear that here, where
- * it is choosing, rather than discover it when somebody asks why nothing is happening.
- */
-const PREFER_EXISTING_NOTE =
-  'a non-leased tab for this app was already connected — that is the one a human can see, and this lease is not. Unless you need an isolated context (a second identity, a clean profile, parallel flows), release this lease and drive that sessionId instead.';
-
-/**
- * The first live non-leased session that is THIS app, if any.
- *
- * The watcher selector decides who to NARRATE to, and it is deliberately permissive: an unknown
- * project still gets told, because a dark HUD is worse than a note that did not concern you. That
- * is the right trade for a broadcast and the wrong one here, where a single `[0]` is handed back as
- * "drive this instead". With `projectId` undefined — and it is an OPTIONAL argument that an
- * acquiring agent has no reason to pass — every non-leased session qualified and the answer was
- * whichever the map yielded first: leasing `localhost:4312` recommended a tab on `:5173`, another app.
- *
- * So this narrows by the one thing a lease always knows: the ORIGIN it is being taken against.
- * `projectId` still narrows further when given. Nothing is recommended when nothing matches, which
- * is the honest answer — a lease is simply correct then.
- */
-function liveTabFor(
-  deps: ToolDeps,
-  projectId: string | undefined,
-  url: string,
-): string | undefined {
-  const pool = deps.pool;
-  if (pool === undefined) {
-    return undefined;
-  }
-  const wanted = originOf(url);
-  if (wanted === undefined) {
-    return undefined;
-  }
-  try {
-    const candidates = deps.sessions
-      .all()
-      .filter((session) => session.url !== undefined && originOf(session.url) === wanted)
-      // Nor a tab gone silent: one last heard from 105s earlier was named here and answered nothing.
-      .filter((session) => (session.lastSeenMs?.() ?? 0) <= SESSION_HEALTH.STALE_THRESHOLD_MS)
-      .map((session) => ({ id: session.id, projectId: session.projectId }));
-    return watchersToNotify(candidates, pool.leasedSessionIds(), projectId)[0];
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Tell the tabs a human is watching that the agent has gone somewhere they cannot see.
- *
- * Fire-and-forget, and deliberately never able to fail the tool: this is a courtesy to a person, and
- * a lease that succeeded must not be reported as failed because a narration could not be posted to
- * some unrelated tab. `pushNarration` is already fire-and-forget; the try/catch covers a session
- * that disconnects between listing it and posting to it.
- */
-function tellWatchers(deps: ToolDeps, projectId: string | undefined, text: string): void {
-  const pool = deps.pool;
-  if (pool === undefined) {
-    return;
-  }
-  try {
-    const candidates = deps.sessions
-      .all()
-      .map((session) => ({ id: session.id, projectId: session.projectId }));
-    for (const id of watchersToNotify(candidates, pool.leasedSessionIds(), projectId)) {
-      deps.sessions.get(id)?.pushNarration(text);
-    }
-  } catch {
-    // A HUD that missed one line is a smaller problem than a lease reported as broken.
-  }
+/** What a recording of this lease needs: its cast, a way to ask its page to blur, and where to write. */
+function recordingSource(deps: ToolDeps, pool: BrowserPool, sessionId: string) {
+  const redact = async (rules: readonly string[]): Promise<unknown> =>
+    (await deps.sessions.get(sessionId)?.command(ReticleCommand.SCREEN_REDACT, { on: true, rules }))
+      ?.result;
+  const root = sessionRoot(deps, sessionId);
+  const setting = projectSetting(dirname(root), RECORDING_SETTING);
+  return { sessionId, cast: pool.screencastOf(sessionId), redact, root, setting, now: deps.now };
 }
 
 // The attach joins a tab of the person's own browser, as a lease joins one Reticle opened.
@@ -952,3 +933,6 @@ export const LEASE_TOOLS: ToolDef[] = [
   OPEN_REALM_TOOL,
   CLOSE_REALM_TOOL,
 ];
+
+/** The release answer's recording, for `reticle_session { action: "end" }`, which releases too. */
+export { RECORDING_SUMMARY_OUTPUT };

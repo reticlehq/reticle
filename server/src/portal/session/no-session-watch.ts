@@ -21,7 +21,7 @@ import { registeredElsewhere } from '@/memory/recall/registered-projects.js';
 import { explainNoSession } from './no-session-diagnosis.js';
 import type { NoSessionFacts } from './no-session-diagnosis.js';
 import {
-  childDevApps,
+  projectDevApps,
   detectDevCommandInProject,
   initCommandIn,
 } from './dev-server/dev-command.js';
@@ -34,6 +34,7 @@ import {
   readProjectId,
   readProjectIsDesktop,
   readProjectPort,
+  expoPortIn,
 } from '@/command/cli/ports/resolve/cli-port.js';
 import { discoverProjectConfigs } from '@/command/cli/config/config-discovery.js';
 import {
@@ -366,6 +367,10 @@ export function startNoSessionWatch(options: NoSessionWatchOptions): () => void 
     const pinned = detectDevCommandInProject(directory)?.port;
     if (pinned !== undefined) {
       ports.add(pinned);
+    }
+    const expo = expoPortIn(directory);
+    if (expo !== undefined) {
+      ports.add(expo);
     }
     // A script that reads its port from `.env` pins nothing in `package.json` (reticle#1543).
     for (const port of envFilePorts(directory)) {
@@ -708,7 +713,7 @@ export function startNoSessionWatch(options: NoSessionWatchOptions): () => void 
             ...(known.departedTo === undefined ? {} : { departedTo: known.departedTo }),
           }),
       dev: detectDevCommandInProject(dir),
-      childApps: childDevApps(dir),
+      childApps: projectDevApps(dir),
       init: initCommandIn(dir),
     });
     return { facts, next };
@@ -773,7 +778,7 @@ export function startNoSessionWatch(options: NoSessionWatchOptions): () => void 
       // Read when asked, like everything else here: a `package.json` can gain a dev script, and a
       // daemon that cached "there is none" at boot would keep saying so for the rest of the day.
       dev: detectDevCommandInProject(directory),
-      childApps: childDevApps(directory),
+      childApps: projectDevApps(directory),
       // This project's own runner and app folder, so the agent can wire it itself.
       init: initCommandIn(directory),
     });

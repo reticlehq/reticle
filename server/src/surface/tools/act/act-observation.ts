@@ -63,6 +63,11 @@ interface FollowSuccessor {
   clock?: SuccessorClock;
 }
 
+/** Said when a navigation started and the page is still connected. */
+const STAYED_NOTE =
+  '. A navigation started, but the page did not leave its document: the navigation was ' +
+  'cancelled, or it opened in another tab or window. Look at the page before you act again.';
+
 interface FollowedOutcome {
   session: Session;
   verdict: EvalResult;
@@ -133,6 +138,15 @@ export async function followLostObservation(input: FollowSuccessor): Promise<Fol
       verdict: await reevaluate(next, grace),
       followed: true,
       budgetExtendedMs: grace,
+    };
+  }
+  // The page is still here: the navigation was cancelled, or went to another tab or window (a
+  // link to another origin did that). The failure is about this document, which is live.
+  if (sessions.get?.(session.id) === session && session.socketOpen()) {
+    return {
+      session,
+      followed: false,
+      verdict: { ...verdict, failureReason: `${verdict.failureReason ?? ''}${STAYED_NOTE}` },
     };
   }
   return {

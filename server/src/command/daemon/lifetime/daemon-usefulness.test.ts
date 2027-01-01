@@ -177,3 +177,26 @@ describe('buildIdlePredicate', () => {
     expect(idle()).toBe(true);
   });
 });
+
+// Found in review (computer-first): a person could open the control panel on the computer and see
+// the daemon stop under it, because the idle check counted agents, sessions and leases only.
+describe('a control panel on the screen keeps the daemon', () => {
+  const sessions = (count: number, ever: boolean) => ({
+    count: () => count,
+    everConnected: () => ever,
+  });
+  const pool = (active: number) => ({ activeCount: () => active });
+  it('is not idle while a panel reads the run, and is once it closes', () => {
+    let panel = true;
+    const idle = buildIdlePredicate(
+      () => false,
+      sessions(0, false),
+      pool(0),
+      () => Date.now(),
+      () => panel,
+    );
+    expect(idle()).toBe(false);
+    panel = false;
+    expect(idle()).toBe(true);
+  });
+});

@@ -86,6 +86,14 @@ const filesBelow = (dir) => {
 
 const MANIFEST_FILE = 'package.json';
 
+/**
+ * A program built in the publish job. Its bytes are not reproducible: the MSVC linker writes a time
+ * into each .exe, so the Windows panel rebuilt from the same source differs, and a publish re-run
+ * refused an unchanged package. It is compared by presence only. Its source files in the package
+ * (Swift, PowerShell, Python) are still compared by bytes.
+ */
+const BUILT_PROGRAM = /^native\/[^/]+\/build\//;
+
 /** A file's content as a comparable string: package.json as parsed data, every other file by hash. */
 const fingerprint = (path, file) => {
   const bytes = readFileSync(path);
@@ -117,7 +125,10 @@ export const contentDifferences = (npmDir, localDir) => {
       lines.push(`${file}: only in this tree`);
     } else if (!here.has(file)) {
       lines.push(`${file}: only on npm`);
-    } else if (fingerprint(join(npmDir, file), file) !== fingerprint(join(localDir, file), file)) {
+    } else if (
+      !BUILT_PROGRAM.test(file) &&
+      fingerprint(join(npmDir, file), file) !== fingerprint(join(localDir, file), file)
+    ) {
       lines.push(`${file}: changed`);
     }
   }

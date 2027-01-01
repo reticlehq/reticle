@@ -6,11 +6,25 @@
  * router, and the per-project lookups the daemon closes over. `daemon-parity.test.ts` checks both
  * entry points still call them.
  */
+import { forgetZeroInstall } from '@/portal/session/recorded-gaps.js';
+import { answerOwnAsk, askOwner } from '@/portal/session/human/ask-owners.js';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { worktreeTwins } from './command/cli/config/checkout.js';
 import { cpus, homedir } from 'node:os';
-import { bridgeWsUrl, EventType, ReticleDir, ReticleEnv } from '@reticlehq/core';
+import {
+  bridgeWsUrl,
+  EventType,
+  HUD_ELSEWHERE_ARG,
+  HumanControlDataSchema,
+  HumanControlKind,
+  isPeerHello,
+  ReticleCommand,
+  ReticleDir,
+  ReticleEnv,
+} from '@reticlehq/core';
+import type { Session } from './portal/session/session.js';
 import { fetchPlatformConfig } from '@/features/harness/platform-config.js';
 import { platformEnvPort } from './memory/cloud/cloud-config.js';
 import {
@@ -20,7 +34,9 @@ import {
 import { createNodeFileSystem } from './memory/project/fs/fs-port.js';
 import { claimedArtifactRoots } from './memory/project/root-claims.js';
 import { originOf } from './portal/session/session-manager.js';
+import { noteDownload } from './portal/session/session-health.js';
 import { setBrowserMode, BrowserMode } from './telemetry/browser-mode.js';
+import { countRealmOf } from './telemetry/session-metrics.js';
 import type { NetworkDetail } from './portal/input/network-detail.js';
 import type { StartOptions } from './start-options.js';
 import type { Bridge } from './portal/bridge/bridge.js';
@@ -40,7 +56,9 @@ import {
   type InjectedConnect,
 } from './portal/pool/zero-install.js';
 import { offLoopbackOrigin } from './portal/pool/context-permissions.js';
+import { leaseMarkerOf } from './portal/pool/lease-marker-stamp.js';
 import type { NonceMinter } from './portal/production/production-activation.js';
+import type { SessionNonces } from './portal/bridge/session-nonces.js';
 
 /**
  * Build the shared browser pool (one headless Chromium, N capped isolated leased contexts). Lazy —
@@ -55,13 +73,17 @@ export function readerConnect(port: number, token: string | undefined): Injected
  * The zero-install script for pages that connect to `reader`, built on first use and kept: the
  * page that needs it is one whose app never connected. Undefined when this install has no reader.
  *
- * A page that is not on loopback gets a nonce minted for its origin in place of the pairing token.
- * The bridge admits a WebSocket from an origin only while a nonce names it, so the reader on a
- * deployed page was refused with a 403 (#2016). The nonce also keeps the machine's pairing token
- * out of a page that somebody else serves.
+ * Only a loopback page that is not a lease gets the machine's pairing token.
  *
- * ponytail: the nonce lives for one drive (SESSION_NONCE_TTL_MS). A lease reloaded after that
- * dials with a dead nonce; mint per navigation if that is ever seen.
+ * A page that is not on loopback gets a nonce minted for its origin. The bridge admits a WebSocket
+ * from an origin only while a nonce names it, so the reader on a deployed page was refused with a
+ * 403 (#2016). The nonce also keeps the pairing token out of a page that somebody else serves.
+ *
+ * A leased tab runs its script as an init script in every later document, on any origin it goes
+ * to. A lease that started on loopback put the pairing token in that script, so a third-party page
+ * that the tab followed a link to held the token. A lease now gets a credential for that one lease
+ * id. The bridge admits it only under the lease id, and the pool revokes it at release
+ * (`revokeLeaseCredential`). With no minter, a page off loopback gets no credential.
  */
 export function zeroInstallLoader(
   reader: InjectedConnect,
@@ -70,14 +92,26 @@ export function zeroInstallLoader(
   let script: string | null | undefined;
   return (url) => {
     const origin = offLoopbackOrigin(url);
-    if (origin !== undefined && nonces !== undefined) {
+    // A leased tab's url carries the lease marker. The reader then names the lease itself, so the
+    // tab keeps its session when it goes to another origin.
+    const lease = url === undefined ? undefined : leaseMarkerOf(url);
+    if (origin !== undefined || lease !== undefined) {
       const bundle = readReaderBundle();
       if (bundle === undefined) {
         return undefined;
       }
+      const minted = nonces?.mint({
+        ...(origin === undefined ? {} : { origin }),
+        ...(lease === undefined ? {} : { session: lease.session }),
+      }).nonce;
+      // ponytail: a pool with no minter (an embedder, the e2e specs) keeps the old rule for a
+      // loopback lease. Both daemon entry points pass the bridge's minter.
+      const token = minted ?? (origin === undefined ? reader.token : undefined);
       return zeroInstallScriptFor(bundle, {
         url: reader.url,
-        token: nonces.mint({ origin }).nonce,
+        ...(token === undefined ? {} : { token }),
+        ...(lease === undefined ? {} : { session: lease.session }),
+        ...(lease?.project === undefined ? {} : { projectId: lease.project }),
       });
     }
     if (script === undefined) {
@@ -88,13 +122,86 @@ export function zeroInstallLoader(
   };
 }
 
+/**
+ * The reader for a `--drive` tab: it connects under `session`, with a credential minted for that
+ * session. Minted on first use, because a page with its own SDK never asks for the reader. With no
+ * minter it carries no credential: it never falls back to the pairing token.
+ */
+export function driveReaderLoader(
+  reader: InjectedConnect,
+  session: string,
+  nonces?: Pick<NonceMinter, 'mint'>,
+): () => string | undefined {
+  let script: string | null | undefined;
+  return () => {
+    if (script === undefined) {
+      const bundle = readReaderBundle();
+      const token = nonces?.mint({ session }).nonce;
+      script =
+        bundle === undefined
+          ? null
+          : zeroInstallScriptFor(bundle, {
+              url: reader.url,
+              session,
+              ...(token === undefined ? {} : { token }),
+            });
+    }
+    return script ?? undefined;
+  };
+}
+
+/** The pool's release hook that ends the credential `zeroInstallLoader` minted for the lease. */
+export function revokeLeaseCredential(
+  nonces: Pick<SessionNonces, 'revoke'> | undefined,
+): (leaseId: string) => void {
+  return (leaseId) => nonces?.revoke(leaseId);
+}
+
+/**
+ * The daemon's rule for a leased tab that moves to another origin (`followNavigation` on the bridge).
+ *
+ * A leased page can follow a link off its first origin (`example.com` to `www.iana.org`). The reader
+ * in the new document dials the bridge under the lease id, from an origin the bridge does not admit.
+ * The bridge then asks this rule, after its token or nonce check.
+ *
+ * The rule allows the move only when the pool's own page for that lease is on the new origin now.
+ * The pool reads that from the browser, so a page cannot claim it. A session that is not a lease, or
+ * a page on an origin the lease is not on, is refused.
+ */
+export function leaseFollowPolicy(
+  leasePageUrl: (sessionId: string) => string | undefined,
+): (request: { sessionId: string; to: string }) => boolean {
+  return ({ sessionId, to }) => {
+    const at = leasePageUrl(sessionId);
+    return at !== undefined && URL.canParse(at) && new URL(at).origin === to;
+  };
+}
+
+/**
+ * Resolve the CDP endpoint URL when no launched `driveUrl` takes precedence. Shared by
+ * `resolveRealInput` and `createBrowserPool` so both follow the same rule.
+ */
+export function resolveCdpUrl(
+  options: Pick<StartOptions, 'driveUrl' | 'cdpUrl'>,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  if (options.driveUrl !== undefined && options.driveUrl.length > 0) {
+    return undefined;
+  }
+  const raw = options.cdpUrl ?? env[ReticleEnv.CDP_URL];
+  const trimmed = raw?.trim();
+  return trimmed === undefined || 0 === trimmed.length ? undefined : trimmed;
+}
+
 export function createBrowserPool(
   headless: boolean,
   reader: InjectedConnect,
   onPageError?: (leaseId: string, error: PooledPageError) => void,
   onLeaseClosed?: (leaseId: string) => void,
-  nonces?: Pick<NonceMinter, 'mint'>,
+  nonces?: Pick<SessionNonces, 'mint' | 'revoke'>,
   onDialog?: BrowserPoolOptions['onDialog'],
+  onDownload?: BrowserPoolOptions['onDownload'],
+  cdpUrl?: string,
 ): BrowserPool {
   const maxContexts = resolveMaxContexts(process.env[ReticleEnv.MAX_CONTEXTS], cpus().length);
   const genSessionId = (): string =>
@@ -103,16 +210,29 @@ export function createBrowserPool(
         ? globalThis.crypto.randomUUID()
         : String(Date.now())
     }`;
-  return new BrowserPool(playwrightLauncher({ headless }), {
+  const trimmedCdpUrl = cdpUrl?.trim();
+  const activeCdpUrl =
+    trimmedCdpUrl !== undefined && trimmedCdpUrl.length > 0 ? trimmedCdpUrl : undefined;
+  const launcher =
+    activeCdpUrl === undefined
+      ? playwrightLauncher({ headless })
+      : playwrightLauncher({ headless: false, cdpUrl: activeCdpUrl });
+  const launchHeaded =
+    activeCdpUrl === undefined ? playwrightLauncher({ headless: false }) : launcher;
+  return new BrowserPool(launcher, {
     maxContexts,
     genSessionId,
     zeroInstallScript: zeroInstallLoader(reader, nonces),
     // The reader dials this origin; a lease off loopback adds it to the page CSP (#2016).
     daemonOrigin: new URL(reader.url).origin,
-    launchHeaded: playwrightLauncher({ headless: false }),
+    launchHeaded,
     ...(onPageError === undefined ? {} : { onPageError }),
-    ...(onLeaseClosed === undefined ? {} : { onLeaseClosed }),
+    onLeaseClosed: (leaseId) => {
+      revokeLeaseCredential(nonces)(leaseId);
+      onLeaseClosed?.(leaseId);
+    },
     ...(onDialog === undefined ? {} : { onDialog }),
+    ...(onDownload === undefined ? {} : { onDownload }),
   });
 }
 
@@ -136,11 +256,15 @@ export function attachPageErrorJournal(bridge: Bridge): PageErrorJournal {
       const session = bridge.sessions.get(id);
       return session === undefined ? undefined : session;
     },
+    noteDownload,
   });
   bridge.attachSessionCreate((session) => journal.onSessionCreate(session));
+  // Telemetry names the realm of each session: a page, the computer or a terminal.
+  bridge.attachSessionCreate(countRealmOf);
   // The daemon runs for days; both of the journal's maps are keyed by things that end, so both
   // endings are hooked. The bridge's end hook is additive — the durable journal's teardown runs too.
   bridge.attachSessionEnd((session) => {
+    forgetZeroInstall(session.id);
     journal.onSessionEnd(session.id);
     return Promise.resolve();
   });
@@ -156,7 +280,7 @@ export function attachPageErrorJournal(bridge: Bridge): PageErrorJournal {
  */
 export function makeNetworkDetailRouter(bridge: Bridge, driveUrl: string | undefined) {
   const driveOrigin = originOf(driveUrl ?? '');
-  return (detail: NetworkDetail): void => {
+  return ({ requestedUrl, ...detail }: NetworkDetail): void => {
     // Route by the DOCUMENT that issued the request, not by the request's own origin.
     //
     // Matching the request's origin only works for same-origin calls. An app on one origin calling an
@@ -182,6 +306,10 @@ export function makeNetworkDetailRouter(bridge: Bridge, driveUrl: string | undef
           sessionId: session.id,
           data: { ...detail },
         });
+        // The page only knows the URL before the redirect, so the event alone cannot close it (#2649).
+        if (requestedUrl !== undefined) {
+          noteDownload(session, requestedUrl);
+        }
       }
     }
   };
@@ -200,6 +328,8 @@ export async function resolveRealInput(
   onNetworkDetail?: (detail: NetworkDetail) => void,
   /** Where a driven page with no SDK connects the zero-install reader. Absent: it gets none. */
   reader?: InjectedConnect,
+  /** Mints the drive reader's credential. Absent: the reader carries none. */
+  nonces?: Pick<SessionNonces, 'mint' | 'revoke'>,
 ): Promise<{ realInput?: RealInputProvider; owned?: { dispose: () => Promise<void> } }> {
   const driveUrl = options.driveUrl;
   if (driveUrl !== undefined && driveUrl.length > 0) {
@@ -209,28 +339,40 @@ export async function resolveRealInput(
     setBrowserMode(headless ? BrowserMode.HEADLESS : BrowserMode.HEADED);
     const injectConnect = options.injectConnect;
     const storageState = options.storageState;
+    // The driven tab runs its reader in every later document, also on a third-party site it goes
+    // to. So the reader names a session of its own and carries a credential for that one session,
+    // never the pairing token. The bridge admits it only under that id. It ends with the drive.
+    const driveSession = `drive-${randomUUID()}`;
+    const zeroInstallScript =
+      reader === undefined ? undefined : driveReaderLoader(reader, driveSession, nonces);
     const factory =
       options.realInputFactory ??
-      ((opts) =>
+      ((opts, script) =>
         new LaunchedRealInputProvider({
           driveUrl: opts.driveUrl,
           headless: opts.headless,
           ...(injectConnect !== undefined ? { injectConnect } : {}),
           ...(storageState !== undefined ? { storageState } : {}),
           ...(onNetworkDetail !== undefined ? { onNetworkDetail } : {}),
-          ...(reader !== undefined ? { zeroInstallScript: zeroInstallLoader(reader) } : {}),
+          ...(script === undefined ? {} : { zeroInstallScript: script }),
         }));
-    const launched = factory({ driveUrl, headless });
+    const launched = factory({ driveUrl, headless }, zeroInstallScript);
     try {
       await launched.navigate();
     } catch (error) {
       await onNavigateError(); // no leaked WS port on a failed start
       throw error;
     }
-    return { realInput: launched, owned: launched };
+    const owned = {
+      dispose: (): Promise<void> => {
+        nonces?.revoke(driveSession);
+        return launched.dispose();
+      },
+    };
+    return { realInput: launched, owned };
   }
-  const cdpUrl = options.cdpUrl ?? process.env[ReticleEnv.CDP_URL];
-  if (cdpUrl !== undefined && cdpUrl.length > 0) {
+  const cdpUrl = resolveCdpUrl(options);
+  if (cdpUrl !== undefined) {
     // Same network sink as the launched path. Whether Reticle opened the browser or attached to one
     // someone else opened has no bearing on whether it can read that browser's network.
     const cdp = new CdpRealInputProvider({
@@ -295,3 +437,115 @@ export const platformEnvFor = (root: string | undefined) =>
   );
 export const loadHarnessConfig = async (root: string) =>
   fetchPlatformConfig(await platformEnvFor(root)());
+
+/**
+ * One HUD and one pointer for a run, never two.
+ *
+ * An agent that drove a page and a desktop app in one task showed the page's HUD and pointer and
+ * the screen's HUD and pointer at once. The control panel is on the screen, over every page, so it
+ * is the one that stays: while a panel reads the run (a joined desktop app's panel on macOS, or
+ * `reticle-computer --panel`), every page stands down (its HUD, pointer and glow go), and when the
+ * last panel goes, the pages show theirs again. With no panel (Windows, Linux), pages keep theirs.
+ *
+ * This is for every page on the machine, also the page of another project or agent: the desktop
+ * HUD is the one log of the machine while computer use is live. So no page loses its controls,
+ * Pause, Resume and End on the desktop HUD act on every page that stood down.
+ *
+ * A page is told with `session_config { elsewhere }`. A page on an older SDK ignores the field and
+ * keeps its HUD, which is the old behaviour, not a failure.
+ */
+
+/** A session of a peer (the computer, a terminal), told by its hello. A page's url can be `app://`. */
+function isDesktop(session: { adapters: readonly string[] }): boolean {
+  return isPeerHello(session.adapters);
+}
+
+type Owned = Pick<Session, 'id' | 'url' | 'adapters' | 'command' | 'onEvent' | 'applyHumanControl'>;
+
+/** The controls of the desktop HUD that act on the pages it stands for. */
+const RELAYED_CONTROLS: ReadonlySet<string> = new Set([
+  HumanControlKind.PAUSE,
+  HumanControlKind.RESUME,
+  HumanControlKind.END,
+]);
+
+/** A control panel that shows the run (`reticle panel`): while one reads, the pages stand down. */
+export interface PanelPresence {
+  connected(): boolean;
+  onChange(listener: (connected: boolean) => void): void;
+}
+
+export function attachHudOwner(
+  bridge: Pick<Bridge, 'attachSessionCreate' | 'attachSessionEnd'> & {
+    sessions: { all(): Iterable<Owned> };
+  },
+  panel?: PanelPresence,
+): void {
+  /** What each page was told last: it is told again only when that changes. */
+  const told = new Map<string, boolean>();
+  // `created` is the session the bridge is creating: it is not in the list yet.
+  const settle = (created?: Owned): void => {
+    const all = [...bridge.sessions.all()];
+    if (created !== undefined && !all.some((s) => s.id === created.id)) {
+      all.push(created);
+    }
+    // Only a panel on the screen shows the run. A joined desktop app shows one on macOS, and it reads
+    // the stream as a panel; on Windows and Linux it shows none, and the pages keep their HUD.
+    const elsewhere = true === panel?.connected();
+    for (const session of all) {
+      if (isDesktop(session) || told.get(session.id) === elsewhere) {
+        continue;
+      }
+      // A page that was never told has its HUD: only a change is said.
+      if (!told.has(session.id) && !elsewhere) {
+        told.set(session.id, false);
+        continue;
+      }
+      told.set(session.id, elsewhere);
+      void session
+        .command(ReticleCommand.SESSION_CONFIG, { [HUD_ELSEWHERE_ARG]: elsewhere })
+        .catch(() => undefined);
+    }
+  };
+  // The pages stood down, so the desktop HUD's Pause, Resume and End are the only ones the person
+  // has for them: each is given to every page that stood down. "Done" is an answer to the agent
+  // on the desktop, and it stays there.
+  const relay = (from: Owned, event: { type: string; data: unknown }): void => {
+    const control = HumanControlDataSchema.safeParse(event.data);
+    if (EventType.HUMAN_CONTROL !== event.type || !control.success) {
+      return;
+    }
+    // An answer on the panel to an ask made in another session goes to the session that asked:
+    // the agent reads that session's inbox, not the panel's (ask-owners.ts).
+    if (answerOwnAsk(control.data)) {
+      return;
+    }
+    if (HumanControlKind.ANSWER === control.data.kind && control.data.askId !== undefined) {
+      const owner = askOwner(control.data.askId);
+      if (owner !== undefined && owner !== from.id) {
+        [...bridge.sessions.all()].find((s) => s.id === owner)?.applyHumanControl(control.data);
+      }
+      return;
+    }
+    if (!RELAYED_CONTROLS.has(control.data.kind)) {
+      return;
+    }
+    for (const page of bridge.sessions.all()) {
+      if (true === told.get(page.id)) {
+        page.applyHumanControl(control.data);
+      }
+    }
+  };
+  bridge.attachSessionCreate((session) => {
+    if (isDesktop(session)) {
+      session.onEvent((event) => relay(session, event));
+    }
+    settle(session);
+  });
+  bridge.attachSessionEnd((session) => {
+    told.delete(session.id);
+    settle();
+    return Promise.resolve();
+  });
+  panel?.onChange(() => settle());
+}

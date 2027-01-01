@@ -1,9 +1,4 @@
 {
-  "src/agent-presence.e2e.test.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/area-label-paths.test.ts": {
     "curly": {
       "count": 5
@@ -37,11 +32,6 @@
       "count": 1
     }
   },
-  "src/command/cli/auth/cloud-keystore.ts": {
-    "curly": {
-      "count": 14
-    }
-  },
   "src/command/cli/auth/cloud-session.ts": {
     "curly": {
       "count": 1
@@ -52,19 +42,9 @@
       "count": 1
     }
   },
-  "src/command/cli/cli-kill.ts": {
-    "curly": {
-      "count": 4
-    }
-  },
   "src/command/cli/cli-parse-grammar.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/command/cli/cli-update-commands.ts": {
-    "curly": {
-      "count": 4
     }
   },
   "src/command/cli/cloud-cli-verbs.test.ts": {
@@ -174,16 +154,6 @@
   "src/command/cli/help-reaches-every-command.test.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/command/cli/hook/agent-tables.test.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
-  "src/command/cli/hook/hook-command.test.ts": {
-    "curly": {
-      "count": 3
     }
   },
   "src/command/cli/keep-alive-turn.test.ts": {
@@ -452,11 +422,6 @@
       "count": 3
     }
   },
-  "src/command/setup/license-key.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
   "src/command/setup/probe/dev-port.test.ts": {
     "curly": {
       "count": 2
@@ -602,11 +567,6 @@
       "count": 3
     }
   },
-  "src/command/version/version-skew.ts": {
-    "curly": {
-      "count": 10
-    }
-  },
   "src/config-search-depth.test.ts": {
     "curly": {
       "count": 1
@@ -681,16 +641,6 @@
   "src/features/harness/fill-values.ts": {
     "curly": {
       "count": 8
-    }
-  },
-  "src/features/harness/goals.test.ts": {
-    "curly": {
-      "count": 9
-    }
-  },
-  "src/features/harness/goals.ts": {
-    "curly": {
-      "count": 19
     }
   },
   "src/features/harness/harness-stops-at-end.test.ts": {
@@ -788,7 +738,7 @@
   },
   "src/features/harness/script/script-run.ts": {
     "curly": {
-      "count": 43
+      "count": 42
     },
     "no-nested-ternary": {
       "count": 8
@@ -797,11 +747,6 @@
   "src/features/harness/with-timeout.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/features/license/license-env.ts": {
-    "curly": {
-      "count": 13
     }
   },
   "src/features/visual/drive-frame.test.ts": {
@@ -1313,11 +1258,6 @@
       "count": 1
     }
   },
-  "src/language/flows/fields/flow-upload-resolve.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/language/flows/flow-author.ts": {
     "curly": {
       "count": 1
@@ -1609,11 +1549,6 @@
       "count": 4
     }
   },
-  "src/language/flows/suite/suite-flakes.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/language/flows/sweep-continues-past-consequence.test.ts": {
     "curly": {
       "count": 1
@@ -1627,11 +1562,6 @@
   "src/launch-chromium.test.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/launch-chromium.ts": {
-    "curly": {
-      "count": 10
     }
   },
   "src/loose-scripts.test.ts": {
@@ -2246,19 +2176,9 @@
       "count": 5
     }
   },
-  "src/portal/pool/lease-marker-stamp.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
   "src/portal/pool/lease-reaper.ts": {
     "curly": {
       "count": 3
-    }
-  },
-  "src/portal/pool/playwright-launcher.test.ts": {
-    "curly": {
-      "count": 1
     }
   },
   "src/portal/pool/storage-seed.ts": {
@@ -2299,11 +2219,6 @@
   "src/portal/realm/witness-reaches-production.test.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/portal/session/control-envelope.ts": {
-    "curly": {
-      "count": 2
     }
   },
   "src/portal/session/dev-server/dev-command.ts": {
@@ -2366,26 +2281,6 @@
       "count": 1
     }
   },
-  "src/portal/session/human/live-control.ts": {
-    "curly": {
-      "count": 4
-    }
-  },
-  "src/portal/session/human/notes-ledger.test.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
-  "src/portal/session/human/notes-ledger.ts": {
-    "curly": {
-      "count": 2
-    }
-  },
-  "src/portal/session/human/review-store.ts": {
-    "curly": {
-      "count": 4
-    }
-  },
   "src/portal/session/inbox-history.test.ts": {
     "curly": {
       "count": 1
@@ -2398,14 +2293,6 @@
   },
   "src/portal/session/lease-visibility.ts": {
     "curly": {
-      "count": 2
-    }
-  },
-  "src/portal/session/live-control-tools.ts": {
-    "curly": {
-      "count": 8
-    },
-    "no-nested-ternary": {
       "count": 2
     }
   },
@@ -2484,19 +2371,9 @@
       "count": 3
     }
   },
-  "src/portal/session/session-health.ts": {
-    "curly": {
-      "count": 11
-    }
-  },
   "src/portal/session/session-manager.scope.test.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/portal/session/session-reaper.ts": {
-    "curly": {
-      "count": 12
     }
   },
   "src/portal/session/session-rebind.test.ts": {
@@ -2517,11 +2394,6 @@
   "src/portal/session/session-successor.test.ts": {
     "no-nested-ternary": {
       "count": 2
-    }
-  },
-  "src/portal/session/session-successor.ts": {
-    "curly": {
-      "count": 7
     }
   },
   "src/portal/session/session-tools.test.ts": {
@@ -2557,11 +2429,6 @@
   "src/portal/session/timing/command-timeout.ts": {
     "curly": {
       "count": 3
-    }
-  },
-  "src/portal/session/tools.live-control.test.ts": {
-    "curly": {
-      "count": 1
     }
   },
   "src/portal/session/tools.review.test.ts": {
@@ -2742,11 +2609,6 @@
       "count": 1
     }
   },
-  "src/surface/tools/act-hidden-match.test.ts": {
-    "curly": {
-      "count": 2
-    }
-  },
   "src/surface/tools/act-journal-reason.test.ts": {
     "curly": {
       "count": 1
@@ -2780,11 +2642,6 @@
   "src/surface/tools/act-sequence-step-window.test.ts": {
     "curly": {
       "count": 4
-    }
-  },
-  "src/surface/tools/act-sequence-target.test.ts": {
-    "curly": {
-      "count": 1
     }
   },
   "src/surface/tools/act-state-already-true.test.ts": {
@@ -2822,24 +2679,14 @@
       "count": 9
     }
   },
-  "src/surface/tools/act/act-target.test.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/surface/tools/act/act-view.ts": {
     "curly": {
-      "count": 6
+      "count": 4
     }
   },
   "src/surface/tools/act/durable.ts": {
     "curly": {
       "count": 12
-    }
-  },
-  "src/surface/tools/act/navigation/navigate-result.ts": {
-    "curly": {
-      "count": 1
     }
   },
   "src/surface/tools/act/proved-controls.ts": {
@@ -2880,16 +2727,6 @@
   "src/surface/tools/agent/build-staleness.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/surface/tools/agent/compact-envelope.contract.test.ts": {
-    "curly": {
-      "count": 4
-    }
-  },
-  "src/surface/tools/agent/compact-envelope.ts": {
-    "curly": {
-      "count": 46
     }
   },
   "src/surface/tools/agent/for-the-agent.ts": {
@@ -3052,11 +2889,6 @@
       "count": 2
     }
   },
-  "src/surface/tools/error-recovery.test.ts": {
-    "curly": {
-      "count": 2
-    }
-  },
   "src/surface/tools/every-retired-name-redirects.test.ts": {
     "curly": {
       "count": 1
@@ -3183,17 +3015,7 @@
       "count": 4
     }
   },
-  "src/surface/tools/invoke-tool.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "src/surface/tools/lean-surface.test.ts": {
-    "curly": {
-      "count": 2
-    }
-  },
-  "src/surface/tools/lease-hint.ts": {
     "curly": {
       "count": 2
     }
@@ -3211,11 +3033,6 @@
   "src/surface/tools/lease-production.test.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/surface/tools/lease-seed.ts": {
-    "curly": {
-      "count": 6
     }
   },
   "src/surface/tools/live-call-text.ts": {
@@ -3278,14 +3095,6 @@
       "count": 3
     }
   },
-  "src/surface/tools/next-step.ts": {
-    "curly": {
-      "count": 11
-    },
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "src/surface/tools/platform-moment-nudge.test.ts": {
     "curly": {
       "count": 1
@@ -3337,11 +3146,6 @@
   "src/surface/tools/read/query-paginate.ts": {
     "curly": {
       "count": 3
-    }
-  },
-  "src/surface/tools/read/query-shape.ts": {
-    "curly": {
-      "count": 2
     }
   },
   "src/surface/tools/read/query-windowed.ts": {
@@ -3408,11 +3212,6 @@
   "src/surface/tools/reticle-result.test.ts": {
     "curly": {
       "count": 1
-    }
-  },
-  "src/surface/tools/reticle-result.ts": {
-    "curly": {
-      "count": 11
     }
   },
   "src/surface/tools/run-report.test.ts": {
@@ -3563,11 +3362,6 @@
   "src/telemetry/daemon-telemetry.ts": {
     "curly": {
       "count": 2
-    }
-  },
-  "src/telemetry/dev-repo.ts": {
-    "curly": {
-      "count": 7
     }
   },
   "src/telemetry/error-class.ts": {

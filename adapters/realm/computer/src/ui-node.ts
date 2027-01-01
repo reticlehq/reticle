@@ -67,6 +67,10 @@ export interface UiNode {
    * thing beside the element. It is a guess, and the lines say so.
    */
   nameGuessed?: boolean;
+  /** For a window: the number the window server gives it. It stays the same while the window lives. */
+  windowId?: number;
+  /** For a page in a web view: the address of the page it shows now. */
+  url?: string;
   children: readonly UiNode[];
 }
 
@@ -112,6 +116,20 @@ export interface Placed {
   parentKey: string | undefined;
   /** The child index at each level from the root. A reader finds the element again with it. */
   path: readonly number[];
+}
+
+/**
+ * The element with `key` and every element inside it, in document order. Empty: no element has
+ * the key. `placed` is in document order, so what is inside an element follows it, deeper.
+ */
+export function subtreeOf<T extends Placed>(placed: readonly T[], key: string): T[] {
+  const at = placed.findIndex((p) => p.key === key);
+  const top = placed[at];
+  if (top === undefined) {
+    return [];
+  }
+  const end = placed.findIndex((p, i) => i > at && p.depth <= top.depth);
+  return placed.slice(at, -1 === end ? placed.length : end);
 }
 
 /**

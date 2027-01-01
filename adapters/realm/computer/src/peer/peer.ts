@@ -4,12 +4,14 @@
  */
 import {
   COMPUTER_RUNTIME,
+  PEER_ADAPTER,
   CONTRACT_FINGERPRINT,
   CONTRACT_PARTS,
   EventType,
   MessageKind,
   PlatformProfile,
   RETICLE_PROTOCOL_VERSION,
+  SESSION_REPLACED_PREFIX,
 } from '@reticlehq/core';
 import type { WorkspacePort } from '@reticlehq/terminal';
 import { WebSocket } from 'ws';
@@ -20,7 +22,6 @@ import { PEER_ACTIONS, PEER_COMMANDS, PeerCommands } from './commands.js';
 
 /** For a bridge with no token: it admits a dial with no Origin only when it has one. */
 const ORIGIN = 'http://localhost';
-const ADAPTER = 'computer';
 /** A session with no word for 12 s reads as throttled. The SDK in a page sends this at the same rate. */
 const HEARTBEAT_MS = 5000;
 const FILES_EVERY_MS = 1000;
@@ -76,6 +77,15 @@ export interface PeerInput {
   /** How long to wait before the first new dial when the bridge goes away. The default is one second. */
   retryMs?: number;
   now: () => number;
+  /** The runtime the peer reports: the computer (the default), or a terminal. */
+  runtime?: string;
+  /** The working directory this peer runs in, so worktree scoping can place it (#2641). */
+  root?: string;
+  /**
+   * Called once when the peer stops for good because a newer connection took its id, with the
+   * bridge's reason. The process then has nothing to do: a dial would take the id back.
+   */
+  onEnded?: (why: string) => void;
 }
 
 export interface Peer {
@@ -125,7 +135,7 @@ export function connectPeer(input: PeerInput): Peer {
       hidden: false,
       focused: true,
       reason,
-      runtime: COMPUTER_RUNTIME,
+      runtime: input.runtime ?? COMPUTER_RUNTIME,
     });
   };
   const stopTimers = (): void => {
@@ -142,8 +152,9 @@ export function connectPeer(input: PeerInput): Peer {
       sessionId: input.sessionId,
       url: `app://${encodeURIComponent(app)}/`,
       title: `${app} (${String(pid)})`,
-      adapters: [ADAPTER],
+      adapters: [PEER_ADAPTER],
       projectId: input.projectId,
+      ...(input.root === undefined ? {} : { root: input.root }),
       ...(input.token === undefined ? {} : { token: input.token }),
       platform: PlatformProfile.NATIVE,
       hasCapabilities: false,
@@ -253,9 +264,15 @@ export function connectPeer(input: PeerInput): Peer {
         onFirst?.reject(error);
       }
     });
-    next.on('close', () => {
+    next.on('close', (_code: number, reason: Buffer) => {
       stopTimers();
       if (closed || !joinedOnce) {
+        return;
+      }
+      const why = reason.toString('utf8');
+      if (why.startsWith(SESSION_REPLACED_PREFIX)) {
+        closed = true;
+        input.onEnded?.(why);
         return;
       }
       retry = setTimeout(() => {

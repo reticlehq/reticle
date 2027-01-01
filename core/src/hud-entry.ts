@@ -9,5 +9,7 @@
 export * from './wire/constants/hud-controls.js';
 // The rail's notices: read by the daemon that chooses them and the lazy panel that renders them.
 export * from './artifacts/hud-notices.js';
+// Spotlight lines the platform pushes (team, sponsored): read by the lazy tip that shows them.
+export * from './artifacts/hud-spotlight.js';
 // Credits: the HUD's row says what the daemon's refusal says.
 export * from './artifacts/harness-credits.js';

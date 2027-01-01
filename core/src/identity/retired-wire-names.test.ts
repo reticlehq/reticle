@@ -15,6 +15,9 @@ import { CONTRACT_PARTS, RETIRED_WIRE_NAMES } from './contract-fingerprint.js';
 
 const SHIPPED: readonly string[] = [
   // commands
+  'ask',
+  'screen_redact',
+  'agent.plan',
   'snapshot',
   'query',
   'match',
@@ -105,6 +108,7 @@ const SHIPPED: readonly string[] = [
   'tap',
   'zoom',
   'insertText',
+  'paste',
   'window',
   'webmcp',
 ];

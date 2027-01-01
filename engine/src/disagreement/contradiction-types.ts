@@ -92,6 +92,20 @@ export interface ContradictionOptions {
    */
   actionSince?: number | undefined;
   /**
+   * When each action of the window started, earliest first (#2273). A sequence of two clicks that
+   * each saved once and one click the app sent twice leave the same writes; only these starts tell
+   * them apart. `duplicate-request` attributes each write to the last action that started at or
+   * before it, and reports an action that landed two writes of one identity. Undefined means the
+   * actions are not known, and the window is judged as one action.
+   */
+  actionStarts?: readonly number[] | undefined;
+  /**
+   * The act number the page reported for each action of the window, in `actionStarts` order, or
+   * undefined when any action did not report one (#2818). When present, `duplicate-request` groups
+   * the landed writes by the act each was stamped with (`ACT_SEQ_FIELD`) instead of by send time.
+   */
+  actionActs?: readonly number[] | undefined;
+  /**
    * DOM mutations observed INSIDE the target's own subtree, as the act tool measured them.
    *
    * The no-effect check used to require a completely empty window, which is a statement about the

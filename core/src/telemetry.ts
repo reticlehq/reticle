@@ -50,6 +50,7 @@ import { CaptureLoss, VerifiedReason } from './verdict/verified-constants.js';
 import { IdentitySchema } from './telemetry-feedback.js';
 import { LicenseActivation } from './telemetry-license.js';
 import { OutageErrCode, SIGNAL_FIELDS, TRANSPORT_FIELDS } from './telemetry-signals.js';
+import { DesktopEventKind, DesktopEventSchema } from './telemetry-desktop.js';
 import { BugFoundSchema } from './telemetry-bug.js';
 export * from './telemetry-bug.js';
 
@@ -227,6 +228,10 @@ export const TelemetryEventKind = {
   HARNESS_RUN: 'harness_run',
   /** `reticle gate` ended: how, and over how many flows. A one-shot CLI event. */
   GATE_COMPLETED: 'gate_completed',
+  /** A recorded lease was released: what the recording kept, left out and blurred, as counts. */
+  RECORDING_COMPLETED: 'recording_completed',
+  /** Reticle Desktop's own moments. See telemetry-desktop.ts. */
+  ...DesktopEventKind,
 } as const;
 export type TelemetryEventKind = (typeof TelemetryEventKind)[keyof typeof TelemetryEventKind];
 
@@ -256,6 +261,8 @@ const SESSION_SCOPED: ReadonlySet<string> = new Set([
   TelemetryEventKind.HUD_VIEWED,
   TelemetryEventKind.HUD_SIGNIN_PROMPTED,
   TelemetryEventKind.HARNESS_RUN,
+  TelemetryEventKind.RECORDING_COMPLETED,
+  ...Object.values(DesktopEventKind),
 ]);
 
 /** True when this event happened inside a daemon run, so a `sessionId` on it means something. */
@@ -806,6 +813,11 @@ export const InitStop = {
   NO_SESSION: 'no_session',
   /** A desktop app never dialled the daemon. */
   DESKTOP_NO_SESSION: 'desktop_no_session',
+  /**
+   * With `ok` true: a project with no package.json. `init` wrote its config, and the page snippet
+   * is left for a person to paste. Kept apart so a funnel can tell it from a wired app.
+   */
+  MANUAL_SNIPPET: 'manual_snippet',
 } as const;
 export type InitStop = (typeof InitStop)[keyof typeof InitStop];
 
@@ -826,7 +838,10 @@ export const InitOutcomeSchema = z.object({
    * only in an interactive terminal. Absence alone is not evidence of a failed connection.
    */
   confirmation: z.nativeEnum(InitConfirmation).optional(),
-  /** Only with `reason` `dev_server` or `app_connection`: the step it stopped at. */
+  /**
+   * The step it stopped at: with `reason` `dev_server` or `app_connection`, or with `ok` true and
+   * `manual_snippet` when the snippet is left for a person.
+   */
   stop: z.nativeEnum(InitStop).optional(),
 });
 export type InitOutcome = z.infer<typeof InitOutcomeSchema>;
@@ -976,6 +991,7 @@ export const TelemetryEventSchema = z.object({
   licenseKeyPresent: z.boolean().optional(),
   // Account, workspace, client, launch, and the HUD / link / Harness-run blocks: see that file.
   ...SIGNAL_FIELDS,
+  desktop: DesktopEventSchema.optional(),
   // The proxy-exit, unclean-death and wake-refusal blocks: see telemetry-signals.ts.
   ...TRANSPORT_FIELDS,
 });

@@ -478,6 +478,14 @@ describe('a drive that finishes short of the end its goal names', () => {
     return { port, asked };
   };
 
+  // Seen from Reticle Desktop: the caller asked for 120 turns, and the planned journey still got the
+  // default 40; a six-page checkout ended at checkout step two. The caller's budget is the journey's.
+  it("drives with the caller's budget when the journey names none", async () => {
+    const p = ports(1);
+    await runScript(journey, { ...p.port, openGoalSteps: 120 });
+    expect(p.asked[0]?.[1]).toBe(120);
+  });
+
   it('is sent on once from where it stands, with the turns it has left, and passes there', async () => {
     const p = ports(2);
     const run = await runScript(journey, p.port);
@@ -698,6 +706,35 @@ describe('a journey that does not build on the one before it in its lane', () =>
     };
     const run = await runScript(checkout, doubting);
     expect(run.view.lanes[0]?.journeys[0]?.status).toBe(ScriptStatus.PASSED);
+  });
+
+  // Reticle Desktop, Check mode: "Check that https://example.com says documentation examples" was
+  // graded yes on its goal, but the plan line said "already on the page before this journey acted"
+  // and "NOT PROVED — no journey passed", and the model spent 36k tokens clicking first. A journey
+  // that only checks is answered by the page it opens on: the end shown there is the answer.
+  it('answers a journey that only checks from the page it opens on, with no drive', async () => {
+    const a = app(true);
+    const looks = script({
+      version: 1,
+      source: 'platform',
+      journeys: [
+        {
+          id: 'order',
+          title: 'Place the order',
+          steps: [{ kind: 'act', goal: `Place the order, ending on "${END}".` }],
+        },
+        {
+          id: 'look',
+          title: 'Check the confirmation',
+          dependsOn: ['order'],
+          steps: [{ kind: 'act', goal: `Check that the page says "${END}".` }],
+        },
+      ],
+      lanes: [{ id: 'A', journeys: ['order', 'look'] }],
+    });
+    const run = await runScript(looks, a.port);
+    expect(run.view.lanes[0]?.journeys[1]?.status).toBe(ScriptStatus.PASSED);
+    expect(a.drives()).toBe(1);
   });
 
   it('is never credited with an end that was on screen before it acted, nor failed for it', async () => {

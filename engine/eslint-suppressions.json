@@ -34,14 +34,6 @@
       "count": 20
     }
   },
-  "src/disagreement/unit-mismatch.ts": {
-    "curly": {
-      "count": 19
-    },
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "src/disagreement/witness-disagreement.ts": {
     "curly": {
       "count": 1
@@ -67,11 +59,6 @@
       "count": 1
     }
   },
-  "src/evidence/body-capture-remedy.ts": {
-    "curly": {
-      "count": 7
-    }
-  },
   "src/evidence/gap-ledger.ts": {
     "curly": {
       "count": 1
@@ -80,11 +67,6 @@
   "src/evidence/honesty.ts": {
     "curly": {
       "count": 4
-    }
-  },
-  "src/evidence/instrumentation-gaps.ts": {
-    "no-nested-ternary": {
-      "count": 1
     }
   },
   "src/evidence/learned-guards.ts": {
@@ -240,7 +222,7 @@
   },
   "src/question/predicate/property.ts": {
     "curly": {
-      "count": 16
+      "count": 13
     }
   },
   "src/question/predicate/split-text-miss.ts": {

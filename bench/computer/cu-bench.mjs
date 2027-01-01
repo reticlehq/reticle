@@ -390,10 +390,14 @@ const TASKS = [
     app: 'boxes',
     async setup() {
       const dir = fresh(this.id);
-      try {
-        sh('pkill', ['-x', 'boxes']);
-      } catch {
-        // ponytail: Boxes was not running.
+      // The fixture of the Export tasks too: its window was left over Boxes, so every arm's click
+      // on B was refused as covered, and the task measured the bench, not the arms.
+      for (const left of ['boxes', 'fixture']) {
+        try {
+          sh('pkill', ['-x', left]);
+        } catch {
+          // ponytail: it was not running.
+        }
       }
       const boxes = join(DIR, 'boxes');
       if (!existsSync(boxes)) {
@@ -798,8 +802,43 @@ const CUA_LEFT_OUT = new Set([
   'set_agent_cursor_style',
 ]);
 
-function cuaArm() {
-  const child = spawn('cua-driver', ['mcp'], { stdio: ['pipe', 'pipe', 'ignore'] });
+// --- The agent-desktop arm ------------------------------------------------------------------
+// agent-desktop (https://github.com/vercel-labs/agent-desktop), Vercel Labs' driver that reads the
+// accessibility tree. As the cua-driver arm: its own tools from its own MCP server
+// (`agent-desktop mcp`), its own executor, and nothing of Reticle. Pinned, so a run can be repeated.
+const AGENT_DESKTOP_VERSION = '1.4.0';
+
+/** Each arm that is another product: the command of its MCP server, and the tools left out. */
+const MCP_ARMS = {
+  'cua-driver': { command: 'cua-driver', args: ['mcp'], leftOut: CUA_LEFT_OUT },
+  'agent-desktop': {
+    command: 'npx',
+    args: ['-y', `agent-desktop@${AGENT_DESKTOP_VERSION}`, 'mcp'],
+    // As for cua-driver: its settings, its recorder and its sandboxes. And the person's own
+    // notifications, which no task needs and an agent must not clear.
+    leftOut: new Set([
+      'desktop_cursor_overlay_enable',
+      'desktop_cursor_overlay_disable',
+      'desktop_trace_show',
+      'desktop_trace_export',
+      'desktop_session_gc',
+      'desktop_dismiss_notification',
+      'desktop_dismiss_all_notifications',
+      'desktop_notification_action',
+      'desktop_sandbox_install',
+      'desktop_sandbox_create',
+      'desktop_sandbox_start',
+      'desktop_sandbox_stop',
+      'desktop_sandbox_status',
+      'desktop_sandbox_list',
+      'desktop_sandbox_rm',
+      'desktop_sandbox_exec',
+    ]),
+  },
+};
+
+function mcpArm({ command, args, leftOut }) {
+  const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] });
   const waiting = new Map();
   let buffer = '';
   let next = 0;
@@ -833,7 +872,7 @@ function cuaArm() {
     );
     const { tools } = await rpc('tools/list', {});
     return tools
-      .filter((t) => !CUA_LEFT_OUT.has(t.name))
+      .filter((t) => !leftOut.has(t.name))
       .map((t) => ({
         name: t.name,
         description: t.description ?? '',
@@ -889,10 +928,22 @@ const finderWindowIds = () =>
  * window that an agent opened during the run (a new window shows Recents) is closed after it: it
  * is not the person's, and it kept the next run from starting.
  */
+/**
+ * The TextEdit documents open now, by name and file. Empty when TextEdit is not running: asking it
+ * would start it.
+ */
+const textEditDocuments = () =>
+  jxa(
+    'Application("TextEdit").running() ? Application("TextEdit").documents().map((d) => d.name() + "|" + d.path()).join("\\n") : ""',
+  )
+    .split('\n')
+    .filter((d) => d !== '');
+
 async function runOne(arm, task) {
   taskPids = new Map();
   const before = new Set(finderWindowIds());
-  const cua = arm === 'cua-driver' ? cuaArm() : undefined;
+  const documentsBefore = new Set(textEditDocuments());
+  const cua = MCP_ARMS[arm] === undefined ? undefined : mcpArm(MCP_ARMS[arm]);
   try {
     return await (OPENAI ? runOpenAI(arm, task, cua) : runArm(arm, task, cua));
   } finally {
@@ -901,6 +952,14 @@ async function runOne(arm, task) {
     if (opened.length > 0) {
       jxa(
         `for (const w of Application("Finder").finderWindows()) { if (${JSON.stringify(opened)}.includes(String(w.id()))) w.close(); }`,
+      );
+    }
+    // A document an agent made during the run (a copy, a new one) is closed without saving. One
+    // left open kept every later run from starting, as a document of the person would.
+    const made = textEditDocuments().filter((d) => !documentsBefore.has(d));
+    if (made.length > 0) {
+      jxa(
+        `for (const d of Application("TextEdit").documents()) { if (${JSON.stringify(made)}.includes(d.name() + "|" + d.path())) d.close({ saving: "no" }); }`,
       );
     }
   }
@@ -1299,8 +1358,8 @@ async function runOpenAI(arm, task, cua) {
 
 const [armArg, taskArg] = process.argv.slice(2);
 const ALL_ARMS = OPENAI
-  ? ['reticle', 'reticle-verify', 'openai-computer', 'cua-driver']
-  : ['reticle', 'reticle-verify', 'cu-toolset', 'cua-driver'];
+  ? ['reticle', 'reticle-verify', 'openai-computer', 'cua-driver', 'agent-desktop']
+  : ['reticle', 'reticle-verify', 'cu-toolset', 'cua-driver', 'agent-desktop'];
 const arms = armArg === undefined || armArg === 'all' ? ALL_ARMS : [armArg];
 const tasks = TASKS.filter((t) => taskArg === undefined || t.id === taskArg);
 mkdirSync(DIR, { recursive: true });

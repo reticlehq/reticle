@@ -65,7 +65,7 @@ Everything you can act on, with a `ref` for each, for 65 tokens. Note the passwo
 | `scope` | CSS selector or ref, to snapshot one subtree |
 | `diff` | Return only what changed since your last snapshot of the same scope and mode |
 | `ids` | Add `[testid=…]` to each control that has one. Off by default, because it costs tokens |
-| `audit` | Also measure what a person would see as broken: text cut off with no ellipsis, controls drawn over each other, text below WCAG contrast. Returns `audit: [{ kind, ref, what, detail }]`. Off by default, because it forces layout |
+| `audit` | Also measure what a person would see as broken: text cut off with no ellipsis, controls drawn over each other, text below WCAG contrast, a last line that holds one word, a date or id split over two lines, and a row hidden under a sticky bar. Returns `audit: [{ kind, ref, what, detail }]`. Off by default, because it forces layout |
 
 ## `diff` is how you keep a long session cheap
 

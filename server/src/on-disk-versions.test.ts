@@ -54,6 +54,8 @@ const PINNED_VERSIONS: Record<string, string> = {
   'core/src/artifacts/impact.ts': '.int().positive()',
   // A Harness drive plan: built in memory today, and the shape the platform will send one in.
   'core/src/artifacts/drive-script.ts': '1',
+  // A recording's manifest.json (reticle_lease record: true). New in 4.0: no file of another version exists.
+  'core/src/artifacts/recording.ts': 'RECORDING_MANIFEST_VERSION',
   'core/src/wire/messages.ts':
     '.int().min(RETICLE_MIN_PROTOCOL_VERSION).max(RETICLE_PROTOCOL_VERSION)',
   'core/src/wire/types.ts': 'CONTRACT_FILE_VERSION,PROJECT_FILE_VERSION',

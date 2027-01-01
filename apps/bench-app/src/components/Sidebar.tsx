@@ -28,6 +28,7 @@ const NAV: NavDef[] = [
 const NAV_FIXTURES: NavDef[] = [
   { id: 'ack-pairs', label: 'Ack Pairs', icon: IconSave },
   { id: 'claim-pairs', label: 'Claim Pairs', icon: IconSave },
+  { id: 'field-verdicts', label: 'Field Verdicts', icon: IconSave },
 ];
 
 // The enterprise-scale fixture is opt-in: without its URL knob the nav item is not even rendered,

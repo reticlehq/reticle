@@ -17,6 +17,7 @@ import type { PictureText } from '../driver.js';
 import { UiRole, placeShown } from '../ui-node.js';
 import type { UiNode } from '../ui-node.js';
 import { KIND_OF } from './form.js';
+import { see } from './seen.js';
 
 /** Where a picture of the window was taken, and its pixels for each point of the screen. */
 export interface Picture {
@@ -388,4 +389,22 @@ export function wordsOfPicture(read: readonly PictureText[] | undefined): {
     .map(({ text, box }) => ({ text, box }));
   const cut = read.length - kept.length;
   return { texts: kept, ...(cut > 0 ? { textsCut: cut } : {}) };
+}
+
+/**
+ * The window a picture is of, when the application has more than one: the window of the element
+ * of the last action, else the first window, which is the one in front. A picture of the largest
+ * window showed a window that the agent did not act on.
+ */
+export function pictureWindowOf(
+  root: UiNode,
+  actedKey: string | undefined,
+): readonly [number, number, number, number] | undefined {
+  const all = see(root);
+  const windows = all.filter((s) => s.node.role === UiRole.WINDOW);
+  if (windows.length < 2) {
+    return undefined;
+  }
+  const acted = all.find((s) => s.key === actedKey)?.windowFrame;
+  return acted ?? windows[0]?.node.frame;
 }

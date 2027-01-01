@@ -70,12 +70,20 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // +1: insert-text.ts, the `insertText` action's whole path behind a dynamic import. The rich-text
   // edit is most of that action's code, and a page that never inserts text should not download it.
   // +1: upload-input.ts, the upload resolution split out of actions.ts at the max-lines cap (#1633).
-  'adapters/realm/browser/src/actions': 13,
+  // +1: paste.ts, the `paste` action's whole path behind a dynamic import, for the same reason as
+  // insert-text.ts: a page that never pastes should not download it (#2285).
+  // +1: drag-args.ts, the argument readers split out of actions.ts at the max-lines cap (#1837).
+  'adapters/realm/browser/src/actions': 15,
   // 21 with trusted-html.ts: Reticle's page UI writes HTML through it, so a page that requires
   // Trusted Types (Slack) still mounts the UI. Beside the other DOM helpers it is a sibling of.
-  'adapters/realm/browser/src/dom': 21,
+  // +1: screen-redaction.ts, the blur a recorded run puts on private elements; it reads the DOM
+  // with the same isSensitiveField rule as a11y.ts beside it.
+  // +1: project-attrs.ts, the attribute projection split out of query.ts at the max-lines cap (#2295).
+  'adapters/realm/browser/src/dom': 24,
   // +1: error-repeats.ts, the limiter every uncaught-error path in console.ts goes through (#986).
-  'adapters/realm/browser/src/observers': 27,
+  // +1: frame-network.ts, the network patches in each same-origin frame; it sits beside network.ts,
+  // whose patches it installs, and frames.ts, whose depth limit it shares (#1717).
+  'adapters/realm/browser/src/observers': 29,
   // 17 since the HUD's position primitives left `presenter-drag.ts` for their own leaf: the drag
   // gesture re-syncs the dock layout, and the dock layout reads the HUD's position, so the two files
   // needed each other over primitives that belong to neither.
@@ -98,7 +106,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // stylesheet, beside the others.
   // 27 with `presenter-agent-link.ts` (the coding agent's status line), `presenter-harness-row.ts`
   // (the Harness row and page) and `presenter-personas.ts` (who Run Harness acts as): three surfaces.
-  'adapters/realm/browser/src/presenter': 27,
+  'adapters/realm/browser/src/presenter': 31,
   // Newly over the line at 11, with `presenter-safe-html.ts`. It crossed because two SECURITY
   // helpers left `presenter-report.ts` when the account capsule became their second caller: HTML
   // escaping, and the dashboard-url scheme check that exists because `javascript:` once produced a
@@ -166,7 +174,11 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // 18 with `navigate-history.ts`: the Back/Forward direction and the `history` command's refusals,
   // kept out of `constants.ts` for the same cap. The SDK reads it on first load, so it has no zod
   // (#1844).
-  'core/src/wire/constants': 18,
+  // 19 with `action-type.ts`: `ActionType`, moved out of `constants.ts` at its 1000-line cap when
+  // `paste` was added. `constants.ts` re-exports it, so no import changed (#2285).
+  // 20 with `paste.ts`: the `paste` arguments and refusals. The SDK reads them, so they have no zod.
+  // `PasteArgsSchema` in `wire/messages.ts` is the zod side, for the server (#2285).
+  'core/src/wire/constants': 20,
   // 16 since `snapshot-tree.ts`. The snapshot tree is a format the BROWSER writes and several
   // things on the Node side read back, and its parser was living beside the MCP tool handlers — so
   // every other reader imported from the tool surface to parse a string the tool surface does not
@@ -201,7 +213,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // its line cap; re-exported from there, so nothing that imports flow types moved.
   // 22 with `impact-constants.ts`: two constants the SDK reads, split from `impact.ts`, where
   // a module that builds zod schemas put most of zod on every page's first load (#2369).
-  'core/src/artifacts': 22,
+  'core/src/artifacts': 24,
   // 11 since `hud-entry.ts`, the `@reticlehq/core/hud` subpath. Entry points live at the package root
   // beside `tour-entry.ts` and `telemetry-entry.ts`, because package.json names them by path.
   // 12 with `telemetry-signals.ts`: the account, client, HUD, link and Harness-run vocabulary, beside
@@ -213,7 +225,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // beside `hud-entry.ts` and `tour-entry.ts`, so the page loader does not load the core barrel.
   // 16 with `page-entry.ts`, the `./page` subpath the SDK loads instead of the barrel, and
   // `browser-brand.ts`, a constant split from `telemetry-feedback.ts`: a module that builds zod schemas put most of zod on every page's first load (#2369).
-  'core/src': 16,
+  'core/src': 17,
   // 19 with `state-bookkeeping.ts`: telling a query cache's own bookkeeping from a state change.
   // 20 with `superseded-checks.ts`: the one rule every fold of a run's checks applies.
   'engine/src/evidence': 20,
@@ -235,7 +247,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // page's SDK version (#2031), split from `predicate-eval.ts` at its line cap for the same reason.
   // 25 with `predicate-animation.ts`, split from `predicate.ts` so the live-animation snapshot
   // fallback can stay beside the other predicate evaluators without growing the dispatcher.
-  'engine/src/question/predicate': 25,
+  'engine/src/question/predicate': 26,
   /*
    * Crossed ten when the fast-drive budget and a portable byte counter landed. The guard asks for
    * grouping rather than recording at this moment, and grouping is the wrong move HERE specifically:
@@ -254,13 +266,15 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // the patchers of its kind rather than folded into snippets.ts, which is near the cap already.
   // +1: python-snippets.ts, split from snippets.ts when the snippets started to read the token at
   // run time, because snippets.ts was near the cap.
-  'init/src/patch': 21,
+  // +1: expo.ts, for the same reason as the stacks above: Expo is one more stack `init` wires.
+  'init/src/patch': 22,
   // Crossed the line at 11 with `plan-angular.ts` and `plan-electron-vite.ts`, one per stack `init`
   // learned to wire, each beside the other per-framework builders. 12 with `plan-vite.ts`: the Vite
   // plugin and capabilities steps every Vite-based stack composes, split out of `plan-framework.ts`
   // when two merges took it to the edge of the 1000-line cap. Recorded rather than grouped, because
   // these files ARE the plan, and a `frameworks/` subdirectory would split one dispatch in two.
-  'init/src/plan': 12,
+  // 13 with `plan-expo.ts`, Expo's builder, kept out of `plan-framework.ts` for the same cap.
+  'init/src/plan': 13,
   // Crossed the line as the protocol grew the two things a subject must declare about ITSELF rather
   // than about what it can see: how it may be driven, and the state a suite starts from. Recorded
   // rather than grouped -- this directory IS the vocabulary, and splitting it would put nouns an
@@ -333,7 +347,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // tools.ts is at the line cap, so the section lives beside it (#2492).
   // 62 with `attach-tab-tool.ts`: the tool of the attach, beside the lease tools.
   // 63 with `realm-open.ts` (#2557): open and close a realm, beside attach-tab-tool.ts, which it reuses.
-  'server/src/surface/tools': 63,
+  'server/src/surface/tools': 68,
   // Crossed the line when a planned step gained its own `expect`: the grading rule and its test
   // joined the act cluster (preflight, target, retry, capsule). Recorded rather than grouped,
   // because this directory IS the grouping -- these files were split out of act-tools.ts when it
@@ -354,7 +368,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // 19 since `setup-mcp-cli.ts`: the terminal half of `reticle setup mcp`, which the one-line
   // installer runs before any project exists. It sits HERE and not in `setup/` because the reach
   // guard refused `command -> setup` and CLI handlers already live in this directory.
-  'server/src/command/cli': 39, // + cli-parse-grade.ts: `grade` steps and flags, beside cli-parse-compare.ts, split from cli-parse.ts near its line cap; + cli-parse-compare.ts: `compare` flags with `--state` and `--report`, split from cli-parse.ts near its line cap; two-builds/ made a mutual pair with cli; + verify-against.ts: `verify --against`, beside adhoc-verdict.ts whose lease and SSE caller it reuses; + verify-no-session.ts: the no-session message of verify, split from cli-verify.ts at its line cap; + doctor-repairs.ts: the repairs of `doctor --fix`, beside cli-doctor.ts; in doctor/ it gave that directory seven new reaches; + first-verdict.ts, first-verdict-node.ts: bare `reticle` in an unwired folder, beside try-command.ts and adhoc-verdict.ts whose lease and daemon it reuses; a subdirectory would be a mutual pair with cli; + first-use-checks.ts: the first-use warnings of init, setup and verify, beside the commands that print them; + open-navigate.ts: `open --navigate`, beside adhoc-verdict.ts as review asked; + cloud-link.ts: `reticle link`, split from cloud-cli.ts at its line cap; + known-regression.ts: the gate's read of the platform, off the library path; + try-command.ts, verify-results.ts, cli-usage.ts: commands and their output beside their siblings; a subdirectory gave each a new reach the reach guard refuses; + tutorial.ts: one sequence, two audiences, ending at a verdict; + report-command.ts, a command beside its siblings; + cli-parse-serve.ts: serve/mcp/_daemon flags, split from cli-parse.ts at its line cap; + ci-hint.ts: the CI line of gate, verify and affected, which reads the update manifest; `answers` may not reach `update`; + ensure-daemon.ts: the FOREIGN retry of `reticle open` (#2126), extracted from cli.ts with probes, pid and spawn injected
+  'server/src/command/cli': 40, // + verify-storage-state.ts: --storage-state for verify --expect, kept out of cli-verify.ts (line cap); + cli-parse-grade.ts: `grade` steps and flags, beside cli-parse-compare.ts, split from cli-parse.ts near its line cap; + cli-parse-compare.ts: `compare` flags with `--state` and `--report`, split from cli-parse.ts near its line cap; two-builds/ made a mutual pair with cli; + verify-against.ts: `verify --against`, beside adhoc-verdict.ts whose lease and SSE caller it reuses; + verify-no-session.ts: the no-session message of verify, split from cli-verify.ts at its line cap; + doctor-repairs.ts: the repairs of `doctor --fix`, beside cli-doctor.ts; in doctor/ it gave that directory seven new reaches; + first-verdict.ts, first-verdict-node.ts: bare `reticle` in an unwired folder, beside try-command.ts and adhoc-verdict.ts whose lease and daemon it reuses; a subdirectory would be a mutual pair with cli; + first-use-checks.ts: the first-use warnings of init, setup and verify, beside the commands that print them; + open-navigate.ts: `open --navigate`, beside adhoc-verdict.ts as review asked; + cloud-link.ts: `reticle link`, split from cloud-cli.ts at its line cap; + known-regression.ts: the gate's read of the platform, off the library path; + try-command.ts, verify-results.ts, cli-usage.ts: commands and their output beside their siblings; a subdirectory gave each a new reach the reach guard refuses; + tutorial.ts: one sequence, two audiences, ending at a verdict; + report-command.ts, a command beside its siblings; + cli-parse-serve.ts: serve/mcp/_daemon flags, split from cli-parse.ts at its line cap; + ci-hint.ts: the CI line of gate, verify and affected, which reads the update manifest; `answers` may not reach `update`; + ensure-daemon.ts: the FOREIGN retry of `reticle open` (#2126), extracted from cli.ts with probes, pid and spawn injected
   // 17 since the installer's Node half: `setup-mcp.ts` (which agents are here, and merging into the
   // configs they already keep) and `setup-install.ts` (the three steps only the shell could time).
   // Both are pure — their telemetry reporter is INJECTED, because this directory does not own a
@@ -390,7 +404,12 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // a press with `confirmDangerous` gives one `confirm`. Split out of browser-pool.ts at the cap.
   // 18 with `attach-tab.ts`: a tab of the person's own browser joined over its debugging port.
   // Beside zero-install and context-permissions, which it uses, as the lease does.
-  'server/src/portal/pool': 18,
+  // 19 with `browser-slot.ts` (#2276): how a slot's browser is launched, let go and known broken.
+  // Split out of browser-pool.ts at the cap.
+  // 20 with `connect-failure.ts` (#1241): records failed loads of the app's Reticle connect module
+  // before `goto`. Split out of browser-pool.ts at the 1000-line cap.
+  // 21 with `pool-upload.ts` (#1556): native setInputFiles delivery on a leased page.
+  'server/src/portal/pool': 21,
   // 22 since `session-verdict-facts.ts` was extracted (the count is source files, not tests): both
   // verdict-producing tools were threading the same session facts into `decideVerified` with the
   // same conditional-spread idiom, and a third fact would have been a third copy. Raised on
@@ -429,7 +448,8 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // +1: start-page-loading.ts, which page tells replay that the page it opens is still loading:
   // the lease, or the tab that `verify` drives (#2155).
   // +1: flow-invoked.ts, the sub-flows a save reads, split out of flow-tools.ts at the 1000-line cap.
-  'server/src/language/flows': 42,
+  // +1: flow-listing.ts, the namespaced listing split out at the 1000-line cap (#1834).
+  'server/src/language/flows': 43,
   // 12 since `drive-flow.ts`: the rule that turns a session's ambient tape into a flow per journey,
   // and the gate that refuses to save one asserting nothing. It sits beside `session-end.ts` because
   // teardown is the only caller and the tape is data by then — the reach guard already refused the
@@ -487,7 +507,7 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // 42 with `telemetry-runtime.ts` (the runtime a verdict, a defect and feedback say, as a closed list)
   // and `report-bugs.ts` (`bug_found`, moved out of `invoke-tool.ts` at its line cap). Both reach
   // `getTelemetry` and the session metrics, as the files above do.
-  'server/src/telemetry': 42,
+  'server/src/telemetry': 44,
   'spec-runner/src': 11,
   // 11 with `start-wiring.ts`: what `start` and `startDaemon` both assemble, split from `index.ts` at
   // its line cap. Beside the entry points it serves; anywhere else it would be a new reach.

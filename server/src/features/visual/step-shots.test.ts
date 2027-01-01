@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import {
   RETICLE_CAPTURE_FILE_PREFIX,
+  COMPUTER_RUNTIME,
   ReticleCommand,
   ReticleTool,
   STEP_SCREENSHOT,
@@ -77,6 +78,10 @@ interface Fakes {
   commands?: string[];
   /** The PNG file a desktop shell's `capture` answers with. */
   capturePath?: string;
+  /** The runtime the session reported: a computer realm, for one. */
+  runtime?: string;
+  /** Holds every `render` until it settles: a page that is slow to draw itself. */
+  renderGate?: Promise<void>;
 }
 
 async function setup(
@@ -94,6 +99,7 @@ async function setup(
     isEnded: () => false,
     ...(fakes.sdkVersion === undefined ? {} : { sdkVersion: fakes.sdkVersion }),
     ...(fakes.commands === undefined ? {} : { commands: fakes.commands }),
+    ...(fakes.runtime === undefined ? {} : { runtime: fakes.runtime }),
     command: (name: string) => {
       sent.push(name);
       if (name === ReticleCommand.CAPTURE && fakes.capturePath !== undefined) {
@@ -103,11 +109,11 @@ async function setup(
         return Promise.resolve({ ok: false, error: 'no' });
       }
       const result = fakes.render?.();
-      return Promise.resolve(
+      const answer =
         result === undefined
           ? { ok: false, error: 'page does not serve render' }
-          : { ok: true, result },
-      );
+          : { ok: true, result };
+      return (fakes.renderGate ?? Promise.resolve()).then(() => answer);
     },
   };
   const deps = {
@@ -142,6 +148,9 @@ const rendered = (bytes: Uint8Array) => () => ({
   chunks: [Buffer.from(bytes).toString('base64')],
 });
 
+const limitations =
+  'Rendered screenshots omit cross-origin images, canvas pixels and shadow roots. Images that are not ready or exceed the size limit can also be missing.';
+
 describe('takeStepShot', () => {
   it('names the path at once, then lands the file and its record under the drive run', async () => {
     const image = fakeJpeg(8, 6);
@@ -152,6 +161,7 @@ describe('takeStepShot', () => {
     expect(shot).toEqual({
       path: join(root, 'visual', 'runs', driveRunId(sessionId), '0001-act.jpg'),
       source: ScreenshotSource.RENDERED,
+      limitations,
     });
     await shotsLanded(root, driveRunId(sessionId));
     expect(new Uint8Array(await readFile('path' in shot ? shot.path : ''))).toEqual(image);
@@ -161,6 +171,7 @@ describe('takeStepShot', () => {
         file: '0001-act.jpg',
         tool: 'reticle_act',
         source: ScreenshotSource.RENDERED,
+        limitations,
         width: 8,
         height: 6,
         sha256: createHash('sha256').update(image).digest('hex'),
@@ -306,6 +317,27 @@ describe('takeStepShot', () => {
     ]);
   });
 
+  // The pictures of a computer session said "source": "browser". No browser took them: the computer
+  // realm took a picture of the application's window.
+  it('names the desktop as the source of a picture of a computer session', async () => {
+    const dir = await mkdtemp(join(tmpdir(), RETICLE_CAPTURE_FILE_PREFIX));
+    dirs.push(dir);
+    const capturePath = join(dir, `${RETICLE_CAPTURE_FILE_PREFIX}finder.png`);
+    await writeFile(capturePath, solidPng(4, 3));
+    const { deps, root, sessionId } = await setup({
+      commands: [ReticleCommand.SNAPSHOT, ReticleCommand.CAPTURE],
+      capturePath,
+      runtime: COMPUTER_RUNTIME,
+    });
+
+    const shot = await takeStepShot(deps, sessionId, 'reticle_act');
+
+    expect(shot).toMatchObject({ source: 'desktop' });
+    expect(await readStepShots(deps.fs, root, driveRunId(sessionId))).toMatchObject([
+      { file: '0001-act.png', source: 'desktop' },
+    ]);
+  });
+
   it('names the update at once, and sends nothing, when the page declares no capture command', async () => {
     const { deps, sessionId, sent } = await setup({
       sdkVersion: '3.0.0',
@@ -346,6 +378,54 @@ describe('takeStepShot', () => {
     // Second capture: prediction kicks in (fast path), so the result returns before the file lands.
     const second = await takeStepShot(deps, sessionId, 'reticle_act');
     expect('path' in second && second.pending).toBe(true);
+    expect(second).toMatchObject({ limitations });
+  });
+
+  it('names the picture it took, not the one it expected, when it waits until it is taken', async () => {
+    const dir = await mkdtemp(join(tmpdir(), RETICLE_CAPTURE_FILE_PREFIX));
+    dirs.push(dir);
+    const capturePath = join(dir, `${RETICLE_CAPTURE_FILE_PREFIX}1.png`);
+    await writeFile(capturePath, solidPng(8, 6));
+    let looks = 0;
+    const { deps, sessionId } = await setup({
+      // The browser answers the first look only. The next picture comes from the desktop shell.
+      browser: () => (1 === ++looks ? fakeJpeg(8, 6) : undefined),
+      commands: [ReticleCommand.CAPTURE],
+      capturePath,
+      runtime: COMPUTER_RUNTIME,
+    });
+    expect(await takeStepShot(deps, sessionId, 'reticle_act')).toMatchObject({
+      source: ScreenshotSource.BROWSER,
+    });
+
+    const shot = await takeStepShot(deps, sessionId, 'reticle_act', { untilTaken: true });
+
+    expect(shot).toMatchObject({ source: ScreenshotSource.DESKTOP, pending: true });
+    expect('path' in shot ? shot.path : '').toMatch(/0002-act\.png$/);
+  });
+
+  // Seen in CI (#2872): a suite replay that took 11 s took 43 s and then timed out. Each replayed
+  // step waits until its picture is taken (#2801), and a page slow to draw itself held a step for as
+  // long as its render command took. The wait is bounded; past it the step goes on, and the shot says
+  // that it may show a later step.
+  it('does not hold a replayed step past the bound when the picture is slow, and says so', async () => {
+    const fakes = { render: rendered(fakeJpeg(8, 6)) } as {
+      render: () => unknown;
+      renderGate?: Promise<void>;
+    };
+    const { deps, sessionId } = await setup(fakes);
+    // The first picture of a tab is waited for in full; it also proves that the page draws.
+    expect(await takeStepShot(deps, sessionId, 'reticle_replay')).toMatchObject({
+      source: ScreenshotSource.RENDERED,
+    });
+    fakes.renderGate = new Promise<void>(() => undefined);
+
+    const shot = await takeStepShot(deps, sessionId, 'reticle_replay', {
+      untilTaken: true,
+      untilTakenMs: 20,
+    });
+
+    expect(shot).toMatchObject({ pending: true, takenLate: true });
   });
 
   it('files a replay step under the run being verified, with the step it belongs to', async () => {

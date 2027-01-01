@@ -1,6 +1,7 @@
 import type { WebSocket } from 'ws';
 import { noteOwnReload, notePageLoaded } from '@/features/harness/drive-runs.js';
 import { asProjectId, type ChannelId, type ImpactSnapshot, type ProjectId } from '@reticlehq/core';
+import type { HudViewCommand } from '@reticlehq/core';
 import { narrationArgs, type NarrationBy } from './narration-args.js';
 import type { HandshakeFacts } from './facts/handshake-facts.js';
 import { sdkBehindNote } from '@/command/version/version-skew.js';
@@ -13,6 +14,7 @@ import { commandPayload } from './command-payload.js';
 import { LastAct } from './last-act.js';
 import { GapLedger } from '@reticlehq/engine/evidence/gap-ledger.js';
 import { commandTimeoutMessage, type PageRuntime } from './timing/command-timeout.js';
+import { LEASE_ID_PREFIX } from './session-successor.js';
 import { readHealthEvent, healthNotices, type SessionHealth } from './session-health.js';
 import { MIRRORED_COMMANDS, mirroredArgs, tellDesktops } from './presence/session-mirror.js';
 
@@ -28,7 +30,6 @@ import {
   isRealmName,
   EventType,
   HumanControlDataSchema,
-  HumanControlKind,
   HumanMarkDataSchema,
   HudUseDataSchema,
   ReticleCommand,
@@ -59,6 +60,7 @@ import { DepartureNote } from './facts/departure-note.js';
 import { recordBrowserLatency, recordSdkFailure } from '@/telemetry/session-metrics.js';
 import { noteHudTabClosed, noteHudTabHidden, reportHudUse } from '@/telemetry/hud-events.js';
 import { LiveControl, type InboxMessage } from './human/live-control.js';
+import { inboxEntryFor } from './human/human-input.js';
 export type { InboxMessage } from './human/live-control.js'; // moved; still part of Session's surface
 import { ReviewStore, type ReviewMark } from './human/review-store.js';
 import { buildSessionRecommendation } from './presence/session-recommendation.js';
@@ -125,10 +127,12 @@ export class Session implements HandshakeFacts {
   title: string;
   adapters: string[];
   hasCapabilities: boolean;
+  leaseUpload: boolean;
   // What the page said at HELLO. `HandshakeFacts` holds the reasoning (`undefined` is never "no").
   versionSkew?: string;
   sdkVersion?: string | undefined;
   captureBodies?: boolean | undefined;
+  captureErrorBodies?: boolean | undefined;
   channels?: readonly ChannelId[] | undefined;
   commands?: readonly string[] | undefined;
   sourceMapping?: boolean | undefined;
@@ -198,6 +202,7 @@ export class Session implements HandshakeFacts {
     this.title = hello.title;
     this.adapters = hello.adapters;
     this.hasCapabilities = hello.hasCapabilities ?? false;
+    this.leaseUpload = true === hello.leaseUpload;
     this.sourceMapping = hello.sourceMapping;
     this.instrumentation = hello.instrumentation;
     this.redactKeys = hello.redactKeys ?? [];
@@ -279,7 +284,7 @@ export class Session implements HandshakeFacts {
       ...(this.versionSkew === undefined ? {} : { versionSkew: this.versionSkew }),
       // The absence-gated facts: a stuck navigation and an ledger worth naming. Both are absent on
       // a healthy session, and `healthNotices` owns which is which.
-      ...healthNotices(this.eventsSince(0), this.elapsed(), this.#journalReader?.ledger?.()),
+      ...healthNotices(this.eventsSince(0), this.elapsed(), this.#journalReader?.ledger?.(), this),
     };
     // attach the escape-hatch hint only when un-scriptable (keeps field absent otherwise).
     const recommendation = buildSessionRecommendation({
@@ -691,13 +696,13 @@ export class Session implements HandshakeFacts {
     if (successor !== undefined) return successor.command(name, args, ms);
     const id = this.#pending.nextId(COMMAND_ID_PREFIX);
     const payload = commandPayload(id, this.id, name, args);
-    // The timeout message is built LAZILY: health can change while a command is in flight, and the
-    // diagnosis should describe the page as it was when the command actually gave up.
+    // Built lazily: the diagnosis describes the page as it was when the command gave up.
     const awaited = this.#pending.track(id, ms, () =>
       commandTimeoutMessage(name, ms, {
         url: this.url,
         hidden: this.#hidden,
         lastSeenMs: this.lastSeenMs(),
+        leased: this.id.startsWith(LEASE_ID_PREFIX),
         ...(this.#runtime === undefined ? {} : { runtime: this.#runtime }),
       }),
     );
@@ -827,8 +832,8 @@ export class Session implements HandshakeFacts {
   }
 
   /** Push a human note onto the inbox (see LiveControl); the HUD shows it as sent. */
-  pushMessage(text: string): void {
-    this.#live.push(text, this.elapsed());
+  pushMessage(text: string, extra?: Pick<InboxMessage, 'answer' | 'changes'>): void {
+    this.#live.push(text, this.elapsed(), extra);
     this.#repaintNotes();
   }
 
@@ -882,8 +887,9 @@ export class Session implements HandshakeFacts {
   applyHumanControl(data: HumanControlData): void {
     const next = this.#live.nextStateFor(data);
     if (next !== undefined) this.setState(next);
-    if (data.kind === HumanControlKind.MESSAGE && data.text !== undefined) {
-      this.pushMessage(data.text);
+    const entry = inboxEntryFor(data); // a message, an answer, a takeover or a handback
+    if (entry !== undefined) {
+      this.pushMessage(entry.text, entry);
     }
   }
 
@@ -917,17 +923,14 @@ export class Session implements HandshakeFacts {
   #impactTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** `mirror: false` for a notice about THIS page (its SDK is behind), which every tab says itself. */
-  pushNarration(text: string, mirror = true, by?: NarrationBy): void {
-    const args = narrationArgs(text, by);
+  pushNarration(text: string, mirror = true, by?: NarrationBy, level?: string): void {
+    const args = narrationArgs(text, by, level);
     if (mirror) this.#post(ReticleCommand.NARRATE, args);
     else this.#send(ReticleCommand.NARRATE, args);
   }
 
   /** A HUD replay's progress, or the Harness's drive plan: pictures the HUD redraws as they change. */
-  pushView(
-    name: typeof ReticleCommand.FLOW_PROGRESS | typeof ReticleCommand.PLAN,
-    args: object,
-  ): void {
+  pushView(name: HudViewCommand, args: object): void {
     this.#post(name, { ...args });
   }
 

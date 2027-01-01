@@ -41,6 +41,8 @@ export const HudPromptSurface = {
   RAIL: 'rail',
   HARNESS: 'harness',
   HEADER: 'header',
+  /** The sign-in on the 4.0 control panel's Settings. */
+  PANEL: 'panel',
 } as const;
 export type HudPromptSurface = (typeof HudPromptSurface)[keyof typeof HudPromptSurface];
 
@@ -125,3 +127,10 @@ export interface PlanView {
     }[];
   }[];
 }
+
+/**
+ * The `session_config` argument that says a page's run is shown elsewhere: while a desktop app is
+ * joined, the computer realm's HUD shows the run on the screen, and the page shows no HUD, pointer
+ * or glow of its own. `true` to stand down, `false` to show them again.
+ */
+export const HUD_ELSEWHERE_ARG = 'elsewhere';

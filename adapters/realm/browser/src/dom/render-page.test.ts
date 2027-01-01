@@ -119,4 +119,97 @@ describe('cloneForRender', () => {
     expect(clone.querySelector('#wrap #d')).not.toBeNull();
     expect((clone.querySelector('#d') as HTMLElement).style.position).toBe('');
   });
+
+  it('draws only loaded local images and clears responsive sources and broken placeholders', () => {
+    document.body.innerHTML =
+      '<picture><source srcset="/large"><img src="/logo" srcset="/small"></picture>' +
+      '<img src="/remote" alt="missing"><img src="/loading"><img src="/tainted">';
+    const [logo, remote, loading, tainted] = Array.from(document.images);
+    for (const img of document.images) {
+      Object.defineProperties(img, {
+        complete: { value: img !== loading },
+        naturalWidth: { value: 30 },
+        naturalHeight: { value: 20 },
+        currentSrc: { value: img === remote ? 'https://other.example/logo' : img.src },
+      });
+    }
+    const drawImage = vi.fn<(img: CanvasImageSource, ...args: number[]) => void>();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage,
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+      .mockReturnValueOnce('data:image/png;base64,AAAA')
+      .mockImplementation(() => {
+        throw new DOMException('tainted', 'SecurityError');
+      });
+    const clone = cloneForRender(document);
+    expect(clone.querySelector('img')?.src).toBe('data:image/png;base64,AAAA');
+    expect(clone.querySelector('[srcset]')).toBeNull();
+    expect(clone.querySelectorAll('img[src]')).toHaveLength(1);
+    expect(clone.querySelector('img[alt="missing"]')?.getAttribute('style')).toContain('hidden');
+    expect(drawImage.mock.calls.map(([img]) => img)).toEqual([logo, tainted]);
+    expect(logo?.getAttribute('src')).toBe('/logo');
+  });
+
+  it('shares the inline image budget across the page', () => {
+    const url = 'data:image/png;base64,' + 'A'.repeat(120_000);
+    document.body.innerHTML = `<img src="${url}"><img src="${url}">`;
+    for (const img of document.images) {
+      Object.defineProperties(img, {
+        complete: { value: true },
+        naturalWidth: { value: 1 },
+        naturalHeight: { value: 1 },
+      });
+    }
+    expect(cloneForRender(document).querySelectorAll('img[src]')).toHaveLength(1);
+  });
+
+  it('moves nested panel content on both axes and keeps the original transform', () => {
+    document.body.innerHTML =
+      '<div id="panel"><div id="inner" style="transform: scale(2)"><p>row</p></div></div>';
+    const panel = document.getElementById('panel') as HTMLElement;
+    panel.scrollTop = 42;
+    panel.scrollLeft = 7;
+    const inner = document.getElementById('inner') as HTMLElement;
+    inner.scrollTop = 5;
+    const clone = cloneForRender(document);
+    const copy = clone.querySelector('#inner') as HTMLElement;
+    expect(copy.style.translate).toBe('-7px -42px');
+    expect(copy.style.transform).toBe('scale(2)');
+    expect(copy.querySelector('p')?.style.translate).toBe('0px -5px');
+    expect(inner.style.translate).toBe('');
+  });
+
+  it('adds the scroll offset to a child translate and lets an inline child move', () => {
+    document.body.innerHTML =
+      '<div id="panel"><div id="lifted" style="translate: 0px 100px">a</div><a id="link" href="#">b</a></div>';
+    const panel = document.getElementById('panel') as HTMLElement;
+    panel.scrollTop = 40;
+    const clone = cloneForRender(document);
+    expect((clone.querySelector('#lifted') as HTMLElement).style.translate).toBe('0px 60px');
+    const link = clone.querySelector('#link') as HTMLElement;
+    expect(link.style.translate).toBe('0px -40px');
+    expect(link.style.display).toBe('inline-block');
+  });
+
+  it('keeps the laid-out box of an image that was shrunk to fit', () => {
+    document.body.innerHTML = '<img src="/wide">';
+    const img = document.images[0] as HTMLImageElement;
+    Object.defineProperties(img, {
+      complete: { value: true },
+      naturalWidth: { value: 3200 },
+      naturalHeight: { value: 800 },
+      width: { value: 1200 },
+      height: { value: 300 },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/png;base64,AAAA',
+    );
+    const copy = cloneForRender(document).querySelector('img') as HTMLImageElement;
+    expect(copy.src).toBe('data:image/png;base64,AAAA');
+    expect([copy.width, copy.height]).toEqual([1200, 300]);
+  });
 });

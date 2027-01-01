@@ -18,6 +18,7 @@ const TITLES: Record<ViewId, { title: string; sub: string }> = {
   'rule-pairs': { title: 'Rule Pairs', sub: 'echo · no effect · pagination' },
   'ack-pairs': { title: 'Ack Pairs', sub: 'acknowledged failed writes' },
   'claim-pairs': { title: 'Claim Pairs', sub: 'route · absence by testid' },
+  'field-verdicts': { title: 'Field Verdicts', sub: 'covered click · typed secret' },
 };
 
 export function Topbar(): React.ReactElement {

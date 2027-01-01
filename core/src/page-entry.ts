@@ -43,10 +43,12 @@ export {
   destructiveActionWord,
   isDangerousActionText,
   isDangerousNavigation,
+  isDeployedHostname,
   isInertHref,
   isLocalPage,
   isLoopbackHostname,
   isPaymentField,
+  leavesSite,
   outwardActionOf,
   outwardRefusal,
   withoutFilenameTokens,
@@ -81,7 +83,9 @@ export {
   DEFAULT_PLATFORM_URL,
   ElementState,
   INSPECT_IN_VIEWPORT_FIELD,
+  INSPECT_MEDIA_FIELD,
   INSPECT_REVEAL_ARG,
+  MediaStateField,
   MessageKind,
   NATIVE_INPUT_ARG,
   PerfMetric,
@@ -100,6 +104,8 @@ export {
   SnapshotMode,
   TRANSPORT_LIMITS,
   TruncationChannel,
+  UPLOAD_LEASE_TARGET_ARG,
+  UPLOAD_LEASE_TARGET_ATTR,
   VisualReason,
   bridgeWsUrl,
 } from './wire/constants/constants.js';
@@ -124,6 +130,7 @@ export {
 } from './wire/constants/event-types.js';
 export {
   FlowProgressStatus,
+  HUD_ELSEWHERE_ARG,
   HUD_RELOAD_TO_RESTORE,
   HudCorner,
   HudPanel,
@@ -139,10 +146,15 @@ export {
   NavigateHistory,
   NavigateHistoryRefusal,
 } from './wire/constants/navigate-history.js';
+export { DEFAULT_PASTE_TYPE, PasteArg, PasteRefusal } from './wire/constants/paste.js';
 export { ResponseBodyReason } from './wire/constants/response-body-reason.js';
-export { RETICLE_OVERLAY_SELECTOR } from './wire/constants/reticle-chrome.js';
+export {
+  RETICLE_INPUT_HELD_KEY,
+  RETICLE_OVERLAY_SELECTOR,
+} from './wire/constants/reticle-chrome.js';
 export {
   HealthReason,
+  HUMAN_DONE,
   HumanControlKind,
   MarkAnchorStrategy,
   SESSION_AUTO,
@@ -157,6 +169,9 @@ export { CHURN_TYPES } from './wire/event-classification.js';
 export { isGlobalPress, pressKeyFromArgs, pressKeysFromArgs } from './wire/global-press.js';
 export { clampHoldMs } from './wire/hold.js';
 export {
+  ACT_SEQ_FIELD,
+  DepartedNetField,
+  FRAME_URL_FIELD,
   IPC_URL_SCHEME,
   IpcStatus,
   NEXT_ACTION_FIELD,
@@ -176,6 +191,7 @@ export {
   scrubKnownSecrets,
   setActiveRedactionPolicy,
   wireRedactionKeys,
+  withoutReticleMarks,
 } from './wire/redaction.js';
 export { capDepth, selectPath } from './wire/state-select.js';
 export { PresenterTone, isPresenterTone } from './words/notices.js';

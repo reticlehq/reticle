@@ -6,6 +6,7 @@ import {
   destructiveActionWord,
   isDangerousActionText,
   isDangerousNavigation,
+  isDeployedHostname,
   isLocalPage,
   isLoopbackHostname,
   isPaymentField,
@@ -13,6 +14,7 @@ import {
   outwardActionOf,
   outwardActionsAsked,
   withoutFilenameTokens,
+  leavesSite,
 } from './security.js';
 
 describe('isLoopbackHostname', () => {
@@ -37,6 +39,24 @@ describe('isLoopbackHostname', () => {
   it('rejects a .localhost subdomain', () => {
     expect(isLoopbackHostname('app.localhost')).toBe(false);
     expect(isLoopbackHostname('evil.localhost')).toBe(false);
+  });
+});
+
+describe('isDeployedHostname', () => {
+  it('reads a public name as deployed', () => {
+    expect(isDeployedHostname('app.example.com')).toBe(true);
+    expect(isDeployedHostname('API.Staging.Example.COM')).toBe(true);
+  });
+
+  it('reads local and bare names as not deployed', () => {
+    expect(isDeployedHostname('localhost')).toBe(false);
+    expect(isDeployedHostname('dev.localhost')).toBe(false);
+    expect(isDeployedHostname('127.0.0.1')).toBe(false);
+    expect(isDeployedHostname('192.168.1.5')).toBe(false);
+    expect(isDeployedHostname('myapp.local')).toBe(false);
+    expect(isDeployedHostname('service.internal')).toBe(false);
+    expect(isDeployedHostname('intranet')).toBe(false);
+    expect(isDeployedHostname('[::1]')).toBe(false);
   });
 });
 
@@ -338,5 +358,100 @@ describe('dangerousActionWord, destructiveActionWord and dangerousNavigationReas
     );
     expect(dangerousNavigationReason('/billing/payment')).toBeUndefined();
     expect(isDangerousNavigation('/billing/payment')).toBe(false);
+  });
+});
+
+/*
+ * Seen on a long TodoMVC task: asked to add three todos, mark one done and show the active ones, the
+ * Harness pressed "Mark all as complete" and then "Clear completed", and erased every todo. Neither
+ * read as outward. On a customer's app that is their data.
+ */
+describe('a control that clears or marks every item', () => {
+  it('is a delete, or a change of state, by its words', () => {
+    for (const text of [
+      'Clear completed',
+      'Clear all',
+      'Clear history',
+      'Empty trash',
+      'Empty the bin',
+      'Delete all',
+      'Remove all items',
+      'Reset all data',
+      'Purge cache',
+      'Wipe data',
+    ]) {
+      expect(outwardActionOf(text, 'button'), text).toBe(OutwardAction.DELETE);
+    }
+    expect(outwardActionOf('Mark all as complete', 'checkbox')).toBe(OutwardAction.CHANGE_STATE);
+    expect(outwardActionOf('Mark all as read', 'button')).toBe(OutwardAction.CHANGE_STATE);
+  });
+
+  it('leaves a clear that only resets what the person typed or filtered', () => {
+    for (const text of [
+      'Clear',
+      'Clear search',
+      'Clear filters',
+      'Clear selection',
+      'Reset filters',
+    ]) {
+      expect(outwardActionOf(text, 'button'), text).toBeUndefined();
+    }
+  });
+
+  it('is allowed when the person asked for it in those words', () => {
+    expect(outwardActionsAsked('Add two todos, then clear completed todos')).toContain(
+      OutwardAction.DELETE,
+    );
+    expect(outwardActionsAsked('Mark all as complete and check the count')).toContain(
+      OutwardAction.CHANGE_STATE,
+    );
+    const plain = outwardActionsAsked('Add three todos and mark pay bills as completed');
+    expect(plain).not.toContain(OutwardAction.DELETE);
+    expect(plain).not.toContain(OutwardAction.CHANGE_STATE);
+  });
+});
+
+describe('leaving the site the Harness tests', () => {
+  it('is asked for only in words that say so', () => {
+    for (const asked of [
+      'Open the external link and check the docs',
+      'Follow the link to the GitHub repo',
+      'Leave the app for the help site',
+    ]) {
+      expect(outwardActionsAsked(asked), asked).toContain(OutwardAction.LEAVE_SITE);
+    }
+    // The app's own address in a task is where it starts, not a request to leave.
+    expect(
+      outwardActionsAsked('Open https://demo.playwright.dev/todomvc and add three todos'),
+    ).not.toContain(OutwardAction.LEAVE_SITE);
+  });
+});
+
+/*
+ * Review of the leave-site rule: an exact origin was too strict. A marketing site's "Log in" goes to
+ * the app's subdomain, and "Sign in with Google" goes to a sign-in provider. Neither leaves the
+ * product. Another site, or another app on a shared host, still does.
+ */
+describe('which link leaves the site', () => {
+  it('stays on one site across its subdomains, and through a sign-in provider', () => {
+    expect(leavesSite('https://app.example.com/login', 'https://www.example.com/')).toBe(false);
+    expect(leavesSite('https://shop.example.co.uk/', 'https://www.example.co.uk/')).toBe(false);
+    expect(leavesSite('https://accounts.google.com/o/oauth2/v2/auth?x=1', 'https://a.test/')).toBe(
+      false,
+    );
+    expect(leavesSite('https://github.com/login/oauth/authorize?x=1', 'https://a.test/')).toBe(
+      false,
+    );
+  });
+
+  it('leaves for another site, another app on a shared host, or a plain provider page', () => {
+    expect(leavesSite('https://github.com/tastejs/todomvc', 'https://demo.playwright.dev/')).toBe(
+      true,
+    );
+    expect(leavesSite('https://other.herokuapp.com/', 'https://the-internet.herokuapp.com/')).toBe(
+      true,
+    );
+    expect(leavesSite('https://todomvc.com/', 'https://demo.playwright.dev/todomvc/')).toBe(true);
+    expect(leavesSite('not a url', 'https://a.test/')).toBe(false);
   });
 });

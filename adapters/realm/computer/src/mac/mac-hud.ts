@@ -7,6 +7,12 @@ import { spawn } from 'node:child_process';
 import type { ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 
+import {
+  HUMAN_DONE,
+  HumanControlDataSchema,
+  HumanControlKind,
+  type HumanControlData,
+} from '@reticlehq/core';
 import { z } from 'zod';
 
 import type { HudEffect, HudPort } from '../hud/port.js';
@@ -18,11 +24,22 @@ const Say = {
   ACT: 'act',
   EFFECT: 'effect',
   TURN: 'turn',
+  /** A push the browser HUD draws (an agent's ask): `{ t, name, args }`. */
+  PUSH: 'push',
+  /** One payload of the daemon's hook stream: `{ t, payload }` (native-hud.ts). */
+  EVENT: 'event',
+  /** What the agent said in a page: `{ t, text }` (native-hud.ts). */
+  NARRATE: 'narrate',
 } as const;
 const SaidSchema = z.object({
   paused: z.boolean().optional(),
   stopped: z.boolean().optional(),
   done: z.boolean().optional(),
+  pointer: z.tuple([z.number(), z.number()]).optional(),
+  /** A control the browser HUD made, such as the person's answer to an ask. */
+  control: z.unknown().optional(),
+  /** The session a control is for, when the panel named one: a run in another realm. */
+  sessionId: z.string().optional(),
 });
 
 /** The glide of the pointer to a near control, and the longest one, across the screen. */
@@ -49,7 +66,16 @@ export function glideMs(
 /** The most times the program is started again: one that ends at each start is left ended. */
 const RESTARTS = 5;
 
-export function macHud(program: string, onStop?: () => void): HudPort {
+/**
+ * How long the program must run before it counts as started. A program that cannot start ends at
+ * once: on Linux without WebKitGTK, the system loader refuses reticle-panel before it runs.
+ */
+export const PANEL_START_MS = 1500;
+
+export function macHud(
+  program: string,
+  onStop?: () => void,
+): HudPort & { started: Promise<boolean> } {
   let paused = false;
   let stopped = false;
   let closed = false;
@@ -58,19 +84,34 @@ export function macHud(program: string, onStop?: () => void): HudPort {
   let app: string | undefined;
   /** Where the pointer is. Absent: it is not on the screen yet. */
   let at: [number, number] | undefined;
-  const onDone: (() => void)[] = [];
+  const onControl: ((control: HumanControlData, sessionId?: string) => void)[] = [];
+  const tell = (control: HumanControlData, sessionId?: string): void => {
+    onControl.forEach((listener) => {
+      listener(control, sessionId);
+    });
+  };
+  /** Where the HUD says it drew the pointer. */
+  let drawn: readonly [number, number] | undefined;
   const hear = (line: string): void => {
     try {
       const said = SaidSchema.safeParse(JSON.parse(line));
       if (said.success) {
-        paused = said.data.paused ?? paused;
+        const pause = said.data.paused;
+        if (pause !== undefined && pause !== paused) {
+          paused = pause;
+          tell({ kind: pause ? HumanControlKind.PAUSE : HumanControlKind.RESUME });
+        }
+        drawn = said.data.pointer ?? drawn;
+        const control = HumanControlDataSchema.safeParse(said.data.control);
+        if (said.data.control !== undefined && control.success) {
+          tell(control.data, said.data.sessionId);
+        }
         if (true === said.data.done) {
-          onDone.forEach((listener) => {
-            listener();
-          });
+          tell({ kind: HumanControlKind.MESSAGE, text: HUMAN_DONE });
         }
         if (true === said.data.stopped && !stopped) {
           stopped = true;
+          tell({ kind: HumanControlKind.END });
           onStop?.();
         }
       }
@@ -106,12 +147,28 @@ export function macHud(program: string, onStop?: () => void): HudPort {
     return started;
   };
   let child = start();
+  // Started, or not: a caller that reads the hook stream as a panel waits for this. The pages give
+  // their HUD to a panel, so a panel that is not on the screen must not say it is there.
+  const started = new Promise<boolean>((resolve) => {
+    const failed = (): void => {
+      clearTimeout(ok);
+      resolve(false);
+    };
+    const ok = setTimeout(() => {
+      child.off('exit', failed);
+      child.off('error', failed);
+      resolve(true);
+    }, PANEL_START_MS);
+    child.once('exit', failed);
+    child.once('error', failed);
+  });
   const send = (message: Record<string, unknown>): void => {
     if (child.stdin.writable) {
       child.stdin.write(`${JSON.stringify(message)}\n`);
     }
   };
   return {
+    started,
     app: (name) => {
       app = name;
       send({ t: Say.APP, name });
@@ -141,9 +198,19 @@ export function macHud(program: string, onStop?: () => void): HudPort {
         ...(text === undefined ? {} : { text }),
       });
     },
-    onDone: (listener) => {
-      onDone.push(listener);
+    event: (payload) => {
+      send({ t: Say.EVENT, payload });
     },
+    narrate: (text) => {
+      send({ t: Say.NARRATE, text });
+    },
+    push: (name, args) => {
+      send({ t: Say.PUSH, name, args });
+    },
+    onControl: (listener) => {
+      onControl.push(listener);
+    },
+    pointer: () => drawn,
     paused: () => paused,
     stopped: () => stopped,
     close: () => {

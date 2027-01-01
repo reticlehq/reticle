@@ -23,6 +23,16 @@ export const CHROMIUM_ANTI_THROTTLING_ARGS = [
 ] as const;
 
 /**
+ * Let a page that is not a secure context dial the bridge on loopback. Chromium allows Local Network
+ * Access only from a secure context, so a site that redirects https to plain http lost its session:
+ * the grant (context-permissions.ts) does not help there. Chromium merges this switch with the
+ * `--disable-features` list Playwright passes; it does not replace it (checked: HttpsUpgrades stays
+ * off). The cost: an app's own request from a public page to loopback is not blocked in a lease,
+ * where a person's browser would block it.
+ */
+export const LOOPBACK_DIAL_ARGS = ['--disable-features=LocalNetworkAccessChecks'] as const;
+
+/**
  * The Chromium switch that opens a headed window at the size of the screen. With `viewport: null`
  * the page then takes that window's size and the screen's real pixel ratio.
  */
@@ -79,8 +89,8 @@ export function chromiumLaunchOptions(
   return {
     headless,
     args: headless
-      ? [...CHROMIUM_ANTI_THROTTLING_ARGS]
-      : [...CHROMIUM_ANTI_THROTTLING_ARGS, ...HEADED_WINDOW_ARGS],
+      ? [...CHROMIUM_ANTI_THROTTLING_ARGS, ...LOOPBACK_DIAL_ARGS]
+      : [...CHROMIUM_ANTI_THROTTLING_ARGS, ...LOOPBACK_DIAL_ARGS, ...HEADED_WINDOW_ARGS],
     ...(channel === undefined ? {} : { channel }),
     ...(executablePath === undefined ? {} : { executablePath }),
   };

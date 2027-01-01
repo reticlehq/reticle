@@ -81,3 +81,36 @@ export function mustBuild(program: string, source: string): boolean {
   }
   return statSync(program).mtimeMs < statSync(source).mtimeMs;
 }
+
+/** The control panel program on Windows and Linux: a Tauri shell around the panel page. */
+export const PANEL_PROGRAM = 'reticle-panel';
+
+/**
+ * The control panel program for `platform` and `arch`, or undefined when there is none here. The
+ * published package holds one program for each system it was built on, named for that system. A
+ * checkout holds the one that `cargo build --release` made in `native/panel`. macOS runs
+ * `reticle-hud` instead, which the caller builds from Swift.
+ */
+export function panelProgram(
+  platform: string,
+  arch: string,
+  nativeDir: string,
+  exists: (file: string) => boolean = existsSync,
+): string | undefined {
+  if ('win32' !== platform && 'linux' !== platform) {
+    return undefined;
+  }
+  const ext = 'win32' === platform ? '.exe' : '';
+  const packaged = join(nativeDir, 'panel', 'build', `${PANEL_PROGRAM}-${platform}-${arch}${ext}`);
+  const built = join(nativeDir, 'panel', 'target', 'release', `${PANEL_PROGRAM}${ext}`);
+  return [packaged, built].find((file) => exists(file));
+}
+
+/** What to say when the control panel program did not start, with the fix for this system. */
+export function panelMissingMessage(platform: string): string {
+  const why =
+    'linux' === platform
+      ? ' On Linux it needs WebKitGTK 4.1: install libwebkit2gtk-4.1-0 (Debian, Ubuntu) or webkit2gtk4.1 (Fedora).'
+      : '';
+  return `The control panel did not start.${why} The page shows the run.`;
+}

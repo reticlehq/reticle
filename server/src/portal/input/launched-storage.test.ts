@@ -53,7 +53,7 @@ describe('the driven provider can save and restore what the subject holds', () =
       storageState: () => Promise.resolve({}),
       perform: vi.fn(),
     };
-    expect(await fixturePortFor(halfProvider as never, 'http://x/')).toBeUndefined();
+    expect(await fixturePortFor(halfProvider, 'http://x/')).toBeUndefined();
   });
 });
 

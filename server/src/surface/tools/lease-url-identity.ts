@@ -28,12 +28,17 @@ export function appendReticleParams(
     }
     return u.toString();
   } catch {
-    const sep = url.includes('?') ? '&' : '?';
+    // A relative URL ("#/active", "/app/?x=1#/done"). The params go before the hash: after it, a
+    // hash router reads them as part of the route.
+    const cut = url.indexOf('#');
+    const head = -1 === cut ? url : url.slice(0, cut);
+    const hash = -1 === cut ? '' : url.slice(cut);
+    const sep = head.includes('?') ? '&' : '?';
     const proj =
       projectId !== undefined && projectId.length > 0
         ? `&${RETICLE_URL_PARAM.PROJECT}=${encodeURIComponent(projectId)}`
         : '';
-    return `${url}${sep}${RETICLE_URL_PARAM.SESSION}=${encodeURIComponent(session)}${proj}`;
+    return `${head}${sep}${RETICLE_URL_PARAM.SESSION}=${encodeURIComponent(session)}${proj}${hash}`;
   }
 }
 
@@ -86,12 +91,15 @@ export function carryReticleIdentity(fromUrl: string | undefined, toUrl: string)
   return appendReticleParams(toUrl, session, projectId);
 }
 
+/** The base a relative URL ("?a=1#/", "/app/") is read against, to read its params. */
+const RELATIVE_BASE = 'http://relative.invalid';
+
 function projectParamOf(url: string | undefined): string | undefined {
   if (url === undefined) {
     return undefined;
   }
   try {
-    return new URL(url).searchParams.get(RETICLE_URL_PARAM.PROJECT) ?? undefined;
+    return new URL(url, RELATIVE_BASE).searchParams.get(RETICLE_URL_PARAM.PROJECT) ?? undefined;
   } catch {
     return undefined;
   }
@@ -102,7 +110,7 @@ function sessionParamOf(url: string | undefined): string | undefined {
     return undefined;
   }
   try {
-    return new URL(url).searchParams.get(RETICLE_URL_PARAM.SESSION) ?? undefined;
+    return new URL(url, RELATIVE_BASE).searchParams.get(RETICLE_URL_PARAM.SESSION) ?? undefined;
   } catch {
     return undefined;
   }

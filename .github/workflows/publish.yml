@@ -61,8 +61,51 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The control panel on Windows and Linux (reticle-panel), built on each system. The page is built
+  # into the program, so the browser SDK is built first. Each program is named for its system, as
+  # panelProgram() in @reticlehq/computer looks for it.
+  panel-programs:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: reticle-panel-linux-x64, built: reticle-panel }
+          - { os: windows-latest, name: reticle-panel-win32-x64.exe, built: reticle-panel.exe }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "@reticlehq/computer..." build
+      - name: Linux packages for Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
+      - name: Build reticle-panel
+        working-directory: adapters/realm/computer/native/panel
+        shell: bash
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          cargo build --release
+          mkdir -p build
+          cp target/release/${{ matrix.built }} build/${{ matrix.name }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: computer-panel-${{ matrix.os }}
+          path: adapters/realm/computer/native/panel/build/
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
-    needs: mac-programs
+    needs: [mac-programs, panel-programs]
     runs-on: ubuntu-latest
     # This job re-runs the same build/lint/typecheck/test steps as CI's `verify`, so it inherits the
     # same failure mode: a test process that never exits parks the release behind it for the
@@ -76,7 +119,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -126,17 +169,6 @@ jobs:
       # tarball would reach npm with an empty key and no step having failed. Without the secret the
       # publish still succeeds and ships an eval-mode build, so a release that must activate enterprise
       # keys needs this set. The public key can only verify licenses, never mint them.
-      # `pnpm -r publish` skips a version already on npm, so a package whose content changed under an
-      # unchanged version is silently left at its old build. 3.8.1 shipped broken that way: see
-      # scripts/check-unbumped-packages.mjs.
-      - name: Refuse a package that changed under a published version
-        run: node scripts/check-unbumped-packages.mjs
-        # The check packs each package already on npm and compares its files with npm's. It must pack
-        # as the publish step below does: @reticlehq/server's `prepack` stamps this key into
-        # license.js. Without it here, a re-run of a publish (every version already on npm) compared
-        # an unstamped server with npm's stamped one and refused 3.10.4's re-run.
-        env:
-          RETICLE_ISSUER_PUBLIC_KEY: ${{ secrets.RETICLE_ISSUER_PUBLIC_KEY }}
       # The Mac programs from the mac-programs job. The package's `files` names them; an artifact
       # loses the mode of a file, so they are made executable again, and the step fails when one
       # is missing rather than publishing a package without it.
@@ -151,6 +183,32 @@ jobs:
             test -s "$file" || { echo "missing $file"; exit 1; }
             chmod +x "$file"
           done
+      # The control panel programs for Windows and Linux, from the panel-programs job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: computer-panel-*
+          merge-multiple: true
+          path: adapters/realm/computer/native/panel/build/
+      - name: Put the panel programs into @reticlehq/computer
+        run: |
+          for program in reticle-panel-linux-x64 reticle-panel-win32-x64.exe; do
+            file=adapters/realm/computer/native/panel/build/$program
+            test -s "$file" || { echo "missing $file"; exit 1; }
+            chmod +x "$file"
+          done
+      # `pnpm -r publish` skips a version already on npm, so a package whose content changed under an
+      # unchanged version is silently left at its old build. 3.8.1 shipped broken that way: see
+      # scripts/check-unbumped-packages.mjs.
+      - name: Refuse a package that changed under a published version
+        run: node scripts/check-unbumped-packages.mjs
+        # The check packs each package already on npm and compares its files with npm's. It must pack
+        # as the publish step below does: @reticlehq/server's `prepack` stamps this key into
+        # license.js. Without it here, a re-run of a publish (every version already on npm) compared
+        # an unstamped server with npm's stamped one and refused 3.10.4's re-run. It runs after the
+        # native programs are put into @reticlehq/computer for the same reason: before them, a re-run
+        # compared a computer package with no programs against npm's complete one and refused 4.4.1's.
+        env:
+          RETICLE_ISSUER_PUBLIC_KEY: ${{ secrets.RETICLE_ISSUER_PUBLIC_KEY }}
       - name: Publish public packages
         run: pnpm -r publish --access public --no-git-checks
         env:

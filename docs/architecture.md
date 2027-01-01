@@ -46,6 +46,8 @@ Reticle is a pnpm + Turborepo monorepo. The split is not cosmetic: each boundary
 | `@reticlehq/react` | the browser | The SDK **kit** you install in a browser app: re-exports the browser sensor (so one install gives both `reticle` and `install`) and maps a DOM node → React component → source `file:line` | Core works without the source-mapping half |
 | `@reticlehq/babel-plugin`, `@reticlehq/next`, `@reticlehq/vite-plugin` | build time | Stamp `data-reticle-source` for source mapping (and, for Vite, inject `connect()`) | Plain tooling |
 | `@reticlehq/electron` | Electron main process | Adapter for the desktop runtime: IPC observer, main-process capture | Desktop-only, outside the web gates |
+| `@reticlehq/computer` | Node | The computer realm: reads a desktop application through the accessibility tree of the operating system, acts on it, and joins the bridge as a peer. Bin `reticle-computer` | Nothing in the application; the helpers run per system (Swift on macOS, PowerShell on Windows, Python on Linux) |
+| `@reticlehq/terminal` | Node | The terminal realm: runs a command-line program and gives a verdict on its output, exit code and file changes. Bin `reticle-terminal` | Nothing in the program; depends only on `open-verification` |
 | `adapters/realm/tauri` (`reticle-tauri`) | Tauri (Rust) | Capture backend for the Tauri desktop runtime | Rust, outside every JS gate; compiled by CI's `rust`/`rust-macos` jobs |
 | `@reticlehq/test` | Node (dev dependency) | Spec runner + matchers for running Reticle checks in your CI | Peer dependency on `vitest` |
 | `@reticlehq/eslint-plugin` | dev tooling | Lint rule for your app: a state change must fire a signal | Dev-only, never shipped in a user's bundle |

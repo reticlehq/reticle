@@ -74,6 +74,24 @@ export function installHudPositionGuards(hud: HTMLElement, overlay: HTMLElement)
  * Drag the presenter HUD by its header. Returns a teardown that removes listeners.
  * Uses pointer capture so the drag stays smooth even when the cursor leaves the head.
  */
+/**
+ * Set or release pointer capture, as a best effort. The browser throws NotFoundError when the
+ * pointer is not active: a synthetic pointerdown, or a pointer already lifted (jsdom 31 follows the
+ * spec here). Capture only keeps the moves coming when the pointer leaves the handle, so the drag
+ * goes on without it rather than ending in an uncaught error.
+ */
+function capture(head: Element, pointerId: number, set: boolean): void {
+  try {
+    if (set && 'function' === typeof head.setPointerCapture) {
+      head.setPointerCapture(pointerId);
+    } else if (!set && 'function' === typeof head.releasePointerCapture) {
+      head.releasePointerCapture(pointerId);
+    }
+  } catch {
+    // No capture: the listeners on the handle still get the moves while the pointer is over it.
+  }
+}
+
 export function installHudDrag(
   hud: HTMLElement,
   head: HTMLElement,
@@ -116,7 +134,7 @@ export function installHudDrag(
     moved = false;
     activePointerId = e.pointerId;
     head.classList.add(DRAG_HANDLE_DRAGGING_CLASS);
-    if ('function' === typeof head.setPointerCapture) head.setPointerCapture(e.pointerId);
+    capture(head, e.pointerId, true);
     e.preventDefault();
   };
 
@@ -142,7 +160,7 @@ export function installHudDrag(
   };
 
   const releaseCapture = (pointerId: number): void => {
-    if ('function' === typeof head.releasePointerCapture) head.releasePointerCapture(pointerId);
+    capture(head, pointerId, false);
   };
 
   const onPointerUp = (e: PointerEvent): void => {

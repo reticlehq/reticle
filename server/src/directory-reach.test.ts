@@ -279,10 +279,14 @@ const REACHES_FOR: Record<string, readonly string[]> = {
    * Which port a daemon binds, who already holds one, and which siblings are up.
    *
    * Seven directories reach for it, which is the argument for its existing: a question that many
-   * parts of a program ask is a thing, and it was seven files in the middle of the CLI. It
-   * reaches for nothing itself.
+   * parts of a program ask is a thing, and it was seven files in the middle of the CLI.
+   *
+   * It reaches for `terminal` for the `netstat -ano` parser: Windows has no `lsof`, and that
+   * tested parser is the one that names the host listener a daemon's `/status` pid must match
+   * before `kill` signals it (#1306). The parser is about port listeners, but it is shared with
+   * setup's terminal discovery, and a second copy would be the worse answer.
    */
-  ports: [],
+  ports: ['terminal'],
   /**
    * Talking to the person at the terminal: asking, interrupting, showing progress, recording what
    * was said. Named `terminal` and not `console`, which in a JavaScript codebase means the API.
@@ -341,6 +345,8 @@ const REACHES_FOR: Record<string, readonly string[]> = {
     'launch',
     // The first-use checks compare Node.js to the `engines` floor with the one version compare.
     'version',
+    // verify --storage-state reuses seedFromStorageState from input (#1714).
+    'input',
     'answers',
     'binding',
     'suite',
@@ -542,7 +548,9 @@ const REACHES_FOR: Record<string, readonly string[]> = {
   input: ['args', 'pool', 'telemetry', 'tools'],
   // `telemetry` for the one free-text redactor (credentials and personal data out of what a person
   // wrote), shared with feedback reports: a relayed user request is the same kind of text.
-  intent: ['dir', 'fs', 'machine', 'project', 'telemetry', 'tools'],
+  // `hooks`: the intent tool says the agent's plan on the hook bus, which the control panel reads in
+  // every realm (`emitPlanHook`). The tool is where the plan is known; the bus reaches nothing back.
+  intent: ['dir', 'fs', 'hooks', 'machine', 'project', 'telemetry', 'tools'],
   /**
    * `reticle hook prompt`: the agent's prompt hook. It finds the project from the folder the
    * prompt was sent in (`config`), and keeps the prompt with the one recorder `reticle_intent`
@@ -573,7 +581,8 @@ const REACHES_FOR: Record<string, readonly string[]> = {
   // `hooks` for the same reason `tools`, `bridge` and `cloud` reach it: a verdict landing is what
   // tells a drive to publish its run, and the bus is a sink that can never reach back.
   journal: ['on-disk', 'artifact', 'dir', 'fs', 'hooks', 'project', 'runs'],
-  license: ['config'],
+  // `machine` in `dev-server`, `license`, `setup` and `telemetry` is the one reader of a `.env` line.
+  license: ['config', 'machine'],
   mcp: [
     // The handshake names the coding agent on each connection, for the HUD's "Connected:" line.
     'hooks',
@@ -662,7 +671,7 @@ const REACHES_FOR: Record<string, readonly string[]> = {
   // `resolve` is here because `setup-command` reports the project id in its result, and
   // `readProjectId` lives there. One way, and the same edge `mcp` and `tools` already had -- it
   // is the only module that exports it, so the alternative was a second copy of the reader.
-  setup: ['binding', 'bringup', 'daemon', 'launch', 'probe', 'resolve', 'terminal'],
+  setup: ['binding', 'bringup', 'daemon', 'launch', 'machine', 'probe', 'resolve', 'terminal'],
   telemetry: [
     // The run count skips a Harness drive's own record (`DRIVE_RECORD_SUFFIX`), named once beside
     // the runs directory it sits in rather than spelled again here.
@@ -686,6 +695,7 @@ const REACHES_FOR: Record<string, readonly string[]> = {
     'hooks',
     // The Harness funnel names a drive's origin and status from the registry that records them.
     'harness',
+    'machine',
   ],
   /**
    * The three flow stores that read and write .reticle/ on disk, moved out of a 35-file directory
@@ -746,7 +756,7 @@ const REACHES_FOR: Record<string, readonly string[]> = {
    * the basename alone -- two directories called dev are one node to it, and a mutual pair
    * between them could not be reported at all.
    */
-  'dev-server': ['recall', 'resolve'],
+  'dev-server': ['machine', 'recall', 'resolve'],
   /**
    * The address the daemon lives at: a port this machine will actually let us bind, the IPv6
    * loopback alias that makes `localhost` reach it on every platform, and the three-state answer
@@ -791,8 +801,11 @@ const REACHES_FOR: Record<string, readonly string[]> = {
    * would delete the duplication and two of these reaches at once. Not done here because its home
    * is a real decision -- putting it in `binding` coupled that directory to `mcp` and `launch`,
    * which is moving the problem -- and a release branch is the wrong place to make it.
+   *
+   * `tools`: `reticle computer` runs reticle-computer the way `reticle_open_realm` does
+   * (`defaultComputerCommand`), so the command and the tool cannot start two different versions.
    */
-  lifecycle: ['binding', 'cli', 'daemon', 'lifetime', 'mcp'],
+  lifecycle: ['binding', 'cli', 'daemon', 'lifetime', 'mcp', 'tools'],
   lifetime: [],
   /**
    * Facts and chores about the computer this daemon is running on: the `process.platform` values

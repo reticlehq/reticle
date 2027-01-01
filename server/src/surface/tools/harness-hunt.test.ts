@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DisparityKind, Verified, type JournalAction } from '@reticlehq/core';
 import type { ToolDeps } from './tool-kit.js';
 import { fakeApp } from '@/features/harness/explore/fake-app.js';
-import { bestOfLanes, huntAndGrade } from './harness-hunt.js';
+import { bestOfLanes, huntAndGrade, mapFileFor } from './harness-hunt.js';
 
 /** The agent's own tab: it asserted the goal and it held. */
 const agentProved = (claim: string): JournalAction => ({
@@ -199,5 +199,80 @@ describe('the live persona 21 miss', () => {
     expect(graded.disparity).toEqual([
       expect.objectContaining({ goal: 'Free shipping threshold', kind: DisparityKind.FINDABLE }),
     ]);
+  });
+});
+
+/*
+ * Seen from Reticle Desktop: every task ran in one project, and its one Harness map held routes from
+ * four sites. The hunt for a saucedemo goal opened Wikipedia's /w/index.php on saucedemo's host. A
+ * map holds the routes of one origin only.
+ */
+describe('the Harness map of a site', () => {
+  it('is one file per origin, and one for all the paths of an origin', () => {
+    const wiki = mapFileFor('https://en.wikipedia.org/wiki/Main_Page');
+    expect(mapFileFor('https://en.wikipedia.org/w/index.php?search=x')).toBe(wiki);
+    expect(mapFileFor('https://www.saucedemo.com/')).not.toBe(wiki);
+    expect(mapFileFor('http://localhost:5173/')).not.toBe(mapFileFor('http://localhost:3000/'));
+    expect(wiki).toMatch(/^harness-map-[0-9a-f]{8}\.json$/);
+  });
+
+  it('keeps the old single file when the page has no origin', () => {
+    expect(mapFileFor(undefined)).toBe('harness-map.json');
+    expect(mapFileFor('not a url')).toBe('harness-map.json');
+    expect(mapFileFor('about:blank')).toBe('harness-map.json');
+  });
+});
+
+/*
+ * Seen on a long login task: the drive checked "You logged into a secure area!" on the page that
+ * showed it, and the check held. Then it logged out, as asked. Grading looked for the first goal only
+ * where the drive ended, where it can no longer be, and the run was not proved.
+ */
+describe('a goal checked on the way', () => {
+  const LOGIN = '- heading "Login Page"\n- text "You logged out of the secure area!"';
+  const IN = 'You logged into a secure area!';
+  const OUT = 'You logged out of the secure area!';
+
+  it('counts when a check of it held during the drive', async () => {
+    const app = fakeApp({ '/login': { tree: LOGIN } }, '/login');
+    const graded = await huntAndGrade(deps([]), app.invoke, {
+      goals: [IN, OUT],
+      opening: '- heading "Login Page"',
+      proved: [IN],
+    });
+    expect(graded.goals[0]).toMatchObject({ text: IN, verified: Verified.YES });
+    expect(graded.goals[0]?.reason).toContain('during the drive');
+    expect(graded.goals[1]).toMatchObject({ text: OUT, verified: Verified.YES });
+  });
+
+  it('never makes the end goal, or a goal the page showed before the drive, a pass', async () => {
+    const app = fakeApp({ '/login': { tree: '- heading "Login Page"' } }, '/login');
+    const graded = await huntAndGrade(deps([]), app.invoke, {
+      goals: [IN, OUT],
+      opening: `- heading "Login Page"\n- text "${IN}"`,
+      proved: [IN, OUT],
+    });
+    expect(graded.goals.map((g) => g.verified)).not.toContain(Verified.YES);
+  });
+});
+
+/*
+ * Seen on a held-out task: "check that the field holds "42"". The hunt searched pages for the word
+ * "42", which is in no text, and its reload cleared the field before the value was checked.
+ */
+describe('a value the persona says a field holds', () => {
+  it('is not hunted by its word, so the field keeps it', async () => {
+    const app = fakeApp(
+      { '/inputs': { tree: '- spinbutton (ref=e8) [value="41"]' }, '/': { tree: NAV } },
+      '/inputs',
+    );
+    const graded = await huntAndGrade(deps([]), app.invoke, {
+      goals: [{ text: '42', field: true }],
+      opening: '- spinbutton (ref=e8)',
+      reached: ['/inputs'],
+      journey: 'Type 42 into the number field and check that the field holds "42"',
+    });
+    expect(graded.moved).toEqual([]);
+    expect(graded.goals[0]?.reason ?? '').not.toContain('not found after searching');
   });
 });

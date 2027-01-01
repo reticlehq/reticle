@@ -48,7 +48,15 @@ const APP = `http://127.0.0.1:${app.address().port}/`;
 say('\n=== ZERO-INSTALL LEASE: the session survives a navigation the app makes ===');
 
 const server = await start({ port: TEST_BRIDGE_PORT, mcp: false });
-const pool = createBrowserPool(true, readerConnect(TEST_BRIDGE_PORT, server.token));
+// The bridge's nonce minter, as the daemon passes it: a lease's reader then carries its own
+// credential, never the pairing token.
+const pool = createBrowserPool(
+  true,
+  readerConnect(TEST_BRIDGE_PORT, server.token),
+  undefined,
+  undefined,
+  server.bridge.nonces,
+);
 const sid = `nav-${process.pid}`;
 let lease;
 try {

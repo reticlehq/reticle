@@ -485,7 +485,7 @@ Everything below comes from the `@reticlehq/react` kit plus your framework's bui
 | Vite + React (any) | `reticle()` plugin (auto), or `connect()` | `reticle()` plugin handles it (incl. React 19) |
 | Next.js (app router) | `ReticleDev` client component in layout (dev) | `@reticlehq/next` (`withReticle`) → component + file:line |
 | SvelteKit | `src/hooks.client.ts` (written by `reticle init`) | `reticle()` plugin stamps `.svelte` → file:line |
-| Vanilla / plain HTML | `reticle.connect()` at boot (dev) | none (refs and testids only) |
+| Vanilla / plain HTML | `reticle.connect({ token })` at boot (dev) | none (refs and testids only) |
 
 ### What Svelte support is, and what it is not
 

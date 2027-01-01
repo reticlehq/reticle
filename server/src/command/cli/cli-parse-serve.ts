@@ -8,7 +8,7 @@ import {
   HEADED_FLAG,
   PORT_FLAG,
   missingValue,
-  notANumber,
+  parseWholeNumber,
   unknownArgument,
   type ParseError,
 } from './cli-parse-grammar.js';
@@ -80,9 +80,9 @@ export function parseServeFlags(
       if (n === undefined) {
         return missingValue(PORT_FLAG);
       }
-      const parsed = parseInt(n, 10);
-      if (isNaN(parsed)) {
-        return notANumber(PORT_FLAG, n);
+      const parsed = parseWholeNumber(PORT_FLAG, n);
+      if (typeof parsed !== 'number') {
+        return parsed;
       }
       port = parsed;
     } else if (arg === DRIVE_FLAG) {
@@ -103,9 +103,9 @@ export function parseServeFlags(
       if (n === undefined) {
         return missingValue(HTTP_PORT_FLAG);
       }
-      const parsed = parseInt(n, 10);
-      if (isNaN(parsed)) {
-        return notANumber(HTTP_PORT_FLAG, n);
+      const parsed = parseWholeNumber(HTTP_PORT_FLAG, n);
+      if (typeof parsed !== 'number') {
+        return parsed;
       }
       httpPort = parsed;
     } else if (arg === HTTP_TOKEN_FLAG) {

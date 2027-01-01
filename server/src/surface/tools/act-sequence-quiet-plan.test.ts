@@ -39,7 +39,16 @@ async function runPlan(settled: boolean, lost = false): Promise<Record<string, u
       ok: true,
       result:
         'act' === name
-          ? { ref: 'e1', action: 'click', dispatched: true, settled, settleReason: null }
+          ? {
+              ref: 'e1',
+              action: 'click',
+              dispatched: true,
+              settled,
+              settleReason: null,
+              // A settled click whose target did react: the contradiction hunter reads this so a
+              // quiet window is not accused of being a dead control (#2198).
+              effect: { domMutatedWithin: 1 },
+            }
           : {},
     });
   const noEvents: ReticleEvent[] = [];

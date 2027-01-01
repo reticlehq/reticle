@@ -73,7 +73,7 @@ PostHog adds some properties at ingestion. Reticle does not send them. Do not re
 
 `isSessionScoped()` in `core/src/telemetry.ts` decides if an event carries `sessionId`. Fourteen kinds are session-scoped:
 
-`daemon_started`, `daemon_stopped`, `session_progress`, `mcp_client_connected`, `app_instrumented`, `project_profiled`, `verification_completed`, `bug_found`, `tool_refused`, `runtime_crashed`, `feedback_submitted`, `hud_viewed`, `hud_signin_prompted`, `harness_run`.
+`daemon_started`, `daemon_stopped`, `session_progress`, `mcp_client_connected`, `app_instrumented`, `project_profiled`, `verification_completed`, `bug_found`, `tool_refused`, `runtime_crashed`, `feedback_submitted`, `hud_viewed`, `hud_signin_prompted`, `harness_run`, `desktop_opened`, `desktop_task_ended`, `desktop_access_changed`, `desktop_tour_step`, `desktop_signin_changed`.
 
 The other kinds are one-shot or come from the MCP proxy process. A per-process id on `reticle status` joins to nothing, so it is not sent.
 
@@ -227,7 +227,9 @@ The block is `session`, a `SessionSummary`. Every count is windowed: it counts o
 | `machine` | `MachineSnapshot`, optional | Memory, load and CPU count. No host name, user or path. |
 | `clients`, `clientVersions` | list, map | The MCP clients seen, and their versions. |
 | `surface` | string, optional | The tool surface that was live. |
-| `appConnects` | int | How many times a page SDK connected. **Session lifetime, not windowed.** `0` means no app ever connected to this daemon run. |
+| `realmConnects` | map, optional | Sessions that joined this window, by realm (`TelemetryRuntime`): `web` (a page in a browser), `electron`, `tauri`, `computer` (an application), `terminal` (a command-line program) or `other`. Each session counts once, at its first health event that names a realm. Absent when none joined. New in 4.0. |
+| `realmToolCalls` | map, optional | Tool calls this window, by the realm of the session each call drove (else the one it named). A call on no session is in `toolCalls` only. New in 4.0. |
+| `appConnects` | int | How many times a session connected: a page SDK, the computer or a terminal (`realmConnects` splits them). **Session lifetime, not windowed.** `0` means no app ever connected to this daemon run. |
 | `msToFirstApp` | int, optional | Ms from daemon start to the first app. |
 | `toolCallsBeforeApp` | int, optional | Tool calls that came before the first app connected. **Session lifetime, not windowed.** Absent when there were none. With `appConnects: 0`, it is the shape of an agent that worked against a daemon with no app. |
 | `sdkVersion` | string, optional | The SDK version of the last page that connected, from its handshake. Our release number, or `other`. |
@@ -284,7 +286,7 @@ The block is `session`, a `SessionSummary`. Every count is windowed: it counts o
 | `uncleanLoss` | `CaptureLoss`, optional | What was lost when `reason` is `unclean_capture`. |
 | `driven` | `VerificationDriver`, optional | `harness` when Reticle's own drive produced the verdict. |
 | `sdkVersion` | string, optional | The page SDK version from its handshake: our release number, or `other`. Compare it with the envelope `version` to find verdicts on a page that is older than the daemon. |
-| `runtime` | `TelemetryRuntime`, optional | Where the verdict was taken: `web`, `electron`, `tauri`, `computer` (an application read through the operating system) or `other` (a realm that a host registered; its name is not sent). |
+| `runtime` | `TelemetryRuntime`, optional | Where the verdict was taken: `web` (a page in a browser), `electron`, `tauri`, `computer` (an application read through the operating system), `terminal` (a command-line program, joined with `reticle-computer --command`; before 4.0 it was `computer`) or `other` (a realm that a host registered; its name is not sent). |
 
 > **Trap:** split the producers before you count. `browser: headless` with `via: reticle_flow_verify` is the spec runner. `driven: harness` is the Harness. A `reticle_flow_replay` verdict carries a `reason` from this version on (older rows have none, so segment by version), and its `verified` follows the reason: an `ok` replay whose channels disagreed is `no`, and one whose flow asserts nothing is `unknown`. A suite verdict carries no reason. A scripted client can send thousands of verdicts in a day from one machine, so report verdict machines next to verdict rows.
 
@@ -346,7 +348,7 @@ The payload never carries a selector, a URL or a description of the app.
 | `tool` | string | The tool that refused. |
 | `reason` | `RefusalReason` | `no_session`, `no_match`, `unsupported`, `bad_args`, `not_ready` or `other`. |
 | `noSessionReason` | `NoSessionReason`, optional | For `no_session` only: which situation. |
-| `detail` | `RefusalDetail`, optional | The cause inside `reason`, from the recovery table: `no_session`, `multiple_sessions`, `unknown_session`, `scope_mismatch`, `session_gone`, `throttled`, `command_timeout`, `pool_unavailable`, `pool_shut_down`, `chromium_missing`, `chromium_path`, `token_required`, `missing_baseline`, `missing_recording`, `stale_ref`, `stale_ref_after_edit`, `unissued_ref`, `no_such_option`, `target_missed`, `ambiguous_target`, `flow_step_missing`, `unsupported_surface`, `hover_needs_pointer`, `not_editable`, `confirm_dangerous`, `covered_target`, `wrong_target`, `production_policy`, `bad_arguments`, `invalid_name`, `harness_off`, `harness_locked`. Absent when no recovery rule matched the message, and on a refusal that diagnosed itself. |
+| `detail` | `RefusalDetail`, optional | The cause inside `reason`, from the recovery table: `no_session`, `multiple_sessions`, `unknown_session`, `scope_mismatch`, `session_gone`, `throttled`, `command_timeout`, `pool_unavailable`, `pool_shut_down`, `chromium_missing`, `chromium_path`, `token_required`, `missing_baseline`, `missing_recording`, `stale_ref`, `stale_ref_after_edit`, `unissued_ref`, `no_such_option`, `target_missed`, `ambiguous_target`, `flow_step_missing`, `unsupported_surface`, `hover_needs_pointer`, `not_editable`, `confirm_dangerous`, `covered_target`, `wrong_target`, `production_policy`, `owner_limit`, `bad_arguments`, `invalid_name`, `harness_off`, `harness_locked`. Absent when no recovery rule matched the message, and on a refusal that diagnosed itself. |
 | `retried` | boolean | The call before this one was the same tool, also refused. |
 | `params` | string[], optional | The names of the arguments the refused call passed (at most 16). An argument whose value is one of our own enums carries it, as `action:list`, or `action:other` for a value not on the list. Never any other value. Absent when the call passed none. |
 
@@ -525,7 +527,7 @@ The failure side is a set difference: `daemon_started` minus `app_instrumented`,
 | `stack` | string, optional | The framework that `init` found. |
 | `mcpRegistered` | boolean, optional | The MCP registration step worked. |
 | `confirmation` | `InitConfirmation`, optional | What `init` saw after it wrote files: `connected`, `no_daemon`, `no_session`, `no_page`, or `dev_server_not_started` (the files are written, and the machine kept the dev server from starting: `stop` is `port_busy` or `split_loopback`; `ok` is `true`, because the project is wired). |
-| `stop` | `InitStop`, optional | The step where runtime `init` stopped. With `reason` `app_connection`, or with `confirmation` `dev_server_not_started` (before 3.10.1, `reason` `dev_server`). |
+| `stop` | `InitStop`, optional | The step where runtime `init` stopped. With `reason` `app_connection`, or with `confirmation` `dev_server_not_started` (before 3.10.1, `reason` `dev_server`). With `ok` true, `manual_snippet` marks a project with no package.json: `init` wrote its config and left the page snippet for a person to paste. Before this value, that run was `ok` false with `reason` `no_package_json`, so compare across that release with `manual_snippet` split out. |
 
 ```json
 {
@@ -625,8 +627,20 @@ Eligibility is on rows that exist. It needs no field of its own. Deduplicate on 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `view` | `HudPanel`, `hud_viewed` only | `chat` (Agent Log), `flows`, `notes`, `harness`, `report` (Impact), `settings` or `account`. |
-| `surface` | `HudPromptSurface`, `hud_signin_prompted` only | `rail`, `harness` or `header`. |
+| `surface` | `HudPromptSurface`, `hud_signin_prompted` only | `rail`, `harness` or `header` (the old page HUD), or `panel` (the Sign in on the 4.0 control panel's Settings). |
 | `tabs` | `CountBucket` | Tabs with a HUD at that time. |
+
+**From 4.0, the page shows the control panel, not the old HUD.** Read HUD use across 4.0 with this map, or start a new baseline at 4.0:
+
+| 4.0 panel | Reported as | Old HUD |
+| --- | --- | --- |
+| Now tab, Activity tab | `view: chat` | the Agent Log |
+| Impact tab | `view: report` | Impact |
+| Memory tab | `view: flows` | Flows (Notes is a button on Memory now: `panel.notes-start`) |
+| Settings tab | `view: settings` | Settings |
+| a press | `hudControls` id `panel.<act>`, `panel-tab.<tab>`, `panel-setting.<key>` | the old `data-reticle-*` ids |
+
+The 4.0 panel sends no `view: harness`, `view: notes` or `view: account`, and no `surface: rail` or `surface: harness`: those pages are gone. A drop in them at 4.0 is the new panel, not people using the HUD less. The browser sends these from `adapters/realm/browser/src/page-hud/page-telemetry.ts`.
 
 ```json
 { "sessionId": "5e5e5e5e-0000-4000-8000-000000000003", "hud_view": "report", "hud_tabs": "1" }
@@ -687,6 +701,39 @@ Eligibility is on rows that exist. It needs no field of its own. Deduplicate on 
   "ci": true,
   "gate_outcome": "pass",
   "gate_flowsChecked": 3
+}
+```
+
+## recording_completed
+
+**When:** a lease acquired with `record: true` stops recording: on `reticle_lease { action: "release" }`, or on `reticle_session { action: "end" }` of that lease. Read off the tool's answer by `reportRecordingCompleted` in `server/src/telemetry/recording-completed.ts`, at the `runTool` chokepoint. **Why:** the 4.0 plan measures proof that is kept; this says how often a run is recorded, and whether the blur and the frame limits hold. **Unit:** one recording.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `frames` | int | Frames kept on disk. |
+| `droppedOverCap` | int | Frames left out because the recording reached 3000 frames. |
+| `droppedUnconfirmed` | int | Frames left out because the page had not confirmed its blur after a navigation. |
+| `droppedThrottled` | int | Frames left out by the frame-rate limit (about 10 a second). |
+| `blurredFields` | int | Typed secrets the page blurred, at its last count. |
+| `blurredShown` | int | Private data shown on the page that it blurred: email, card, phone, IBAN. |
+| `blurredByRules` | int | Elements that the `.reticle.json` `recording.blur` selectors matched. |
+| `chapters` | int | The agent's steps marked in the manifest. |
+| `video` | boolean, optional | A `recording.mp4` was made, so ffmpeg is installed. |
+
+> **Trap:** the tool's answer also holds the recording's folder, which names the person and the project. The reader takes the counts and nothing else; a test holds that the folder never reaches the event.
+
+```json
+{
+  "version": "4.0.0",
+  "recording_frames": 52,
+  "recording_droppedOverCap": 0,
+  "recording_droppedUnconfirmed": 3,
+  "recording_droppedThrottled": 239,
+  "recording_blurredFields": 1,
+  "recording_blurredShown": 3,
+  "recording_blurredByRules": 0,
+  "recording_chapters": 4,
+  "recording_video": true
 }
 ```
 
@@ -796,3 +843,31 @@ Reticle never infers an identity from a git remote, a git email or anything else
 5. Add a live check to `apps/e2e/specs/telemetry-events-test.mjs` that asserts the fields.
 6. Add the kind or the field to this page and to [`docs/telemetry.md`](../../docs/telemetry.md).
 7. Run `pnpm verify`, then `pnpm test:e2e`.
+
+## Reticle Desktop: desktop_opened, desktop_task_ended, desktop_access_changed, desktop_tour_step, desktop_signin_changed
+
+**When:** Reticle Desktop opened (`desktop_opened`), a task in it ended (`desktop_task_ended`), the person allowed or blocked an app or a command for agents in Settings, Permissions (`desktop_access_changed`), a step of the first-use tour was shown, skipped or finished (`desktop_tour_step`), or sign-in moved to another state (`desktop_signin_changed`). The app POSTs `{ event, desktop }` to `DESKTOP_EVENT_PATH` on the engine it bundles. The engine checks the body against `DesktopEventRequestSchema` in `@reticlehq/core` and sends it from `server/src/telemetry/desktop-events.ts`, so every opt-out applies. The app never talks to the telemetry service itself. **Why:** whether the desktop app is used, whether its tasks get the work done, whether people give agents access to their apps and commands (and to programs that run any code), and where a new person stops in first use: at sign-in, or at a step of the tour. The engine's own events (`harness_run`, `verification_completed`) say what ran; these say what the person saw. **Unit:** one open, one task, one change of access, one tour step, or one sign-in state. The desktop engine has its own machine id, which differs from the id of the same person's CLI engine.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `version` | string, `desktop_opened` only | The app's version, `MAJOR.MINOR.PATCH`. |
+| `first` | boolean, `desktop_opened` only | The first open on this computer. |
+| `signedIn` | boolean, `desktop_opened` only | Signed in to Reticle when it opened. |
+| `from` | `DesktopTaskFrom`, `desktop_task_ended` only | `home`, `launcher` (Option+Space), `tour` or `chat` (more words in a task's chat). |
+| `result` | `DesktopTaskResult`, `desktop_task_ended` only | `proved`, `broke` (a goal did not hold), `not_proved`, `answered` (words only, nothing ran) or `stopped`. |
+| `actions` | `CountBucket`, `desktop_task_ended` only | How many actions the run did. |
+| `access` | `DesktopAccessKind`, `desktop_access_changed` only | `app` (an app an agent may open) or `command` (a program it may run). Never its name. |
+| `allowed` | boolean, `desktop_access_changed` only | Allowed (true) or blocked (false). |
+| `broad` | boolean, `desktop_access_changed` only | A program that runs any code, such as `python3`, `bash` or `open`. |
+| `tourStep` | `DesktopTourStep`, `desktop_tour_step` only | `welcome`, `your_work`, `first_task`, `watch`, `control`, `ask`, `proof`, `quick_task` or `ready`. |
+| `tourAction` | `DesktopTourAction`, `desktop_tour_step` only | `shown`, `skipped` ("Skip the tour" at this step) or `finished` (the tour ended at its last step). |
+| `signIn` | `DesktopSignIn`, `desktop_signin_changed` only | `starting`, `waiting_for_browser`, `signed_in`, `did_not_finish`, `offline` or `session_ended`. |
+
+```json
+{
+  "sessionId": "5e5e5e5e-0000-4000-8000-000000000004",
+  "desktop_from": "launcher",
+  "desktop_result": "not_proved",
+  "desktop_actions": "10+"
+}
+```

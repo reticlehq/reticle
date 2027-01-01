@@ -3,15 +3,21 @@
  * and compare the verdict with the coding agent's. The drive itself is the platform's; these are the
  * daemon's deterministic halves, shared by the planned and the unplanned path.
  */
+import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import type { RunDisparity } from '@reticlehq/core';
 import type { HarnessMap } from '@reticlehq/core/artifacts';
 import {
+  asksOnlyToCheck,
+  checkCounts,
   checkExpect,
   checkGoals,
+  countGoalsIn,
   endGoalsOf,
   type Goal,
   type GoalCheck,
+  withNear,
+  withoutOptions,
 } from '@/features/harness/goals.js';
 import type { ToolOutcome } from '@/features/harness/harness.js';
 import { ReticleTool } from '@reticlehq/core';
@@ -43,17 +49,45 @@ import type { ToolDeps } from './tool-kit.js';
  * and the ignore file to learn it; give it its own name if it ever needs to be shared.
  */
 const HARNESS_MAP_FILE = 'harness-map.json';
+/** The name of a site's own map: `harness-map-<8 hex of its origin>.json`. */
+const HARNESS_MAP_PREFIX = 'harness-map-';
+const ORIGIN_HASH_CHARS = 8;
 /** Fewer pages than this and the kept map is not a map of the app. */
 const MIN_MAPPED_PAGES = 2;
 /** Sessions read from disk for the agent's verdicts: the recent past of one project, not its history. */
 const MAX_JOURNALS_READ = 40;
 
 function mapPath(deps: ToolDeps, sessionId: string | undefined): string | undefined {
+  let url: string | undefined;
   try {
-    return join(reticleDirPaths(sessionRoot(deps, sessionId)).plans, HARNESS_MAP_FILE);
+    url = deps.sessions.resolve(sessionId).url;
+  } catch {
+    url = undefined;
+  }
+  try {
+    return join(reticleDirPaths(sessionRoot(deps, sessionId)).plans, mapFileFor(url));
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The map file of the site at `url`: one map for each origin. Seen from Reticle Desktop: every task
+ * ran in one project, and its one map held routes from four sites, so the hunt for a saucedemo goal
+ * opened Wikipedia's /w/index.php on saucedemo's host. A page with no origin keeps the one old file.
+ */
+export function mapFileFor(url: string | undefined): string {
+  let origin: string | undefined;
+  try {
+    origin = url === undefined ? undefined : new URL(url).origin;
+  } catch {
+    origin = undefined;
+  }
+  if (origin === undefined || 'null' === origin) {
+    return HARNESS_MAP_FILE;
+  }
+  const site = createHash('sha256').update(origin).digest('hex').slice(0, ORIGIN_HASH_CHARS);
+  return `${HARNESS_MAP_PREFIX}${site}.json`;
 }
 
 async function readMap(deps: ToolDeps, path: string): Promise<HarnessMap | undefined> {
@@ -219,6 +253,10 @@ export function bestOfLanes(lanes: readonly Graded[]): Graded {
   return { goals, disparity, moved: lanes.flatMap((l) => l.moved) };
 }
 
+/** Why a goal before the end is proved though the drive ended elsewhere. */
+export const PROVED_ON_THE_WAY =
+  'proved during the drive: checked on the page that showed it, before the journey moved on';
+
 /**
  * The goals graded after a hunt for the journey's end. The end is the last goal the page did not
  * already show; when the hunt does not find it the check is undecided and says where it looked.
@@ -239,34 +277,41 @@ export async function huntAndGrade(
     reached?: readonly string[] | undefined;
     /** The values the drive typed (`typedValues`): inputs, graded only when one is the end. */
     typed?: readonly string[] | undefined;
+    /** Texts the drive asserted where the assert held (`provedTexts`). See `PROVED_ON_THE_WAY`. */
+    proved?: readonly string[] | undefined;
   },
 ): Promise<Graded> {
   const moved: ToolOutcome[] = [];
   const invoke = keepingMoves(driving, moved);
+  // A task that only looks is answered by the page it opened, so no opening text is set aside.
+  // Every grader comes here: explore and each journey of a plan. Seen from the desktop launcher:
+  // "check that the page says documentation examples" read "on the page when it opened".
+  const opening = asksOnlyToCheck(ask.journey) ? undefined : ask.opening;
   // The journey names the plan and the flows this run saves: shown back on a page, it proves nothing.
   const own = [...(ask.own ?? []), ...(ask.journey === undefined ? [] : [ask.journey])];
-  const goals = endGoalsOf(
-    ask.goals.map((g) => ('string' === typeof g ? { text: g } : g)),
-    ask.typed ?? [],
-  );
+  const goals = endGoalsOf(withNear(ask.goals, ask.journey), ask.typed ?? []);
+  // A value in a field is in no text, so it is not hunted by its word: the field is checked.
+  // An option of a closed dropdown is in the page read but not shown.
+  const shown = opening === undefined ? undefined : withoutOptions(opening);
   const end = goals
-    .filter((g) => true !== g.absent && true !== ask.opening?.includes(g.text))
+    .filter((g) => true !== g.absent && true !== g.field && true !== shown?.includes(g.text))
     .at(-1);
-  const hunt = (goal: string) =>
+  const hunt = (goal: string, near?: readonly string[]) =>
     searchForGoal(invoke, {
       goal,
+      ...(near === undefined ? {} : { near }),
       ...(ask.journey === undefined ? {} : { journey: ask.journey }),
       ...(ask.map === undefined ? {} : { map: ask.map }),
       ...(ask.reached === undefined ? {} : { reached: ask.reached }),
       own,
     });
-  const search = end === undefined ? undefined : await hunt(end.text);
+  const search = end === undefined ? undefined : await hunt(end.text, end.near);
   // The end not found anywhere: the tab is left where an earlier goal is, so that one is graded
   // where it shows rather than where the hunt gave up.
   if (search !== undefined && !search.found)
     for (const earlier of goals.filter((g) => g !== end && true !== g.absent).reverse())
       if ((await hunt(earlier.text)).found) break;
-  const checks = (await checkGoals(invoke, goals, ask.opening, own)).map((c) =>
+  const graded = (await checkGoals(invoke, goals, opening, own)).map((c) =>
     end !== undefined &&
     c.text === end.text &&
     Verified.YES !== c.verified &&
@@ -278,6 +323,19 @@ export async function huntAndGrade(
         }
       : c,
   );
+  // A goal before the end, checked where it showed during the drive, can be gone from the page the
+  // drive ends on: the journey moved past it ("log in ... then log out"). The end goal must still
+  // hold where the drive ends, and a goal the page showed before the drive proves nothing.
+  const onTheWay = new Set(ask.proved ?? []);
+  const checks = graded.map((c) =>
+    c.text !== end?.text &&
+    true !== c.absent &&
+    Verified.YES !== c.verified &&
+    onTheWay.has(c.text) &&
+    true !== ask.opening?.includes(c.text)
+      ? { ...c, verified: Verified.YES, reason: PROVED_ON_THE_WAY }
+      : c,
+  );
   const agent = await agentVerdicts(deps, ask.sessionId);
   const disparity = checks.flatMap((c) => {
     const d = disparityFor(c, agent, c.text === end?.text ? search : undefined);
@@ -286,6 +344,7 @@ export async function huntAndGrade(
   return {
     goals: [
       ...checks,
+      ...(await checkCounts(invoke, countGoalsIn(ask.journey), opening)),
       ...(ask.expect === undefined ? [] : [await checkExpect(invoke, ask.expect)]),
     ],
     disparity,

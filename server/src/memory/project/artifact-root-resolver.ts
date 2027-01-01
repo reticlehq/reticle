@@ -28,6 +28,7 @@ import {
 } from '@reticlehq/core/artifacts';
 import {
   DevServerEntrySchema,
+  samePath,
   type Checkout,
   type ProjectId,
   ReticleDir,
@@ -212,6 +213,8 @@ export interface ArtifactRootResolverDeps {
    * would silently keep sending every worktree's artifacts to the primary checkout.
    */
   servingDirectory: (origin: string) => string | undefined;
+  /** The live dev server that supplied the page's assets, if the page came from a backend. */
+  assetDirectory?: (origin: string, projectId: string, projectRoot: string) => string | undefined;
   /** The git checkout a directory is in. Defaults to reading `.git` on disk. */
   checkout?: (dir: string) => Checkout | undefined;
   /** Whether a repository has linked worktrees. Defaults to one directory read. */
@@ -221,7 +224,7 @@ export interface ArtifactRootResolverDeps {
 export function artifactRootResolver(
   daemonRoot: string,
   deps: ArtifactRootResolverDeps,
-): (projectId: ProjectId | undefined, origin?: string) => ArtifactRoot {
+): (projectId: ProjectId | undefined, origin?: string, projectRoot?: string) => ArtifactRoot {
   const candidates = deps.candidates ?? knownProjectCandidates;
   const sitsInAProject = deps.daemonIsProject ?? mayWriteIntoRoot;
   const { servingDirectory } = deps;
@@ -249,7 +252,43 @@ export function artifactRootResolver(
     const moved = new Set(directories.map((d) => rebaseIntoCheckout(d, checkout(d), to)));
     return 1 === moved.size ? [...moved][0] : undefined;
   };
-  const resolveRoot = (projectId: ProjectId | undefined, origin?: string): ArtifactRoot => {
+  const resolveRoot = (
+    projectId: ProjectId | undefined,
+    origin?: string,
+    projectRoot?: string,
+  ): ArtifactRoot => {
+    const known = candidates();
+    const locate = (url: string): string | undefined => {
+      const page = servingDirectory(url);
+      if (
+        projectId === undefined ||
+        projectRoot === undefined ||
+        deps.assetDirectory === undefined
+      ) {
+        return page;
+      }
+      // Keep the page's own checkout when it belongs to this project. A backend can also
+      // have a working directory outside every checkout of the project.
+      if (page !== undefined) {
+        const projects = known.filter((entry) => entry.projectId === projectId);
+        if (
+          projects.some(({ directory }) => samePath(directory, page) || isInside(directory, page))
+        ) {
+          return page;
+        }
+        const from = checkout(page);
+        if (
+          from !== undefined &&
+          projects.some(({ directory }) => {
+            const candidate = checkout(directory);
+            return candidate !== undefined && samePath(candidate.commonDir, from.commonDir);
+          })
+        ) {
+          return page;
+        }
+      }
+      return deps.assetDirectory(url, projectId, projectRoot) ?? page;
+    };
     // Asked at most once for each connection, and again for the next one: it can shell out, and a
     // port that moves to another worktree is a new connection whose work must move with it.
     let served: { directory: string | undefined } | undefined;
@@ -257,10 +296,9 @@ export function artifactRootResolver(
       if (origin === undefined) {
         return undefined;
       }
-      served ??= { directory: servingDirectory(origin) };
+      served ??= { directory: locate(origin) };
       return served.directory;
     };
-    const known = candidates();
     let resolved = resolveArtifactRoot({ projectId, candidates: known, daemonRoot });
     // Several checkouts declare this project — every git worktree carries the same committed
     // `.reticle.json`. Only now is the serving process looked up: it shells out, and the tie is the
@@ -337,8 +375,8 @@ export function artifactRootResolver(
    * relative to the daemon's working folder. `screenshot.path` then named a file the agent's viewer,
    * which runs elsewhere, could not find.
    */
-  return (projectId, origin) => {
-    const found = resolveRoot(projectId, origin);
+  return (projectId, origin, projectRoot) => {
+    const found = resolveRoot(projectId, origin, projectRoot);
     return isAbsolute(found.root) ? found : { ...found, root: resolve(found.root) };
   };
 }

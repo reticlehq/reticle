@@ -12,7 +12,7 @@ import {
 import { TOOL_SURFACE } from '@/surface/tools/tool-surface.js';
 import { TOOLS, type ToolDeps } from '@/surface/tools/tools.js';
 import { SESSION_BOUND_TOOLS } from '@/surface/tools/tool-kit.js';
-import { ReticleTool } from '@reticlehq/core';
+import { INSPECT_MEDIA_FIELD, ReticleTool } from '@reticlehq/core';
 import { getSessionMetrics, resetSessionMetrics } from '@/telemetry/session-metrics.js';
 
 describe('withSessionEnvelope — spliced fields survive structuredContent validation', () => {
@@ -63,6 +63,8 @@ describe('outputSchema declares every field its handler returns (field-drop guar
     [ReticleTool.ACT_SEQUENCE, ['paused', 'guidance', 'hint']],
     [ReticleTool.CAPABILITIES, ['generatedAt', 'governance']],
     [ReticleTool.SESSIONS, ['why', 'next_action', 'lastKnown']],
+    // A video or image inspect returns these keys; an undeclared key is stripped on validating profiles.
+    [ReticleTool.INSPECT, [INSPECT_MEDIA_FIELD, 'attrs', 'attrsTruncated']],
   ];
   for (const [name, fields] of REQUIRED_FIELDS) {
     it(`${name} declares ${fields.join(', ')}`, () => {
@@ -370,6 +372,42 @@ describe('a wrong-shaped call is answered with a correct one', () => {
       'Call reticle_tools',
     );
     expect(failure).toContain(ReticleTool.ACT);
+    await close();
+  });
+
+  // #1777: over real MCP, `target: z.record(z.string(), z.string())` fails inside the SDK validator
+  // before the handler runs; the refusal must still name the bad field clearly, not dump raw zod JSON.
+  it.each([
+    ['object', {}],
+    ['number', 42],
+    ['array', ['Learn']],
+  ])('names `target.name` over MCP when reticle_act gets a %s', async (_label, bad) => {
+    const { client, close } = await openServer();
+    const result = await client.callTool({
+      name: ReticleTool.ACT,
+      arguments: { action: 'click', target: { role: 'link', name: bad } },
+    });
+    const failure = errorText(result);
+    expect(result.isError).toBe(true);
+    expect(failure).toContain('`target.name` must be a string');
+    expect(failure).not.toContain('invalid_type');
+    await close();
+  });
+
+  it('names `target.name` over MCP when reticle_act_and_wait gets an object', async () => {
+    const { client, close } = await openServer();
+    const result = await client.callTool({
+      name: ReticleTool.ACT_AND_WAIT,
+      arguments: {
+        action: 'click',
+        target: { role: 'link', name: {} },
+        until: { kind: 'settled' },
+      },
+    });
+    const failure = errorText(result);
+    expect(result.isError).toBe(true);
+    expect(failure).toContain('`target.name` must be a string');
+    expect(failure).not.toContain('invalid_type');
     await close();
   });
 });

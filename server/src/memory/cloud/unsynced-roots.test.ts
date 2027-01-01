@@ -12,6 +12,7 @@ import { DRIVE_RECORD_SUFFIX } from '@/memory/project/dir/reticle-dir.js';
 import {
   describeUnsynced,
   describeUnsyncedBriefly,
+  describeUnsyncedForDoctor,
   type UnsyncedRoot,
   projectFolderOf,
   unsentFlowCount,
@@ -221,5 +222,31 @@ describe('unsent folders, said briefly', () => {
     const home = mkdtempSync(join(tmpdir(), 'reticle-home-'));
     const one = entry(join(home, 'repo', ReticleDir.ROOT));
     expect(describeUnsyncedBriefly([one], home)).toEqual([describeUnsynced(one, home)]);
+  });
+});
+
+// `reticle doctor` printed one line for each of 60 unclaimed buckets, each with the same long
+// sentence, and said a desktop app's runs came from "a checkout that shares its project id".
+describe('unsent folders in doctor', () => {
+  const entry = (root: string, runs = 1, flows = 0): UnsyncedRoot => ({
+    root,
+    runs,
+    flows,
+    linked: false,
+  });
+
+  it('lists each project folder, and folds the unclaimed buckets into one line', () => {
+    const home = mkdtempSync(join(tmpdir(), 'reticle-home-'));
+    const buckets = Array.from({ length: 60 }, (_, i) =>
+      entry(join(home, ReticleDir.ROOT, 'unmatched', `origin-${String(i)}`), 2, 1),
+    );
+    const repos = [
+      entry(join(home, 'a', ReticleDir.ROOT)),
+      entry(join(home, 'b', ReticleDir.ROOT)),
+    ];
+    const lines = describeUnsyncedForDoctor([...buckets, ...repos], home);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain('120 run(s) and 60 flow(s) in 60 folders');
+    expect(lines[0]).toContain('desktop app');
   });
 });

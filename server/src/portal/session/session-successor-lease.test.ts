@@ -50,6 +50,20 @@ describe('a session that claims an identity only succeeds to the same claim', ()
     expect(pickDocumentSuccessor([plain('s-1'), plain('s-2')], plain('s-old'))).toBeUndefined();
   });
 
+  // #2485: a client-side route change replaces the session URL, and the new URL has no marker.
+  // The ended lease then claimed nothing, so another agent's lease at the origin took its id.
+  it('does not hand a lease whose route change dropped the marker to a different lease', () => {
+    const departed = plain('lease-a', 'http://localhost:4321/issues/7');
+    expect(pickDocumentSuccessor([leased('lease-b')], departed)).toBeUndefined();
+    expect(pickDocumentSuccessor([plain('s-human')], departed)).toBeUndefined();
+  });
+
+  it('still follows a lease whose route change dropped the marker to its own new document', () => {
+    const departed = plain('lease-a', 'http://localhost:4321/issues/7');
+    const reborn = { id: 's-new', url: leased('lease-a').url };
+    expect(pickDocumentSuccessor([reborn], departed)?.id).toBe('s-new');
+  });
+
   it('does not follow across origins, claimed or not', () => {
     const departed = leased('lease-a', 'http://localhost:4321/x');
     const elsewhere = {

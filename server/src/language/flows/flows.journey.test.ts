@@ -7,7 +7,8 @@ import { PredicateKind, QueryBy, ReticleTool, type FlowFile } from '@reticlehq/c
 import { createNodeFileSystem } from '@/memory/project/fs/fs-port.js';
 import { FlowStore } from './flows.js';
 import { RecordingStore, type RecordedStep } from './recording/tape/recordings.js';
-import { establishedState, journeyFingerprint } from './flow-journey.js';
+import { establishedState, journeyFingerprint, journeyName } from './flow-journey.js';
+import { isValidFlowName } from '@/memory/project/dir/reticle-dir.js';
 
 /**
  * What a saved drive has to carry for a map of the app to be drawn from it — the page each step ran
@@ -178,5 +179,21 @@ describe('the recorder knows where a step ended', () => {
     tape.capture(click('a', { page: '/a' }));
     tape.capture(click('b', { page: '/b' }));
     expect(tape.stop('r')?.steps[0]?.endPage).toBe('/b');
+  });
+});
+
+// Seen in a replay of Reticle Desktop's flows: five auto-saved names were 71 characters, a full
+// 64-character name with "-0cc075" added. The store saved them, then refused to load each one.
+describe('the name of a second journey on a taken name', () => {
+  it('stays a name the store can load, even when the first name is at the limit', () => {
+    const base = `drive-${'a'.repeat(58)}`;
+    expect(isValidFlowName(base)).toBe(true);
+    const named = journeyName(base, '0cc075ffff', new Map([[base, 'another']]));
+    expect(isValidFlowName(named)).toBe(true);
+    expect(named.endsWith('-0cc075')).toBe(true);
+    // A short name keeps all of its words.
+    expect(journeyName('drive-pay', '0cc075ffff', new Map([['drive-pay', 'x']]))).toBe(
+      'drive-pay-0cc075',
+    );
   });
 });

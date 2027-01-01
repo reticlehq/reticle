@@ -26,6 +26,8 @@ export interface HandshakeFacts {
   sdkVersion?: string | undefined;
   /** Whether the page records network bodies. */
   captureBodies?: boolean | undefined;
+  /** Whether the page keeps the body of a failed response while `captureBodies` is off. */
+  captureErrorBodies?: boolean | undefined;
   /**
    * The channels this build declared it can observe.
    *

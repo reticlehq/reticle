@@ -104,6 +104,29 @@ export function isLocalhostSubdomain(hostname: string): boolean {
   );
 }
 
+/** Names that only resolve on this machine or its network: a dev server, never a deployed site. */
+const LOCAL_HOSTNAME_SUFFIXES: readonly string[] = [
+  '.test',
+  '.local',
+  '.localhost',
+  '.internal',
+  '.lan',
+  '.home.arpa',
+];
+
+/**
+ * True for a site with a public name, which no folder on this machine builds. A bare name, an IP
+ * address and a reserved suffix count as local.
+ * ponytail: a name in /etc/hosts with a public suffix reads as deployed; then only the line is lost.
+ */
+export function isDeployedHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!normalized.includes('.') || /^[\d.]+$/.test(normalized) || normalized.startsWith('[')) {
+    return false;
+  }
+  return !LOCAL_HOSTNAME_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
+}
+
 /**
  * Page protocols that mean "this document IS a local desktop app", not a website. A packaged
  * Electron renderer loads over `file:` (or a registered `app:` protocol); a Tauri webview loads over
@@ -315,6 +338,13 @@ export const OutwardAction = {
   CREATE_KEY: 'create key',
   /** Reassigning, reopening, archiving, approving: changing an item's state for everyone. */
   CHANGE_STATE: 'change state',
+  /**
+   * Following a link to another site. A long TodoMVC task clicked through to todomvc.com and then
+   * GitHub, and drove another site's pages until its budget ran out. Read from where a link goes,
+   * never from its words; a journey asks for it only in words that say so, not with an address,
+   * because the app's own address is where a task starts.
+   */
+  LEAVE_SITE: 'leave the site',
 } as const;
 export type OutwardAction = (typeof OutwardAction)[keyof typeof OutwardAction];
 
@@ -326,7 +356,9 @@ const OUTWARD_WORDS: readonly (readonly [OutwardAction, RegExp])[] = [
   [OutwardAction.SHARE, /\b(?:share|shares|sharing)\b/i],
   [
     OutwardAction.DELETE,
-    /\b(?:delete|deletes|deleting|remove|removes|removing|destroy|erase|drop)\b/i,
+    // "Clear completed", "Empty trash", "Reset all data": a clear of the person's own items, never
+    // a clear of what was typed or filtered ("Clear search", "Clear filters").
+    /\b(?:delete|deletes|deleting|remove|removes|removing|destroy|erase|drop|purge|wipe)\b|\bclear (?:all|completed|done|history|everything|list|items|data|messages|notifications)\b|\bempty (?:the )?(?:trash|bin|cart)\b|\breset (?:all|everything|(?:all )?data)\b/i,
   ],
   [
     OutwardAction.PAY,
@@ -341,8 +373,12 @@ const OUTWARD_WORDS: readonly (readonly [OutwardAction, RegExp])[] = [
   ],
   [OutwardAction.CREATE_KEY, /\b(?:create|generate|new|mint)(?: an?)?(?: api)? key\b|\/keys\b/i],
   [
+    OutwardAction.LEAVE_SITE,
+    /\b(?:external (?:link|site|page)|another (?:site|website)|other (?:site|website)|leave the (?:app|site|website)|follow (?:the |a )?link)\b/i,
+  ],
+  [
     OutwardAction.CHANGE_STATE,
-    /\b(?:reassign|reassigns|reopen|reopens|re-open|archive|archives|unarchive|approve|approves|reject|rejects|mark as (?:fixed|resolved|done|closed))\b/i,
+    /\b(?:reassign|reassigns|reopen|reopens|re-open|archive|archives|unarchive|approve|approves|reject|rejects|mark as (?:fixed|resolved|done|closed)|mark (?:all|them all|every \w+|each \w+)(?: \w+){0,2}? (?:as )?(?:complete|completed|done|read))\b/i,
   ],
 ];
 
@@ -352,6 +388,79 @@ const OUTWARD_WORDS: readonly (readonly [OutwardAction, RegExp])[] = [
  * on an app under test. Money moves when somebody types card or bank details, or leaves for a payment
  * provider, so those are the two things a Harness drive that was not asked to pay refuses.
  */
+
+/**
+ * Two-part public suffixes ("co.uk") and shared hosts, where each subdomain is someone else's site
+ * ("the-internet.herokuapp.com" and "other.herokuapp.com" are two apps).
+ */
+const SITE_SUFFIXES: ReadonlySet<string> = new Set([
+  'co.uk',
+  'org.uk',
+  'ac.uk',
+  'gov.uk',
+  'com.au',
+  'net.au',
+  'co.nz',
+  'co.in',
+  'co.jp',
+  'com.br',
+  'herokuapp.com',
+  'vercel.app',
+  'netlify.app',
+  'github.io',
+  'pages.dev',
+  'web.app',
+  'firebaseapp.com',
+  'onrender.com',
+  'fly.dev',
+  'azurewebsites.net',
+  'appspot.com',
+]);
+
+/** The site a host belongs to: its last two labels, or three when the last two are a suffix. */
+function siteOf(host: string): string {
+  const labels = host.toLowerCase().split('.');
+  const two = labels.slice(-2).join('.');
+  return SITE_SUFFIXES.has(two) ? labels.slice(-3).join('.') : two;
+}
+
+/** Sign-in pages a product sends a person to and back from: not leaving the product. */
+const SIGN_IN_PAGES: readonly (readonly [string, string])[] = [
+  ['accounts.google.com', '/'],
+  ['login.microsoftonline.com', '/'],
+  ['login.live.com', '/'],
+  ['appleid.apple.com', '/'],
+  ['github.com', '/login'],
+  ['gitlab.com', '/oauth'],
+  ['www.facebook.com', '/dialog/oauth'],
+];
+/** Sign-in services on a customer's own subdomain ("acme.auth0.com"). */
+const SIGN_IN_SUFFIXES = ['.auth0.com', '.okta.com', '.clerk.accounts.dev'] as const;
+
+/**
+ * Whether following `href` from the page at `page` leaves its site. One site spans its subdomains
+ * ("www." to "app."), and a sign-in provider's sign-in page is not leaving. A long TodoMVC task
+ * followed a link to GitHub and drove another site until its budget ran out. Undefined addresses
+ * do not leave.
+ */
+export function leavesSite(href: string, page: string): boolean {
+  let to: URL;
+  let from: URL;
+  try {
+    from = new URL(page);
+    to = new URL(href, page);
+  } catch {
+    return false;
+  }
+  if (!/^https?:$/.test(to.protocol) || siteOf(to.hostname) === siteOf(from.hostname)) {
+    return false;
+  }
+  const host = to.hostname.toLowerCase();
+  const signIn =
+    SIGN_IN_PAGES.some(([h, path]) => host === h && to.pathname.startsWith(path)) ||
+    SIGN_IN_SUFFIXES.some((suffix) => host.endsWith(suffix));
+  return !signIn;
+}
 
 /** The origins of the payment providers an app sends a buyer to. A host or any subdomain of it. */
 export const PAYMENT_PROVIDER_HOSTS = [
@@ -420,7 +529,8 @@ export function outwardActionOf(text: string, role?: string): OutwardAction | un
   }
   const words = text.replace(/[_-]+/g, ' ');
   return OUTWARD_WORDS.find(
-    ([action, pattern]) => action !== OutwardAction.PAY && pattern.test(words),
+    ([action, pattern]) =>
+      action !== OutwardAction.PAY && action !== OutwardAction.LEAVE_SITE && pattern.test(words),
   )?.[0];
 }
 

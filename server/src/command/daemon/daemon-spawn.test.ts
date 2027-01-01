@@ -71,6 +71,30 @@ describe('spawnDaemon with injectable deps', () => {
     expect(readFileSync(pidFile, 'utf8')).toBe('12345');
   });
 
+  // The daemon exited before it bound its port: Node refused `--optimize-for-size` in the
+  // NODE_OPTIONS that the daemon took from the process that started it.
+  it('starts the daemon without a NODE_OPTIONS flag that Node refuses', () => {
+    const before = process.env['NODE_OPTIONS'];
+    process.env['NODE_OPTIONS'] = '--optimize-for-size --max-old-space-size=4096';
+    let env: NodeJS.ProcessEnv | undefined;
+    try {
+      const harness = makeDeps({
+        spawnChild: (_cmd, _args, options) => {
+          env = options.env;
+          return { pid: 12345, on: () => undefined, unref: () => undefined };
+        },
+      });
+      spawnDaemon('node', 'script.mjs', ['--port', '4000'], 4000, harness.deps);
+    } finally {
+      if (before === undefined) {
+        delete process.env['NODE_OPTIONS'];
+      } else {
+        process.env['NODE_OPTIONS'] = before;
+      }
+    }
+    expect(env?.['NODE_OPTIONS']).toBe('--max-old-space-size=4096');
+  });
+
   it('closes the log fd in the parent after spawn', () => {
     const { deps, opened, closed } = makeDeps();
     spawnDaemon('node', 'script.mjs', [], 4001, deps);

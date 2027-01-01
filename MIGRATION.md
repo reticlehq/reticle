@@ -1,4 +1,27 @@
-# Upgrading to Reticle v3
+# Upgrading Reticle
+
+## From 3.11 to 4.0
+
+No tool, argument or command was removed. Most projects have nothing to do. Check these changes:
+
+| If you… | Now |
+| --- | --- |
+| Use the HUD in a page | The page shows the 4.0 control panel: a capsule, and the Now, Activity, Impact, Memory and Settings tabs. The old toolbar and its pages are gone. Notes, Copy run log, Copy prompt, the dashboard link, Share and Hide are in the new tabs. Your HUD settings (pointer tip, Spotlight, reduce motion) start fresh once. HUD telemetry reports each tab as the old page with the same job. |
+| Watch the HUD in the page | The page HUD panel no longer opens by itself. While a control panel is on the screen, the page shows only the pointer, and the panel shows the run. Open the panel with `npx @reticlehq/server computer`. |
+| Expect the run to end when the coding agent disconnects | The run stays open, so the agent can continue when it comes back. It ended 10 seconds after the agent left before. A run that stays quiet still ends after its idle window. |
+| Read a large `reticle_look { action: "page" }` tree | It takes `limit`. A tree at its cap has `truncated: true`, and `unread` names the refs it did not enter. Check `truncated` before you read the tree as the whole page. |
+| Join desktop apps by hand for your agent | The agent opens one itself with `reticle_open_realm`. It opens only an application in `~/.reticle/computer-open.json` without asking you. |
+| Use the control panel on Linux | It needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` on Debian and Ubuntu). Without it the panel does not start, says so, and each page keeps its own HUD. |
+| Sync flows to the Reticle platform | A flow that uses `insertText`, `window`, `painted` or `receivesPointer` stays on your machine until the platform accepts 4.0 flows. Nothing is lost, and it syncs after that update. |
+
+## From 3.10 to 3.11
+
+Most projects have nothing to do. Check these two changes:
+
+| If you… | Now |
+| --- | --- |
+| Run `reticle gate` in CI or in a hook | When components changed and no saved flow covers them, the gate exits `2` (nothing was checked). It exited `0` before. The JSON line names the files in `noCoveringFlow`. Record a flow that covers them, or treat exit `2` as "not checked". See [`reticle gate`](docs/cli/gate.mdx). |
+| Run `reticle open` with an address that is not a web address | From 3.11.1, `reticle open` refuses an address that does not start with `http://` or `https://`, and starts nothing. Give a full web address. |
 
 ## From 3.9 to 3.10
 
@@ -7,7 +30,7 @@ Most projects have nothing to do. Check your scripts and CI for these command na
 | If you… | Now |
 | --- | --- |
 | Run `kill`, `login`, `link`, `project`, `whoami`, `push`, `regression`, `share`, `issues` or `memory` | These names are removed. Each one prints the command that replaces it and exits `1`. Use `stop --force`, `connect`, `connect --project <name\|id>`, `status`, `sync`, and `runs regression\|share\|issues\|memory`. |
-| Run `affected`, `license`, `rollback` or `restart` | They still work in 3.10 and print the new spelling: `gate --list`, `status`, `update --rollback` and `serve --restart`. Change your scripts now. These names go in a later release. |
+| Run `affected`, `license`, `rollback` or `restart` | They still work through 3.11 and print the new spelling: `gate --list`, `status`, `update --rollback` and `serve --restart`. Change your scripts now. These names go in a later release. |
 | Call the MCP tool `reticle_explore` or `reticle_replay` | They are no longer on the tool surface. Use `reticle_look { action: "page", mode: "interactive" }` with `reticle_observe { action: "console" }`, and `reticle_record { action: "replay" }`. A call to an old name answers with the call that replaces it. |
 
 ## From 3.7 to 3.8

@@ -31,6 +31,7 @@ import {
   NO_EDITS_OBSERVED,
   PresenterMode,
   CommandActor,
+  HUD_ELSEWHERE_ARG,
   HudCorner,
   HudVisibility,
 } from '@reticlehq/core/page';
@@ -61,12 +62,8 @@ import { installOverlay, type OverlayHandle } from './presenter/chrome/overlay.j
 // TYPES only. Naming the panel's class here would put the whole panel in the first thing a page
 // downloads, and the panel is wanted only once an agent connects. It is fetched below instead, at
 // the moment the page says it wants one. Types cost nothing: they are gone once the code is built.
-import type {
-  Presenter,
-  PresenterOptions,
-  LogHandle,
-  ControlIntent,
-} from './presenter/presenter.js';
+import type { PresenterOptions, LogHandle, ControlIntent } from './presenter/presenter.js';
+import type { PageHost } from './page-hud/page-host.js';
 // Values, from a leaf file that pulls nothing in behind it. See log-kinds.ts.
 import { LOG_ACTOR, LOG_KIND, LOG_RESULT, type LogActor } from './presenter/chrome/log-kinds.js';
 import { actionVerb } from './presenter/chrome/presenter-verbs.js';
@@ -212,7 +209,7 @@ export class Reticle {
   readonly #documentId = newDocumentId(Math.random);
   #start = 0;
   #overlay: OverlayHandle | undefined;
-  #presenter: Presenter | undefined;
+  #presenter: PageHost | undefined;
   /** Presenter pushes that arrived before the presenter existed, replayed on construction. */
   readonly #pendingPushes = new Map<string, { name: string; args: Record<string, unknown> }>();
   /**
@@ -255,6 +252,7 @@ export class Reticle {
   /** Whether this page records network bodies — announced in HELLO so a body clause can be refused
    * before an action is spent on it. See messages.ts. */
   #captureBodies = false;
+  #captureErrorBodies = true;
   /** Whether this build stamps data-reticle-source, when the build plugin said. See #hello. */
   #sourceMapping: boolean | undefined = undefined;
   #projectId: string | undefined;
@@ -408,15 +406,14 @@ export class Reticle {
 
     const emit = this.#emit;
     this.#captureBodies = true === options.captureNetworkBodies;
+    this.#captureErrorBodies = false !== options.captureErrorBodies;
     // Only a definite `false` is carried. Absent stays absent all the way to the daemon, so an older
     // plugin that says nothing is never reported as having turned the stamp off.
     this.#sourceMapping =
       'boolean' === typeof options.sourceMapping ? options.sourceMapping : undefined;
     this.#teardowns = installAllObservers(emit, {
       captureBodies: this.#captureBodies,
-      ...(options.captureErrorBodies === undefined
-        ? {}
-        : { captureErrorBodies: options.captureErrorBodies }),
+      captureErrorBodies: this.#captureErrorBodies,
     });
 
     if (true === options.overlay) {
@@ -495,11 +492,11 @@ export class Reticle {
       return;
     }
     this.#panelRequested = true;
-    void import('./presenter/presenter.js')
-      .then(({ Presenter }) =>
-        import('./presenter/presenter-settings.js').then((settings) => ({ Presenter, settings })),
+    void import('./page-hud/page-host.js')
+      .then(({ PageHost }) =>
+        import('./presenter/presenter-settings.js').then((settings) => ({ PageHost, settings })),
       )
-      .then(({ Presenter, settings }) => {
+      .then(({ PageHost, settings }) => {
         // The page may have disconnected while this was in flight. Mounting a panel for a session
         // that is over would leave it on screen with nothing behind it.
         if (!this.#connected) {
@@ -532,12 +529,7 @@ export class Reticle {
         // The panel calls this when the human pauses, resumes, ends, or sends a message. We emit a
         // HUMAN_CONTROL event over the existing transport; #emit stamps `t` from the elapsed clock.
         panelOptions.onControl = (intent: ControlIntent) =>
-          this.#emit(
-            EventType.HUMAN_CONTROL,
-            intent.text !== undefined
-              ? { kind: intent.kind, text: intent.text }
-              : { kind: intent.kind },
-          );
+          this.#emit(EventType.HUMAN_CONTROL, { ...intent });
         // How the person uses the HUD, as control names. Taken off the wire by the daemon before the
         // event buffer, so it is telemetry and never evidence.
         panelOptions.onHudUse = (use) => this.#emit(EventType.HUD_USED, { ...use });
@@ -547,7 +539,7 @@ export class Reticle {
           this.disconnect();
           nativeWarn(KILLED_MESSAGE);
         };
-        const panel = new Presenter(panelOptions);
+        const panel = new PageHost(panelOptions);
         this.#presenter = panel;
         panel.mount();
         panel.showSdkVersion(this.#sdkVersion);
@@ -818,6 +810,7 @@ export class Reticle {
       commands: declaredCommands(),
       // Announced so a body-reading assertion can be refused before an action is spent on it.
       captureBodies: this.#captureBodies,
+      captureErrorBodies: this.#captureErrorBodies,
       // Absent when no build plugin said either way — "unknown", never "on". A red verdict with no
       // source pointer prescribes opposite fixes for "no plugin" and "plugin, stamp off".
       ...(this.#sourceMapping === undefined ? {} : { sourceMapping: this.#sourceMapping }),
@@ -835,6 +828,7 @@ export class Reticle {
         actions: [...CONTRACT_PARTS.actions],
       },
       ...(0 === this.#redactKeys.length ? {} : { redactKeys: this.#redactKeys }),
+      leaseUpload: true,
     };
   }
 
@@ -879,6 +873,8 @@ export class Reticle {
       const hud = oneOf(HudVisibility, command.args['hud']);
       const corner = oneOf(HudCorner, command.args['corner']);
       const presenter = this.#presenter;
+      // One HUD for a run: while a desktop app is joined, its HUD shows the run (start-wiring.ts).
+      presenter?.setElsewhere(command.args[HUD_ELSEWHERE_ARG]);
       let placed: string[];
       if (presenter !== undefined) {
         placed = presenter.placeHud(hud, corner);
@@ -907,6 +903,8 @@ export class Reticle {
       command.name === ReticleCommand.FLOWS ||
       command.name === ReticleCommand.FLOW_PROGRESS ||
       command.name === ReticleCommand.PLAN ||
+      command.name === ReticleCommand.ASK ||
+      command.name === ReticleCommand.AGENT_PLAN ||
       command.name === ReticleCommand.IMPACT
     ) {
       if (this.#presenter === undefined) {

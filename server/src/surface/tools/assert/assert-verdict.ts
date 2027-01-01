@@ -49,6 +49,7 @@ import { describeWaitTarget, namedNetIsInFlight } from '@reticlehq/engine/eviden
 import {
   inFlightRequestLabels,
   repeatedRequestLabels,
+  withoutPreviousPage,
 } from '@/surface/tools/act/settle-in-flight.js';
 import { gradeOfPredicate } from './assert-grade.js';
 import { assertSource, stampedSourceIn } from './assert-source.js';
@@ -151,7 +152,9 @@ export async function assertVerdict(
   const spots = blindSpotsFromState(session.blindSpots(), session.runtime);
   // The window's own counts, so sampling before it is not described as this window's (#1414).
   const windowSpots = blindSpotsFromState(session.blindSpots(since), session.runtime);
-  const statement = buildCoverageStatement(spots, windowSpots);
+  // A deployed site cannot be instrumented from here, so no remedy may prescribe an edit there.
+  const deployedOrigin = true === sdkView(session).facts.deployedOrigin;
+  const statement = buildCoverageStatement(spots, windowSpots, { deployedOrigin });
   // A green resting on hidden matches says the node exists, not that it shows (#1408).
   const hiddenMatch = hiddenMatchNote(predicate, evidence);
   // Omitted entirely when coverage is full, so an intact page pays nothing and the field's PRESENCE
@@ -193,7 +196,13 @@ export async function assertVerdict(
     namedNetUrls: declared.netUrls,
     repeatableNetUrls: declared.repeatableNetUrls,
     ...provedConsequences(declared, pass),
-    ...(actCursor !== undefined && actCursor >= since ? { actionSince: actCursor } : {}),
+    ...(actCursor !== undefined && actCursor >= since
+      ? {
+          actionSince: actCursor,
+          actionStarts: session.lastAct.actionStarts(),
+          actionActs: session.lastAct.actionActs(),
+        }
+      : {}),
   });
   // Only a spot that IMPEACHES the capture downgrades a general verdict. Structural boundaries are
   // reported as coverage; the narrower absence exception is computed separately above.
@@ -235,7 +244,12 @@ export async function assertVerdict(
     asserted: assertedAccepts,
   });
   const outcomeUnread = unreadWriteLabels(windowEvents);
-  const stillInFlight = inFlightRequestLabels(windowEvents, session.url, session.background);
+  // A write from the page before does not hold a check that held on this one (#2303).
+  const stillInFlight = inFlightRequestLabels(
+    pass ? withoutPreviousPage(windowEvents, session.currentDocumentId, actCursor) : windowEvents,
+    session.url,
+    session.background,
+  );
   const rawInconclusive = inconclusive ?? (!pass ? session.preconditionFailure?.() : undefined);
   // A timed-out page read is the one `unknown` whose cause and fix are knowable here (#1990).
   const effectiveInconclusive = diagnoseTimeout(rawInconclusive, session);

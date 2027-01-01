@@ -145,7 +145,7 @@ export interface HudDriveHost {
   link(): void;
 }
 
-export const CHAT_VIEWS_HTML = `${AGENT_LINK_HTML}
+export const CHAT_VIEWS_HTML: string = `${AGENT_LINK_HTML}
   <div data-reticle-harness-spot class="reticle-harness-spot" hidden></div>`;
 
 export const FLOWS_PAGE_HTML: string = `<section data-reticle-page-panel="flows" class="reticle-page-panel reticle-flows-view" role="region" aria-label="Saved Flows" hidden>
@@ -168,7 +168,7 @@ export const NAV_LABEL = {
 const IMPACT_ARIA = { SEEN: 'Open Impact', NEW: 'Open Impact, new results' } as const;
 export const navLabelHtml = (text: string): string =>
   `<span class="reticle-nav-label">${text}</span>`;
-export const CHAT_VIEWS_NAV_HTML = `<nav class="reticle-chat-nav" aria-label="Reticle views">
+export const CHAT_VIEWS_NAV_HTML: string = `<nav class="reticle-chat-nav" aria-label="Reticle views">
   <button type="button" ${CHAT_TOGGLE_ATTR} data-reticle-chat-view-btn="activity" aria-label="Agent log" title="Agent log" aria-current="page">${hiIconHtml(PresenterIcon.MESSAGE, NAV_ICON_SIZE)}${navLabelHtml(NAV_LABEL.LOG)}</button>
   <button type="button" data-reticle-chat-view-btn="harness" aria-label="${HARNESS_ROW_TEXT.PAGE_TITLE}" title="${HARNESS_ROW_TEXT.PAGE_TITLE}" hidden>${hiIconHtml(PresenterIcon.PLAY, NAV_ICON_SIZE)}${navLabelHtml(NAV_LABEL.HARNESS)}</button>
   <button type="button" data-reticle-chat-view-btn="flows" aria-label="Saved flows" title="Saved flows">${hiIconHtml(PresenterIcon.LAYOUT, NAV_ICON_SIZE)}${navLabelHtml(NAV_LABEL.FLOWS)}</button>
@@ -198,7 +198,7 @@ export const HARNESS_PAGE_HTML: string = `<section data-reticle-page-panel="harn
   <p data-reticle-harness-page-meta class="reticle-foot-meta"></p>
 </section>`;
 
-export const ANNOTATIONS_HTML = `<section data-reticle-page-panel="annotations" class="reticle-page-panel reticle-annotations-view" role="region" aria-label="Notes" hidden>
+export const ANNOTATIONS_HTML: string = `<section data-reticle-page-panel="annotations" class="reticle-page-panel reticle-annotations-view" role="region" aria-label="Notes" hidden>
   <div class="reticle-page-heading"><span class="reticle-page-titles"><strong>Notes</strong><span class="reticle-page-subtitle" title="${NOTES_TEXT.SUBTITLE_FULL}">${NOTES_TEXT.SUBTITLE}</span></span><button type="button" ${ANNOTATE_BTN_ATTR} class="reticle-add-notes reticle-primary-btn" title="Add notes" aria-label="Add notes" aria-pressed="false" data-active="0"><span class="reticle-add-notes-icon">${hiIconHtml(PresenterIcon.ANNOTATE, PRESENTER_ICON_SIZE.TOOLBAR)}</span><span data-reticle-notes-toggle-label>Add notes</span></button><button type="button" data-reticle-page-close aria-label="Close Notes" title="Close">×</button></div>
   <div class="reticle-annotations-tabs" role="group" aria-label="Notes lists">
     <span class="reticle-segmented"><button type="button" data-reticle-annotation-tab="current" aria-pressed="true">This page</button><button type="button" data-reticle-annotation-tab="history" aria-pressed="false">History</button></span>
@@ -211,7 +211,7 @@ export const ANNOTATIONS_HTML = `<section data-reticle-page-panel="annotations" 
   <div data-reticle-annotation-list class="reticle-annotation-list"></div>
 </section>`;
 
-export const CHAT_VIEWS_CSS = `
+export const CHAT_VIEWS_CSS: string = `
 ${HARNESS_ROW_CSS}
 ${HARNESS_ROW_CSS.replaceAll('[data-reticle-chat-panel]', '[data-reticle-page-panel="harness"]')}
 [data-reticle-page-panel="harness"] .reticle-harness-body{flex:none;display:flex;flex-direction:column;gap:var(--reticle-hud-space-2);padding:var(--reticle-hud-space-3);}

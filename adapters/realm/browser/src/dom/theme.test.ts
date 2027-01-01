@@ -29,6 +29,23 @@ describe('themeReport — design-token compliance', () => {
     expect(r.offTheme).toBe(false);
   });
 
+  // An unstyled button wears the browser's ButtonFace fill, which no token names. It read off-theme
+  // in every real browser. The exemption is only the browser's own fill: a background the app set
+  // to a color outside the palette is still a violation.
+  it('the browser default fill of a control is not off-theme, an off-palette fill still is', () => {
+    const plain = setup(
+      ':root{--accent:rgb(10,20,30);}',
+      '<button style="color:rgb(10,20,30)">ok</button>',
+    );
+    expect(themeReport(plain).offTheme).toBe(false);
+    const painted = setup(
+      ':root{--accent:rgb(10,20,30);}',
+      '<button style="color:rgb(10,20,30);background:rgb(1,2,3)">ok</button>',
+    );
+    expect(themeReport(painted).backgroundTokens).toEqual([]);
+    expect(themeReport(painted).offTheme).toBe(true);
+  });
+
   it('a token redefined on an ancestor resolves to the scoped value inside the subtree', () => {
     // #1682: the palette resolved every token against <body>, so this button was compared
     // with the :root value of --primary and read offTheme though it wears the token exactly

@@ -12,8 +12,10 @@
  * derived two different ways — and both times the halves disagreed silently.
  */
 
+import { SESSION_REPLACED_PREFIX } from '@reticlehq/core';
+
 /** The start of the reason the bridge hands to commands displaced by a reconnect. */
-export const SESSION_REPLACED_PREFIX = 'session replaced by a newer connection';
+export { SESSION_REPLACED_PREFIX };
 
 /** Build the full reason. The only place this sentence is written. */
 export function sessionReplacedReason(id: string, url: string): string {

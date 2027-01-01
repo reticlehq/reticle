@@ -79,6 +79,8 @@ export const RefusalDetail = {
   COVERED_TARGET: 'covered_target',
   WRONG_TARGET: 'wrong_target',
   PRODUCTION_POLICY: 'production_policy',
+  /** The person at the machine: a limit they set, or they use the keyboard or the pointer now. */
+  OWNER_LIMIT: 'owner_limit',
   BAD_ARGUMENTS: 'bad_arguments',
   INVALID_NAME: 'invalid_name',
   HARNESS_OFF: 'harness_off',

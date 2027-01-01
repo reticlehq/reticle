@@ -35,21 +35,12 @@ for (const [name, to] of [
   });
 }
 
-// Where the pointer of the HUD is: its window is the one at the level of a screen saver (1000).
-writeFileSync(
-  `${build}/hudwins.swift`,
-  `import CoreGraphics
-let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-for w in all where (w[kCGWindowOwnerName as String] as? String) == "reticle-hud" && (w[kCGWindowLayer as String] as? Int) == 1000 {
-  let b = w[kCGWindowBounds as String] as? [String: Double] ?? [:]
-  print(Int(b["X"] ?? 0), Int(b["Y"] ?? 0))
-}
-`,
-);
-execFileSync('swiftc', ['-O', `${build}/hudwins.swift`, '-o', `${build}/hudwins`], {
-  stdio: ['ignore', 'ignore', 'ignore'],
-});
-const pointerAt = () => execFileSync(`${build}/hudwins`, { encoding: 'utf8' }).trim();
+// Where the HUD drew its pointer, as it reports after each move: the pointer is drawn in the HUD's
+// one window now (the browser HUD, full screen), not in a window of its own.
+const pointerAt = () => {
+  const at = hud.pointer?.();
+  return at === undefined ? '' : `${String(Math.round(at[0]))} ${String(Math.round(at[1]))}`;
+};
 
 // Only this check may read the window of Reticle: it presses Pause as a person does.
 process.env.RETICLE_AX_CHECKS_ITS_OWN_WINDOW = '1';
@@ -84,12 +75,10 @@ try {
     driver: new MacDriver({ helper, app: 'reticle-hud', pid: hudPid }),
     emit: () => undefined,
   });
-  // At rest the HUD is one circle, as in a browser. A press opens it.
-  const atRest = (await onHud.answer(ReticleCommand.SNAPSHOT, {})).tree;
-  assert.ok(!atRest.includes('"Pause"'), 'the HUD was open before anybody opened it');
-  await press(onHud, 'Open Reticle');
-  await sleep(300);
+  // The HUD is the browser HUD: it opens itself on the agent's first action ("Open the log
+  // automatically", on by default), with the action and what it did.
   const window = (await onHud.answer(ReticleCommand.SNAPSHOT, {})).tree;
+  assert.ok(window.includes('"Pause"'), 'the HUD did not open on the first action');
   // The action is shown with its quotes, and the tree writes a quote in a name with a mark
   // before it. So the words are looked for without the quotes.
   for (const words of ['text "fixture"', 'press button', '2 change(s)']) {
@@ -153,7 +142,7 @@ try {
   });
   await sleep(400);
   const asking = (await onHud.answer(ReticleCommand.SNAPSHOT, {})).tree;
-  assert.ok(asking.includes('Your turn: Type the code'), 'the HUD does not show the question');
+  assert.ok(asking.includes('Type the code'), 'the HUD does not show the question');
   await press(onHud, 'Done');
   await sleep(400);
   assert.ok(
@@ -167,9 +156,13 @@ try {
   // pointer is back at the next action. The pointer was gone for the rest of the session.
   execFileSync('kill', [String(hudPid)]);
   await sleep(1500);
-  await press(commands, 'Save');
+  const beforeKill = pointerAt();
+  await press(commands, 'Slow');
   await sleep(500);
-  assert.notEqual(pointerAt(), '', 'the pointer did not come back after the HUD ended');
+  assert.ok(
+    pointerAt() !== '' && pointerAt() !== beforeKill,
+    'the pointer did not come back after the HUD ended',
+  );
   const newHud = Number(execFileSync('pgrep', ['-n', '-f', 'build/reticle-hud']).toString().trim());
   const again = new PeerCommands({
     driver: new MacDriver({ helper, app: 'reticle-hud', pid: newHud }),
@@ -177,9 +170,7 @@ try {
   });
 
   // Stop ends it: no action after it, also not after a time.
-  await press(again, 'Open Reticle');
-  await sleep(300);
-  await press(again, 'Stop');
+  await press(again, 'End');
   await sleep(400);
   await assert.rejects(press(commands, 'Save'), /stopped Reticle/);
   assert.equal(hud.stopped(), true);

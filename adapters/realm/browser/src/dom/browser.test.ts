@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ElementState, REDACTED_VALUE, SnapshotMode } from '@reticlehq/core';
 import { getAccessibleName, getRole, getStates } from './a11y.js';
 import { buildSnapshot } from './snapshot.js';
-import { ATTR_VALUE_MAX, matchQuery, runQuery } from './query.js';
+import { matchQuery, runQuery } from './query.js';
+import { ATTR_VALUE_MAX } from './project-attrs.js';
 import { registerCapabilities } from '@/registry/capabilities.js';
 import { executeAction } from '@/actions/actions.js';
 import { refs } from './addressing/refs.js';
@@ -536,6 +537,28 @@ describe('query: open shadow roots and attribute projection', () => {
       'href'
     ];
     expect((href ?? '').length).toBeLessThanOrEqual(ATTR_VALUE_MAX + 1);
+  });
+
+  it('reports the full length of a value it cut, and of no other value', () => {
+    const src = `data:image/png;base64,${'A'.repeat(5000)}`;
+    render(`<img alt="captcha" id="captcha" src="${src}" />`);
+    const found = matchQuery({ by: 'alt', value: 'captcha', attrs: ['src', 'id'] }).elements[0];
+    expect(found?.attrs).toEqual({ src: src.slice(0, ATTR_VALUE_MAX), id: 'captcha' });
+    expect(found?.attrsTruncated).toEqual({ src: src.length });
+  });
+
+  it('omits attrsTruncated when every value is whole, up to the cap itself', () => {
+    render(`<img alt="logo" src="${'x'.repeat(ATTR_VALUE_MAX)}" />`);
+    const found = matchQuery({ by: 'alt', value: 'logo', attrs: ['src'] }).elements[0];
+    expect(found?.attrs?.['src']).toHaveLength(ATTR_VALUE_MAX);
+    expect(found).not.toHaveProperty('attrsTruncated');
+  });
+
+  it('does not report the length of a redacted value', () => {
+    render(`<div data-testid="w" data-auth-token="${'s'.repeat(5000)}"></div>`);
+    const found = matchQuery({ by: 'testid', value: 'w', attrs: ['data-auth-token'] }).elements[0];
+    expect(found?.attrs).toEqual({ 'data-auth-token': REDACTED_VALUE });
+    expect(found).not.toHaveProperty('attrsTruncated');
   });
 });
 

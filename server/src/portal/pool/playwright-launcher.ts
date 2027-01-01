@@ -6,10 +6,16 @@
  * Headless by default — the pool exists for fault-tolerant headless multi-agent testing.
  */
 
-import type { Browser, Page } from 'playwright';
+import type { Browser, Download, Page } from 'playwright';
 import { startJsCoverage, takeJsCoverage } from '@/portal/input/js-coverage.js';
 import { BrowserLaunchKind } from '@reticlehq/core/telemetry';
-import { ActionType, HIDE_RETICLE_CHROME_CSS, RETICLE_OVERLAY_SELECTOR } from '@reticlehq/core';
+import {
+  ActionType,
+  HIDE_RETICLE_CHROME_CSS,
+  RETICLE_OVERLAY_SELECTOR,
+  ReticleEnv,
+  redactUrl,
+} from '@reticlehq/core';
 import { launchChromium } from '@/launch-chromium.js';
 import { pageViewportOptions } from '@/chromium-launch-options.js';
 import { getSessionMetrics } from '@/telemetry/session-metrics.js';
@@ -20,7 +26,7 @@ import {
   bundledPlaywrightVersion,
 } from '@/command/cli/doctor/browser/chromium-hint.js';
 import type { Launcher, PooledBrowser, PooledContext, PooledPage } from './browser-pool.js';
-import type { ScreenshotOptions } from './pool-contract.js';
+import type { FrameCaptureRisk, PooledScreencast, ScreenshotOptions } from './pool-contract.js';
 import { installNetworkMocks } from '@/portal/input/network-mock.js';
 import {
   performGesture,
@@ -31,6 +37,8 @@ import { widenDocumentCsp } from './csp-widen.js';
 import { contextEmulationOf } from './lease-emulation.js';
 import { determinismConfigOf, installDeterminism } from './determinism.js';
 import { watchPageRequests } from './page-requests.js';
+import { grantLocalNetworkOnNavigation } from './context-permissions.js';
+import { setMarkedInputFiles } from './pool-upload.js';
 
 /** A key addresses focus, not a point; the gesture driver takes a box for every action. */
 const NO_BOX: ElementBox = { x: 0, y: 0, width: 0, height: 0 };
@@ -62,6 +70,280 @@ export const SCREENSHOT_DETERMINISM = {
  * hides Reticle's own UI with `SCREENSHOT_DETERMINISM`, the same as the driven path, so a lease
  * baseline shows the app and not the HUD.
  */
+
+/** How long a popup's address is awaited: `window.open` starts at about:blank. */
+const POPUP_URL_WAIT_MS = 2000;
+
+const NON_COMMITTING_NAV_STATUSES = new Set([204, 205, 301, 302, 303, 307, 308]);
+const CONTENT_DISPOSITION_HEADER = 'content-disposition';
+const ATTACHMENT_DISPOSITION = 'attachment';
+
+export interface DocumentNavRequest {
+  isNavigationRequest(): boolean;
+  frame(): unknown;
+  url(): string;
+}
+
+export interface DocumentNavResponse {
+  request(): DocumentNavRequest;
+  status(): number;
+  headers(): Record<string, string>;
+}
+
+export interface DocumentNavDownload {
+  url(): string;
+}
+
+export interface DocumentNavPage {
+  mainFrame(): unknown;
+  on(event: 'response', listener: (response: DocumentNavResponse) => void): unknown;
+  on(event: 'download', listener: (download: DocumentNavDownload) => void): unknown;
+  on(event: 'framenavigated', listener: (frame: unknown) => void): unknown;
+}
+
+/**
+ * Invoke `handler` only when the main frame commits a new document — not on same-document
+ * navigations (`history.replaceState`, `pushState`, hash changes) that also emit `framenavigated`
+ * (#1241). Ignores responses that never commit a document (HTTP 204/205, 301/302/303/307/308
+ * redirects, downloads) and aborted navigations (no response). Guards `request.frame()`, which
+ * Playwright documents may throw when a navigation request is issued before its frame exists.
+ */
+export function watchDocumentNavigations(page: DocumentNavPage, handler: () => void): void {
+  const committing = new Set<DocumentNavRequest>();
+  const isMainFrameNav = (request: DocumentNavRequest): boolean => {
+    if (!request.isNavigationRequest()) {
+      return false;
+    }
+    try {
+      return request.frame() === page.mainFrame();
+    } catch {
+      return false;
+    }
+  };
+  page.on('response', (response) => {
+    const request = response.request();
+    if (!isMainFrameNav(request)) {
+      return;
+    }
+    const disposition = (response.headers()[CONTENT_DISPOSITION_HEADER] ?? '').toLowerCase();
+    if (
+      NON_COMMITTING_NAV_STATUSES.has(response.status()) ||
+      disposition.includes(ATTACHMENT_DISPOSITION)
+    ) {
+      return;
+    }
+    committing.add(request);
+  });
+  page.on('download', (download) => {
+    const url = download.url();
+    for (const request of committing) {
+      if (request.url() === url) {
+        committing.delete(request);
+      }
+    }
+  });
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame() && committing.size > 0) {
+      committing.clear();
+      handler();
+    }
+  });
+}
+
+/** How many redirected navigations a page remembers while waiting for a download. */
+const MAX_REDIRECTED_NAVIGATIONS = 16;
+
+export interface RedirectedRequest {
+  isNavigationRequest(): boolean;
+  url(): string;
+  redirectedFrom(): RedirectedRequest | null;
+}
+
+export interface DownloadPage<D extends DocumentNavDownload> {
+  on(event: 'request', listener: (request: RedirectedRequest) => void): unknown;
+  on(event: 'framenavigated', listener: (frame: { url(): string }) => void): unknown;
+  on(event: 'download', listener: (download: D) => void): unknown;
+}
+
+/**
+ * Report each download with the URL the page first asked for.
+ *
+ * Playwright names a download by the last URL of a redirect chain. The page only knows the URL it
+ * left for (`/export`, not the signed URL behind it), and session health matches on that one, so a
+ * download behind a redirect stayed a pending navigation (#2649).
+ *
+ * A redirect is forgotten once it ends, as a download or as a page: a click on `<a download>` sends
+ * no `request` event, so a later one at the same URL would get the first URL of the old redirect.
+ */
+export function watchDownloads<D extends DocumentNavDownload>(
+  page: DownloadPage<D>,
+  handler: (download: D, requestedUrl: string) => void,
+): void {
+  const requestedBy = new Map<string, string>();
+  page.on('request', (request) => {
+    if (!request.isNavigationRequest()) {
+      return;
+    }
+    let first = request;
+    for (let from = first.redirectedFrom(); null !== from; from = first.redirectedFrom()) {
+      first = from;
+    }
+    requestedBy.delete(request.url()); // re-adding moves it to the newest end
+    if (first === request) {
+      return;
+    }
+    requestedBy.set(request.url(), first.url());
+    if (requestedBy.size > MAX_REDIRECTED_NAVIGATIONS) {
+      const oldest = requestedBy.keys().next().value;
+      if (oldest !== undefined) {
+        requestedBy.delete(oldest);
+      }
+    }
+  });
+  page.on('framenavigated', (frame) => {
+    requestedBy.delete(frame.url().replace(/#.*$/, '')); // a request URL has no fragment
+  });
+  page.on('download', (download) => {
+    const url = download.url();
+    const requestedUrl = requestedBy.get(url) ?? url;
+    requestedBy.delete(url);
+    handler(download, requestedUrl);
+  });
+}
+
+/**
+ * Chromium can omit a cross-origin iframe outside the viewport in a full-page screenshot.
+ * Inspect frame geometry without scrolling or changing the page. The result is conservative.
+ */
+type Viewport = { width: number; height: number };
+type Position = { x: number; y: number };
+type FrameBox = Position & Viewport;
+type PageBounds = { viewport: Viewport; document: Viewport; scroll: Position };
+
+const MIN_RECOVERABLE_FRAME_EDGE = 8;
+
+function isViewport(value: unknown): value is Viewport {
+  return (
+    'object' === typeof value &&
+    null !== value &&
+    'width' in value &&
+    'height' in value &&
+    'number' === typeof value.width &&
+    'number' === typeof value.height
+  );
+}
+
+function isPageBounds(value: unknown): value is PageBounds {
+  return (
+    'object' === typeof value &&
+    null !== value &&
+    'viewport' in value &&
+    'document' in value &&
+    'scroll' in value &&
+    isViewport(value.viewport) &&
+    isViewport(value.document) &&
+    'object' === typeof value.scroll &&
+    null !== value.scroll &&
+    'x' in value.scroll &&
+    'y' in value.scroll &&
+    'number' === typeof value.scroll.x &&
+    'number' === typeof value.scroll.y
+  );
+}
+
+function outsideViewport(box: FrameBox, viewport: Viewport): boolean {
+  return (
+    box.x < 0 ||
+    box.y < 0 ||
+    box.x + box.width > viewport.width ||
+    box.y + box.height > viewport.height
+  );
+}
+
+function visibleDocumentBox(box: FrameBox, document: Viewport): FrameBox | undefined {
+  const x = Math.max(0, box.x);
+  const y = Math.max(0, box.y);
+  const width = Math.min(document.width, box.x + box.width) - x;
+  const height = Math.min(document.height, box.y + box.height) - y;
+  if (width < MIN_RECOVERABLE_FRAME_EDGE || height < MIN_RECOVERABLE_FRAME_EDGE) {
+    return undefined;
+  }
+  return { x, y, width, height };
+}
+
+async function originOf(frame: ReturnType<Page['mainFrame']>): Promise<string> {
+  const origin: unknown = await frame.evaluate('globalThis.origin');
+  if ('string' !== typeof origin) {
+    throw new Error('Could not read the frame origin');
+  }
+  // Do not return credentials, paths, queries or fragments from page-controlled values.
+  return 'null' === origin ? origin : new URL(origin).origin;
+}
+
+/**
+ * Chromium can omit a cross-origin iframe outside the viewport in a full-page screenshot.
+ * Inspect frame geometry without scrolling or changing the page. Frame indexes follow Playwright's
+ * frame list.
+ */
+export async function frameCaptureRisks(page: Page): Promise<FrameCaptureRisk[]> {
+  const main = page.mainFrame();
+  const frames = page.frames();
+  if (frames.length <= 1) {
+    return [];
+  }
+  const bounds: unknown = await page.evaluate(`(() => {
+    const viewport = { width: globalThis.innerWidth, height: globalThis.innerHeight };
+    const root = document.documentElement;
+    const body = document.body;
+    return {
+      viewport,
+      scroll: { x: globalThis.scrollX, y: globalThis.scrollY },
+      document: {
+        width: Math.max(root?.scrollWidth ?? 0, body?.scrollWidth ?? 0, viewport.width),
+        height: Math.max(root?.scrollHeight ?? 0, body?.scrollHeight ?? 0, viewport.height),
+      },
+    };
+  })()`);
+  if (!isPageBounds(bounds)) {
+    throw new Error('Could not read the page bounds');
+  }
+  const mainOrigin = await originOf(main);
+  const risks: FrameCaptureRisk[] = [];
+  for (const [index, frame] of frames.entries()) {
+    if (frame === main) {
+      continue;
+    }
+    const element = await frame.frameElement();
+    try {
+      const box = await element.boundingBox();
+      if (null === box) {
+        continue;
+      }
+      const visible = visibleDocumentBox(
+        { ...box, x: box.x + bounds.scroll.x, y: box.y + bounds.scroll.y },
+        bounds.document,
+      );
+      if (
+        visible === undefined ||
+        !outsideViewport(
+          { ...visible, x: visible.x - bounds.scroll.x, y: visible.y - bounds.scroll.y },
+          bounds.viewport,
+        )
+      ) {
+        continue;
+      }
+      const origin = await originOf(frame);
+      // Two opaque origins both serialize as "null", but are not necessarily the same origin.
+      if (origin !== mainOrigin || 'null' === origin) {
+        risks.push({ index, origin });
+      }
+    } finally {
+      await element.dispose();
+    }
+  }
+  return risks;
+}
+
 export function screenshotOptions(opts: ScreenshotOptions): {
   fullPage: boolean;
   style?: string;
@@ -176,6 +458,8 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
       return {
         newPage: async (opts): Promise<PooledPage> => {
           const page = await context.newPage();
+          // A leased tab that follows a link to another public origin must still dial the bridge.
+          grantLocalNetworkOnNavigation(page, context);
           // Before the first navigation, so the requests of the first load are counted. The pool
           // passes its own clock. A caller that wraps this context and drops it gets the wall clock,
           // as `BrowserPool` does when nobody injects one.
@@ -195,6 +479,7 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
             // Playwright returns a Buffer; Uint8Array is what the visual store and differ take.
             // Same determinism as the driven path's capturePage: without it a lease baseline caught
             // the HUD, its activity log and the toolbar, and a HUD change read as a regression (#1355).
+            frameCaptureRisks: () => frameCaptureRisks(page),
             screenshot: async (opts) => {
               const shoot = async (): Promise<Uint8Array> =>
                 new Uint8Array(await page.screenshot(screenshotOptions(opts ?? {})));
@@ -220,6 +505,7 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
             // The same driver `reticle drive` presses with, so a held key and a chord read alike.
             emulateMedia: (media) => page.emulateMedia(media),
             press: (args) => performGesture(page, ActionType.PRESS, NO_BOX, args, sleepFor),
+            setInputFiles: (marker, files) => setMarkedInputFiles(page, marker, files),
             installMocks: (rules) => installNetworkMocks(page, [...rules]),
             // Registered after any mocks, so it is asked first; what it lets go falls back to them.
             guardRequests: async (decide) => {
@@ -241,9 +527,14 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
               take: () =>
                 covering.has(page) ? takeJsCoverage(page, covering) : Promise.resolve(undefined),
             },
+            screencast: screencastOf(page),
             bringToFront: () => page.bringToFront(),
             onCrash: (handler) => page.on('crash', handler),
-            onConsole: (handler) => page.on('console', (msg) => handler(msg.text())),
+            onConsole: (handler) =>
+              page.on('console', (msg) => {
+                const locationUrl = msg.location().url;
+                handler(msg.text(), '' === locationUrl ? undefined : locationUrl);
+              }),
             // Playwright's `pageerror` carries the full exception even when the page's own window
             // listener never ran — the import-time throw that lands before any SDK is injected.
             onPageError: (handler) =>
@@ -253,6 +544,44 @@ function wrapBrowser(browser: Browser, headless: boolean): PooledBrowser {
                   ...(error.stack === undefined ? {} : { stack: error.stack }),
                 }),
               ),
+            onFileChooser: (handler) =>
+              page.on('filechooser', (chooser) =>
+                handler({
+                  multiple: chooser.isMultiple(),
+                  setFiles: (files) => chooser.setFiles([...files]),
+                  setFilePaths: (paths) => chooser.setFiles([...paths]),
+                }),
+              ),
+            onPopup: (handler) =>
+              page.on('popup', (popup) =>
+                handler({
+                  url: async () => {
+                    await popup
+                      .waitForLoadState('domcontentloaded', { timeout: POPUP_URL_WAIT_MS })
+                      .catch(() => undefined);
+                    return popup.url();
+                  },
+                }),
+              ),
+            onDownload: (handler) =>
+              watchDownloads<Download>(page, (download, requestedUrl) =>
+                handler({
+                  suggestedFilename: () => download.suggestedFilename(),
+                  saveAs: (path) => download.saveAs(path),
+                  // A click that becomes a download never reaches the page as a response; this
+                  // event is the one witness that it ended as a file (#2649).
+                  url: requestedUrl,
+                }),
+              ),
+            onNavigated: (handler) =>
+              page.on('framenavigated', (frame) => {
+                if (frame === page.mainFrame()) {
+                  handler();
+                }
+              }),
+            onDocumentNavigated: (handler) => {
+              watchDocumentNavigations(page, handler);
+            },
             onDialog: (handler) =>
               page.on('dialog', (dialog) =>
                 handler({
@@ -345,14 +674,72 @@ function pathFromPlaywrightError(msg: string): string | undefined {
  */
 const CHROMIUM_MISSING_DEPS_HINT = `Chromium is installed, but the host system is missing shared-library dependencies it needs. Run: ${chromiumInstallDepsCommand(bundledPlaywrightVersion())}`;
 
-/** A Launcher that boots a real headless Chromium and adapts it to the pool's interface. */
-export function playwrightLauncher(opts: { headless?: boolean } = {}): Launcher {
+const ALLOWED_CDP_PROTOCOLS = new Set(['http:', 'https:', 'ws:', 'wss:']);
+
+/** A failure to validate or connect to the browser named by `RETICLE_CDP_URL`. */
+export class CdpConnectError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'CdpConnectError';
+  }
+}
+
+function validateCdpUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new CdpConnectError(
+      `${ReticleEnv.CDP_URL} (${redactUrl(raw)}) is not a valid CDP endpoint URL (expected http://, https://, ws://, or wss://). Fix or unset ${ReticleEnv.CDP_URL}.`,
+    );
+  }
+  if (!ALLOWED_CDP_PROTOCOLS.has(parsed.protocol)) {
+    throw new CdpConnectError(
+      `${ReticleEnv.CDP_URL} (${redactUrl(raw)}) uses unsupported protocol ${parsed.protocol} (expected http://, https://, ws://, or wss://). Fix or unset ${ReticleEnv.CDP_URL}.`,
+    );
+  }
+  return raw;
+}
+
+function cdpConnectFailure(cdpUrl: string, err: unknown): CdpConnectError {
+  const rawMsg = err instanceof Error ? err.message : String(err);
+  const firstLine = (rawMsg.split('\n')[0] ?? rawMsg).trim();
+  return new CdpConnectError(
+    `could not connect to browser at ${ReticleEnv.CDP_URL} (${redactUrl(cdpUrl)}): ${firstLine}. Make sure the browser is running with --remote-debugging-port, or unset ${ReticleEnv.CDP_URL}.`,
+    { cause: err },
+  );
+}
+
+/**
+ * A Launcher that connects to an existing browser over CDP when `cdpUrl` is set, or boots a real
+ * Chromium and adapts it to the pool's interface.
+ */
+export function playwrightLauncher(opts: { headless?: boolean; cdpUrl?: string } = {}): Launcher {
   const headless = opts.headless ?? true;
+  const trimmedCdpUrl = opts.cdpUrl?.trim();
+  const cdpUrl =
+    trimmedCdpUrl !== undefined && trimmedCdpUrl.length > 0 ? trimmedCdpUrl : undefined;
   // `playwright` is an OPTIONAL dependency. A static value-import here would be pulled in by the
   // server's main entry (index.ts re-exports this module) and crash the whole process with
   // ERR_MODULE_NOT_FOUND on any install without Chromium — the CLI, the MCP server, everything.
   // Import it lazily, only when a browser is actually launched, so absence fails at drive-time
   // (where it's meaningful) instead of at import-time (where it kills unrelated features).
+  if (cdpUrl !== undefined) {
+    return async () => {
+      const validUrl = validateCdpUrl(cdpUrl);
+      const { chromium } = await import('playwright');
+      const settle = getSessionMetrics().recordConnectAttempt(BrowserLaunchKind.ATTACHED);
+      try {
+        // An attached browser owns its own window size, so keep viewport null unless requested.
+        const browser = wrapBrowser(await chromium.connectOverCDP(validUrl), false);
+        settle();
+        return browser;
+      } catch (err) {
+        settle(classifyConnectFailure(err));
+        throw cdpConnectFailure(validUrl, err);
+      }
+    };
+  }
   return async () => {
     const { chromium } = await import('playwright');
     // A pooled launch serves N parallel leases, so this counts BROWSERS, not contexts — which is the
@@ -415,4 +802,50 @@ export function resolveMaxContexts(envValue: string | undefined, cpuCount: numbe
   }
   const byCpu = Math.max(MAX_CONTEXTS_FLOOR, cpuCount - 1);
   return Math.min(MAX_CONTEXTS_CEILING, byCpu);
+}
+
+/** How the screencast encodes a frame. JPEG at this quality keeps text readable at a fraction of PNG. */
+const SCREENCAST = { format: 'jpeg', quality: 70, maxWidth: 1600, maxHeight: 1600 } as const;
+
+/**
+ * The page's screencast through its own CDP session. Navigations come from that session too, not
+ * from Playwright's `framenavigated`: events on one CDP session arrive in order, so the recorder
+ * hears of a new document before any frame of it. Across two sessions that order is not promised.
+ */
+function screencastOf(page: Page): PooledScreencast {
+  let cdp: Awaited<ReturnType<ReturnType<Page['context']>['newCDPSession']>> | undefined;
+  return {
+    start: async (on) => {
+      try {
+        const session = await page.context().newCDPSession(page);
+        cdp = session;
+        session.on('Page.frameNavigated', (event) => {
+          if (event.frame.parentId === undefined) {
+            on.navigated();
+          }
+        });
+        session.on('Page.screencastFrame', (event) => {
+          on.frame(Buffer.from(event.data, 'base64'), (event.metadata.timestamp ?? 0) * 1000);
+          session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {
+            // The page closed between the frame and its ack: nothing more will come.
+          });
+        });
+        await session.send('Page.enable');
+        await session.send('Page.startScreencast', SCREENCAST);
+        return true;
+      } catch {
+        return false; // not Chromium, or the page closed: the lease cannot record
+      }
+    },
+    stop: async () => {
+      const session = cdp;
+      cdp = undefined;
+      try {
+        await session?.send('Page.stopScreencast');
+        await session?.detach();
+      } catch {
+        // The page closed first: the cast ended with it.
+      }
+    },
+  };
 }

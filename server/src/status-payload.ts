@@ -16,6 +16,12 @@ import { instrumentationOf, type InstrumentedTab } from './portal/session/record
 interface StatusPayload {
   running: true;
   version: string;
+  /**
+   * The daemon's own process id. A CLI that finds a daemon but no listener — `lsof` does not exist
+   * on Windows, and a daemon started from another checkout appears in no pid file — signals this
+   * pid instead of reporting the port free (#1243).
+   */
+  pid: number;
   /** The wire contract this daemon speaks — what another process compares against, not the version. */
   contract: string;
   sessionCount: number;
@@ -83,6 +89,7 @@ export function statusPayload(
   return {
     running: true,
     version: SERVER_VERSION,
+    pid: process.pid,
     contract: CONTRACT_FINGERPRINT,
     sessionCount,
     sessions,

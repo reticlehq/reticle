@@ -28,6 +28,13 @@ export function isSessionState(value: unknown): value is SessionState {
 export const SESSION_AUTO = 'auto';
 
 /** Live-control: kinds a human can emit from the panel (the `kind` of a HUMAN_CONTROL event). */
+/**
+ * What the agent reads when the person presses "Done" on the HUD at the end of their turn: a
+ * HUMAN_CONTROL `message` with this text. The computer realm and the browser HUD send the same.
+ */
+export const HUMAN_DONE =
+  'Done: the person finished what you asked for on the HUD. Read the screen again.';
+
 export const HumanControlKind = {
   PAUSE: 'pause',
   RESUME: 'resume',
@@ -83,8 +90,77 @@ export const HumanControlKind = {
    * repaints when the link file lands.
    */
   HARNESS_LINK: 'harness-link',
+  /**
+   * The person answered an agent's ask (a card at the pointer or in a chat). `askId` names the ask;
+   * `value` carries the text or the chosen option ids, or `skipped` says there is no answer. A secret
+   * ask never sends its value here: Reticle fills the field itself and the agent learns only that.
+   */
+  ANSWER: 'answer',
+  /** The person started using the app the agent drives. The agent's next action waits. Carries nothing. */
+  TAKEOVER: 'takeover',
+  /** The person gave the controls back. `changes` lists what they changed, so the agent goes on from there. */
+  HANDBACK: 'handback',
+  /** Reserved: a transcript the person spoke to the agent. Read as a message until voice ships. */
+  VOICE_MESSAGE: 'voice-message',
 } as const;
 export type HumanControlKind = (typeof HumanControlKind)[keyof typeof HumanControlKind];
+
+/**
+ * The kinds of question an agent may put to a person when it yields (`ask` on reticle_session yield).
+ * One kind per card the HUD draws. A bare `note` with mode "ask" is TEXT, as it always was.
+ */
+export const AskKind = {
+  /** Free text. */
+  TEXT: 'text',
+  /** A password or a code. Reticle fills `target` itself; the agent only learns it was filled. */
+  SECRET: 'secret',
+  /** One of 2 to 9 options. */
+  CHOICE: 'choice',
+  /** Any of 2 to 9 options. */
+  MULTI: 'multi',
+  /** Allow or deny one action the agent is about to take. */
+  CONFIRM: 'confirm',
+} as const;
+export type AskKind = (typeof AskKind)[keyof typeof AskKind];
+
+/**
+ * How a secret ask was answered, sent as the ANSWER's `text` (a secret's value never travels).
+ * FILLED: the person typed it on the card and the page filled the field. TYPED: they typed it into
+ * the app themselves.
+ */
+export const SecretAnswer = {
+  FILLED: 'filled',
+  TYPED: 'typed',
+} as const;
+export type SecretAnswer = (typeof SecretAnswer)[keyof typeof SecretAnswer];
+
+/**
+ * The narration `level` that marks the agent's reason for its next step (`why` on an act tool). The
+ * HUD shows it under the step in the pointer tip; an older SDK shows it as a plain note.
+ */
+export const NARRATION_WHY = 'why';
+
+/**
+ * The narration levels that tell a watching tab the agent went to drive Reticle's own browser (a
+ * lease), and came back. The run bar of that tab says where the work is; an older SDK shows the
+ * words as a plain note, as it always did.
+ */
+export const NARRATION_ELSEWHERE = 'elsewhere';
+export const NARRATION_HERE = 'here';
+
+/** Bounds of an ask: what a card at the pointer can show, and a person can answer with one key. */
+export const ASK_LIMITS = {
+  MAX_QUESTION_LENGTH: 300,
+  MAX_WHY_LENGTH: 300,
+  MIN_OPTIONS: 2,
+  MAX_OPTIONS: 9,
+  MAX_OPTION_LENGTH: 120,
+  MAX_ID_LENGTH: 64,
+  MAX_ANSWER_LENGTH: 2000,
+  /** Lines in a handback's list of changes: enough to act on, short enough for one tool result. */
+  MAX_CHANGES: 20,
+  MAX_CHANGE_LENGTH: 200,
+} as const;
 
 /**
  * Human review marks: the durability tier of the anchor that pins a mark to an element. Mirrors the
@@ -236,3 +312,10 @@ export interface SessionStarted {
   /** The page has no Reticle SDK, so the lease supplied one: no component state, no source line. */
   zeroInstall?: boolean;
 }
+
+/**
+ * The start of the reason the bridge gives when a newer connection takes a session's id. The bridge
+ * closes the old socket with it, so a peer can tell "replaced" from "the daemon went away". In
+ * `core` because both sides read it: the server writes it, and a peer stops dialling on it.
+ */
+export const SESSION_REPLACED_PREFIX = 'session replaced by a newer connection';

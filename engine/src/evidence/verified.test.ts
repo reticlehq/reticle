@@ -814,6 +814,23 @@ describe('a declined dialog', () => {
     expect(decision.verified).toBe(Verified.YES);
   });
 
+  /*
+   * Seen on a long task: a click with no declared consequence opened a confirm, Reticle answered
+   * "no", and the page said "You clicked: Cancel". The result read "nothing_declared", with no word
+   * of the dialog, so the Harness never knew to retry with the yes the task asked for.
+   */
+  it('is said when nothing was declared, so the caller knows the app asked', () => {
+    const decision = decideVerified({
+      pass: true,
+      honesty: clean(),
+      settled: true,
+      declaredConsequence: false,
+      declinedDialog,
+    });
+    expect(decision.verifiedReason).toBe(VerifiedReason.DIALOG_DECLINED);
+    expect(decision.verified).toBe(Verified.UNKNOWN);
+  });
+
   it('quotes a long question bounded, not whole', () => {
     const long = 'x'.repeat(5_000);
     const decision = decideVerified({

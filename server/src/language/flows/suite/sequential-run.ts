@@ -41,7 +41,7 @@ export interface SequentialRunOptions<R> {
   now: () => number;
   budgetMs: number;
   /** True while the session the flows drive is still there. Probed after each flow. */
-  sessionAlive: () => boolean;
+  sessionAlive: () => boolean | Promise<boolean>;
   run: (name: string) => Promise<R>;
 }
 
@@ -66,7 +66,7 @@ export async function runSequentially<R>(
       };
     }
     results.push(await options.run(name));
-    if (index < names.length - 1 && !options.sessionAlive()) {
+    if (index < names.length - 1 && !(await options.sessionAlive())) {
       return {
         results,
         notRun: names.slice(index + 1),
@@ -80,6 +80,38 @@ export async function runSequentially<R>(
     }
   }
   return { results, notRun: [] };
+}
+
+/** What `sessionBack` reads: a sleep, and how long a reconnect is worth waiting for. */
+export interface SessionBackOptions {
+  sleep: (ms: number) => Promise<void>;
+  timeoutMs: number;
+}
+
+const SESSION_BACK_POLL_MS = 25;
+
+/**
+ * The id of the session `resolve` follows, waiting up to `timeoutMs` for one that reconnects.
+ *
+ * A flow that ends with a page load leaves its tab between two documents when the suite probes it.
+ * The page dials in again under the same id, often within 100 ms. A probe with no wait called that
+ * tab lost, and the suite left every later flow unrun. Undefined only when the session stays gone.
+ * The wait counts its own sleeps, so a clock that does not move cannot make it endless.
+ */
+export async function sessionBack(
+  resolve: () => string,
+  options: SessionBackOptions,
+): Promise<string | undefined> {
+  for (let waited = 0; ; waited += SESSION_BACK_POLL_MS) {
+    try {
+      return resolve();
+    } catch {
+      if (waited >= options.timeoutMs) {
+        return undefined;
+      }
+      await options.sleep(SESSION_BACK_POLL_MS);
+    }
+  }
 }
 
 /**

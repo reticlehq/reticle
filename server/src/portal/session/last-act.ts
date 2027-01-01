@@ -40,6 +40,9 @@ export class LastAct {
   #effect: ActEffect | undefined;
   /** A navigate that answered `confirmed: false`, until a later act or navigate. See below. */
   #pendingNavigation: PendingNavigation | undefined;
+  #actionStarts: readonly number[] | undefined;
+  /** The act number of each action in `#actionStarts`, when the page reported every one (#2818). */
+  #actionActs: readonly number[] | undefined;
 
   /**
    * Record an action that ACTUALLY DISPATCHED — cursor and effect together, never one without the
@@ -63,7 +66,42 @@ export class LastAct {
   ): void {
     this.#cursor = cursor;
     this.#effect = { action, mutatedWithin, ...(ref === undefined ? {} : { ref }) };
+    this.#actionStarts = [cursor];
+    this.#actionActs = undefined;
     this.#pendingNavigation = undefined;
+  }
+
+  /**
+   * When each action of the last act started (#2273). A sequence records one start for each step
+   * that ran, so `duplicate-request` can tell two clicks that each saved once from one click sent
+   * twice. A single act keeps the one start that `markActed` recorded.
+   */
+  markActionStarts(starts: readonly number[], acts?: readonly (number | undefined)[]): void {
+    if (starts.length > 0) {
+      this.#actionStarts = [...starts];
+      this.#actionActs = everyActKnown(acts, starts.length);
+    }
+  }
+
+  /**
+   * The action starts of the last act, or undefined when a navigation came after it: the window
+   * then starts at the navigation, and the act's steps no longer describe it.
+   */
+  actionStarts(): readonly number[] | undefined {
+    if (this.#cursor === undefined) {
+      return undefined;
+    }
+    if (this.#navigated !== undefined && this.#navigated > this.#cursor) {
+      return undefined;
+    }
+    return this.#actionStarts;
+  }
+  /**
+   * The act number of each action of the last act, or undefined when any step did not report one or
+   * a navigation came after it (#2818). `duplicate-request` then groups writes by act, not by time.
+   */
+  actionActs(): readonly number[] | undefined {
+    return this.actionStarts() === undefined ? undefined : this.#actionActs;
   }
 
   /**
@@ -145,4 +183,16 @@ export class LastAct {
   effect(): ActEffect {
     return this.#effect ?? {};
   }
+}
+
+/** The acts, when there is one number for each of `count` actions; otherwise undefined. */
+function everyActKnown(
+  acts: readonly (number | undefined)[] | undefined,
+  count: number,
+): readonly number[] | undefined {
+  if (acts === undefined || acts.length !== count) {
+    return undefined;
+  }
+  const known = acts.filter((a): a is number => 'number' === typeof a);
+  return known.length === count ? known : undefined;
 }

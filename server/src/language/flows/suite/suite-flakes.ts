@@ -15,7 +15,12 @@
  * Best-effort on both halves, deliberately: a flake ledger is memory, not a gate. A full disk must
  * never turn a working verification into an error.
  */
-import { ReplayStatus } from '@reticlehq/core';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { ReplayStatus, ReticleDir } from '@reticlehq/core';
 import { FlakeStore } from '@/language/flows/stores/flake-store.js';
 import type { FileSystemPort } from '@/memory/project/fs/fs-port.js';
 
@@ -23,6 +28,52 @@ import type { FileSystemPort } from '@/memory/project/fs/fs-port.js';
 interface FlakeOutcome {
   readonly name: string;
   readonly status: ReplayStatus;
+}
+
+const run = promisify(execFile);
+const APP_CODE = ['--', ':/', `:(top,exclude,glob)**/${ReticleDir.ROOT}/**`];
+const GIT_OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024;
+
+/**
+ * True when `cwd` is in a git checkout, also one that git cannot read. With no git program, a
+ * "dubious ownership" refusal or a broken `.git`, git itself cannot answer, but the entry is there.
+ */
+function inCheckout(cwd: string): boolean {
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, '.git'))) {
+      return true;
+    }
+    if (dirname(dir) === dir) {
+      return false;
+    }
+  }
+}
+
+/**
+ * A hash of the commit and the uncommitted changes, `null` when git cannot name the code of a
+ * checkout, or `undefined` outside git.
+ */
+async function codeState(cwd: string): Promise<string | null | undefined> {
+  const git = async (args: string[]): Promise<string> =>
+    (await run('git', args, { cwd, maxBuffer: GIT_OUTPUT_LIMIT_BYTES })).stdout;
+  try {
+    const untracked = (
+      await git(['ls-files', '--others', '--exclude-standard', '-z', '--full-name', ...APP_CODE])
+    )
+      .split('\0')
+      .filter((file) => file.length > 0);
+    const top = (await git(['rev-parse', '--show-toplevel'])).trim();
+    const added =
+      0 === untracked.length ? '' : await git(['-C', top, 'hash-object', '--', ...untracked]);
+    return createHash('sha256')
+      .update(await git(['rev-parse', 'HEAD']))
+      .update(await git(['diff', '--no-ext-diff', '--no-color', 'HEAD', ...APP_CODE]))
+      .update(untracked.join('\n'))
+      .update(added)
+      .digest('hex');
+  } catch {
+    return inCheckout(cwd) ? null : undefined;
+  }
 }
 
 /**
@@ -37,9 +88,14 @@ export async function recordSuiteFlakes(
   runs: readonly { readonly replay: FlakeOutcome }[],
 ): Promise<readonly string[]> {
   const flakes = new FlakeStore(fs, reticleRoot);
+  const code = await codeState(dirname(reticleRoot));
   for (const { replay } of runs) {
-    if (replay.status === ReplayStatus.UNVERIFIABLE) continue;
-    await flakes.record(replay.name, ReplayStatus.OK === replay.status).catch(() => undefined);
+    if (replay.status === ReplayStatus.UNVERIFIABLE) {
+      continue;
+    }
+    await flakes
+      .record(replay.name, ReplayStatus.OK === replay.status, code)
+      .catch(() => undefined);
   }
   return flakes.flakyFlows().catch(() => []);
 }

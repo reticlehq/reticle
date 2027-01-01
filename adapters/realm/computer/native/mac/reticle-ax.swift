@@ -1,6 +1,7 @@
 // reticle-ax: reads and drives one macOS application through the Accessibility API.
 //
-//   reticle-ax tree <pid>
+//   reticle-ax tree <pid>   (each window has "wid", its number; each web area "url", its page;
+//                           the answer names the key window as "keyWindow", and "front")
 //   reticle-ax reach <pid> <path> <role> <name>
 //   reticle-ax act  <pid> <path> <role> <name> press|set|type|key|window [value] [budgetMs] [user-path|direct][:quietMs] [folder...]
 //
@@ -21,6 +22,9 @@
 //   reticle-ax capture <pid> <file.png> [screen]   (a picture of the application's window, or of
 //                                                  the whole display that holds it)
 //   reticle-ax apps                    (the applications that are open: name, process, pid)
+//   reticle-ax pin-tab <pid> <wid>     (binds the tab that shows in the window: a token)
+//   reticle-ax tab <pid> <wid> <token> [rebind]   (does the window still show that tab)
+//   reticle-ax own-surface <owner> <bundle> <title> <layer>   (is it a window of Reticle's own)
 //   reticle-ax serve      (one command for each line on standard input, as a JSON list of words)
 import AppKit
 import ApplicationServices
@@ -39,6 +43,91 @@ let attributes =
     // The words a person gets when the pointer rests on the element.
     kAXHelpAttribute,
   ] as CFArray
+
+/// The number the window server gives a window. The Accessibility API gives no public one. This
+/// private call is the one that window managers use, and it has been in macOS since 10.x. A pinned
+/// session knows the task's window by it, as the title and the place of a window change.
+@_silgen_name("_AXUIElementGetWindow")
+func axWindowNumber(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
+
+func windowNumber(_ element: AXUIElement) -> Int? {
+  var id: CGWindowID = 0
+  return axWindowNumber(element, &id) == .success && id != 0 ? Int(id) : nil
+}
+
+/// The tab that each pinned session is bound to, by a token: the web area that showed in its window
+/// when it was pinned. They live as long as this helper process. A helper that started again knows
+/// none of them, and every action of a pinned session is then refused.
+var pinnedTabs: [String: AXUIElement] = [:]
+
+/// The window of the application with the number `wid`. Nil: it has none.
+func appWindow(_ app: AXUIElement, number wid: Int) -> AXUIElement? {
+  var value: AnyObject?
+  AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value)
+  return ((value as? [AXUIElement]) ?? []).first { windowNumber($0) == wid }
+}
+
+/// The web area of the tab that shows in a window: the first one from the top, as the realm reads
+/// the page of a window. Nil: the window shows no page.
+func shownWebArea(_ element: AXUIElement, _ depth: Int = 0) -> AXUIElement? {
+  var role: AnyObject?
+  AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+  if role as? String == "AXWebArea" { return element }
+  guard depth < 16 else { return nil }
+  var kids: AnyObject?
+  AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &kids)
+  for kid in (kids as? [AXUIElement]) ?? [] {
+    if let found = shownWebArea(kid, depth + 1) { return found }
+  }
+  return nil
+}
+
+/// Why the window `wid` does not show the pinned tab `token` now, in words. Nil: it does.
+///
+/// The tab is the same element (CFEqual). With `rebind`, given only in the few seconds after the
+/// task clicked in its own page, a pinned tab that is dead (its page went away: the task's own
+/// navigation) is replaced by the one that shows now. A tab that the person switched away from is
+/// still alive, and is refused. With `needsKey` the window must also have the keyboard of the
+/// application: keys and the real pointer go there. An empty token: the window had no page.
+func pinProblem(_ app: AXUIElement, wid: Int, token: String, rebind: Bool, needsKey: Bool)
+  -> String?
+{
+  guard let window = appWindow(app, number: wid) else { return "the task's window is closed" }
+  if needsKey {
+    var key: AnyObject?
+    let keyed =
+      AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &key) == .success
+      && key.map { CFGetTypeID($0) == AXUIElementGetTypeID() && windowNumber($0 as! AXUIElement) == wid }
+        == true
+    if !keyed {
+      return "the task's window is not in front: another tab or window has the keyboard"
+    }
+  }
+  if token.isEmpty { return nil }
+  guard let bound = pinnedTabs[token] else {
+    return "the tab of the task is not known to the helper: it started again. Open the realm again"
+  }
+  guard let shown = shownWebArea(window) else {
+    return "the tab of the task's window cannot be read, so the realm does not act"
+  }
+  if CFEqual(shown, bound) { return nil }
+  // The task's own navigation leaves the old web area alive with no parent (seen on Dia, on the
+  // same origin and across origins). A tab that the person switched away from keeps its parent. A
+  // closed tab leaves an invalid element: the tab that shows next is the person's, and the pin
+  // moved to it when "invalid" counted as navigation. Only the first moves the pin.
+  var role: AnyObject?
+  var parent: AnyObject?
+  if AXUIElementCopyAttributeValue(bound, kAXRoleAttribute as CFString, &role) == .invalidUIElement {
+    return "the task's tab was closed: the realm never acts on a tab of the person"
+  }
+  let navigated =
+    AXUIElementCopyAttributeValue(bound, kAXParentAttribute as CFString, &parent) == .noValue
+  if rebind && navigated {
+    pinnedTabs[token] = shown
+    return nil
+  }
+  return "the task's window shows another tab: the realm never acts on a tab of the person"
+}
 
 func values(_ element: AXUIElement) -> [AnyObject]? {
   var out: CFArray?
@@ -100,6 +189,15 @@ func readElement(_ element: AXUIElement, _ depth: Int, _ unread: inout Int) -> [
   // many rows were left out.
   var places: [Int]?
   let role = text(v[0]) ?? ""
+  if role == "AXWindow", let id = windowNumber(element) { node["wid"] = id }
+  // The page a web area shows: Chromium and WebKit give it as AXURL. Asked only of a web area: a
+  // link gives one too, and a page has many links.
+  if role == "AXWebArea" {
+    var url: AnyObject?
+    if AXUIElementCopyAttributeValue(element, "AXURL" as CFString, &url) == .success {
+      if let u = url as? URL { node["url"] = u.absoluteString } else if let u = url as? String { node["url"] = u }
+    }
+  }
   // The menu bar of an application that is not in front is not on the screen: a person cannot
   // see it or press it, and a press on it is refused. It is given no size and its menus are not
   // read. They are most of the elements of an application, and each one costs a call.
@@ -229,27 +327,63 @@ func mainWindow(_ pid: pid_t) -> (id: Int, rect: CGRect)? {
   return best
 }
 
+/// The window of the application whose frame is `wanted` (x, y, width, height), within two points.
+/// The caller names the window of the element it acted on: the largest window can be another one.
+func appWindow(_ pid: pid_t, at wanted: [Double]) -> (id: Int, rect: CGRect)? {
+  guard wanted.count == 4 else { return nil }
+  let goal = CGRect(x: wanted[0], y: wanted[1], width: wanted[2], height: wanted[3])
+  let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+  let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
+  for window in list where (window[kCGWindowOwnerPID as String] as? pid_t) == pid {
+    guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+      let rect = CGRect(dictionaryRepresentation: bounds),
+      let id = window[kCGWindowNumber as String] as? Int,
+      abs(rect.minX - goal.minX) <= 2, abs(rect.minY - goal.minY) <= 2,
+      abs(rect.width - goal.width) <= 2, abs(rect.height - goal.height) <= 2
+    else { continue }
+    return (id, rect)
+  }
+  return nil
+}
+
 /// A picture of one window, made small: `pictureWidth` pixels wide, 4 bytes for each pixel.
 /// A canvas (a photo, a video frame, a drawing) has no elements, so its pixels are its effect.
 let pictureWidth = 240
 /// Waits for async work on a thread that has nothing else to do. The helper answers one command
 /// at a time, so a blocked thread costs nothing.
-func waitFor<T>(_ work: @escaping () async -> T?) -> T? {
+/// The answer of `work`, or nil when it has none within `seconds`. A picture left unanswered made
+/// the helper wait for ever on its main thread, every later command
+/// queued behind it, and every click at a point of a picture timed out. With no answer in time the
+/// caller takes the picture another way.
+final class Answered<T>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored: T?
+  var value: T? {
+    get { lock.lock(); defer { lock.unlock() }; return stored }
+    set { lock.lock(); stored = newValue; lock.unlock() }
+  }
+}
+func waitFor<T>(seconds: Double = 2, _ work: @escaping () async -> T?) -> T? {
   let done = DispatchSemaphore(value: 0)
-  var out: T?
-  Task {
-    out = await work()
+  let out = Answered<T>()
+  // Detached: a task made here belongs to the main actor, whose thread waits below, so the work
+  // never ran and the picture never came.
+  Task.detached {
+    out.value = await work()
     done.signal()
   }
-  done.wait()
-  return out
+  guard done.wait(timeout: .now() + seconds) == .success else { return nil }
+  return out.value
 }
 /// The filter of the last window drawn, kept: to find a window again costs more than the picture.
 var pictureFilter: (id: Int, filter: Any)?
 /// A small picture of a window, drawn by the window server in this process: about 35 ms, where a
 /// run of `screencapture` and a PNG to decode took 90 ms or more.
+/// ScreenCaptureKit gave no picture in time once: this process takes its pictures with
+/// `screencapture` from then on, and does not wait two seconds for each one again.
+var screenCaptureKitSilent = false
 func windowImage(_ id: Int) -> CGImage? {
-  if #available(macOS 14.0, *) {
+  if #available(macOS 14.0, *), !screenCaptureKitSilent {
     var filter = pictureFilter?.id == id ? pictureFilter?.filter as? SCContentFilter : nil
     if filter == nil {
       filter = waitFor {
@@ -258,7 +392,7 @@ func windowImage(_ id: Int) -> CGImage? {
         return content?.windows.first { $0.windowID == CGWindowID(id) }
           .map { SCContentFilter(desktopIndependentWindow: $0) }
       }
-      if let filter { pictureFilter = (id, filter) }
+      if let filter { pictureFilter = (id, filter) } else { screenCaptureKitSilent = true }
     }
     if let filter {
       let config = SCStreamConfiguration()
@@ -271,6 +405,7 @@ func windowImage(_ id: Int) -> CGImage? {
       }) {
         return image
       }
+      screenCaptureKitSilent = true
     }
   }
   let path = NSTemporaryDirectory() + "reticle-pixels-\(getpid())-\(id).png"
@@ -279,7 +414,13 @@ func windowImage(_ id: Int) -> CGImage? {
   shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
   shot.arguments = ["-x", "-o", "-l", String(id), "-t", "png", path]
   try? shot.run()
-  shot.waitUntilExit()
+  // The same bound: a picture that does not come is no picture, not a helper that stops answering.
+  let limit = Date().addingTimeInterval(3)
+  while shot.isRunning && Date() < limit { Thread.sleep(forTimeInterval: 0.02) }
+  if shot.isRunning {
+    shot.terminate()
+    return nil
+  }
   guard shot.terminationStatus == 0 else { return nil }
   return NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
 }
@@ -410,6 +551,22 @@ func filledContainers(_ node: [String: Any], among places: Set<String>) -> Set<S
   return filled
 }
 
+/// The tree for "has the application stopped changing": without the frames of its elements, only
+/// those of its windows and sheets. The file list of a Save panel lays its names out again on every
+/// read, a few points wider or narrower, so two reads never agreed and every wait ran to its end:
+/// a fill in TextEdit's Save panel took 27 seconds. A window that moves or a sheet that slides in
+/// is still a change.
+func quietKey(_ tree: [String: Any]) -> Data {
+  func strip(_ node: [String: Any]) -> [String: Any] {
+    var out = node
+    let role = node["role"] as? String ?? ""
+    if role != "AXWindow" && role != "AXSheet" { out["frame"] = nil }
+    if let children = node["children"] as? [[String: Any]] { out["children"] = children.map(strip) }
+    return out
+  }
+  return (try? JSONSerialization.data(withJSONObject: strip(tree), options: [.sortedKeys])) ?? Data()
+}
+
 func snapshot(_ app: AXUIElement) -> (tree: [String: Any], unread: Int, json: Data) {
   readBudget = readLimit
   var unread = 0
@@ -492,6 +649,32 @@ func windowState(_ window: AXUIElement, wanted: CGRect?) -> [String: Any] {
   return state
 }
 
+/// The window a person means by "the window of this app": its main window, else one in full
+/// screen, else the largest. The first window in the list can be a strip or a palette.
+func mainWindow(of app: AXUIElement, among windows: [AXUIElement]) -> AXUIElement? {
+  var main: AnyObject?
+  if AXUIElementCopyAttributeValue(app, kAXMainWindowAttribute as CFString, &main) == .success,
+    let found = main, CFGetTypeID(found) == AXUIElementGetTypeID()
+  {
+    return (found as! AXUIElement)
+  }
+  func isFull(_ w: AXUIElement) -> Bool {
+    var v: AnyObject?
+    AXUIElementCopyAttributeValue(w, "AXFullScreen" as CFString, &v)
+    return (v as? Bool) ?? false
+  }
+  if let full = windows.first(where: isFull) { return full }
+  func area(_ w: AXUIElement) -> CGFloat {
+    var position: AnyObject?
+    var size: AnyObject?
+    AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &position)
+    AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &size)
+    guard let p = position, let s = size, let rect = frame(p, s) else { return 0 }
+    return rect.width * rect.height
+  }
+  return windows.max(by: { area($0) < area($1) })
+}
+
 /// Gives `window` an arrangement: minimize, zoom, fullscreen, restore, left, right, or
 /// "frame:x,y,width,height". The position is set again after the size: a window that grows
 /// against the edge of the screen is moved by the system. Absent answer: no such arrangement.
@@ -510,12 +693,20 @@ func arrange(_ window: AXUIElement, _ how: String) -> (AXError, CGRect?)? {
     _ = set(kAXPositionAttribute, p)
     return sized
   }
+  // A layout is asked for: the window leaves full screen first, as a person does with the green
+  // button. Full screen ends with an animation, and a frame set in it is lost.
+  var full: AnyObject?
+  AXUIElementCopyAttributeValue(window, "AXFullScreen" as CFString, &full)
+  if (full as? Bool) == true, how == "zoom" || how == "left" || how == "right" || how.hasPrefix("frame:") {
+    _ = set("AXFullScreen", kCFBooleanFalse)
+    Thread.sleep(forTimeInterval: 1.0)
+  }
   let area = visibleArea(of: window)
   switch how {
   case "minimize": return (set(kAXMinimizedAttribute, kCFBooleanTrue), nil)
   case "fullscreen": return (set("AXFullScreen", kCFBooleanTrue), nil)
   case "restore":
-    _ = set("AXFullScreen", kCFBooleanFalse)
+    // Full screen is kept: the caller brings its Space to the front. Only a minimize is undone.
     return (set(kAXMinimizedAttribute, kCFBooleanFalse), nil)
   case "zoom":
     guard let a = area else { return (.failure, nil) }
@@ -537,6 +728,49 @@ func arrange(_ window: AXUIElement, _ how: String) -> (AXError, CGRect?)? {
 /// The name of the HUD program of the realm. Its windows take no click: the pointer and the glow
 /// let every click through to what is under them.
 let hudProgram = "reticle-hud"
+/// Reticle Desktop, and the title of its overlay: a floating panel at the bottom of the screen that
+/// shows the task while it runs. It is a surface of Reticle, as the HUD is.
+let desktopBundle = "sh.reticle.desktop"
+let desktopOverlayTitle = "Reticle overlay"
+
+/// True for a window of Reticle's own: the HUD, or the overlay of Reticle Desktop. Such a window
+/// is never the cover of a target. The main window of Reticle Desktop is a normal window, and it is
+/// a cover. The window server gives a title only with Screen Recording: with no title, the overlay
+/// is the window of Reticle Desktop that floats above the normal layer.
+func isOwnSurface(owner: String, bundle: String?, title: String?, layer: Int) -> Bool {
+  if owner == hudProgram { return true }
+  guard bundle == desktopBundle else { return false }
+  if let title, !title.isEmpty { return title == desktopOverlayTitle }
+  return layer != 0
+}
+
+/// `isOwnSurface` for one window of the window server's list.
+func isOwnSurface(_ window: [String: Any]) -> Bool {
+  let pid = window[kCGWindowOwnerPID as String] as? pid_t ?? 0
+  return isOwnSurface(
+    owner: window[kCGWindowOwnerName as String] as? String ?? "",
+    bundle: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,
+    title: window[kCGWindowName as String] as? String,
+    layer: window[kCGWindowLayer as String] as? Int ?? 0)
+}
+
+/// `isOwnSurface` for the element that a hit test names: its program and the title of its window.
+func isOwnSurface(element: AXUIElement) -> Bool {
+  var pid: pid_t = 0
+  AXUIElementGetPid(element, &pid)
+  let app = NSRunningApplication(processIdentifier: pid)
+  var window: AnyObject?
+  var title: AnyObject?
+  if AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &window) == .success,
+    let found = window, CFGetTypeID(found) == AXUIElementGetTypeID()
+  {
+    AXUIElementCopyAttributeValue(found as! AXUIElement, kAXTitleAttribute as CFString, &title)
+  }
+  // The Accessibility API gives no layer. A window of Reticle Desktop with no title is not taken.
+  return isOwnSurface(
+    owner: app?.executableURL?.lastPathComponent ?? "", bundle: app?.bundleIdentifier,
+    title: title as? String ?? "", layer: 0)
+}
 
 /// The application that owns the frontmost window at a point, from the window server's own list.
 /// It needs no answer from any application. The windows of the HUD are not counted: the pointer
@@ -550,8 +784,9 @@ func windowOwner(at point: CGPoint) -> (pid: pid_t, name: String, layer: Int)? {
     guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
       let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point),
       (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-      window[kCGWindowOwnerName as String] as? String != hudProgram,
-      let pid = window[kCGWindowOwnerPID as String] as? pid_t
+      !isOwnSurface(window),
+      let pid = window[kCGWindowOwnerPID as String] as? pid_t,
+      !isEmptyNotificationLayer(pid: pid, window: rect, at: point)
     else { continue }
     return (
       pid, window[kCGWindowOwnerName as String] as? String ?? "",
@@ -561,21 +796,116 @@ func windowOwner(at point: CGPoint) -> (pid: pid_t, name: String, layer: Int)? {
   return nil
 }
 
+/// True when the point is on the empty part of Notification Centre's layer. That layer is one
+/// window as large as the screen, and a click goes through it except on a notification. Seen on
+/// Dia: a notice in the corner made the realm name Notification Centre as the cover of a link at
+/// the bottom of the screen, and every action was refused while the notice stayed.
+/// A notification is small, and it is at the point. The answer of the layer's hit test is not a
+/// notification when it is not at the point, or when it is at least half as large as the window.
+/// When the layer cannot be read, it stays a cover.
+func isEmptyNotificationLayer(pid: pid_t, window: CGRect, at point: CGPoint) -> Bool {
+  guard NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+    == "com.apple.notificationcenterui"
+  else { return false }
+  var hit: AXUIElement?
+  guard
+    AXUIElementCopyElementAtPosition(
+      AXUIElementCreateApplication(pid), Float(point.x), Float(point.y), &hit) == .success,
+    let element = hit
+  else { return false }
+  var sizeValue: AnyObject?
+  var size = CGSize.zero
+  var placeValue: AnyObject?
+  var place = CGPoint.zero
+  guard
+    AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeValue) == .success,
+    let found = sizeValue, CFGetTypeID(found) == AXValueGetTypeID(),
+    AXValueGetValue(found as! AXValue, .cgSize, &size),
+    AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &placeValue)
+      == .success,
+    let at = placeValue, CFGetTypeID(at) == AXValueGetTypeID(),
+    AXValueGetValue(at as! AXValue, .cgPoint, &place)
+  else { return false }
+  // Over an empty part, the layer answers with an element that is not at the point at all (its
+  // menu bar, at the top of the screen, for a point at the bottom).
+  if !CGRect(origin: place, size: size).contains(point) { return true }
+  return size.width * size.height * 2 >= window.width * window.height
+}
+
+/// The topmost normal window (layer 0) at a point, and its title. The Dock, the menu bar and the
+/// status items are on other layers: the Dock was named as the window over a button that another
+/// Finder window covered.
+func frontWindow(at point: CGPoint) -> (pid: pid_t, name: String, title: String)? {
+  let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+  let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
+  for window in list {
+    guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+      let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point),
+      (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+      (window[kCGWindowLayer as String] as? Int ?? 0) == 0,
+      !isOwnSurface(window),
+      let pid = window[kCGWindowOwnerPID as String] as? pid_t
+    else { continue }
+    return (
+      pid, window[kCGWindowOwnerName as String] as? String ?? "",
+      window[kCGWindowName as String] as? String ?? ""
+    )
+  }
+  return nil
+}
+
+/// The programs of macOS that draw a dialog over other applications: a request for a permission
+/// or a password, an alert of the system.
+let systemDialogOwners: Set<String> = [
+  "UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn", "SecurityAgent",
+  "tccd", "coreautha",
+]
+
+/// A dialog of the system at `point` over the windows of `pid`: its owner and its title. Nil when
+/// the topmost window there is the application's own, a normal window, or not a dialog. A dialog
+/// is a window of a program above, or a window of another program on the layer of modal panels.
+/// A privacy prompt over a drop target was not reported, and five drags did nothing.
+func systemDialog(at point: CGPoint, over pid: pid_t) -> String? {
+  let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+  let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
+  let modal = Int(CGWindowLevelForKey(.modalPanelWindow))
+  for window in list {
+    guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+      let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point),
+      (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+      !isOwnSurface(window),
+      let owner = window[kCGWindowOwnerPID as String] as? pid_t
+    else { continue }
+    if owner == pid { return nil }
+    let name = window[kCGWindowOwnerName as String] as? String ?? "pid \(owner)"
+    let layer = window[kCGWindowLayer as String] as? Int ?? 0
+    if systemDialogOwners.contains(name) || layer == modal {
+      let title = window[kCGWindowName as String] as? String ?? ""
+      return title.isEmpty ? name : "\(name) \"\(title)\""
+    }
+    if layer == 0 { return nil }
+  }
+  return nil
+}
+
 /// The windows of an application that the window server has and that are not on the screen now:
 /// on another Space, or made small in the Dock. The Accessibility API does not list them, so an
 /// application with all its windows there reads as an application with none.
 func windowsNotOnScreen(_ pid: pid_t) -> Int {
-  func count(_ options: CGWindowListOption) -> Int {
-    let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
-    return list.filter {
-      ($0[kCGWindowOwnerPID as String] as? pid_t) == pid
-        && ($0[kCGWindowLayer as String] as? Int) == 0
-        && (($0[kCGWindowBounds as String] as? [String: Any])?["Height"] as? Double ?? 0) > 60
-    }.count
-  }
-  return max(
-    0, count([.optionAll, .excludeDesktopElements])
-      - count([.optionOnScreenOnly, .excludeDesktopElements]))
+  // Each window of the application in the list of all Spaces, that the window server says is not
+  // on the screen now. It was the count of all windows less the count of those on the screen, and
+  // a window on the screen that the Accessibility API does not list (Finder has some) made a
+  // Finder with its windows on another Space count none: the look then gave an empty tree and no
+  // reason.
+  let list =
+    CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID)
+    as? [[String: Any]] ?? []
+  return list.filter {
+    ($0[kCGWindowOwnerPID as String] as? pid_t) == pid
+      && ($0[kCGWindowLayer as String] as? Int) == 0
+      && (($0[kCGWindowBounds as String] as? [String: Any])?["Height"] as? Double ?? 0) > 60
+      && ($0[kCGWindowIsOnscreen as String] as? Bool) != true
+  }.count
 }
 
 enum Reach {
@@ -655,6 +985,20 @@ func passesThrough(_ hit: AXUIElement, to target: AXUIElement) -> Bool {
   return true
 }
 
+/// Whether `outer` is an element that holds `inner`: one of its parents, not `inner` itself.
+func holds(_ outer: AXUIElement, _ inner: AXUIElement) -> Bool {
+  var at = inner
+  for _ in 0..<64 {
+    var parent: AnyObject?
+    guard AXUIElementCopyAttributeValue(at, kAXParentAttribute as CFString, &parent) == .success,
+      let up = parent, CFGetTypeID(up) == AXUIElementGetTypeID()
+    else { return false }
+    at = up as! AXUIElement
+    if CFEqual(at, outer) { return true }
+  }
+  return false
+}
+
 /// Whether a person who clicks the middle of `target` reaches `target`: the topmost element on the
 /// screen at that point is the target or sits inside it.
 ///
@@ -667,7 +1011,24 @@ func reach(_ target: AXUIElement, _ rect: CGRect) -> Reach {
     if attempt > 0 { Thread.sleep(forTimeInterval: 0.04) }
     var hit: AXUIElement?
     code = AXUIElementCopyElementAtPosition(system, Float(rect.midX), Float(rect.midY), &hit)
-    guard code == .success, let top = hit else { continue }
+    guard code == .success, let first = hit else { continue }
+    var top = first
+    // Chromium (Dia, Chrome, Electron) answers a hit test in two steps: the first answers name an
+    // element that HOLDS the target, and a later one, some tens of milliseconds on, names the
+    // element itself. A cover is never an element that holds the target, so this answer is asked
+    // again a few times before it counts. Seen on the Create button of a calendar in Dia.
+    if holds(first, target) {
+      for _ in 0..<6 {
+        Thread.sleep(forTimeInterval: 0.03)
+        var again: AXUIElement?
+        if AXUIElementCopyElementAtPosition(system, Float(rect.midX), Float(rect.midY), &again)
+          == .success, let next = again, !holds(next, target)
+        {
+          top = next
+          break
+        }
+      }
+    }
     var at = top
     // Up to the target from what is under the point. A web page nests deep: the text under the
     // middle of Slack's page in Dia was 15 levels below its document, and 8 levels refused it.
@@ -695,6 +1056,19 @@ func reach(_ target: AXUIElement, _ rect: CGRect) -> Reach {
         if CFEqual(up, top) { return .yes }
       }
     }
+    // The panel of Reticle takes no click: a click goes through it. The hit test still names its
+    // text, and the realm named its own panel as the cover of a row in System Settings. The
+    // overlay of Reticle Desktop was named over a link of a pinned tab. Ask the window server,
+    // whose answer leaves both out.
+    if isOwnSurface(element: top) {
+      var targetPid: pid_t = 0
+      AXUIElementGetPid(target, &targetPid)
+      let under = windowOwner(at: CGPoint(x: rect.midX, y: rect.midY))
+      if let under {
+        if under.pid == targetPid { return .yes }
+        return .no(by: "a window of \(under.name)")
+      }
+    }
     if passesThrough(top, to: target) { return .yes }
     // A bare window as the answer says nothing about the point: a plain view with no element of
     // its own over the target (the fixture's Cover) answers so, and so does Dia's profile sidebar.
@@ -705,14 +1079,26 @@ func reach(_ target: AXUIElement, _ rect: CGRect) -> Reach {
     var owner: pid_t = 0
     AXUIElementGetPid(top, &owner)
     let app = NSRunningApplication(processIdentifier: owner)?.localizedName ?? "pid \(owner)"
-    let front = windowOwner(at: CGPoint(x: rect.midX, y: rect.midY))
-    let server = front.map { "; front window: \($0.name) layer \($0.layer)" } ?? "; front window: none"
     // The words of an element of ANOTHER application are not said: they are what the person has
     // open there (the subject of a mail was reported once), and the caller needs only the
     // application to know what covers the target.
     var own: pid_t = 0
     AXUIElementGetPid(target, &own)
-    let what = owner == own ? "\(role) \"\(name)\"" : "a \(role)"
+    // The window that holds the cover: another window of the same application is a cover too, and
+    // its title tells the caller which one to close or move.
+    var holder: AnyObject?
+    var windowTitle = ""
+    if AXUIElementCopyAttributeValue(top, kAXWindowAttribute as CFString, &holder) == .success,
+      let found = holder, CFGetTypeID(found) == AXUIElementGetTypeID()
+    {
+      windowTitle = values(found as! AXUIElement).flatMap { text($0[2]) } ?? ""
+    }
+    let inWindow = owner == own && !windowTitle.isEmpty ? " in window \"\(windowTitle)\"" : ""
+    let what = owner == own ? "\(role) \"\(name)\"\(inWindow)" : "a \(role)"
+    // The topmost normal window there, from the window server. Not the Dock or the menu bar.
+    let front = frontWindow(at: CGPoint(x: rect.midX, y: rect.midY))
+    let frontTitle = front.map { $0.pid == own && !$0.title.isEmpty ? " \"\($0.title)\"" : "" } ?? ""
+    let server = front.map { "; front window: \($0.name)\(frontTitle)" } ?? ""
     return .no(by: "\(what) of \(app)\(server)")
   }
   return .unknown(code: Int(code.rawValue))
@@ -869,6 +1255,34 @@ func isRunning(_ pid: pid_t) -> Bool {
   return proc_pidpath(pid, &path, UInt32(path.count)) > 0
 }
 
+/// The program that macOS asks Accessibility permission for. It is the responsible process: the
+/// terminal for a command typed in a terminal, and `node` under Claude Cowork, which starts the MCP
+/// server through a helper that gives up its claim. The error said "the terminal", and a person in
+/// Cowork had no terminal to switch on. The call is in libSystem and has no header.
+@_silgen_name("responsibility_get_pid_responsible_for_pid")
+func responsiblePid(_ pid: pid_t) -> pid_t
+
+func responsibleProgram() -> String {
+  var path = [CChar](repeating: 0, count: 4096)
+  guard proc_pidpath(responsiblePid(getpid()), &path, UInt32(path.count)) > 0 else { return "" }
+  return String(cString: path)
+}
+
+/// macOS shows its own prompt once, and adds the program to the list in Accessibility, so the
+/// person switches it on and does not look for it. Once for each helper: a prompt on every read
+/// would cover the screen.
+var promptedForTrust = false
+
+func trusted() -> Bool {
+  if AXIsProcessTrusted() { return true }
+  if !promptedForTrust {
+    promptedForTrust = true
+    let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+    _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+  }
+  return false
+}
+
 func run(_ args: [String]) throws {
   if args.count >= 2, args[1] == "apps" {
     // The applications a person could mean by a name: the name they see, and the name of the
@@ -916,11 +1330,17 @@ func run(_ args: [String]) throws {
     try emit(["texts": found])
   }
 
+  if args.count >= 6, args[1] == "own-surface" {
+    // The rule of the windows that are surfaces of Reticle, for a test: owner, bundle, title, layer.
+    try emit([
+      "own": isOwnSurface(owner: args[2], bundle: args[3], title: args[4], layer: Int(args[5]) ?? 0)
+    ])
+  }
   guard args.count >= 3, let pid = Int32(args[2]) else {
     try emit(["error": "usage"])
   }
-  guard AXIsProcessTrusted() else {
-    try emit(["error": "not-trusted"])
+  guard trusted() else {
+    try emit(["error": "not-trusted", "responsible": responsibleProgram()])
   }
   // An application that ended gives a read with nothing in it, and that looked like an
   // application with no window. Say that it ended.
@@ -1047,12 +1467,16 @@ func run(_ args: [String]) throws {
     // gives no elements (a canvas, a game), the picture is what there is to read.
     guard args.count >= 4 else { try emit(["error": "usage"]) }
     guard CGPreflightScreenCaptureAccess() else {
-      try emit(["ok": false, "reason": "no-screen-recording-permission"])
+      try emit(["ok": false, "reason": "no-screen-recording-permission", "responsible": responsibleProgram()])
     }
-    let best = mainWindow(pid)
+    // "window=x,y,w,h": the window of the element the caller acted on. Without it, or when that
+    // window is gone, the largest window of the application.
+    let named = args.dropFirst(4).first { $0.hasPrefix("window=") }
+      .map { $0.dropFirst(7).split(separator: ",").compactMap { Double($0) } }
+    let best = named.flatMap { appWindow(pid, at: $0) } ?? mainWindow(pid)
     // "screen": the whole display that holds the application's window, with every application
     // on it. An overlay of another application, or a dialog of the system, is there too.
-    if args.count >= 5, args[4] == "screen" {
+    if args.dropFirst(4).contains("screen") {
       var displays = [CGDirectDisplayID](repeating: 0, count: 16)
       var count: UInt32 = 0
       CGGetActiveDisplayList(16, &displays, &count)
@@ -1101,27 +1525,57 @@ func run(_ args: [String]) throws {
     ])
   }
 
+  if args[1] == "pin-tab", args.count >= 4, let wid = Int(args[3]) {
+    // Binds the tab that shows in the window now. An empty token: the window shows no page.
+    guard let window = appWindow(app, number: wid) else { try emit(["error": "no-window"]) }
+    guard let shown = shownWebArea(window) else { try emit(["tab": ""]) }
+    let token = UUID().uuidString
+    pinnedTabs[token] = shown
+    try emit(["tab": token])
+  }
+  if args[1] == "tab", args.count >= 5, let wid = Int(args[3]) {
+    let problem = pinProblem(
+      app, wid: wid, token: args[4], rebind: args.count > 5 && args[5] == "rebind", needsKey: false)
+    try emit(problem.map { ["same": false, "detail": $0] } ?? ["same": true])
+  }
+
   if args[1] == "tree" {
     let started = Date()
     var shot = snapshot(app)
     // The first read of an application can be less than the application has. A web view makes
     // its accessibility tree when it is first asked, and the first answer had an empty group
     // where the page is. So the first read of each application is read again until two reads
-    // agree, for a second at most.
+    // agree, for a second at most. A second by the clock, not by a count of reads: one read of
+    // TextEdit with its Save panel open takes two seconds, and two reads there never agree, so
+    // eight more reads made one look take 20 seconds and every look timed out. One more read is
+    // always made: it is the read that fills the empty group of a web view.
     if !readBefore.contains(pid) {
       readBefore.insert(pid)
-      for _ in 0..<8 {
+      let settleBy = started.addingTimeInterval(1)
+      for again in 0..<8 where 0 == again || Date() < settleBy {
         Thread.sleep(forTimeInterval: 0.12)
-        let again = snapshot(app)
-        let same = again.json == shot.json
-        shot = again
+        let next = snapshot(app)
+        let same = quietKey(next.tree) == quietKey(shot.tree)
+        shot = next
         if same { break }
       }
     }
-    try emit([
-      "tree": shot.tree, "unread": shot.unread, "windowsNotOnScreen": windowsNotOnScreen(pid),
-      "readMs": Int(Date().timeIntervalSince(started) * 1000),
-    ])
+    // The window that has the keyboard of the application, and whether the application is in
+    // front: a key and the real pointer go there.
+    var key: AnyObject?
+    var keyWindow: Int?
+    if AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &key) == .success,
+      let found = key, CFGetTypeID(found) == AXUIElementGetTypeID()
+    {
+      keyWindow = windowNumber(found as! AXUIElement)
+    }
+    RunLoop.current.run(until: Date())
+    let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+    try emit(
+      [
+        "tree": shot.tree, "unread": shot.unread, "windowsNotOnScreen": windowsNotOnScreen(pid),
+        "readMs": Int(Date().timeIntervalSince(started) * 1000), "front": front,
+      ].merging(keyWindow.map { ["keyWindow": $0] } ?? [:]) { $1 })
   }
 
   let onlyReach = args[1] == "reach"
@@ -1133,8 +1587,16 @@ func run(_ args: [String]) throws {
   let value = args.count > 7 ? args[7] : ""
   let budgetMs = args.count > 8 ? Int(args[8]) ?? 1000 : 1000
   // The way to deliver, and after ":" the quiet time for this action when the caller gives one.
-  let how = args.count > 9 ? args[9].split(separator: ":").map(String.init) : []
+  // Empty parts are kept: "user-path::occluded" has no quiet time, and its third part is "occluded".
+  let how =
+    args.count > 9 ? args[9].split(separator: ":", omittingEmptySubsequences: false).map(String.init) : []
+  // A pinned session: "pin=<window>.<tab>.<r>". Checked just before the action, in this call.
+  let pinParts = how.first { $0.hasPrefix("pin=") }
+    .map { $0.dropFirst(4).split(separator: ".", omittingEmptySubsequences: false).map(String.init) }
   let direct = how.first == "direct"
+  // The caller checked that a click goes through what is over the target: an overlay that only
+  // draws (an assistant next to the pointer) answers the hit test, and takes no click.
+  let occluded = how.count > 2 && how[2] == "occluded"
   // In the foreground: the application is brought to the front and the real pointer is used, as
   // a person uses it. It takes the pointer and the keyboard of the person at the machine for a
   // moment, so a caller asks for it by name. The pointer and the application that was in front
@@ -1192,6 +1654,11 @@ func run(_ args: [String]) throws {
   }
   if onlyReach {
     // Asks one thing and acts on nothing: can a person see and click this element now?
+    if let rect = frame(now[7], now[8]),
+      let dialog = systemDialog(at: CGPoint(x: rect.midX, y: rect.midY), over: pid)
+    {
+      try emit(["reach": "no", "detail": "a dialog of the system: \(dialog)"])
+    }
     switch frame(now[7], now[8]).map({ reach(target, $0) }) ?? .unknown(code: -1) {
     case .yes: try emit(["reach": "yes"])
     case .no(let by): try emit(["reach": "no", "detail": by])
@@ -1208,10 +1675,12 @@ func run(_ args: [String]) throws {
 
   var appBefore: NSRunningApplication?
   var pointerBefore: CGPoint?
-  if foreground {
-    // Not while the person at the machine types or moves the pointer: a key or a click of theirs
-    // would land in the application that is brought to the front. Wait for a moment with no
-    // input from them, and refuse when there is none in five seconds.
+  /// A restore brought a window from another Space or Stage Manager set: the app stays in front.
+  var keptInFront = false
+  // Not while the person at the machine types or moves the pointer: a key or a click of theirs
+  // would land in the application that is brought to the front. Wait for a moment with no input
+  // from them, and refuse when there is none in five seconds.
+  func waitForPersonIdle() throws {
     func idleSeconds() -> Double {
       let any = CGEventType(rawValue: ~0)!
       return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: any)
@@ -1224,6 +1693,9 @@ func run(_ args: [String]) throws {
     guard idleSeconds() >= 0.8 else {
       try emit(["refused": "person-active", "detail": "the person at the machine is typing or moving the pointer"])
     }
+  }
+  if foreground {
+    try waitForPersonIdle()
     RunLoop.current.run(until: Date())
     appBefore = NSWorkspace.shared.frontmostApplication
     pointerBefore = CGEvent(source: nil)?.location
@@ -1240,7 +1712,7 @@ func run(_ args: [String]) throws {
   /// Puts the pointer and the application in front back as they were. Not after a hover or a
   /// raise: what those are for is gone when the pointer or the application goes away.
   func putBack() {
-    guard foreground, action != "hover", action != "raise" else { return }
+    guard foreground, action != "hover", action != "raise", !keptInFront else { return }
     if let was = pointerBefore { CGWarpMouseCursorPosition(was) }
     if let was = appBefore, was.processIdentifier != pid {
       // The same two ways as above: the plain request alone can be passed over, and the person
@@ -1305,8 +1777,14 @@ func run(_ args: [String]) throws {
   // A key to a window or to the page of a browser goes to what has the keyboard there, as to the
   // application: Slack's search shortcut was refused because its window was "covered" at its middle.
   let keyRoles: Set<String> = ["AXApplication", "AXWindow", "AXWebArea"]
-  let keyToApp = (action == "key" || action == "type") && keyRoles.contains(text(now[0]) ?? "")
-  let needsReach = !direct && action != "raise" && !atPoint && !keyToApp
+  // A key to the element that has the keyboard needs no click either: the filter of a command menu
+  // in VS Code has no size of its own and holds the keyboard, and it was refused as covered. A field
+  // that does not hold the keyboard keeps the test (a text area of a window under the Dock).
+  let holdsKeyboard = (now[6] as? Bool) == true
+  let keyToApp =
+    (action == "key" || action == "type")
+    && (keyRoles.contains(text(now[0]) ?? "") || holdsKeyboard)
+  let needsReach = !direct && !occluded && action != "raise" && !atPoint && !keyToApp
   var reached = frame(now[7], now[8]).map({ reach(target, $0) }) ?? .unknown(code: -1)
   // Stage Manager keeps a window in its strip at the side until its application comes to the
   // front, and then slides it to the middle. The element is then covered by the strip, and its
@@ -1324,9 +1802,16 @@ func run(_ args: [String]) throws {
     }
   }
   // A part of the element can be under another view (a handle of a table lies on the middle of a
-  // cell). A person clicks the part they can see: try the middle of each quarter.
+  // cell). A person clicks the part they can see: try the middle of each quarter. The same when the
+  // hit test at the middle failed: a tall group of a page scrolled half out of its window has its
+  // middle above the screen, and a scroll over it was refused (-25200) though its lower half shows.
   var visiblePoint: CGPoint?
-  if foreground, case .no = reached, let rect = frame(now[7], now[8]) {
+  var tryQuarters = false
+  switch reached {
+  case .no, .unknown: tryQuarters = true
+  default: break
+  }
+  if foreground, tryQuarters, let rect = frame(now[7], now[8]) {
     for (fx, fy) in [(0.25, 0.5), (0.75, 0.5), (0.5, 0.25), (0.5, 0.75)] {
       let point = CGPoint(x: rect.minX + rect.width * fx, y: rect.minY + rect.height * fy)
       if case .yes = reach(target, CGRect(origin: point, size: .zero)) {
@@ -1336,13 +1821,42 @@ func run(_ args: [String]) throws {
       }
     }
   }
+  // A dialog of the system over the target takes the click, also with allowOccluded: it waits for
+  // the person. For a pointer action at points (a drag from a point), each of its points.
+  if !direct, let rect = frame(now[7], now[8]) {
+    var points = [CGPoint(x: rect.midX, y: rect.midY)]
+    if atPoint || action == "drag" {
+      points = stride(from: 0, to: pointNumbers.count - 1, by: 2).map {
+        CGPoint(x: pointNumbers[$0], y: pointNumbers[$0 + 1])
+      }
+      if action == "wheel", pointNumbers.count == 3 {
+        points = [CGPoint(x: pointNumbers[1], y: pointNumbers[2])]
+      }
+      if action == "drag", !atPoint { points.insert(CGPoint(x: rect.midX, y: rect.midY), at: 0) }
+    }
+    let checked = keyToApp || action == "raise" ? [] : points
+    if let dialog = checked.lazy.compactMap({ systemDialog(at: $0, over: pid) }).first {
+      putBack()
+      try emit(["refused": "system-dialog", "detail": dialog])
+    }
+  }
   switch reached {
   case .yes: canReach = true
   case .no(let by):
     coveredBy = by
-    if needsReach {
+    // allowOccluded passes an overlay that floats over windows, or a view of the application
+    // itself. It never passes a normal window of another application (Slack, a mail): the real
+    // pointer would click that window, not the target.
+    var normalWindowOver = false
+    if occluded, let rect = frame(now[7], now[8]),
+      let front = frontWindow(at: CGPoint(x: rect.midX, y: rect.midY))
+    {
+      normalWindowOver = front.pid != pid
+    }
+    if needsReach || normalWindowOver {
       putBack()
-      try emit(["refused": "unreachable", "detail": by])
+      let why = normalWindowOver ? "; allowOccluded does not click through a normal window of another application" : ""
+      try emit(["refused": "unreachable", "detail": by + why])
     }
   case .unknown(let code):
     if needsReach {
@@ -1351,8 +1865,28 @@ func run(_ args: [String]) throws {
     }
   }
 
+  /// Refuses, and sends nothing, when a pinned session's window does not show its tab now.
+  func checkPin(typed: Int = 0, of total: Int = 0) throws {
+    guard let parts = pinParts else { return }
+    guard parts.count == 3, let wid = Int(parts[0]) else {
+      putBack()
+      try emit(["refused": "not-pinned", "detail": "the pin of the session cannot be read"])
+    }
+    let keyed: Set<String> = pointerActions.union(["type", "key"])
+    if let problem = pinProblem(
+      app, wid: wid, token: parts[1], rebind: parts[2] == "r", needsKey: keyed.contains(action))
+    {
+      putBack()
+      let after = typed == 0 ? "" : ". It stopped after \(typed) of \(total) characters"
+      try emit(["refused": "not-pinned", "detail": problem + after, "typed": typed])
+    }
+  }
+  try checkPin()
+
   let started = Date()
   let result: AXError
+  /// Why an action that ran was not done, for the caller. Empty: nothing to say.
+  var actDetail = ""
   /// The window that `window` arranged, and the frame it was given: read again after the wait.
   var arranged: AXUIElement?
   var wantedFrame: CGRect?
@@ -1402,6 +1936,10 @@ func run(_ args: [String]) throws {
         : pressed
     }
     result = done ?? .failure
+  case "reveal":
+    // The view that holds the element scrolls until it shows: no pointer, no key. A box of a web
+    // view (the settings of Reticle Desktop) takes no key from its window and has no scroll bar.
+    result = AXUIElementPerformAction(target, "AXScrollToVisible" as CFString)
   case "set":
     // An element whose value is a number (a slider, a scroll bar) takes a number, not its text.
     let number = now[4] is NSNumber ? Double(value).map { NSNumber(value: $0) } : nil
@@ -1410,7 +1948,7 @@ func run(_ args: [String]) throws {
   case "type":
     if foreground && !hasKeyboard() {
       putBack()
-      try emit(["refused": "no-keyboard", "detail": "the application did not take the keyboard"])
+      try emit(["refused": "no-keyboard", "detail": "it did not take the keyboard, so no real key was sent"])
     }
     // Key events, one for each character, sent to the application and not to the screen: the
     // pointer and the keyboard of the person at the machine are not used. The element takes the
@@ -1418,7 +1956,20 @@ func run(_ args: [String]) throws {
     // value after it.
     _ = AXUIElementSetAttributeValue(target, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     let source = CGEventSource(stateID: .hidSystemState)
-    for unit in value.utf16 {
+    let units = Array(value.utf16)
+    for (typed, unit) in units.enumerated() {
+      // A real key goes to the application in front NOW. A person who clicks another application
+      // in the middle of a long text takes the keyboard: the rest would land there. So each key
+      // asks again, and the typing stops at once when this application lost the keyboard.
+      if foreground && !hasKeyboard() {
+        putBack()
+        try emit([
+          "refused": "no-keyboard",
+          "detail": "the application lost the keyboard after \(typed) of \(units.count) characters",
+        ])
+      }
+      // A pinned tab that the person switched away from in the middle of a text: stop at once.
+      try checkPin(typed: typed, of: units.count)
       var character = [unit]
       for down in [true, false] {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else {
@@ -1439,7 +1990,7 @@ func run(_ args: [String]) throws {
     ]
     if foreground && !hasKeyboard() && !systemShortcuts.contains(value.lowercased()) {
       putBack()
-      try emit(["refused": "no-keyboard", "detail": "the application did not take the keyboard"])
+      try emit(["refused": "no-keyboard", "detail": "it did not take the keyboard, so no real key was sent"])
     }
     // One key, with its modifiers: "Return", "Tab", "Meta+s". Sent to the application, as "type" is.
     let parts = value.split(separator: "+").map(String.init)
@@ -1482,12 +2033,32 @@ func run(_ args: [String]) throws {
     // The window of the element, arranged as a person does it with its buttons and the Window
     // menu. No pointer: the window is set through the Accessibility API, also in the background.
     var window = target
+    var broughtHere: AXUIElement? = nil
     if text(now[0]) == "AXApplication" {
       // On the application, as a person uses its tile in the Dock: `restore` brings back a window
       // that is minimized or in full screen, and the others arrange the main window.
       var all: AnyObject?
       AXUIElementCopyAttributeValue(target, kAXWindowsAttribute as CFString, &all)
-      let windows = (all as? [AXUIElement]) ?? []
+      var windows = (all as? [AXUIElement]) ?? []
+      // No window to read: the window is on another Space or in another Stage Manager set, so the
+      // look said "ask the person", and restore said "no such window". A click on the Dock tile
+      // brings that window here, and so does this.
+      if value == "restore" && windows.isEmpty {
+        // This takes the front, as a click does: the same wait for the person first.
+        try waitForPersonIdle()
+        AXUIElementSetAttributeValue(target, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
+        for _ in 0..<20 where windows.isEmpty {
+          Thread.sleep(forTimeInterval: 0.1)
+          AXUIElementCopyAttributeValue(target, kAXWindowsAttribute as CFString, &all)
+          windows = (all as? [AXUIElement]) ?? []
+        }
+        // The main window, not the first one: Dia's first window is a strip at the top of the
+        // screen, and restore read that strip as the window it brought back.
+        broughtHere = mainWindow(of: target, among: windows)
+        // Put back, the app in front before would send this window away again.
+        keptInFront = broughtHere != nil
+      }
       func flag(_ w: AXUIElement, _ name: String) -> Bool {
         var v: AnyObject?
         AXUIElementCopyAttributeValue(w, name as CFString, &v)
@@ -1495,11 +2066,28 @@ func run(_ args: [String]) throws {
       }
       var main: AnyObject?
       AXUIElementCopyAttributeValue(target, kAXMainWindowAttribute as CFString, &main)
-      let hidden = windows.first { flag($0, kAXMinimizedAttribute) || flag($0, "AXFullScreen") }
+      let hidden = windows.first { flag($0, kAXMinimizedAttribute) }
+      // A window in full screen is on its own Space. Restore brings that Space to the front, as a
+      // click on the Dock tile does, and keeps full screen: it took Dia out of it each time.
+      if value == "restore" && hidden == nil && broughtHere == nil,
+        let full = windows.first(where: { flag($0, "AXFullScreen") })
+      {
+        try waitForPersonIdle()
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
+        AXUIElementPerformAction(full, kAXRaiseAction as CFString)
+        broughtHere = full
+        keptInFront = true
+      }
       let chosen =
-        value == "restore" ? hidden : (main.map { $0 as! AXUIElement } ?? windows.first)
+        value == "restore" ? (hidden ?? broughtHere) : (main.map { $0 as! AXUIElement } ?? windows.first)
       guard let found = chosen else {
-        try emit(["refused": "no-window", "detail": "the application has no such window"])
+        // Restore with every window already here has nothing to do, and "no such window" sent an
+        // agent looking for a window that it could already read.
+        let detail =
+          value == "restore" && !windows.isEmpty
+          ? "no window of the application is minimized, in full screen or away: nothing to restore. To bring a window that is behind other applications to the front, use the action focus with args { foreground: true }"
+          : "the application has no such window"
+        try emit(["refused": "no-window", "detail": detail])
       }
       window = found
     } else if text(now[0]) != "AXWindow" {
@@ -1518,8 +2106,38 @@ func run(_ args: [String]) throws {
   case "raise":
     // The application is in front already: that was done above. Give the element the keyboard.
     guard foreground else { try emit(["refused": "needs-foreground"]) }
-    _ = AXUIElementSetAttributeValue(target, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-    result = isInFront(pid) ? .success : .cannotComplete
+    if text(now[0]) == "AXWindow" {
+      // A window is made the main and the key window, and raised, as a click on its title bar
+      // does. A raise alone left another window as the key window: the next Meta+w closed that one.
+      _ = AXUIElementSetAttributeValue(target, kAXMainAttribute as CFString, kCFBooleanTrue)
+      _ = AXUIElementSetAttributeValue(target, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+      _ = AXUIElementPerformAction(target, kAXRaiseAction as CFString)
+      AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+      NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+      func isKey() -> Bool {
+        var key: AnyObject?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &key) == .success,
+          let found = key, CFGetTypeID(found) == AXUIElementGetTypeID()
+        else { return false }
+        return CFEqual(found as! AXUIElement, target) && isInFront(pid)
+      }
+      for _ in 0..<20 where !isKey() { Thread.sleep(forTimeInterval: 0.05) }
+      if isKey() {
+        result = .success
+      } else {
+        var key: AnyObject?
+        AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &key)
+        let other = key.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? values($0 as! AXUIElement) : nil }
+          .flatMap { text($0[2]) }
+        actDetail = "the window did not become the key window"
+          + (other.map { "; the key window is \"\($0)\"" } ?? "")
+          + (isInFront(pid) ? "" : "; the application is not in front")
+        result = .cannotComplete
+      }
+    } else {
+      _ = AXUIElementSetAttributeValue(target, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+      result = isInFront(pid) ? .success : .cannotComplete
+    }
   case "click", "dblclick", "rightclick", "hover", "drag", "wheel":
     // The real pointer. Only in the foreground: a pointer event that is sent to one application
     // in the background is not taken by it.
@@ -1549,9 +2167,11 @@ func run(_ args: [String]) throws {
           AXUIElementCreateSystemWide(), Float(at.x), Float(at.y), &hit) == .success
       if let top = hit { AXUIElementGetPid(top, &owner) }
       // A part of a window that gives no element (the pinned tabs of Dia's sidebar) fails the hit
-      // test. The window server still knows whose window is in front at that point.
-      let frontIsOwn = !found && windowOwner(at: at)?.pid == pid
-      guard (found && owner == pid) || frontIsOwn else {
+      // test. The window server still knows whose window is in front at that point. So does it
+      // when the hit test names a surface of Reticle, which is no cover.
+      let ownSurface = hit.map(isOwnSurface(element:)) ?? false
+      let frontIsOwn = (!found || ownSurface) && windowOwner(at: at)?.pid == pid
+      guard (found && owner == pid && !ownSurface) || frontIsOwn else {
         putBack()
         let other = NSRunningApplication(processIdentifier: owner)?.localizedName ?? "another application"
         try emit([
@@ -1574,6 +2194,8 @@ func run(_ args: [String]) throws {
       }
     }
     let holdSeconds = min(10, max(0, Double(hand["hold"] ?? "0") ?? 0) / 1000)
+    /// The rest between the button going down and the first move of a drag, when no hold is asked.
+    let dragRestSeconds = 0.12
     func send(_ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton, clicks: Int64 = 1) {
       guard
         let event = CGEvent(
@@ -1644,8 +2266,12 @@ func run(_ args: [String]) throws {
       guard numbers.count >= 2 && numbers.count % 2 == 0 else { try emit(["error": "drag-needs-a-point"]) }
       var way: [CGPoint] = numbers.count == 2 ? [at] : []
       for i in stride(from: 0, to: numbers.count, by: 2) { way.append(CGPoint(x: numbers[i], y: numbers[i + 1])) }
+      // As a hand does: the pointer comes to the start, the button goes down, and the hand rests a
+      // moment before it moves. Chromium (Dia, Chrome, Electron) drew nothing on a canvas when the
+      // moves began the instant the button went down: Excalidraw drew a rectangle only with a hold.
+      send(.mouseMoved, way[0], .left)
       send(.leftMouseDown, way[0], .left)
-      if holdSeconds > 0 { Thread.sleep(forTimeInterval: holdSeconds) }
+      Thread.sleep(forTimeInterval: holdSeconds > 0 ? holdSeconds : dragRestSeconds)
       for (from, to) in zip(way, way.dropFirst()) {
         let length = hypot(to.x - from.x, to.y - from.y)
         let steps = max(4, min(40, Int(length / 6)))
@@ -1697,7 +2323,7 @@ func run(_ args: [String]) throws {
       of: "\"focused\":true", with: "\"focused\":false")
   }
   let startButFocus = sameButFocus(before.json)
-  var last = before.json
+  var last = quietKey(before.tree)
   var lastFiles = filesBefore
   var after = before
   var quietSince = Date()
@@ -1707,8 +2333,9 @@ func run(_ args: [String]) throws {
     Thread.sleep(forTimeInterval: 0.025)
     after = snapshot(app)
     let files = filesNow()
-    if after.json != last || files != lastFiles || menuShows() { quietSince = Date() }
-    last = after.json
+    let key = quietKey(after.tree)
+    if key != last || files != lastFiles || menuShows() { quietSince = Date() }
+    last = key
     lastFiles = files
     // The keyboard coming to the target is not an effect. A button in a web view takes the
     // keyboard when it is pressed. That was "a change", so the wait ended before a slow effect,
@@ -1750,6 +2377,7 @@ func run(_ args: [String]) throws {
     "before": before.tree, "after": after.tree, "unreadBefore": before.unread,
     "unreadAfter": after.unread,
   ].merging(wrote.map { ["bytesWritten": $0] } ?? [:]) { $1 }
+    .merging(actDetail.isEmpty ? [:] : ["detail": actDetail]) { $1 }
     .merging(changedSettings.map { ["settingsChanged": $0] } ?? [:]) { $1 }
     .merging(["clipboardChanged": clipboard.changeCount != clipboardBefore]) { $1 }
     .merging(pixels.map { ["pixels": $0] } ?? [:]) { $1 }

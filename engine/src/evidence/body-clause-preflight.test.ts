@@ -77,3 +77,49 @@ describe('a body clause is refused before the action is spent', () => {
     expect(refusal).toBeTypeOf('string');
   });
 });
+
+describe('a failed response keeps its body, so a clause on one is answerable (#2129)', () => {
+  const OFF = { captureBodies: false };
+  const matches = (over: Record<string, unknown>): Record<string, unknown> =>
+    NET({ bodyContains: undefined, bodyMatches: { error: 'invalid' }, ...over });
+
+  it('allows a response body clause that expects a failed status', () => {
+    expect(bodyClauseRefusal(matches({ status: 400 }), OFF)).toBeUndefined();
+    expect(bodyClauseRefusal(NET({ status: 503 }), OFF)).toBeUndefined();
+  });
+
+  it('still refuses a status below 400, and a clause with no status', () => {
+    expect(bodyClauseRefusal(matches({ status: 200 }), OFF)).toBeTypeOf('string');
+    expect(bodyClauseRefusal(matches({ status: 399 }), OFF)).toBeTypeOf('string');
+    expect(bodyClauseRefusal(matches({}), OFF)).toBeTypeOf('string');
+  });
+
+  it('still refuses a request body clause, which a failed status does not record', () => {
+    const request = { bodyContains: undefined, requestBodyMatches: { sku: 1 }, status: 400 };
+    expect(bodyClauseRefusal(NET(request), OFF)).toBeTypeOf('string');
+    expect(bodyClauseRefusal(NET({ ...request, bodyContains: 'invalid' }), OFF)).toBeTypeOf(
+      'string',
+    );
+  });
+
+  it('reads the status from the clause that has the body, not from its neighbour', () => {
+    const failed = matches({ urlContains: '/a', status: 400 });
+    const allOf = (...predicates: unknown[]): unknown => ({ kind: 'allOf', predicates });
+    expect(bodyClauseRefusal(allOf(failed), OFF)).toBeUndefined();
+    expect(
+      bodyClauseRefusal(allOf(failed, matches({ urlContains: '/b', status: 200 })), OFF),
+    ).toBeTypeOf('string');
+    expect(
+      bodyClauseRefusal(
+        allOf({ kind: 'net', urlContains: '/a', status: 400 }, matches({ urlContains: '/b' })),
+        OFF,
+      ),
+    ).toBeTypeOf('string');
+  });
+
+  it('refuses when the page declared that it keeps no error bodies either', () => {
+    const clause = matches({ status: 400 });
+    expect(bodyClauseRefusal(clause, { ...OFF, captureErrorBodies: false })).toBeTypeOf('string');
+    expect(bodyClauseRefusal(clause, { ...OFF, captureErrorBodies: true })).toBeUndefined();
+  });
+});

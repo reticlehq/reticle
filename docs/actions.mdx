@@ -18,6 +18,7 @@ Every action Reticle can perform takes the same shape: an element, an `action` n
 | `focus` / `blur` | none |  |
 | `fill` | `{ value }` | Sets value via a React-safe native setter, then `input` and `change` |
 | `type` | `{ text }` | **Appends** to the current value |
+| `insertText` | `{ text }` | Puts plain text into a rich-text editor (Tiptap, ProseMirror, Quill, Slate, Lexical), where `fill` and `type` refuse. The editor takes the text into its own model. An EditContext editor (Monaco, CodeMirror 6) is refused: use `press` |
 | `clear` | none | Empties an input |
 | `select` | `{ value }` | For `<select>` |
 | `check` / `uncheck` | none | Checkbox and radio, or a `role="checkbox"`/`role="switch"` element (fails if `aria-checked` does not change) |
@@ -29,6 +30,17 @@ Every action Reticle can perform takes the same shape: an element, an `action` n
 | `zoom` | none | Page zoom. Refused inside the page, because CSS zoom changes how a page looks without changing its layout, and a passing check on it would be false |
 | `upload` | `{ content?, name?, type?, path? }` | Sets a file on `<input type="file">`. Inline bytes default to `"reticle test file"` / `"file.txt"` / `"text/plain"`. `path` reads a file from disk, scoped to the project root plus any opt-in directories listed in `.reticle.json` as `"uploadRoots": ["~/Downloads", "/Volumes/fixtures"]`. A refusal names every allowed root. |
 | `drag` | `{ toRef, at?, to?, modifiers? }` | Pointer-based drag (dnd-kit, react-beautiful-dnd) plus HTML5 DnD. `target` is an alias. `modifiers` (for example `["Shift"]`) are held for the whole drag, so a canvas editor sees `shiftKey` on every pointer event |
+
+### Arguments for a desktop application
+
+A desktop session (the [computer realm](/computer)) takes these extra `args`. A page refuses `point` and `toPoint`.
+
+| Key | What it does |
+| --- | --- |
+| `point` | `{ x, y }` in the pixels of the last `reticle_screenshot`. Acts at that point, for an application that gives no elements. `at` stays a fraction of the element's box, from 0 to 1 |
+| `toPoint` | The end of a `drag`, in the pixels of the last picture. `toRef` and `to` work as in a page |
+| `path` | `[{ x, y }, ...]`: a `drag` through each point of the picture, as a brush or a lasso does |
+| `foreground` | `true` uses the real pointer or real keys for this one action: `dblclick`, `hover`, `drag`, `focus`, the menu bar, and a control that takes only a real click |
 
 ### Arguments that are not actions
 

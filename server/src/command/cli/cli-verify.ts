@@ -529,6 +529,7 @@ async function openLiveConnection(opts: LiveOpts): Promise<VerifyConnection> {
     headless: opts.headless,
     mcp: false,
     reticleRoot: opts.reticleRoot,
+    syncOtherRoots: false,
     now: opts.now,
     ...pairing,
     ...(opts.storageState !== undefined ? { storageState: opts.storageState } : {}),
@@ -906,6 +907,7 @@ export function handleVerify(
       case VerifyRoute.ADHOC: {
         const verdict = await runAdhocVerdict({
           port,
+          ...(parsed.storageState === undefined ? {} : { storageState: parsed.storageState }),
           ...(parsed.url !== undefined && '' !== parsed.url ? { url: parsed.url } : {}),
           predicate: expectation,
           // How long the expectation may take to come true (#1533).

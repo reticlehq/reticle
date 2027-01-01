@@ -285,7 +285,7 @@ describe('reticle_navigate { history } on a lease whose page has no SDK', () => 
       ok: true,
       history: NavigateHistory.BACK,
       confirmed: true,
-      url: LEASED_ORDERS,
+      url: 'http://localhost:3000/orders',
       sessionId: LEASE,
     });
   });

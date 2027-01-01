@@ -12,7 +12,6 @@ import {
   DEFAULT_TESTID_ATTR,
   ElementState,
   QueryBy,
-  REDACTED_VALUE,
   TRANSPORT_LIMITS,
 } from '@reticlehq/core/page';
 import { isElement, isFrame } from './realm.js';
@@ -30,7 +29,6 @@ import {
 } from './visibility.js';
 import { dialogCovering, isIgnored, isReticleOverlay, isWordsIgnored } from './dom-ignore.js';
 import { hitTestOccluder } from './occlusion.js';
-import { isSensitiveKey } from '@/security/serialization.js';
 import { declaredTestids } from '@/registry/capabilities.js';
 import { refs } from './addressing/refs.js';
 import {
@@ -55,6 +53,7 @@ import {
 import { pageRoute } from '@/security/page-location.js';
 import { elementsUnder, findIn, queryByRoleAndName } from './query-finders.js';
 import { INTERACTIVE } from './snapshot.js';
+import { projectAttrs } from './project-attrs.js';
 
 const MAX_PRESENT_TESTIDS = 12;
 /**
@@ -76,7 +75,7 @@ const MAX_PRESENT_TESTIDS = 12;
  */
 function visibleTextOf(el: Element, memo: Map<Element, boolean>): string {
   // A hidden root hides its whole subtree: nothing under it is visible, so none of it is read.
-  if (isHiddenSubtree(el, memo) || isNonRendered(el) || isWordsIgnored(el)) {
+  if (isHiddenSubtree(el, memo) || isNonRendered(el) || isWordsIgnored(el) || isUnshownOption(el)) {
     return '';
   }
   const visible = isVisible(el, memo);
@@ -98,6 +97,26 @@ function visibleTextOf(el: Element, memo: Map<Element, boolean>): string {
     }
   }
   return text;
+}
+
+/** The tag of a dropdown's option, as `tagName` reads it. */
+const OPTION_TAG = 'OPTION';
+
+/**
+ * An option a closed dropdown does not show: a single-choice `<select>` shows its selected option
+ * only. Seen on a long task: "check that the page shows "Option 2"" held while "Option 1" was
+ * chosen, because every option's text read as text on the page. A list box that shows its options
+ * (`multiple`, or `size` above 1) shows them all.
+ */
+function isUnshownOption(el: Element): boolean {
+  if (OPTION_TAG !== el.tagName) {
+    return false;
+  }
+  const select = el.closest('select');
+  if (null === select || select.multiple || 1 < select.size) {
+    return false;
+  }
+  return !(el as HTMLOptionElement).selected;
 }
 
 /** A flex or grid container lays its children out as separate boxes, whatever they are. */
@@ -125,7 +144,7 @@ function ownBox(el: Element): boolean {
  * both mean the same thing here: not ours to read. That case is not a silent skip, it is reported
  * separately as a declared blind spot.
  */
-function readableFrameBody(frame: HTMLIFrameElement): HTMLElement | null {
+function readableFrameBody(frame: HTMLIFrameElement | HTMLFrameElement): HTMLElement | null {
   try {
     return frame.contentDocument?.body ?? null;
   } catch {
@@ -238,7 +257,11 @@ function findCandidates(query: ElementQuery): {
   const seen = new Set<HTMLElement>();
   const out: HTMLElement[] = [];
   // A text search reads the app's words only: the HUD's never prove a text claim, hatch open or not.
-  const ignored = wantedTextOf(query) === undefined ? isIgnored : isWordsIgnored;
+  // A text search reads what a person sees: a closed dropdown's other options are not on screen.
+  const ignored =
+    wantedTextOf(query) === undefined
+      ? isIgnored
+      : (el: Element): boolean => isWordsIgnored(el) || isUnshownOption(el);
   const collect = (els: HTMLElement[]): void => {
     for (const el of els) {
       if (seen.has(el)) {
@@ -270,30 +293,6 @@ function findCandidates(query: ElementQuery): {
     }
   }
   return { candidates: out, scopeMissing, scopeMatches };
-}
-
-/** Longest attribute value returned; one enormous href must not blow the response budget. */
-export const ATTR_VALUE_MAX = 512;
-/** Most attributes projected per element - a guard against a caller asking for everything. */
-const ATTR_KEYS_MAX = 12;
-
-/**
- * Read the requested attributes off an element.
- *
- * Absent attributes are OMITTED rather than returned empty, so "not present" and "present but blank"
- * stay distinguishable. Credential-bearing names are redacted with the same rule the network and
- * storage paths use - a projection API must not become an exfiltration path.
- */
-function projectAttrs(el: Element, keys: readonly string[]): Record<string, string> | undefined {
-  const out: Record<string, string> = {};
-  for (const key of keys.slice(0, ATTR_KEYS_MAX)) {
-    const raw = el.getAttribute(key);
-    if (null === raw) {
-      continue;
-    }
-    out[key] = isSensitiveKey(key) ? REDACTED_VALUE : raw.slice(0, ATTR_VALUE_MAX);
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /**
@@ -416,8 +415,7 @@ export function matchQuery(
     if (attrs === undefined || 0 === attrs.length) {
       return base;
     }
-    const projected = projectAttrs(el, attrs);
-    return projected === undefined ? base : { ...base, attrs: projected };
+    return { ...base, ...projectAttrs(el, attrs) };
   });
   const covered = dialogCovering(filtered);
   const unreadable = wantedTextOf(query) === undefined ? undefined : unreadableMatch(described);

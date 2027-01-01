@@ -318,9 +318,11 @@ export function decideVerified(inputs: VerifiedInputs): VerifiedVerdict {
 
   // ABOVE the failure clause. The app asked a question and Reticle answered "no" so that the tab
   // cannot wedge. A consequence that needed "yes" then did not happen, and that is Reticle's choice,
-  // not an app defect. A pass is untouched: the app reached the consequence without the "yes".
+  // not an app defect. A pass of a DECLARED consequence is untouched: the app reached it without the
+  // "yes". With nothing declared, the answer is said too: a long task's click opened a confirm, the
+  // page said "You clicked: Cancel", and "nothing_declared" hid that the app had asked at all.
   const dialog = inputs.declinedDialog;
-  if (false === pass && dialog !== undefined) {
+  if ((false === pass || false === inputs.declaredConsequence) && dialog !== undefined) {
     const asked = dialog.message === undefined ? '' : ` ("${clipBody(dialog.message)}")`;
     return {
       verified: Verified.UNKNOWN,
@@ -422,7 +424,13 @@ export function decideVerified(inputs: VerifiedInputs): VerifiedVerdict {
       verifiedReason: VerifiedReason.OUTCOME_PENDING,
       because:
         `a write returned 202 Accepted (${outcomePending.join('; ')}), so the server has not finished ` +
-        'processing it — this window cannot contain the outcome; re-check that call once it reconciles',
+        'processing it — this window cannot contain the outcome; ' +
+        (true === pass ? 'the predicate passed, but the pending write holds the verdict; ' : '') +
+        're-check that call once it reconciles. The window you asked about still holds the 202: ' +
+        'call reticle_assert with `since` greater than the `t` of that response (reticle_observe ' +
+        'lists it). If the app sends that endpoint on its own (analytics, ingest), add its path, ' +
+        'without the method, to `background` in .reticle.json (matched as a substring, so keep it ' +
+        'to the full endpoint path); it applies from the next session',
     };
   }
 

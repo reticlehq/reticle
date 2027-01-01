@@ -49,6 +49,9 @@ const ORDER = [
   // Owns its HTTP fixture and daemon: real layout distinguishes ordinary panel removal from
   // virtualization, then checks the SDK withdraws a blind spot through public absence verdicts.
   'blind-spot-reset-test',
+  // jsdom cannot navigate a frame, so only a real browser shows that a frame's requests are seen from
+  // its first script, and again after it navigates (#1717).
+  'frame-network-test',
   'next-smoke-test',
   'next-blur-clock-test',
   // Flow replay against a real React hydration: a Next Suspense boundary that hydrates late, and a
@@ -57,6 +60,9 @@ const ORDER = [
   // The other half of insertText: the unit tests drive a mock DOM, so only a real ProseMirror editor
   // can show that the library's OWN document took the text rather than only its textContent.
   'insert-text-rich-editor-test',
+  // The other half of paste: jsdom has no ClipboardEvent or DataTransfer, so only a real browser can
+  // show a grid reading tab-separated text from a real ClipboardEvent's clipboardData (#2285).
+  'paste-grid-test',
   'status-honesty-test',
   'drive-launch-test',
   // The other half of `press`: a document key through the REAL keyboard, asserting focus actually
@@ -69,6 +75,8 @@ const ORDER = [
   'drive-attach-test',
   'spa-nav-realinput-test',
   'visual-test',
+  // A real leased page checks same-origin pixels and offscreen cross-origin frame reporting.
+  'iframe-capture-test',
   'crawl-test',
   // The release motive, end to end. The unit tests pin the RULE; only a real app in a real browser
   // proves the wiring — that the facts reach the rule, that the field survives the outputSchema, and
@@ -104,6 +112,9 @@ const ORDER = [
   // and never blaming the caller's typo on Reticle. Needs the same bench-app.
   'tool-fuzz-test',
   'live-control-test',
+  'screen-redaction-test',
+  'ask-card-test',
+  'lease-recording-test',
   'real-world-tests',
   'response-ignored-test',
   // A saved flow whose declared consequence outlives replay's default 4s wait. Sits beside
@@ -134,6 +145,9 @@ const ORDER = [
   // the act budget expires while the navigation is in flight, and the verdict used to read the
   // pre-navigation route as a failure (#2009). Serves its own page, like the specs above.
   'lease-instrumented-navigation-test',
+  // A broken Reticle connect module (`/@reticle-connect`, `/src/reticle-dev.ts`, runtime throw)
+  // named on `reticle_lease` acquire in real Chromium (#1241). Serves its own fixture pages.
+  'lease-connect-module-failure-test',
   // A parallel flow suite whose start page the dev server compiles past the step budget (#2155).
   // Each flow runs on its own lease. Serves its own pages, like the specs above.
   'lease-slow-start-page-replay-test',
@@ -237,7 +251,14 @@ if (specs.length === 0) {
 // So the size is recorded, and shrinking the battery costs a deliberate edit to a number a
 // reviewer can see. Growing it costs the same edit, which is the point: both directions are a
 // decision. Measured 2026-11-27: 63 web specs, with navigate-history-test (#1844).
-const EXPECTED_SPECS = desktop ? 3 : 63;
+// 2026-12-02: 64, with screen-redaction-test (recording v1 blurs private data in a real browser).
+// 2026-12-02: 65, with ask-card-test (the 4.0 HUD: ask card, pointer tip, takeover, in a real browser).
+// 2026-12-02: 66, with lease-recording-test (a recorded lease: blurred frames, across a reload).
+// 2026-12-03: 67, with paste-grid-test (#2285: a paste into a grid, in a real browser).
+// 2026-12-22: 68, with lease-connect-module-failure-test (#1241: broken connect module on acquire).
+// 2026-12-25: 69, with iframe-capture-test (#1954).
+// 2026-12-29: 70, with frame-network-test (#1717).
+const EXPECTED_SPECS = desktop ? 3 : 70;
 // The WHOLE battery is counted, not this shard's slice of it: a shard is a third of the list by
 // design, and the question here is whether the list itself shrank.
 if (listed.length !== EXPECTED_SPECS) {

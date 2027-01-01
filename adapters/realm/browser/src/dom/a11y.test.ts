@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getAccessibleName } from './a11y.js';
+import { ElementState } from '@reticlehq/core';
+import { getAccessibleName, getStates } from './a11y.js';
 import { isVisible } from './visibility.js';
 import { installShadowRegistry } from './shadow-registry.js';
 import { matchQuery } from './query.js';
@@ -1195,5 +1196,34 @@ describe('a control named by the label that wraps it', () => {
   it("names a wrapped textarea by the label's own words, not its default text", () => {
     document.body.innerHTML = '<label>Notes <textarea id="t">draft text</textarea></label>';
     expect(getAccessibleName(document.getElementById('t') as HTMLTextAreaElement)).toBe('Notes');
+  });
+});
+
+describe('getStates: focus inside a shadow root (#2790)', () => {
+  function twoButtons(): { host: HTMLElement; first: HTMLElement; second: HTMLElement } {
+    const host = document.createElement('div');
+    document.body.replaceChildren(host);
+    const first = document.createElement('button');
+    const second = document.createElement('button');
+    host.attachShadow({ mode: 'open' }).append(first, second);
+    return { host, first, second };
+  }
+
+  it('reports the focused control, although the document names only its host', () => {
+    const { host, first, second } = twoButtons();
+    first.focus();
+    expect(document.activeElement).toBe(host);
+    expect(getStates(first)).toContain(ElementState.FOCUSED);
+    expect(getStates(second)).not.toContain(ElementState.FOCUSED);
+  });
+
+  it('stops reporting it when focus leaves the shadow root', () => {
+    const { host, first } = twoButtons();
+    const outside = document.createElement('button');
+    host.after(outside);
+    first.focus();
+    outside.focus();
+    expect(getStates(first)).not.toContain(ElementState.FOCUSED);
+    expect(getStates(outside)).toContain(ElementState.FOCUSED);
   });
 });

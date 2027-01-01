@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { commandTimeoutMessage } from './command-timeout.js';
+import { AppRuntime } from '@reticlehq/core';
+import { commandTimeoutMessage, LEASED_TIMEOUT_LEAD } from './command-timeout.js';
+import { recoveryFor } from '@/surface/tools/error-recovery.js';
 
 const TAURI = 'http://localhost:5175/';
 const ELECTRON = 'file:///Users/me/app/dist/index.html';
@@ -212,5 +214,52 @@ describe('commandTimeoutMessage — an 8s timeout should say what to DO', () => 
       });
       expect(electron).not.toMatch(/background tab/);
     });
+  });
+});
+
+// Seen in a live run on Dia: a first window capture of the desktop realm timed out, and the agent was
+// told about a backgrounded tab and a lease. A desktop app is neither: say what helps there.
+describe('a desktop app that did not answer in time', () => {
+  it('gets desktop advice, not the advice for a browser tab', () => {
+    const message = commandTimeoutMessage('capture', 8000, { url: 'app://Dia/', hidden: false });
+    expect(message).toContain('desktop app');
+    expect(message).not.toContain('tab');
+  });
+});
+
+// #2781: on a frozen leased tab the timeout told the agent to "ask the human to bring it to the front".
+// Reticle owns a leased tab, so nothing is in the background and no person can help.
+describe('commandTimeoutMessage on a leased tab', () => {
+  it('says the page itself is busy or stopped, not in the background', () => {
+    const msg = commandTimeoutMessage('act', 8000, {
+      url: 'http://localhost:8765/freeze.html',
+      hidden: false,
+      runtime: AppRuntime.WEB,
+      lastSeenMs: 9000,
+      leased: true,
+    });
+    expect(msg).toContain(LEASED_TIMEOUT_LEAD);
+    expect(msg).not.toMatch(/front/);
+  });
+
+  it('keeps the lease story when the page still reports in', () => {
+    const msg = commandTimeoutMessage('snapshot', 8000, {
+      url: 'https://books.toscrape.com/',
+      hidden: false,
+      lastSeenMs: 100,
+      leased: true,
+    });
+    expect(msg).toContain(LEASED_TIMEOUT_LEAD);
+  });
+});
+
+describe('recoveryFor a leased-tab timeout', () => {
+  it('does not send the agent to a person or to another lease', () => {
+    const hint = recoveryFor(
+      `command 'act' timed out after 8000ms. ${LEASED_TIMEOUT_LEAD} more words`,
+    );
+    expect(hint).toBeDefined();
+    expect(hint).not.toMatch(/bring it to the front/);
+    expect(hint).toMatch(/console/);
   });
 });

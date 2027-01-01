@@ -23,9 +23,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CANONICAL_MARKER = 'RETICLE_INSTALL_SOURCE=skill_file';
 const LATEST_INIT = '@reticlehq/server@latest init';
 const DESCRIPTION =
-  'Install, instrument and verify this running web app from the inside (DOM, network, routing, console and framework state) instead of screenshots or guessing. Drives one real flow end to end and returns a verdict with the file:line to fix. Use when the user asks to set up or install Reticle, when a user-facing change needs proving before you call it done, when a test passes but the UI is broken, or when the user types /reticle.';
+  'Verify and drive any app on this computer from the inside, instead of screenshots or guessing. Desktop apps and OS dialogs, command-line programs, and the web app you build (DOM, network, routing, console and framework state). Drives one real flow end to end and returns a verdict with the file:line to fix. Use when the user asks to set up or install Reticle, when a user-facing change needs proving before you call it done, when a test passes but the UI is broken, when a task needs a desktop app or an OS dialog, or when the user types /reticle.';
 const ALIAS_DESCRIPTION =
-  'Verify that a web app change actually works by driving the running app from the inside (DOM, network, routing, console, framework state) instead of screenshots or guessing. Use after any user-facing change, when a fix is claimed but unproven, when a test passes but the UI is broken, or when you need a real verdict rather than "looks right". Also use to install and wire up Reticle in a project that does not have it yet.';
+  'Verify that a change actually works by driving the running app from the inside (a web app with its DOM, network, routing, console and framework state, a desktop app, or a command-line program) instead of screenshots or guessing. Use after any user-facing change, when a fix is claimed but unproven, when a test passes but the UI is broken, or when you need a real verdict rather than "looks right". Also use to install and wire up Reticle in a project that does not have it yet.';
 
 /** Each generated copy: where it goes, its frontmatter fields, and its install-source marker. */
 export const SKILL_COPIES = [

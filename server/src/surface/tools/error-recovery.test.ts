@@ -14,6 +14,7 @@ import {
   recoveryFor,
   refusalReasonFor,
 } from './error-recovery.js';
+import { DESKTOP_TIMEOUT_LEAD } from '@/portal/session/timing/command-timeout.js';
 import {
   CHROMIUM_PATH_REFUSAL_PREFIX,
   ChromiumPathProblem,
@@ -111,17 +112,19 @@ describe('recoveryFor — every known error carries an actionable next move', ()
       'Reticle Harness is locked. Connect your app first, then run it again.',
       'Harness is locked. Setup score: 75%. Harness needs 80%. Missing: File and line.',
       'Any wording the platform chooses tomorrow.',
-    ])
+    ]) {
       expect(
         recoveryFor(
           refusalSentence({ code: PlatformRefusalCode.HARNESS_LOCKED, message: words }, 403),
         ),
       ).toBe(RECOVERY.HARNESS_LOCKED);
+    }
     // The off switch and a spent card wall the same way: by code.
-    for (const code of [PlatformRefusalCode.HARNESS_OFF, PlatformRefusalCode.NEEDS_CARD])
+    for (const code of [PlatformRefusalCode.HARNESS_OFF, PlatformRefusalCode.NEEDS_CARD]) {
       expect(recoveryFor(refusalSentence({ code, message: 'whatever it says' }, 402))).toBe(
         RECOVERY.HARNESS_OFF,
       );
+    }
   });
 
   it('answers an unlinked explore with "link it or drive it yourself", not "your call was invalid"', () => {
@@ -1032,5 +1035,103 @@ describe('a page whose SDK predates insertText (issue 2399)', () => {
       'cannot insertText into an EditContext editor (Monaco, CodeMirror 6): code that calls updateText does not fire textupdate, so the editor model would keep the old text. Use press for a key.';
 
     expect(recoveryFor(message)).toBe(RECOVERY.UNSUPPORTED_SURFACE);
+  });
+});
+
+/**
+ * Issue 2285: a page whose SDK predates `paste` answers `unknown action 'paste'`, as for
+ * `insertText` above. Without the specific rule, the first case below returns
+ * RECOVERY.BAD_ARGUMENTS, and the agent retries a valid paste with other arguments.
+ */
+describe('a page whose SDK predates paste (issue 2285)', () => {
+  it('names the package to update, not the arguments', () => {
+    const hint = recoveryFor("unknown action 'paste'");
+
+    expect(hint).toBe(RECOVERY.SDK_PREDATES_PASTE);
+    expect(String(hint)).toContain('@reticlehq/browser');
+    expect(hint).not.toBe(RECOVERY.BAD_ARGUMENTS);
+  });
+
+  it('is a refusal of an unsupported action, not a bad argument', () => {
+    expect(refusalReasonFor("unknown action 'paste'")).toBe(RefusalReason.UNSUPPORTED);
+  });
+
+  it('still reads an action that only starts with paste as a bad argument', () => {
+    expect(recoveryFor("unknown action 'pasteHtml'")).toBe(RECOVERY.BAD_ARGUMENTS);
+  });
+});
+
+// Seen in a live run on Dia: the person's own limit (`backgroundOnly` in ~/.reticle/computer.json)
+// came back to the agent as "may be a defect in Reticle". It is a limit the person set.
+describe('a limit the person at the machine set is not a defect', () => {
+  it.each([
+    'this session was joined with --background-only: the realm does not take the pointer or bring Dia to the front.',
+    'the person at the machine paused Reticle in its window. No action is done while it is paused.',
+    'the person at the machine stopped Reticle in its window. The realm does no more actions on this application.',
+    'TextEdit did not keep the keyboard (the application lost the keyboard after 339 of 400 characters): a real key goes to whatever application has the keyboard.',
+    'the person at the machine is using the keyboard or the pointer, so the realm did not take the pointer for button "Save". It waited five seconds.',
+  ])('%s', (message) => {
+    const payload = buildErrorPayload(message);
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toContain('the person at the machine');
+  });
+});
+
+// Seen from Reticle Desktop overnight: the Mac locked its screen, and every computer-realm call came
+// back with "may be a defect in Reticle". A locked screen is the machine's state, not a defect, and
+// the agent must wait for the person, not file a report.
+describe('a locked screen is not a defect', () => {
+  it('gets the hint about the person at the machine, not the feedback ask', () => {
+    const payload = buildErrorPayload(
+      'The screen is locked. macOS gives no window of an application while the screen is locked. Unlock the screen, and try again.',
+    );
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toBe(RECOVERY.OWNER_LIMIT);
+    expect(payload.recovery).toContain('the screen is locked');
+  });
+});
+
+// Seen in a live run on TextEdit: the computer realm's own words for a covered target came back
+// with "may be a defect". It is the same deliberate refusal as a covered click in a page.
+describe('a covered target on the desktop is a known refusal', () => {
+  it('gets the covered-target hint, not the feedback ask', () => {
+    const payload = buildErrorPayload(
+      'a person cannot reach textbox "": AXTextArea "" of TextEdit; front window: Dock layer 20 is over it.',
+    );
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toBe(RECOVERY.COVERED_TARGET);
+  });
+
+  // Seen in a routing check: Reticle's own lease browser, left open by an earlier web task, covered
+  // Calculator. The agent was told to close "a dialog, a menu or a toast" and gave up.
+  it("says when the cover is Reticle's own browser, and how to release it", () => {
+    const payload = buildErrorPayload(
+      'a person cannot reach button "All Clear": a AXScrollArea of Google Chrome for Testing; front window: Dock layer 20 is over it.',
+    );
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toBe(RECOVERY.RETICLE_BROWSER_COVERS);
+    expect(payload.recovery).toContain('"reticle_lease"');
+  });
+});
+
+describe('a desktop app that did not answer in time', () => {
+  it('gets the desktop hint, not the advice for a backgrounded tab', () => {
+    const payload = buildErrorPayload(
+      `command 'capture' timed out after 8000ms. ${DESKTOP_TIMEOUT_LEAD} Retry once.`,
+    );
+    expect(payload.recovery).toBe(RECOVERY.DESKTOP_TIMEOUT);
+    expect(payload.recovery).not.toContain('backgrounded tab');
+  });
+});
+
+describe('a non-string field inside target is a bad-arguments refusal (#1777)', () => {
+  it.each([
+    '`target.name` must be a string',
+    'step 1: `target.name` must be a string. Nothing was acted on.',
+  ])('maps %s to BAD_ARGUMENTS and RefusalReason.BAD_ARGS', (message) => {
+    const payload = buildErrorPayload(message);
+    expect(payload.feedback).toBeUndefined();
+    expect(payload.recovery).toBe(RECOVERY.BAD_ARGUMENTS);
+    expect(refusalReasonFor(message)).toBe(RefusalReason.BAD_ARGS);
   });
 });

@@ -157,6 +157,10 @@ export async function handleMcp(opts: {
         daemonPresent: async (p: number): Promise<boolean> =>
           presenceIsUsable(await probePresence(p, { tcpOpen: probeDaemon, status: fetchStatus })),
         pickPort: (p: number): Promise<number> => pickDaemonPortToBind(p),
+        // Asked after `stopWedgedDaemon`: a FOREIGN that is still there is not a Reticle daemon.
+        held: async (p: number): Promise<boolean> =>
+          PortPresence.FOREIGN ===
+          (await probePresence(p, { tcpOpen: probeDaemon, status: fetchStatus })),
       },
       readProjectPort(process.cwd()),
       adoptsBelow,

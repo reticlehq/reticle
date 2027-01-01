@@ -16,6 +16,7 @@ import { SESSION_REF, isGlobalPressCall, unissuedRefRefusal } from '@reticlehq/c
 import { isDocumentGoneError } from '@/portal/session/facts/session-replaced.js';
 import { SessionReplacedError } from '@/portal/session/page-commands/pending-commands.js';
 import { assertNativeInputSupported } from './act-danger.js';
+import { targetFieldTypeRefusal } from '@/surface/tools/read/query-shape.js';
 import {
   unevaluablePredicateReason,
   vacuousPredicateReason,
@@ -179,6 +180,13 @@ export function assertSequenceSteps(steps: readonly unknown[]): void {
       return;
     }
     if (step['target'] !== undefined) {
+      const targetError = targetFieldTypeRefusal(step['target']);
+      if (targetError !== undefined) {
+        throw new Error(
+          `step ${String(i)}: ${targetError.message}. ` +
+            'Nothing was acted on — the whole sequence is refused so a bad step cannot leave the earlier ones half-applied.',
+        );
+      }
       return;
     }
     if (isGlobalPressCall(step)) {

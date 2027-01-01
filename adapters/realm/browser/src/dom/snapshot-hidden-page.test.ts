@@ -137,3 +137,29 @@ describe('overlayHidingPage when the modal itself computes hidden (#672)', () =>
     expect(status.overlayHidingPage).toBeDefined();
   });
 });
+
+// An agent reported: the tree listed the controls of a closed drawer (visibility: hidden). They
+// read as clickable, and a click gave "unknown, outside the viewport".
+describe('a subtree hidden by visibility', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('does not list its controls, and counts it', () => {
+    document.body.innerHTML =
+      '<nav style="visibility:hidden"><button>Settings</button><a href="/x">Billing</a></nav><button>Open menu</button>';
+    const r = buildSnapshot({ mode: SnapshotMode.INTERACTIVE });
+
+    expect(r.tree).toContain('Open menu');
+    expect(r.tree).not.toContain('Settings');
+    expect(r.tree).not.toContain('Billing');
+    expect(r.hiddenSkipped).toBe(1);
+  });
+
+  it('lists a child that sets visibility back to visible', () => {
+    document.body.innerHTML =
+      '<div style="visibility:hidden"><button style="visibility:visible">Shown</button></div>';
+
+    expect(buildSnapshot({ mode: SnapshotMode.INTERACTIVE }).tree).toContain('Shown');
+  });
+});

@@ -1,17 +1,17 @@
 {
   "name": "@reticlehq/example-astro",
   "private": true,
-  "version": "3.11.1",
+  "version": "4.4.8",
   "type": "module",
   "description": "Minimal Astro app with a React island — verifies Reticle via a processed page script.",
   "scripts": {
     "dev": "astro dev --port 5304"
   },
   "dependencies": {
-    "@astrojs/react": "^7.1.2",
+    "@astrojs/react": "^7.1.11",
     "@reticlehq/react": "workspace:*",
     "@reticlehq/vite-plugin": "workspace:*",
-    "astro": "7.4.7",
+    "astro": "7.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }

@@ -1,4 +1,6 @@
 import { Z_OVERLAY } from './chrome/layers.js';
+import { GLOW_LABEL_ATTR } from './presenter-config.js';
+import { POINTER_CSS } from './chrome/presenter-effects.js';
 import { LOG_CSS } from './chrome/presenter-log.js';
 import { CONTROLS_CSS } from './presenter-controls.js';
 import { SHELL_CSS } from './presenter-shell-styles.js';
@@ -19,7 +21,7 @@ import { PRESENTER_DESIGN_TOKENS_CSS } from './presenter-design-tokens.js';
 /** Re-exported so the places that already read it from here still can. See layers.ts. */
 export { Z_OVERLAY };
 
-export const PRESENTER_CSS = `
+export const PRESENTER_CSS: string = `
 ${PRESENTER_DESIGN_TOKENS_CSS}
 [data-reticle-overlay]{position:fixed;inset:0;pointer-events:none;z-index:${String(Z_OVERLAY)};}
 /**
@@ -37,6 +39,8 @@ ${PRESENTER_DESIGN_TOKENS_CSS}
     inset 0 0 22px 4px color-mix(in srgb,var(--reticle-glow) 26%,transparent);}
 [data-reticle-glow][data-on="1"]{opacity:1;animation:reticle-pulse 2.4s ease-in-out infinite;}
 [data-reticle-glow][data-on="1"][data-busy="1"]{animation:reticle-shimmer 1.1s ease-in-out infinite;}
+[${GLOW_LABEL_ATTR}]{display:none;position:absolute;top:var(--reticle-hud-space-2);left:var(--reticle-hud-space-2);align-items:center;padding:var(--reticle-hud-space-1) var(--reticle-hud-space-2);border-radius:var(--reticle-hud-radius-sm);background:var(--reticle-hud-ground);color:var(--reticle-hud-text);border:1px solid color-mix(in srgb,var(--reticle-glow) 60%,transparent);font-family:var(--reticle-hud-font-sans);font-size:var(--reticle-hud-size-xs);line-height:1;pointer-events:none;user-select:none;}
+[data-reticle-glow][data-on="1"] [${GLOW_LABEL_ATTR}]{display:inline-flex;}
 @keyframes reticle-pulse{
   0%,100%{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--reticle-glow) 60%,transparent),
     inset 0 0 18px 3px color-mix(in srgb,var(--reticle-glow) 18%,transparent)}
@@ -51,17 +55,10 @@ ${PRESENTER_DESIGN_TOKENS_CSS}
 /* The page glow is the one signal that paints over the USER's app, so it is theirs to switch off.
    Every other signal - dot, panel, capsule, FAB halo - stays. */
 [data-reticle-overlay][data-reticle-ambient-glow="0"] [data-reticle-glow]{display:none;}
-[data-reticle-cursor]{position:fixed;top:0;left:0;width:20px;height:20px;margin:-10px 0 0 -10px;
-  border:2px solid #fafafa;border-radius:50%;background:rgba(255,255,255,.12);pointer-events:none;
-  z-index:2147483646;opacity:0;transition:transform .32s cubic-bezier(.22,1,.36,1),opacity .2s ease;}
-[data-reticle-cursor][data-on="1"]{opacity:1;}
-[data-reticle-cursor]::after{content:"";position:absolute;inset:6px;border-radius:50%;background:#fafafa;}
-[data-reticle-ripple]{position:fixed;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;
-  background:rgba(255,255,255,.35);pointer-events:none;z-index:2147483645;animation:reticle-ripple .45s ease-out forwards;}
-@keyframes reticle-ripple{from{transform:scale(.5);opacity:.7}to{transform:scale(4);opacity:0}}
-[data-reticle-ring]{position:fixed;pointer-events:none;z-index:2147483644;border:1px solid rgba(255,255,255,.55);border-radius:6px;
-  box-shadow:none;opacity:0;transition:opacity .15s ease;}
-[data-reticle-ring][data-on="1"]{opacity:1;}
+/* The pointer is the computer realm's arrow (presenter-pointer.ts): its tip is the point it goes to. */
+/* The run is shown by the computer realm's HUD on the screen: the page shows no HUD, pointer or glow. */
+[data-reticle-overlay][data-reticle-elsewhere="1"]{display:none !important;}
+${POINTER_CSS}
 [data-reticle-mode="reading"] [data-reticle-glow][data-on="1"]{box-shadow:inset 0 0 0 2px rgba(255,255,255,.22);}
 [data-reticle-mode="reading"] [data-reticle-ring]{border-color:rgba(255,255,255,.7);box-shadow:none;}
 [data-reticle-overlay][data-reticle-throttled="1"] [data-reticle-glow][data-on="1"]{

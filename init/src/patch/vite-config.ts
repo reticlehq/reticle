@@ -9,6 +9,8 @@ import { braceDepth, maskStringsAndComments, matchingBraceEnd } from './brace-sc
 import { PatchKind, type SourcePatch } from './patch-kind.js';
 
 export const VITE_IMPORT = "import { reticle } from '@reticlehq/vite-plugin';";
+/** For a `.cjs` config: Vite 8 refuses an `import` there. */
+export const VITE_REQUIRE = "const { reticle } = require('@reticlehq/vite-plugin');";
 const RETICLE_MARKER = '@reticlehq/vite-plugin';
 
 /**
@@ -116,14 +118,14 @@ const PLUGINS_NOT_ARRAY_REASON =
   'the `plugins` key is not an array literal, so init did not change it. Add `reticle()` to the ' +
   'list that the key builds. Do not add a second `plugins` key: the later key replaces the first.';
 
-function insertImport(source: string): string {
+function insertImport(source: string, load: string): string {
   const matches = [...source.matchAll(IMPORT_LINE)];
   const last = matches[matches.length - 1];
   if (last?.index === undefined) {
-    return `${VITE_IMPORT}\n${source}`;
+    return `${load}\n${source}`;
   }
   const end = last.index + last[0].length;
-  return `${source.slice(0, end)}\n${VITE_IMPORT}${source.slice(end)}`;
+  return `${source.slice(0, end)}\n${load}${source.slice(end)}`;
 }
 
 /**
@@ -176,6 +178,8 @@ function ownPluginsKeyAt(source: string, literal: number): number | undefined {
   return undefined;
 }
 
+/** Ends at a `plugins` value that is in the object of another key, such as `css.postcss`. */
+const IN_ANOTHER_KEY = /[^}\s]\s*:\s*\{[^{}]*$/;
 /** An object literal a config function gives back: `return {` or an arrow's `=> ({`. */
 const RETURNED_OBJECT = /\breturn\s*\(?\s*\{|=>\s*\(\s*\{/g;
 
@@ -241,7 +245,10 @@ function functionConfigPluginsAt(
   if (best !== undefined && best.tied) {
     return AMBIGUOUS;
   }
-  return best?.valueAt;
+  // The list of another tool is not the config's own list.
+  return best === undefined || IN_ANOTHER_KEY.test(source.slice(0, best.valueAt))
+    ? undefined
+    : best.valueAt;
 }
 
 /** The name a default export refers to: `export default config` or `export default defineConfig(config)`. */
@@ -336,6 +343,7 @@ export function patchViteConfig(
   captureBodies = false,
   inject = true,
   sourceMapping = true,
+  load = VITE_IMPORT,
 ): VitePatch {
   if (source.includes(RETICLE_MARKER)) {
     return { kind: VitePatchKind.ALREADY };
@@ -355,13 +363,13 @@ export function patchViteConfig(
       return { kind: VitePatchKind.MANUAL, reason: PLUGINS_NOT_ARRAY_REASON };
     }
     const code = insertPlugin(source, call, valueAt + list[0].length);
-    return { kind: VitePatchKind.APPLY, code: insertImport(code) };
+    return { kind: VitePatchKind.APPLY, code: insertImport(code, load) };
   }
   if (PLUGINS_SHORTHAND.test(masked)) {
     return { kind: VitePatchKind.MANUAL, reason: PLUGINS_NOT_ARRAY_REASON };
   }
   if (CONFIG_OBJECT.test(source)) {
-    return { kind: VitePatchKind.APPLY, code: insertImport(insertPluginsKey(source, call)) };
+    return { kind: VitePatchKind.APPLY, code: insertImport(insertPluginsKey(source, call), load) };
   }
   return { kind: VitePatchKind.MANUAL, reason: NO_PLUGINS_REASON };
 }

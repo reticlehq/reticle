@@ -1,7 +1,7 @@
 {
   "name": "@reticlehq/example-react",
   "private": true,
-  "version": "3.11.1",
+  "version": "4.4.8",
   "type": "module",
   "description": "Minimal Vite + React app — verifies Reticle integration via the reticle() Vite plugin.",
   "scripts": {
@@ -15,6 +15,6 @@
   },
   "devDependencies": {
     "vite": "^8.2.1",
-    "@vitejs/plugin-react": "^6.2.1"
+    "@vitejs/plugin-react": "^6.3.1"
   }
 }

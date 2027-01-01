@@ -18,6 +18,7 @@ import { StaleRace } from './views/StaleRace.js';
 import { RulePairs } from './views/RulePairs.js';
 import { AckPairs } from './views/AckPairs.js';
 import { ClaimPairs } from './views/ClaimPairs.js';
+import { FieldVerdicts } from './views/FieldVerdicts.js';
 
 export function App(): React.ReactElement {
   const auth = useApp((s) => s.auth);
@@ -59,6 +60,7 @@ export function App(): React.ReactElement {
           {'rule-pairs' === view ? <RulePairs /> : null}
           {'ack-pairs' === view ? <AckPairs /> : null}
           {'claim-pairs' === view ? <ClaimPairs /> : null}
+          {'field-verdicts' === view ? <FieldVerdicts /> : null}
         </div>
       </div>
       <Toasts />

@@ -3,6 +3,7 @@ import {
   ElementState,
   EventType,
   HumanControlKind,
+  type HumanControlData,
   PresenterTone,
   ReticleCommand,
   SessionState,
@@ -15,7 +16,7 @@ import { ActKind, ActRefusal } from '../driver.js';
 import type { ActOutcome, ActRequest, ReachAnswer, UiDriver, UiRead } from '../driver.js';
 import { UiRole } from '../ui-node.js';
 import type { UiNode } from '../ui-node.js';
-import { HUMAN_DONE, PeerCommands } from './commands.js';
+import { HUMAN_DONE, PEER_COMMANDS, PeerCommands } from './commands.js';
 
 function node(role: UiRole, name: string, more: Partial<UiNode> = {}): UiNode {
   return { role, name, states: [], children: [], ...more };
@@ -244,6 +245,19 @@ describe('PeerCommands', () => {
       ['type', 'Plan'],
       ['key', 'Meta+Shift+s'],
     ]);
+  });
+
+  // The page realm takes `{ text: " " }` for the space bar, as a browser names the key. The
+  // computer realm sent " " to the helper, which knows the key only as "space": "unknown-key".
+  it('presses the space bar for a key of one space, as the page realm does', async () => {
+    const { commands, asked } = peer();
+    const ref = await refOf(commands, 'Save');
+    await commands.answer(ReticleCommand.ACT, {
+      ref,
+      action: ActionType.PRESS,
+      args: { text: ' ', modifiers: ['Meta'] },
+    });
+    expect(asked.map((a) => [a.kind, a.value])).toEqual([['key', 'Meta+Space']]);
   });
 
   // `{ key: 'Escape' }` came to the helper as no key at all, and the answer was "unknown-key":
@@ -540,6 +554,83 @@ describe('PeerCommands', () => {
       ['key', 'End', '0'],
       ['key', 'PageUp', '0'],
     ]);
+  });
+
+  // Reticle Desktop's settings scroll inside a box of its web view: no scroll bar in the tree, and
+  // the key went to the window, not the box. The answer said only scrolled: false, and an agent
+  // did not know the real wheel scrolls it.
+  it('names the real wheel when a key scrolled nothing', async () => {
+    const page: UiRead = {
+      root: node(UiRole.WINDOW, 'Settings', {
+        frame: [0, 0, 400, 300],
+        children: [node(UiRole.DOCUMENT, 'Settings', { frame: [0, 0, 400, 300] })],
+      }),
+      unread: 0,
+      unmapped: [],
+    };
+    const commands = new PeerCommands({
+      driver: {
+        subject: () => ({ app: 'Reticle', pid: 7 }),
+        read: () => Promise.resolve(page),
+        reach: () => Promise.resolve(reachAnswer),
+        act: () =>
+          Promise.resolve({
+            delivered: true,
+            reachable: false,
+            settled: true,
+            before: page,
+            after: page,
+          }),
+      },
+      emit: () => undefined,
+    });
+    const answer = await commands.answer(ReticleCommand.SCROLL, { dy: 300 });
+    expect(answer).toMatchObject({ scrolled: false, by: 'key', key: 'PageDown' });
+    expect(String((answer as Record<string, unknown>)['next'])).toContain('foreground: true');
+  });
+
+  // Reticle Desktop's settings scroll in a box of its web view: no scroll bar, and a key went to the
+  // window. AXScrollToVisible on an element below the window scrolls the box, with no pointer.
+  it('reveals the first element below the window when there is no scroll bar', async () => {
+    const page = (heading: number): UiRead => ({
+      root: node(UiRole.WINDOW, 'Settings', {
+        frame: [0, 0, 400, 300],
+        children: [
+          node(UiRole.DOCUMENT, 'Settings', {
+            frame: [0, 0, 400, 300],
+            children: [
+              node(UiRole.TEXT, 'On screen', { frame: [0, 10, 100, 20] }),
+              node(UiRole.HEADING, 'Stopped by you', { frame: [0, heading, 100, 20] }),
+              node(UiRole.TEXT, 'Further down', { frame: [0, heading + 200, 100, 20] }),
+            ],
+          }),
+        ],
+      }),
+      unread: 0,
+      unmapped: [],
+    });
+    const asked: ActRequest[] = [];
+    const commands = new PeerCommands({
+      driver: {
+        subject: () => ({ app: 'Reticle', pid: 7 }),
+        read: () => Promise.resolve(page(700)),
+        reach: () => Promise.resolve(reachAnswer),
+        act: (request) => {
+          asked.push(request);
+          return Promise.resolve({
+            delivered: true,
+            reachable: false,
+            settled: true,
+            before: page(700),
+            after: page(100),
+          });
+        },
+      },
+      emit: () => undefined,
+    });
+    const answer = await commands.answer(ReticleCommand.SCROLL, { dy: 300 });
+    expect(answer).toMatchObject({ by: 'reveal' });
+    expect(asked.map((a) => [a.kind, a.target.path.join('.')])).toEqual([['reveal', '0.1']]);
   });
 
   it('scrolls by a move of the scroll bar, and says when it took a step and not pixels', async () => {
@@ -1059,6 +1150,105 @@ describe('PeerCommands', () => {
     ).rejects.toThrow(/Notes ended while the action on button "Save" ran/);
   });
 
+  // A button that moved a web view to another page was "no effect": the helper ended its wait on a
+  // change that is not an effect, and the page came half a second later. The peer looks again
+  // before it calls an action one with no effect.
+  it('looks again before it says that an action had no effect', async () => {
+    let acted = false;
+    let readsAfter = 0;
+    const waits: number[] = [];
+    const driver: UiDriver = {
+      subject: () => ({ app: 'Notes', pid: 7 }),
+      read: () => {
+        if (acted) {
+          readsAfter += 1;
+        }
+        return Promise.resolve(read(readsAfter >= 2 ? 'Saved' : 'Ready'));
+      },
+      reach: () => Promise.resolve({ reach: 'yes' }),
+      act: () => {
+        acted = true;
+        return Promise.resolve({
+          delivered: true,
+          reachable: true,
+          settled: true,
+          before: read('Ready'),
+          after: read('Ready'),
+        });
+      },
+    };
+    const commands = new PeerCommands({
+      driver,
+      emit: () => undefined,
+      sleep: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    });
+    const result = (await commands.answer(ReticleCommand.ACT, {
+      ref: await refOf(commands, 'Save'),
+      action: ActionType.CLICK,
+    })) as { effect: Record<string, unknown> };
+    expect(result.effect['domMutatedWithin']).toBeGreaterThan(0);
+    expect(result.effect['note']).toBeUndefined();
+    expect(waits.length).toBeGreaterThan(0);
+  });
+
+  it('says no effect when the later looks see no change either', async () => {
+    const { commands } = peer({ after: read('Ready') });
+    const result = (await commands.answer(ReticleCommand.ACT, {
+      ref: await refOf(commands, 'Save'),
+      action: ActionType.CLICK,
+    })) as { effect: Record<string, unknown> };
+    expect(result.effect['domMutatedWithin']).toBe(0);
+    expect(String(result.effect['note'])).toContain('nothing changed');
+  });
+
+  // A click on a row of Privacy & Security in System Settings did nothing, and the answer blamed a
+  // cover. macOS drops a click that a program makes in that pane: only a person can click there.
+  it('says that System Settings can refuse a click from a program, when a click there does nothing', async () => {
+    const driver: UiDriver = {
+      subject: () => ({ app: 'System Settings', pid: 62 }),
+      read: () => Promise.resolve(read('Ready')),
+      reach: () => Promise.resolve({ reach: 'yes' }),
+      act: () =>
+        Promise.resolve({
+          delivered: true,
+          reachable: true,
+          settled: true,
+          before: read('Ready'),
+          after: read('Ready'),
+        }),
+    };
+    const commands = new PeerCommands({
+      driver,
+      emit: () => undefined,
+      sleep: () => Promise.resolve(),
+    });
+    const result = (await commands.answer(ReticleCommand.ACT, {
+      ref: await refOf(commands, 'Save'),
+      action: ActionType.CLICK,
+      args: { foreground: true },
+    })) as { effect: Record<string, unknown> };
+    expect(String(result.effect['note'])).toContain('System Settings');
+    expect(String(result.effect['note'])).toContain('person at the machine');
+    expect(result.effect['occluded']).toBe(false);
+  });
+
+  // Meta+q on Reticle answered with an error, "it quit, or it crashed", and a nudge to report a
+  // defect. The agent asked the application to quit, and it quit: that is the answer.
+  it('answers a quit shortcut after which the application ended as done, with no error', async () => {
+    const { commands } = peer({ delivered: true, appGone: true });
+    const result = (await commands.answer(ReticleCommand.ACT, {
+      ref: '',
+      action: ActionType.PRESS,
+      args: { text: 'q', modifiers: ['Meta'] },
+    })) as { ok: boolean; effect: Record<string, unknown> };
+    expect(result.ok).toBe(true);
+    expect(result.effect['appQuit']).toBe(true);
+    expect(String(result.effect['note'])).toContain('Notes quit');
+  });
+
   /**
    * `clear`, `check`, `uncheck` and `submit` are actions every agent sends to a form. The realm
    * refused each one by name, and a form with a checkbox could not be completed.
@@ -1460,6 +1650,15 @@ describe('PeerCommands', () => {
       ]);
     });
 
+    // A pass-through overlay (a click-through assistant window) answers the hit test, and the
+    // click was refused as covered with no way to send it. allowOccluded now sends it.
+    it('sends a click over a cover only when the caller allows it', async () => {
+      const { act, asked } = acting();
+      await act(ActionType.CLICK, { foreground: true, allowOccluded: true });
+      await act(ActionType.CLICK, { foreground: true });
+      expect(asked.map((request) => request.occluded)).toEqual([true, undefined]);
+    });
+
     it('gives the menu of a right-click by name, and uses the real button in the foreground', async () => {
       const { act, asked } = acting();
       await act(ActionType.CLICK, { button: 'right' });
@@ -1659,6 +1858,19 @@ describe('PeerCommands', () => {
       const { commands } = picturing({ ok: false, reason: 'no-screen-recording-permission' });
       const answer = (await commands.answer(ReticleCommand.CAPTURE, {})) as { reason: string };
       expect(answer.reason).toContain('Screen Recording');
+    });
+
+    // Under Claude Cowork macOS asks the permission for `node`. "The terminal" sent the person to
+    // look for a program that was not there.
+    it('names the program that macOS asks Screen Recording permission for', async () => {
+      const { commands } = picturing({
+        ok: false,
+        reason: 'no-screen-recording-permission',
+        responsible: '/usr/local/bin/node',
+      });
+      const answer = (await commands.answer(ReticleCommand.CAPTURE, {})) as { reason: string };
+      expect(answer.reason).toContain('Screen Recording');
+      expect(answer.reason).toContain('switch on node (/usr/local/bin/node)');
     });
 
     it('clicks at a point of the picture: its pixels become a point on the screen', async () => {
@@ -2021,13 +2233,72 @@ describe('PeerCommands', () => {
       const { commands, shown } = watched();
       await commands.answer(ReticleCommand.NARRATE, { text: 's1 \u2192 click button "Save"' });
       expect(shown).toContainEqual(['act', 's1 \u2192 click button "Save"']);
-      for (const name of [
-        ReticleCommand.IMPACT,
-        ReticleCommand.FLOW_PROGRESS,
-        ReticleCommand.PLAN,
-      ]) {
+      for (const name of [ReticleCommand.FLOW_PROGRESS, ReticleCommand.PLAN]) {
         await expect(commands.answer(name, {})).resolves.toEqual({ ok: true });
       }
+      // A HUD with no panel takes the impact quietly: nothing to show it on.
+      await expect(commands.answer(ReticleCommand.IMPACT, {})).resolves.toEqual({
+        ok: true,
+        shown: false,
+      });
+    });
+
+    // A control the panel aimed at another session (a run it shows from the hook stream) is not
+    // this session's: given to it too, a note would land in two inboxes.
+    it('leaves a control aimed at another session to the daemon', () => {
+      const said: unknown[] = [];
+      let control: ((c: HumanControlData, target?: string) => void) | undefined;
+      new PeerCommands({
+        driver: fakeDriver(),
+        emit: (type, data) => said.push([type, data]),
+        hud: {
+          app: () => undefined,
+          move: () => undefined,
+          glow: () => undefined,
+          act: () => undefined,
+          effect: () => undefined,
+          paused: () => false,
+          stopped: () => false,
+          close: () => undefined,
+          onControl: (listener) => {
+            control = listener;
+          },
+        },
+      });
+      control?.({ kind: HumanControlKind.MESSAGE, text: 'for the page' }, 'tab-7');
+      control?.({ kind: HumanControlKind.PAUSE });
+      expect(said).toEqual([[EventType.HUMAN_CONTROL, { kind: HumanControlKind.PAUSE }]]);
+    });
+
+    // The control panel shows what the page HUD showed: the project's impact and the saved
+    // flows. Dropped before, so a Mac user lost Replay and the account when the panel came.
+    it('gives the panel the impact, the saved flows, and the narration as its own line', async () => {
+      const pushed: unknown[][] = [];
+      const said: string[] = [];
+      const commands = new PeerCommands({
+        driver: fakeDriver(),
+        emit: () => undefined,
+        hud: {
+          app: () => undefined,
+          move: () => undefined,
+          glow: () => undefined,
+          act: () => undefined,
+          effect: () => undefined,
+          paused: () => false,
+          stopped: () => false,
+          close: () => undefined,
+          push: (name, args) => pushed.push([name, args]),
+          narrate: (text) => said.push(text),
+        },
+      });
+      await commands.answer(ReticleCommand.IMPACT, { snapshot: { x: 1 } });
+      await commands.answer(ReticleCommand.FLOWS, { flows: ['checkout-eu'] });
+      await commands.answer(ReticleCommand.NARRATE, { text: 'click "Pay"' });
+      expect(pushed).toEqual([
+        [ReticleCommand.IMPACT, { snapshot: { x: 1 } }],
+        [ReticleCommand.FLOWS, { flows: ['checkout-eu'] }],
+      ]);
+      expect(said).toEqual(['click "Pay"']);
     });
 
     // A long task stops for the person: a 2FA code, a captcha. `yield` with mode "ask" sends the
@@ -2036,7 +2307,7 @@ describe('PeerCommands', () => {
     it('shows the turn of the person, and their Done goes back to the agent', async () => {
       const turns: unknown[] = [];
       const said: unknown[] = [];
-      let done: (() => void) | undefined;
+      let control: ((c: HumanControlData) => void) | undefined;
       const commands = new PeerCommands({
         driver: fakeDriver(),
         emit: (type, data) => said.push([type, data]),
@@ -2050,8 +2321,8 @@ describe('PeerCommands', () => {
           stopped: () => false,
           close: () => undefined,
           turn: (turn) => turns.push(turn),
-          onDone: (listener) => {
-            done = listener;
+          onControl: (listener) => {
+            control = listener;
           },
         },
       });
@@ -2067,11 +2338,13 @@ describe('PeerCommands', () => {
           text: 'Type the 2FA code in Discord',
         },
       ]);
-      done?.();
+      control?.({ kind: HumanControlKind.MESSAGE, text: HUMAN_DONE });
+      control?.({ kind: HumanControlKind.PAUSE });
       expect(said).toContainEqual([
         EventType.HUMAN_CONTROL,
         { kind: HumanControlKind.MESSAGE, text: HUMAN_DONE },
       ]);
+      expect(said).toContainEqual([EventType.HUMAN_CONTROL, { kind: HumanControlKind.PAUSE }]);
     });
 
     it('is told the application, where the realm acts, what it does and what that did', async () => {
@@ -2154,6 +2427,28 @@ describe('PeerCommands', () => {
       noEffectNote: 'the switch',
     });
     expect((await press(acted))['note']).toBe(undefined);
+  });
+
+  // Seen on Reticle Desktop: Option+Space opens its type bar. The realm sent the key to the
+  // application alone, the system did not match its shortcut, and the result said nothing at all.
+  it('says that a shortcut sent in the background can miss a global shortcut, and names the fix', async () => {
+    const still = { before: read('Ready'), after: read('Ready') };
+    const driver: UiDriver = {
+      ...fakeDriver(),
+      act: () => Promise.resolve({ delivered: true, reachable: true, settled: true, ...still }),
+    };
+    const commands = new PeerCommands({ driver, emit: () => undefined });
+    const key = async (more: Record<string, unknown>) =>
+      (
+        (await commands.answer(ReticleCommand.ACT, {
+          ref: '',
+          action: ActionType.PRESS,
+          args: more,
+        })) as { effect: Record<string, unknown> }
+      ).effect['note'];
+    expect(String(await key({ text: ' ', modifiers: ['Alt'] }))).toContain('foreground: true');
+    // A plain key with no effect still says that nothing was seen.
+    expect(String(await key({ text: 'Escape' }))).toContain('nothing changed');
   });
 
   // The menu bar of an application that is not in front is not on the screen. The operating
@@ -2429,5 +2724,148 @@ describe('window', () => {
       }),
     ).rejects.toThrow(/minimize, zoom, fullscreen, restore, left, right.*frame/);
     expect(asked).toEqual([]);
+  });
+});
+
+// An ask during a desktop run was refused here ("does not answer ask"); the push was fire-and-
+// forget, so no card showed and the agent waited for an answer nobody could give.
+describe('an agent asks the person during a desktop run', () => {
+  it('shows the ask in the desktop HUD', async () => {
+    const pushed: unknown[] = [];
+    const hud = {
+      app: () => undefined,
+      move: () => undefined,
+      glow: () => undefined,
+      act: () => undefined,
+      effect: () => undefined,
+      paused: () => false,
+      stopped: () => false,
+      close: () => undefined,
+      push: (name: string, args: Record<string, unknown>) => {
+        pushed.push([name, args]);
+      },
+    };
+    const commands = new PeerCommands({ driver: fakeDriver(), emit: () => undefined, hud });
+    const ask = { askId: 'a1', kind: 'text', question: 'Which email?' };
+    expect(await commands.answer(ReticleCommand.ASK, ask)).toEqual({ ok: true, shown: true });
+    expect(pushed).toEqual([[ReticleCommand.ASK, ask]]);
+  });
+
+  it('is declared to the bridge, which sends a command only when it was declared', () => {
+    expect(PEER_COMMANDS).toContain(ReticleCommand.ASK);
+  });
+
+  it('says it was not shown when there is no HUD to show it in', async () => {
+    const blind = new PeerCommands({ driver: fakeDriver(), emit: () => undefined });
+    expect(
+      await blind.answer(ReticleCommand.ASK, { askId: 'a1', kind: 'text', question: 'x' }),
+    ).toEqual({
+      ok: true,
+      shown: false,
+    });
+  });
+});
+
+// Seen in a live run on Dia: pressing `c` showed `key window "…"` on the panel. A key press says its key.
+describe('the step the panel shows for a key press', () => {
+  it('says the key, not the window it was sent to', async () => {
+    const said: string[] = [];
+    const commands = new PeerCommands({
+      driver: {
+        subject: () => ({ app: 'Notes', pid: 7 }),
+        read: () => Promise.resolve(read('Ready')),
+        reach: () => Promise.resolve({ reach: 'yes' } as ReachAnswer),
+        act: () =>
+          Promise.resolve({
+            delivered: true,
+            reachable: true,
+            settled: true,
+            before: read('Ready'),
+            after: read('Saved'),
+          }),
+      },
+      emit: () => undefined,
+      hud: {
+        app: () => undefined,
+        move: () => undefined,
+        glow: () => undefined,
+        act: (text) => {
+          said.push(text);
+        },
+        effect: () => undefined,
+        paused: () => false,
+        stopped: () => false,
+        close: () => undefined,
+      },
+    });
+    await commands.answer(ReticleCommand.ACT, {
+      ref: await refOf(commands, 'Notes'),
+      action: ActionType.PRESS,
+      args: { text: 'c' },
+    });
+    expect(said).toEqual(['press c']);
+  });
+});
+
+// Seen live: a person took the keyboard while the agent typed 400 characters with the real keys.
+// The realm stopped after 339, and the agent was told that no real key was sent. 339 were.
+describe('a keyboard taken away in the middle of a text', () => {
+  it('says how many characters went in, and does not say that none did', async () => {
+    const commands = new PeerCommands({
+      driver: {
+        subject: () => ({ app: 'Notes', pid: 7 }),
+        read: () => Promise.resolve(read('Ready')),
+        reach: () => Promise.resolve({ reach: 'yes' } as ReachAnswer),
+        act: () =>
+          Promise.resolve({
+            delivered: false,
+            reachable: true,
+            settled: true,
+            refused: ActRefusal.NO_KEYBOARD,
+            detail: 'the application lost the keyboard after 339 of 400 characters',
+            before: read('Ready'),
+            after: read('Ready'),
+          }),
+      },
+      emit: () => undefined,
+    });
+    // The same refusal for every action; a key sent to the application needs no ref.
+    const typed = commands.answer(ReticleCommand.ACT, {
+      ref: '',
+      action: ActionType.PRESS,
+      args: { text: 'c', foreground: true },
+    });
+    await expect(typed).rejects.toThrow(/339 of 400/);
+    await expect(typed).rejects.not.toThrow(/no real key was sent/);
+  });
+});
+
+// Found in review: a look that read the window in front said `readable: false` because the
+// application had one more window on another Space. An agent read it as "nothing could be read".
+describe('windows on another Space', () => {
+  const answer = async (windowsNotOnScreen: number, withWindow: boolean) => {
+    const root = withWindow
+      ? read('Ready').root
+      : node(UiRole.APPLICATION, 'Notes', { children: [] });
+    const commands = new PeerCommands({
+      driver: {
+        ...fakeDriver(),
+        read: () => Promise.resolve({ root, unread: 0, unmapped: [], windowsNotOnScreen }),
+      },
+      emit: () => undefined,
+    });
+    return (await commands.answer(ReticleCommand.SNAPSHOT, {})) as Record<string, unknown>;
+  };
+
+  it('a look that read a window is readable, and says what it left out', async () => {
+    const some = await answer(1, true);
+    expect(some['readable']).toBeUndefined();
+    expect(String(some['why'])).toMatch(/1 more window/);
+  });
+
+  it('a look that read no window is not readable', async () => {
+    const none = await answer(2, false);
+    expect(none['readable']).toBe(false);
+    expect(String(none['why'])).toMatch(/2 window\(s\)/);
   });
 });

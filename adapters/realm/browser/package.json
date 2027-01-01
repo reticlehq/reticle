@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/browser",
-  "version": "3.11.1",
+  "version": "4.4.8",
   "description": "Reticle browser SDK \u2014 installs observers, builds semantic snapshots, executes actions, talks to the bridge.",
   "type": "module",
   "main": "./dist/index.js",
@@ -22,12 +22,12 @@
     }
   },
   "scripts": {
-    "build": "node scripts/embed-heroicons.mjs && tsc -b && node ../../../scripts/alias-dist.mjs && node scripts/bundle-inject.mjs",
+    "build": "node scripts/embed-heroicons.mjs && tsc -b && node ../../../scripts/alias-dist.mjs && node scripts/strip-dist-comments.mjs && node scripts/bundle-inject.mjs",
     "typecheck": "tsc -b",
     "lint": "eslint src",
     "test:unit": "vitest run src --passWithNoTests",
     "test:coverage": "vitest run src --passWithNoTests --coverage.enabled --coverage.provider=v8 --coverage.reporter=text-summary --coverage.include='src/**/*.ts' --coverage.exclude='src/**/*.test.ts'",
-    "prepack": "node ../../../scripts/prepare-dist.mjs --clean dist && tsc -b --force && node ../../../scripts/alias-dist.mjs && node scripts/bundle-inject.mjs && node ../../../scripts/prepare-dist.mjs dist"
+    "prepack": "node ../../../scripts/prepare-dist.mjs --clean dist && tsc -b --force && node ../../../scripts/alias-dist.mjs && node scripts/strip-dist-comments.mjs && node scripts/bundle-inject.mjs && node ../../../scripts/prepare-dist.mjs dist"
   },
   "dependencies": {
     "@reticlehq/core": "workspace:*"
@@ -35,18 +35,18 @@
   "devDependencies": {
     "@iconify-json/heroicons-outline": "^1.2.1",
     "@iconify-json/heroicons-solid": "^1.2.1",
-    "@tanstack/query-core": "^5.105.2",
+    "@tanstack/query-core": "^5.108.9",
     "esbuild": "^0.28.2",
-    "jotai": "^3.0.1",
-    "jsdom": "^30.0.1",
-    "mobx": "^7.1.4",
-    "pinia": "^4.1.0",
+    "jotai": "^3.1.0",
+    "jsdom": "^31.3.0",
+    "mobx": "^7.1.8",
+    "pinia": "^4.1.1",
     "react": "^19.3.1",
     "recoil": "^0.7.7",
-    "svelte": "^5.57.3",
+    "svelte": "^5.63.0",
     "valtio": "^2.3.2",
-    "vue": "^3.5.44",
-    "xstate": "^5.33.3"
+    "vue": "^3.5.48",
+    "xstate": "^5.33.5"
   },
   "license": "Apache-2.0",
   "author": "Reticle contributors",
@@ -59,6 +59,7 @@
   "bugs": "https://github.com/reticlehq/reticle/issues",
   "files": [
     "dist",
+    "!dist/native-hud.js",
     "README.md",
     "NOTICE"
   ],

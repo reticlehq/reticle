@@ -41,6 +41,8 @@ interface TimeoutContext {
   runtime?: PageRuntime;
   /** ms since ANY inbound message from the SDK. Small = the page is demonstrably still running. */
   lastSeenMs?: number;
+  /** True for a tab Reticle leased: no person looks at it, and nothing puts it in the background. */
+  leased?: boolean;
 }
 
 /**
@@ -95,12 +97,41 @@ function isWebKitDesktop(context: TimeoutContext): boolean {
   return isOpaqueOrigin(context.url) && context.url.startsWith('tauri:');
 }
 
+/**
+ * The first words of the advice for a desktop app (the computer realm, `app://<name>/`). A desktop
+ * app is not a tab: nothing throttles it, and a lease is no way round it. The recovery table keys
+ * on these words (error-recovery.ts).
+ */
+export const DESKTOP_TIMEOUT_LEAD = 'The desktop app did not answer in time.';
+const DESKTOP_TIMEOUT_ADVICE =
+  `${DESKTOP_TIMEOUT_LEAD} A first capture or a first read of a large window can take longer: ` +
+  'retry once. If it repeats, the app is busy or waits for the person (a dialog, a sheet), or the ' +
+  'system no longer lets Reticle read it (Accessibility, Screen Recording).';
+const DESKTOP_PROTOCOL = 'app:';
+
+/**
+ * The first words of the advice for a leased tab (#2781). Reticle owns that tab: it is never in the
+ * background, so "bring it to the front" and "lease a tab" both address nothing. A frozen page that
+ * stopped answering was told exactly that. The recovery table keys on these words.
+ */
+export const LEASED_TIMEOUT_LEAD = 'The leased tab did not answer in time.';
+const LEASED_TIMEOUT_ADVICE =
+  `${LEASED_TIMEOUT_LEAD} Reticle owns this tab, so it is not in the background and no person can ` +
+  "bring it forward. The page's own code is busy or stopped: a long synchronous task, a frame that " +
+  'does not answer, or a renderer that crashed.';
+
 export function commandTimeoutMessage(
   name: string,
   timeoutMs: number,
   context: TimeoutContext,
 ): string {
   const base = `command '${name}' timed out after ${String(timeoutMs)}ms`;
+  if (context.url.startsWith(DESKTOP_PROTOCOL)) {
+    return `${base}. ${DESKTOP_TIMEOUT_ADVICE}`;
+  }
+  if (true === context.leased) {
+    return `${base}. ${LEASED_TIMEOUT_ADVICE}`;
+  }
   // A hidden WEB tab first, before the recently-heard branch: a background tab keeps reporting in
   // while its throttled frames miss the command, so "heard recently" is expected there and says
   // nothing about the transport. Desktop shells keep the order below unchanged.

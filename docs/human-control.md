@@ -25,7 +25,7 @@ The floating panel (bottom-center, `present: true`) gives you:
 
 - **Pause / Resume**: one toggle. Paused turns the panel + page border **amber** with a `PAUSED` badge.
 - **End** ends the session: panel turns **emerald**, shows `Session ended · <summary>`, then fades away.
-- **Coding agent.** The Agent Log names the coding agent attached to Reticle (`Claude Code connected`, read from the MCP handshake). With no agent attached it says `No coding agent connected` and offers **Copy prompt**, a prompt to paste into one.
+- **Coding agent.** The Agent Log names the coding agent attached to Reticle (`Claude Code connected`, read from the MCP handshake). With no agent attached it says `No coding agent connected · a note waits until one connects` and offers **Copy prompt**, a prompt to paste into one. The run stays open when the agent leaves: the pointer tip says **Agent stopped answering** after 30 seconds, and a note you type waits until an agent connects.
 - **Run Harness**, on the Harness page, drives the page as a person you pick: First-time visitor (the default), Returning power user, On a phone, slow connection, Keyboard only, Careless user (bad and unexpected input), Admin / settings, or Custom… in your own words. The pick is remembered per project. The agent hears about the drive on its next tool call (`harness`), with the `runId` to follow it.
 - **Minimise (▾)** collapses the panel to a bar that streams only the live line; click the bar to restore.
 - **Notes.** Open the Notes page and select **Add notes**. Click the element that looks wrong and type what is wrong (⌘/Ctrl+Enter sends, Esc backs out). Reticle pins a numbered marker and gives the agent a structured mark. Notes are kept in `.reticle/notes.json` (pending and resolved), so a reload or a daemon restart does not lose them. A linked project syncs them to the dashboard.
@@ -51,6 +51,107 @@ See [`reticle_session { action: "review" }` in the usage guide](/usage) for the 
 | `reticle_session { action: "review" }` | `{ resolve?, all?, sessionId? }` | list the bugs the human flagged; resolve one once fixed |
 
 When paused, every action tool short-circuits with the human's guidance, so the agent learns of the pause on its very next action. The agent's expected behavior: **read the guidance, adjust the plan, then call `reticle_session { action: "resume" }`** (or wait for the human to click Resume). The agent can also end the run itself with `reticle_session({ action: "end", summary })` when it's done. Either path shows the same "ended" state.
+
+## Ask the person a question
+
+An agent that needs a choice, a confirmation or a secret asks with `yield`. The question shows as a card next to the agent's pointer, and the answer comes back to the agent.
+
+```js
+reticle_session({
+  action: 'yield',
+  ask: {
+    kind: 'choice',
+    question: 'Which plan should the test account use?',
+    options: ['Monthly', 'Yearly'],
+  },
+});
+// → { yielded: true, mode: "ask", askId: "ask-3f2a9c1e" }
+```
+
+| `kind` | The card shows | The answer |
+| --- | --- | --- |
+| `text` | a text box | the text |
+| `choice` | 2 to 9 options, numbered 1 to 9 | the label picked |
+| `multi` | 2 to 9 options to tick | the labels picked |
+| `confirm` | Allow once, Deny | `allow` or `deny` |
+| `secret` | a password box, and `target`: the ref of the field to fill | only that the field was filled. The agent never sees the value |
+
+Add `why` to say why you ask. The person can always skip. The answer arrives in `control.answers` on the next result (and as text in `control.guidance`), matched by `askId`:
+
+```jsonc
+{
+  "control": {
+    "answers": [{ "askId": "ask-3f2a9c1e", "value": ["Yearly"] }],
+    "guidance": ["The person answered ask-3f2a9c1e: Yearly"],
+  },
+}
+```
+
+## The pointer tip
+
+One line next to the agent's pointer says what happens now:
+
+- the step while it runs: **Clicking "Save"**. Give `why` on `reticle_act` or `reticle_act_and_wait` to add a second line: **Your request ends at payment**.
+- ✓ or ✗ when the step answers.
+- **Agent working** while the agent decides its next step, and from one minute the time: **Agent working · 1m 20s**. Reticle sees tool calls, not thought, so it never says "Thinking".
+- **❚❚ Paused. The agent waits.** while the run is paused, and **◉ Run ended** when the agent ends it.
+- **✗ Agent stopped answering · 30 s** when no coding agent was connected for 30 seconds. The run does not end: the agent can connect again and go on. A note you write in the panel waits until an agent connects.
+
+The pointer stays on screen while the tip shows. The tip leaves after 90 seconds of quiet, and at once when the agent yields.
+
+## The run bar
+
+When the panel is closed, the round logo grows into a bar while a run is on screen. From left to right:
+
+- the logo, which opens the panel
+- the browser the run is in, for example **Chrome**
+- a dot for the state: blue while a step runs, grey while the agent works, orange when it asks you, yellow while paused, green while you have the controls
+- what happens now, the same words as the pointer tip
+- the step: **Step 4**, or **4 of 9** when the agent sent a plan
+- **Answer** when the agent asks you a question (it takes you to the card), or **Resume agent** when you have the controls
+- **Pause** or **Resume**, and **End**
+
+The bar reads the pointer tip and the cards, so the bar and the pointer always agree.
+
+An agent sends its plan with `reticle_intent`:
+
+```json
+{
+  "tool": "reticle_intent",
+  "args": {
+    "action": "declare",
+    "plan": ["Open checkout", "Pay with the test card", "See the receipt"]
+  }
+}
+```
+
+The answer says `plan: { steps, shown }`. `shown` is false when no tab could take the plan. A plan is not stored: it belongs to one run.
+
+## Spotlight
+
+Spotlight is one line under the pointer tip, from Reticle. It shows only when nothing else talks: after the agent worked 8 seconds with no step, or when the run ended. It never shows over an ask card or the takeover card.
+
+It can say:
+
+- a flow saved during the run: **Saved as flow checkout**
+- how many checks failed this month: **5 failed checks this month, each one seen by your agent**. These are failed checks, not bugs: a check also fails when an agent checks unfinished work.
+- that your Harness runs are near their limit
+- what is new in this release, or a tip, each once
+
+At most one line shows in a run, and three in a day. Close a line with ×, and that line does not come back.
+
+- **Settings → Spotlight** turns every line off.
+- **Settings → Sponsored lines** lets Spotlight show a sponsored line that your Reticle platform sends. It is off by default. A sponsored line always says **Sponsored**.
+
+## When you use the page during a run
+
+If you click or type in the page while the agent drives, a card opens at your cursor: **You are in the agent's window**, with **Pause agent** and **Keep going**. Your click still goes through.
+
+- **Pause agent**, or going on working for 3 seconds, pauses the agent. The card says **You have the controls**. The agent is told "the person took over", and its actions wait.
+- **Resume agent** gives the controls back, and the agent is told so. The agent never resumes by itself.
+- **Keep going** closes the card for 2 minutes.
+
+Input that Reticle makes for the agent never opens the card.
 
 ## Piggybacked guidance
 

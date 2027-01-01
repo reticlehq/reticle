@@ -1,4 +1,5 @@
 import type { Teardown } from './types.js';
+import { isFrame } from '@/dom/realm.js';
 
 /**
  * Same-origin `<iframe>` documents, wired into the top document's observation.
@@ -12,15 +13,17 @@ import type { Teardown } from './types.js';
  * A MutationObserver CAN observe a node in another same-origin document, so the fix is to hand it the
  * frame bodies. Cross-origin frames stay unreachable and keep their existing blind-spot declaration.
  *
- * Network is NOT covered here. A frame's `fetch` lives in the frame's own realm and the top realm's
- * patch never sees it, so requests it makes are invisible — declared as a blind spot rather than
- * partially instrumented, because a half-seen request channel is worse than an admitted one.
+ * Network is not covered here: a frame's `fetch` lives in the frame's own realm, which gets patches of
+ * its own. See `frame-network.ts`.
  */
 
-/** Frames-inside-frames, bounded. Real embeds nest once, occasionally twice. */
-const DEPTH_MAX = 3;
+/** An `<iframe>`, or a `<frame>` of a frameset page. */
+export const FRAME_SELECTOR = 'iframe, frame';
 
-function bodyOf(frame: HTMLIFrameElement): HTMLElement | null {
+/** Frames-inside-frames, bounded. Real embeds nest once, occasionally twice. */
+export const FRAME_DEPTH_MAX = 3;
+
+function bodyOf(frame: HTMLIFrameElement | HTMLFrameElement): HTMLElement | null {
   try {
     return frame.contentDocument?.body ?? null;
   } catch {
@@ -32,8 +35,10 @@ function bodyOf(frame: HTMLIFrameElement): HTMLElement | null {
 export function sameOriginFrameBodies(root: ParentNode): HTMLElement[] {
   const found: HTMLElement[] = [];
   const walk = (node: ParentNode, depth: number): void => {
-    if (depth >= DEPTH_MAX) return;
-    for (const frame of node.querySelectorAll('iframe')) {
+    if (depth >= FRAME_DEPTH_MAX) return;
+    for (const frame of node.querySelectorAll<HTMLIFrameElement | HTMLFrameElement>(
+      FRAME_SELECTOR,
+    )) {
       const body = bodyOf(frame);
       if (null === body) continue;
       found.push(body);
@@ -60,7 +65,7 @@ export function observeSameOriginFrames(attach: (body: HTMLElement) => void): Te
   attachAll();
   // `load` does not bubble, but it DOES reach a capturing listener on the document.
   const onLoad = (event: Event): void => {
-    if (event.target instanceof HTMLIFrameElement) attachAll();
+    if (isFrame(event.target)) attachAll();
   };
   document.addEventListener('load', onLoad, { capture: true, signal: ac.signal });
   return () => ac.abort();

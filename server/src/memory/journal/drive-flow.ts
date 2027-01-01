@@ -8,6 +8,8 @@ import {
   isCredentialFieldName,
 } from '@reticlehq/core';
 import { journeySentence } from '@reticlehq/core';
+import { FLOW_NAME_SEGMENT_MAX } from '@/memory/project/dir/reticle-dir.js';
+import { routePathOf } from '@reticlehq/engine/question/predicate/predicate-route.js';
 import type { FlowFile, FlowName, Predicate } from '@reticlehq/core';
 
 /**
@@ -88,6 +90,25 @@ const segment = (value: string, max: number): string =>
     .replace(/-$/, '');
 
 /**
+ * The path of a route as a person reads it: no query, no fragment, and no percent escapes. A drive
+ * on `/login?next=%2F` was saved as `drive-a-textbox-appears-login-next-2f`, which says nothing.
+ * Under a hash router the fragment path is the page (`/#/settings` gives `/settings`), as a route
+ * check reads it. An accent is dropped from its letter (`café` gives `cafe`), and an escape that
+ * does not decode leaves the path as it was.
+ */
+function readablePath(route: string): string {
+  const hashAt = route.indexOf('#');
+  const hash = hashAt < 0 ? '' : route.slice(hashAt);
+  const docPath = (hashAt < 0 ? route : route.slice(0, hashAt)).split('?', 1)[0] ?? '';
+  const path = routePathOf(docPath, hash);
+  try {
+    return decodeURIComponent(path).normalize('NFKD').replace(/\p{M}/gu, '');
+  } catch {
+    return path;
+  }
+}
+
+/**
  * What a journey proved, in one sentence, when no step declared why it was driven. An auto-saved
  * drive was named by its request path and a hash ("drive-get-v1-runs-issues-c69f82") and its file
  * said nothing about what it was for.
@@ -98,9 +119,6 @@ function provedSentence(steps: readonly TapeStep[]): string | undefined {
 
 /** Every auto-saved flow's name starts here, which is what lets a merge tell them from hand-named ones. */
 export const DRIVE_FLOW_PREFIX = 'drive-';
-
-/** The most characters one segment of core's FLOW_NAME_PATTERN holds. */
-const FLOW_NAME_MAX_LENGTH = 64;
 
 /**
  * A readable name for a journey, led by WHY it was driven.
@@ -116,7 +134,7 @@ const FLOW_NAME_MAX_LENGTH = 64;
  */
 export function driveFlowName(route?: string, steps: readonly TapeStep[] = []): FlowName {
   const intent = steps.find((step) => step.intent !== undefined)?.intent;
-  const leg = segment(route ?? '', 24);
+  const leg = segment(readablePath(route ?? ''), 24);
   const why = intent === undefined ? '' : segment(intent, 48);
   const lead = '' !== why ? why : segment(provedSentence(steps) ?? '', 48);
   // Minted here: every character has just been forced through `segment`, so this IS the validated
@@ -124,7 +142,7 @@ export function driveFlowName(route?: string, steps: readonly TapeStep[] = []): 
   const parts = [lead, ...('' !== why || 0 === leg.length ? [] : [leg])].filter((p) => '' !== p);
   // Cut to the flow-name limit: a sentence and a route together went over it, the save refused
   // the name, and session end dropped the flow with nothing said.
-  const body = segment(parts.join('-'), FLOW_NAME_MAX_LENGTH - DRIVE_FLOW_PREFIX.length);
+  const body = segment(parts.join('-'), FLOW_NAME_SEGMENT_MAX - DRIVE_FLOW_PREFIX.length);
   return asFlowName(`${DRIVE_FLOW_PREFIX}${'' === body ? 'journey' : body}`);
 }
 

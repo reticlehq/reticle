@@ -3,6 +3,7 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
+  DESKTOP_EVENT_PATH,
   DRIVE_PATH,
   MCP_SHUTDOWN_EVENT,
   MCP_SSE_PATH,
@@ -12,6 +13,7 @@ import {
 import { PEER_CONTRACT_PARAM, PEER_VERSION_PARAM } from './command/version/peer-announce.js';
 import { SERVER_VERSION } from './command/version/identity/server-version.js';
 import { createSharedServer, type SharedServer } from './surface/http-server.js';
+import { HOOK_STREAM_PATH, PANEL_CONTROL_PATH } from '@reticlehq/core/hooks';
 
 let shared: SharedServer | undefined;
 
@@ -392,6 +394,63 @@ describe('POST /drive', () => {
 });
 
 /**
+ * Reticle Desktop sends its own telemetry moments to the engine it bundles. The route takes JSON
+ * only (a browser cannot send it without a preflight nobody opts into), from a loopback caller, and
+ * answers 400 for a body the handler refuses, so a wrong sender learns it at once.
+ */
+describe('POST /desktop/event', () => {
+  function post(
+    port: number,
+    body: string,
+    headers: http.OutgoingHttpHeaders = {},
+  ): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: DESKTOP_EVENT_PATH,
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+  }
+
+  it('hands the body to the attached handler: 202 when it took it, 400 when it refused', async () => {
+    shared = createSharedServer();
+    const seen: unknown[] = [];
+    shared.attachDesktopEvents((body) => {
+      seen.push(body);
+      return 'desktop_opened' === (body as { event?: string }).event;
+    });
+    const port = await listen(shared);
+    expect(await post(port, JSON.stringify({ event: 'desktop_opened', desktop: {} }))).toBe(202);
+    expect(await post(port, JSON.stringify({ event: 'other' }))).toBe(400);
+    expect(await post(port, 'not json')).toBe(400);
+    expect(seen).toEqual([{ event: 'desktop_opened', desktop: {} }, { event: 'other' }]);
+  });
+
+  it('refuses a body that is not JSON, a rebound Host, and answers 404 with no handler', async () => {
+    shared = createSharedServer();
+    shared.attachDesktopEvents(() => true);
+    const port = await listen(shared);
+    expect(await post(port, '{}', { 'Content-Type': 'text/plain' })).toBe(415);
+    expect(await post(port, '{}', { host: 'evil.com' })).toBe(401);
+    await shared.close();
+    shared = createSharedServer();
+    const bare = await listen(shared);
+    expect(await post(bare, '{}')).toBe(404);
+  });
+});
+
+/**
  * A daemon that goes quietly is indistinguishable from one that died.
  *
  * The proxy on the other end of this stream sees the same clean socket end either way, so a
@@ -506,5 +565,111 @@ describe('POST /shutdown', () => {
     const port = await listen(shared);
     expect(await postShutdown(port, { authorization: `Bearer ${TOKEN}` })).toBe(202);
     await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+  });
+});
+
+// GET /events carries page addresses and step text from every realm, so it is shut as /shutdown is:
+// a web page on any localhost port must not be able to read what an agent does.
+describe('GET /events: the hook stream for the control panel', () => {
+  const TOKEN = 'a-secret-pairing-token';
+  function getEvents(port: number, headers: http.OutgoingHttpHeaders = {}): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const req = http.get({ host: '127.0.0.1', port, path: HOOK_STREAM_PATH, headers }, (res) => {
+        resolve(res.statusCode ?? 0);
+        res.destroy();
+      });
+      req.on('error', reject);
+    });
+  }
+
+  it('refuses a caller with no token or a wrong one, and every caller when there is no token', async () => {
+    shared = createSharedServer({ token: TOKEN });
+    const served = vi.fn();
+    shared.attachEvents(served);
+    let port = await listen(shared);
+    expect(await getEvents(port)).toBe(401);
+    expect(await getEvents(port, { authorization: 'Bearer wrong' })).toBe(401);
+    expect(served).not.toHaveBeenCalled();
+    await shared.close();
+    shared = createSharedServer();
+    shared.attachEvents(served);
+    port = await listen(shared);
+    expect(await getEvents(port, { authorization: `Bearer ${TOKEN}` })).toBe(403);
+    expect(served).not.toHaveBeenCalled();
+  });
+
+  it('serves a caller with the pairing token', async () => {
+    shared = createSharedServer({ token: TOKEN });
+    shared.attachEvents((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.end();
+    });
+    const port = await listen(shared);
+    expect(await getEvents(port, { authorization: `Bearer ${TOKEN}` })).toBe(200);
+  });
+});
+
+// POST /control carries what the person did on the panel (a pause, an answer). Shut as /shutdown,
+// and JSON only as /drive: a page on another localhost port must not be able to pause an agent.
+describe('POST /control: the control panel acts on a session', () => {
+  const TOKEN = 'a-pairing-token-for-control';
+  function post(
+    port: number,
+    body: string,
+    headers: http.OutgoingHttpHeaders = {},
+  ): Promise<{ status: number; body: string }> {
+    return new Promise((resolve, reject) => {
+      const req = http.request(
+        { host: '127.0.0.1', port, path: PANEL_CONTROL_PATH, method: 'POST', headers },
+        (res) => {
+          let text = '';
+          res.setEncoding('utf8');
+          res.on('data', (c: string) => (text += c));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body: text }));
+        },
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+  }
+  const json = { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` };
+  const pause = JSON.stringify({ control: { kind: 'pause' }, sessionId: 's1' });
+
+  it('refuses no token, a wrong token, and a body that is not JSON', async () => {
+    shared = createSharedServer({ token: TOKEN });
+    const handled = vi.fn(() => ({ applied: true as const, sessionId: 's1' }));
+    shared.attachControl(handled);
+    const port = await listen(shared);
+    expect((await post(port, pause, { 'content-type': 'application/json' })).status).toBe(401);
+    expect(
+      (await post(port, pause, { 'content-type': 'application/json', authorization: 'Bearer x' }))
+        .status,
+    ).toBe(401);
+    expect(
+      (await post(port, pause, { 'content-type': 'text/plain', authorization: `Bearer ${TOKEN}` }))
+        .status,
+    ).toBe(415);
+    expect(handled).not.toHaveBeenCalled();
+  });
+
+  it('refuses a body that is not a control, and gives a good one to its handler', async () => {
+    shared = createSharedServer({ token: TOKEN });
+    const handled = vi.fn(() => ({ applied: true as const, sessionId: 's1' }));
+    shared.attachControl(handled);
+    const port = await listen(shared);
+    expect((await post(port, JSON.stringify({ control: { kind: 'nope' } }), json)).status).toBe(
+      400,
+    );
+    const ok = await post(port, pause, json);
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(ok.body)).toEqual({ applied: true, sessionId: 's1' });
+    expect(handled).toHaveBeenCalledWith({ control: { kind: 'pause' }, sessionId: 's1' });
+  });
+
+  it('says 409 when no session could take it', async () => {
+    shared = createSharedServer({ token: TOKEN });
+    shared.attachControl(() => ({ applied: false as const, reason: 'no session' }));
+    const port = await listen(shared);
+    expect((await post(port, pause, json)).status).toBe(409);
   });
 });

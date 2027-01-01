@@ -18,6 +18,37 @@ export interface PooledCoverage {
   take(): Promise<ScriptCoverage[] | undefined>;
 }
 
+/** Named bytes handed to a browser file input or native file picker. */
+export interface PooledFileBuffer {
+  name: string;
+  mimeType: string;
+  buffer: Buffer;
+}
+
+/** Files handed to `setInputFiles`: either disk paths or named buffers (#1556). */
+export type PooledUploadPayload = readonly string[] | readonly PooledFileBuffer[];
+
+/** A native file picker the page opened, held until it is filled. */
+export interface PooledFileChooser {
+  readonly multiple: boolean;
+  setFiles(files: readonly PooledFileBuffer[]): Promise<void>;
+  /** Fill the picker from disk paths without reading the bytes into Node (#1556). */
+  setFilePaths?(paths: readonly string[]): Promise<void>;
+}
+
+/** A new window or tab the page opened. `url` waits a moment for its first address. */
+export interface PooledPopup {
+  url(): Promise<string>;
+}
+
+/** A file the page downloaded. `saveAs` resolves when the file is complete. */
+export interface PooledDownload {
+  suggestedFilename(): string;
+  saveAs(path: string): Promise<void>;
+  /** The URL the page asked for, before any redirect. Absent: session health cannot match it to a navigation. */
+  readonly url?: string;
+}
+
 /** The minimal page surface the pool drives. Real Playwright `Page` satisfies this. */
 export interface PooledPage {
   goto(url: string, opts?: { timeoutMs?: number }): Promise<unknown>;
@@ -29,7 +60,7 @@ export interface PooledPage {
    * the pool record nothing, which is the correct degradation — an absent dial address must read as
    * "the page said nothing", never as "the page dialled correctly".
    */
-  onConsole?(handler: (text: string) => void): void;
+  onConsole?(handler: (text: string, locationUrl?: string) => void): void;
   /**
    * Fires for each error the page threw with no handler for it — an import-time module throw
    * included. OPTIONAL like `onConsole`: a fake without it makes the pool hear nothing, which
@@ -39,12 +70,30 @@ export interface PooledPage {
    */
   onPageError?(handler: (error: PooledPageError) => void): void;
   /**
+   * Fires when the page opens a native file picker. OPTIONAL: a page without it reports no picker,
+   * and an action that opened one says nothing about it, as before.
+   */
+  onFileChooser?(handler: (chooser: PooledFileChooser) => void): void;
+  /** Fires when the page opens a new window or tab. OPTIONAL, like `onFileChooser`. */
+  onPopup?(handler: (popup: PooledPopup) => void): void;
+  /** Fires when the page starts a download. OPTIONAL, like `onFileChooser`. */
+  onDownload?(handler: (download: PooledDownload) => void): void;
+  /** Fires when the page itself goes to another address. OPTIONAL, like `onFileChooser`. */
+  onNavigated?(handler: () => void): void;
+  /**
+   * Fires when the main frame commits a new document (not a same-document history or hash
+   * change). OPTIONAL, like `onNavigated`.
+   */
+  onDocumentNavigated?(handler: () => void): void;
+  /**
    * Capture the page as a PNG, or a JPEG at `jpegQuality` (a live picture, where size matters more). OPTIONAL, like `onConsole`: a fake that does not implement it makes
    * the pool report "no provider", which is the correct degradation — an absent screenshotter must
    * read as "this context cannot be captured", never as a blank image that a visual diff would then
    * compare against and pass.
    */
   screenshot?(opts?: ScreenshotOptions): Promise<Uint8Array>;
+  /** Inspect offscreen cross-origin frames before accepting a full-page screenshot. */
+  frameCaptureRisks?(): Promise<FrameCaptureRisk[]>;
   /**
    * Move the real pointer to (x, y) so CSS `:hover` applies. OPTIONAL, like `screenshot`: a fake
    * that does not implement it makes hover refuse rather than dispatch a synthetic mouseover that
@@ -56,6 +105,11 @@ export interface PooledPage {
    * page without it keeps the in-page dispatcher, whose synthetic Tab moves no focus.
    */
   press?(args: RealInputArgs): Promise<RealInputResult>;
+  /**
+   * Set files on the `<input type="file">` marked with `UPLOAD_LEASE_TARGET_ATTR`, then clear that
+   * marker. OPTIONAL, like `press`: a page without it keeps the bridge upload route (#1556).
+   */
+  setInputFiles?(marker: string, files: PooledUploadPayload): Promise<void>;
   /**
    * Reload the page with the browser cache ignored for the document and every subresource, as
    * Cmd+Shift+R does. OPTIONAL: without it a hard reload can only re-fetch the document (#1785).
@@ -130,6 +184,19 @@ export interface PooledPage {
    * coverage tool refuse rather than report that no code ran.
    */
   jsCoverage?: PooledCoverage;
+  /** Frames of what the page shows. OPTIONAL: Chromium only; without it a lease cannot record. */
+  screencast?: PooledScreencast;
+}
+
+/**
+ * A page's screencast: each frame as a JPEG with its time (epoch ms), and each main-frame
+ * navigation, told on the same channel as the frames so a frame of a new document never arrives
+ * before the navigation that made it.
+ */
+export interface PooledScreencast {
+  /** False when the page cannot cast. */
+  start(on: { frame(jpeg: Uint8Array, at: number): void; navigated(): void }): Promise<boolean>;
+  stop(): Promise<void>;
 }
 
 /** A native dialog the page opened, handed to the pool so it can be dismissed instead of left blocking. */
@@ -141,6 +208,14 @@ export interface PooledDialog {
   dismiss(): Promise<void>;
   /** Answer yes. OPTIONAL: only a `confirm` that the press said yes to is accepted (#2167). */
   accept?(): Promise<void>;
+}
+
+/**
+ * A request the browser turned into a file download, by the URL it was requested at. Session health
+ * reads it: a pending navigation to that URL ended as a file, so it is not stuck (#2649).
+ */
+export interface DownloadedUrl {
+  readonly url: string;
 }
 
 /** A native dialog the pool answered: `accepted` when it said yes to a `confirm` (#2167). */
@@ -183,6 +258,7 @@ export interface PooledMockRule {
   status?: number;
   body?: string;
   contentType?: string;
+  headers?: Record<string, string>;
   delayMs?: number;
   abort?: boolean;
   /** Send the request on to this origin; the path and query stay (see network-mock.ts). */
@@ -231,6 +307,12 @@ export interface PooledBrowser {
 
 /** Produces a freshly launched browser. Injected so tests can supply a fake. */
 export type Launcher = () => Promise<PooledBrowser>;
+
+/** A frame that a full-page browser screenshot may omit. Origins exclude URL credentials and paths. */
+export interface FrameCaptureRisk {
+  index: number;
+  origin: string;
+}
 
 /** How a page is captured: the whole page or the viewport, and JPEG at a quality instead of PNG. */
 export interface ScreenshotOptions {

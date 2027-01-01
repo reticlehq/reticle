@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { isWebApp } from '@reticlehq/init';
 import {
   childDevApps,
+  projectDevApps,
   detectDevCommand,
   detectDevCommandInProject,
   initCommandIn,
@@ -228,6 +229,25 @@ describe('detectDevCommandInProject', () => {
     expect(
       detectDevCommandInProject(DIR, reader(files), listing({ [ROOT]: ['frontend'] })),
     ).toBeUndefined();
+  });
+
+  // Agent feedback: with no session, `reticle_session list` told the agent to start
+  // `cd <one>/frontend && npm run dev`, a different web app from the one it worked on. The
+  // workspace search took the first of two web apps, where the child-folder search refuses to
+  // choose. Both now name the apps and hand over no command.
+  it('hands over no command when the workspace holds two web apps, and names both', () => {
+    const vite = JSON.stringify({ scripts: { dev: 'vite' }, devDependencies: { vite: '^7.0.0' } });
+    const files = {
+      [PKG]: JSON.stringify({ name: 'repo', workspaces: ['frontend', 'base/frontend'] }),
+      [at('frontend/package.json')]: vite,
+      [at('base/frontend/package.json')]: vite,
+    };
+    const dirs = listing({ [ROOT]: ['base', 'frontend'], [join(DIR, 'base')]: ['frontend'] });
+    expect(detectDevCommandInProject(DIR, reader(files), dirs, () => true)).toBeUndefined();
+    expect([...projectDevApps(DIR, reader(files), dirs, () => true)].sort()).toEqual([
+      'base/frontend',
+      'frontend',
+    ]);
   });
 
   it('picks the web workspace package over a backend workspace package', () => {

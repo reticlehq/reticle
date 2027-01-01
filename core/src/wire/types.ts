@@ -34,8 +34,8 @@ export const AttrNamesSchema = z.array(
     error: (issue) =>
       `\`attrs\` takes attribute NAMES only, not \`name=value\` — got ${JSON.stringify(issue.input)}. ` +
       'It PROJECTS each attribute onto the match, it does not filter on it. Drop the `=value` ' +
-      'half and read the returned `attrs` map, or assert the value with an `element` predicate ' +
-      'carrying `value`.',
+      "half and read the returned `attrs` map, or assert a form control's value with " +
+      '`query.value` (e.g. `{"kind":"element","query":{"role":"textbox","name":"...","value":"..."}}`).',
   }),
 );
 
@@ -109,6 +109,8 @@ export interface ElementDescriptor {
    * "missing" and "present but blank" stay distinguishable) and credential-bearing names are redacted.
    */
   attrs?: Record<string, string>;
+  /** The full length of each `attrs` value that was cut, by attribute name. Absent when none was. */
+  attrsTruncated?: Record<string, number>;
   /**
    * Where this element is written, as `file:line` — the nearest `data-reticle-source` stamped by the
    * build plugin in dev. Absent in production builds and in apps that do not use the plugin, so an

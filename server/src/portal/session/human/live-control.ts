@@ -1,9 +1,20 @@
 import { HumanControlKind, SessionState, type HumanControlData } from '@reticlehq/core';
 
 /** Live-control: a human note queued for the agent, stamped with session-relative elapsed time. */
+/** A structured answer to an agent's ask, kept beside its guidance text. */
+export interface InboxAnswer {
+  askId: string;
+  value?: string | string[];
+  skipped?: boolean;
+}
+
 export interface InboxMessage {
   text: string;
   t: number;
+  /** Set when the person answered an ask: the agent matches it by `askId`. */
+  answer?: InboxAnswer;
+  /** Set when the person handed back: what they changed while they had the controls. */
+  changes?: string[];
   /** Set once an agent's tool call took it: what lets the HUD say "Seen" and never before. */
   seen?: boolean;
   /** The agent whose call took it, when the daemon knows. */
@@ -62,14 +73,22 @@ export class LiveControl {
   }
 
   /** Queue a human note. Empty/whitespace-only text is ignored so a stray enter cannot spam the agent. */
-  push(text: string, t: number): void {
+  push(text: string, t: number, extra?: Pick<InboxMessage, 'answer' | 'changes'>): void {
     const trimmed = text.trim();
-    if (0 === trimmed.length) return;
-    const message = { text: trimmed, t };
+    if (0 === trimmed.length) {
+      return;
+    }
+    const message: InboxMessage = {
+      text: trimmed,
+      t,
+      ...(extra?.answer === undefined ? {} : { answer: extra.answer }),
+      ...(extra?.changes === undefined ? {} : { changes: extra.changes }),
+    };
     this.#inbox.push(message);
     this.#history.push(message);
-    if (this.#history.length > HISTORY_CAP)
+    if (this.#history.length > HISTORY_CAP) {
       this.#history.splice(0, this.#history.length - HISTORY_CAP);
+    }
   }
 
   /**
@@ -90,7 +109,9 @@ export class LiveControl {
     const taken = this.#inbox.splice(0, this.#inbox.length);
     for (const message of taken) {
       message.seen = true;
-      if (by !== undefined) message.by = by;
+      if (by !== undefined) {
+        message.by = by;
+      }
     }
     return taken;
   }
@@ -108,11 +129,15 @@ export class LiveControl {
    * cannot emit a presenter push. `ended` is terminal — pause and resume after it do nothing.
    */
   nextStateFor(data: HumanControlData): SessionState | undefined {
-    if (this.isEnded()) return undefined;
+    if (this.isEnded()) {
+      return undefined;
+    }
     switch (data.kind) {
       case HumanControlKind.PAUSE:
+      case HumanControlKind.TAKEOVER:
         return this.isPaused() ? undefined : SessionState.PAUSED;
       case HumanControlKind.RESUME:
+      case HumanControlKind.HANDBACK:
         return this.#state === SessionState.ACTIVE ? undefined : SessionState.ACTIVE;
       case HumanControlKind.END:
         return SessionState.ENDED;

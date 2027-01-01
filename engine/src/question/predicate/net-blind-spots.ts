@@ -258,8 +258,8 @@ export function pageUnloadedReason(filter: string): string {
   return (
     `the page sent a request matching ${filter}, and then its document unloaded before the answer ` +
     'arrived. Nothing recorded the answer, so its status and body are unknown. This is not a ' +
-    'missing request. To prove the outcome, assert the state the request makes on the new page, ' +
-    'or make the request finish before the page navigates'
+    'missing request. To prove the outcome, assert the state the request makes, or make the ' +
+    'request finish before its page or frame goes away'
   );
 }
 

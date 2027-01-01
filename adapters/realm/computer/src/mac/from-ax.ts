@@ -26,6 +26,10 @@ export interface AxNode {
   i?: number | undefined;
   /** Children the helper left out. */
   notShown?: number | undefined;
+  /** For a window: its number in the window server. */
+  wid?: number | undefined;
+  /** For a web area: the address of its page. */
+  url?: string | undefined;
   children: AxNode[];
 }
 
@@ -44,6 +48,8 @@ export const AxNodeSchema: z.ZodType<AxNode> = z.lazy(() =>
     frame: z.array(z.number()).optional(),
     i: z.number().optional(),
     notShown: z.number().optional(),
+    wid: z.number().optional(),
+    url: z.string().optional(),
     children: z.array(AxNodeSchema),
   }),
 );
@@ -322,6 +328,8 @@ export function fromAx(ax: AxNode): FromAx {
       ...(node.help === undefined ? {} : { help: node.help }),
       ...(node.notShown === undefined || 0 === node.notShown ? {} : { notShown: node.notShown }),
       ...(AxRole.SCROLL_AREA === node.role ? { clips: true as const } : {}),
+      ...(node.wid === undefined ? {} : { windowId: node.wid }),
+      ...(node.url === undefined ? {} : { url: node.url }),
       children: node.children.map(convert),
     };
   };

@@ -1,6 +1,7 @@
 /**
  * What a person sees wrong at a glance, measured instead of looked at: text cut off mid-word, two
- * controls on top of each other, text too faint to read against what is behind it.
+ * controls on top of each other, text too faint to read against what is behind it, a last line that
+ * holds one word, a date or id split over two lines, and a row hidden under a sticky bar.
  *
  * Deterministic on purpose. A vision model asked "does this look broken?" answers differently each
  * time and costs a screenshot per screen; the page already knows its own boxes and colours. Read on
@@ -17,6 +18,12 @@ export const LayoutDefect = {
   OVERLAP: 'overlap',
   /** Text under the WCAG minimum against its own background. */
   CONTRAST: 'contrast',
+  /** A wrapped line that holds one word, so the last line of a heading sits alone. */
+  ORPHAN: 'orphan',
+  /** A date or id broken across two lines. */
+  SPLIT: 'split',
+  /** Text or a row drawn under a sticky or fixed bar. */
+  COVERED: 'covered',
 } as const;
 export type LayoutDefect = (typeof LayoutDefect)[keyof typeof LayoutDefect];
 
@@ -45,6 +52,26 @@ const MIN_CONTRAST_LARGE = 3;
 const LARGE_PX = 24;
 const LARGE_BOLD_PX = 18.66;
 const BOLD_WEIGHT = 700;
+/** Two boxes whose tops differ by this much sit on the same line. */
+const LINE_SLOP_PX = 3;
+const MIN_ORPHAN_LINES = 2;
+const MIN_ORPHAN_WORDS = 2;
+const LAST_LINE_WORDS = 1;
+const MIN_SPLIT_LINES = 2;
+const NOWRAP: ReadonlySet<string> = new Set(['nowrap', 'pre']);
+const BLOCK_DISPLAY: ReadonlySet<string> = new Set([
+  'block',
+  'flex',
+  'grid',
+  'list-item',
+  'table',
+  'flow-root',
+]);
+const STICKY_POSITION: ReadonlySet<string> = new Set(['sticky', 'fixed']);
+/** Dates and ids a wrap must not break: ISO dates, numeric dates, hyphen ids, UUIDs. */
+const DATE_OR_ID =
+  /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|[A-Za-z][A-Za-z0-9]*[-_][A-Za-z0-9]*\d[A-Za-z0-9_-]*|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\b/g;
+const WORD = /\S+/g;
 
 const CONTROLS =
   'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="link"], [role="tab"], [role="menuitem"]';
@@ -213,6 +240,190 @@ const share = (a: DOMRect, b: DOMRect): number => {
   return (w * h) / Math.min(a.width * a.height, b.width * b.height);
 };
 
+interface TextSpan {
+  node: Text;
+  start: number;
+  end: number;
+}
+
+const textSpans = (el: Element): { text: string; spans: TextSpan[] } => {
+  const spans: TextSpan[] = [];
+  let text = '';
+  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); null !== node; node = walker.nextNode()) {
+    const value = node.textContent ?? '';
+    if (node instanceof Text) {
+      spans.push({ node, start: text.length, end: text.length + value.length });
+    }
+    text += value;
+  }
+  return { text, spans };
+};
+
+const locate = (
+  offset: number,
+  spans: readonly TextSpan[],
+  end: boolean,
+): { node: Text; offset: number } | null => {
+  for (const span of spans) {
+    if (end) {
+      if (offset > span.start && offset <= span.end) {
+        return { node: span.node, offset: offset - span.start };
+      }
+    } else if (offset >= span.start && offset < span.end) {
+      return { node: span.node, offset: offset - span.start };
+    }
+  }
+  return null;
+};
+
+const rangeRects = (
+  el: Element,
+  start: number,
+  end: number,
+  spans: readonly TextSpan[],
+): DOMRect[] => {
+  const from = locate(start, spans, false);
+  const to = locate(end, spans, true);
+  if (null === from || null === to) {
+    return [];
+  }
+  const range = el.ownerDocument.createRange();
+  range.setStart(from.node, from.offset);
+  range.setEnd(to.node, to.offset);
+  if ('function' !== typeof range.getClientRects) {
+    return [];
+  }
+  return Array.from(range.getClientRects()).filter((rect) => rect.width > 0 && rect.height > 0);
+};
+
+const uniqueTops = (values: readonly number[]): number[] => {
+  const tops: number[] = [];
+  for (const value of values) {
+    if (!tops.some((top) => Math.abs(top - value) <= LINE_SLOP_PX)) {
+      tops.push(value);
+    }
+  }
+  return tops.sort((a, b) => a - b);
+};
+
+const lineTops = (rects: readonly DOMRect[]): number[] => uniqueTops(rects.map((rect) => rect.top));
+
+const isTextHost = (el: Element): boolean => {
+  if ('' === (el.textContent ?? '').trim()) {
+    return false;
+  }
+  for (const child of el.querySelectorAll('*')) {
+    if (BLOCK_DISPLAY.has(getComputedStyle(child).display)) {
+      return false;
+    }
+  }
+  return true;
+};
+
+const wraps = (el: Element): boolean => !NOWRAP.has(getComputedStyle(el).whiteSpace);
+
+const orphanOf = (el: Element): { detail: string; value: number; bound: number } | null => {
+  if (!wraps(el) || !isTextHost(el)) {
+    return null;
+  }
+  const { text, spans } = textSpans(el);
+  const words = [...text.matchAll(WORD)];
+  if (words.length < MIN_ORPHAN_WORDS) {
+    return null;
+  }
+  const placed: { word: string; top: number }[] = [];
+  for (const match of words) {
+    const start = match.index;
+    if (undefined === start) {
+      continue;
+    }
+    const rects = rangeRects(el, start, start + match[0].length, spans);
+    const top = rects[0]?.top;
+    if (undefined === top) {
+      return null;
+    }
+    placed.push({ word: match[0], top });
+  }
+  const tops = uniqueTops(placed.map((item) => item.top));
+  if (tops.length < MIN_ORPHAN_LINES) {
+    return null;
+  }
+  const lastTop = tops[tops.length - 1];
+  if (undefined === lastTop) {
+    return null;
+  }
+  const last = placed.filter((item) => Math.abs(item.top - lastTop) <= LINE_SLOP_PX);
+  if (LAST_LINE_WORDS !== last.length) {
+    return null;
+  }
+  const lone = last[0]?.word ?? '';
+  return {
+    detail: `last line is one word: "${lone}"`,
+    value: last.length,
+    bound: MIN_ORPHAN_LINES,
+  };
+};
+
+const splitOf = (el: Element): { detail: string; value: number; bound: number } | null => {
+  if (!wraps(el) || !isTextHost(el)) {
+    return null;
+  }
+  const { text, spans } = textSpans(el);
+  for (const match of text.matchAll(DATE_OR_ID)) {
+    const start = match.index;
+    if (undefined === start) {
+      continue;
+    }
+    const token = match[0];
+    const lines = lineTops(rangeRects(el, start, start + token.length, spans));
+    if (lines.length >= MIN_SPLIT_LINES) {
+      return {
+        detail: `"${token}" is split over ${String(lines.length)} lines`,
+        value: lines.length,
+        bound: 1,
+      };
+    }
+  }
+  return null;
+};
+
+const stickyBars = (root: Element): { el: Element; rect: DOMRect }[] =>
+  [...root.querySelectorAll('*')].flatMap((el) => {
+    if (isIgnored(el) || !STICKY_POSITION.has(getComputedStyle(el).position)) {
+      return [];
+    }
+    const rect = shown(el);
+    return null === rect ? [] : [{ el, rect }];
+  });
+
+const coveredBy = (
+  el: Element,
+  rect: DOMRect,
+  bars: readonly { el: Element; rect: DOMRect }[],
+): { detail: string; value: number; bound: number } | null => {
+  for (const bar of bars) {
+    if (bar.el === el || bar.el.contains(el) || el.contains(bar.el)) {
+      continue;
+    }
+    const covered = share(rect, bar.rect);
+    if (covered < OVERLAP_SHARE) {
+      continue;
+    }
+    const x = Math.max(rect.left, bar.rect.left) + 1;
+    const y = Math.max(rect.top, bar.rect.top) + 1;
+    if (!seenAt(x, y, bar.el)) {
+      continue;
+    }
+    return {
+      detail: `hidden under a sticky bar "${whatOf(bar.el)}"`,
+      value: Math.round(covered * 100) / 100,
+      bound: OVERLAP_SHARE,
+    };
+  }
+  return null;
+};
+
 /** Visible layout defects under `root`, at most MAX_FINDINGS, each with a ref to act or look on. */
 export function auditLayout(root: Element = document.body): LayoutFinding[] {
   const found: LayoutFinding[] = [];
@@ -247,6 +458,49 @@ export function auditLayout(root: Element = document.body): LayoutFinding[] {
         value: Math.round(contrast.ratio * 100) / 100,
         bound: contrast.min,
       });
+    }
+  }
+  for (const el of root.querySelectorAll('*')) {
+    if (found.length >= MAX_FINDINGS) {
+      break;
+    }
+    if (isIgnored(el) || !isTextHost(el)) {
+      continue;
+    }
+    const rect = shown(el);
+    if (null === rect || !seenAt(rect.left + rect.width / 2, rect.top + rect.height / 2, el)) {
+      continue;
+    }
+    const orphan = orphanOf(el);
+    if (null !== orphan) {
+      add(LayoutDefect.ORPHAN, el, orphan);
+    }
+    const split = splitOf(el);
+    if (null !== split) {
+      add(LayoutDefect.SPLIT, el, split);
+    }
+  }
+  const bars = stickyBars(root);
+  if (bars.length > 0) {
+    for (const el of root.querySelectorAll('*')) {
+      if (found.length >= MAX_FINDINGS) {
+        break;
+      }
+      if (isIgnored(el) || !isTextHost(el)) {
+        continue;
+      }
+      const parent = el.parentElement;
+      if (null !== parent && parent !== root && isTextHost(parent)) {
+        continue;
+      }
+      const rect = shown(el);
+      if (null === rect) {
+        continue;
+      }
+      const covered = coveredBy(el, rect, bars);
+      if (null !== covered) {
+        add(LayoutDefect.COVERED, el, covered);
+      }
     }
   }
   const controls = [...root.querySelectorAll(CONTROLS)]

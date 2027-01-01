@@ -18,6 +18,7 @@ import {
 } from './browser-pool.js';
 import { NotHtmlDocumentError, READER_NOT_HTML } from './zero-install.js';
 import { queueEarlyConsole } from './lease-page-error.js';
+import type { PooledDownload } from './pool-contract.js';
 
 class FakePage implements PooledPage {
   gotoUrls: string[] = [];
@@ -28,6 +29,7 @@ class FakePage implements PooledPage {
   initScripts: Array<{ script: unknown; arg: unknown }> = [];
   callOrder: string[] = [];
   #onDialog: ((dialog: PooledDialog) => void) | undefined;
+  #onDownload: ((download: PooledDownload) => void) | undefined;
   goto(url: string): Promise<unknown> {
     this.callOrder.push(`goto:${url}`);
     this.gotoUrls.push(url);
@@ -42,6 +44,13 @@ class FakePage implements PooledPage {
   }
   onDialog(handler: (dialog: PooledDialog) => void): void {
     this.#onDialog = handler;
+  }
+  onDownload(handler: (download: PooledDownload) => void): void {
+    this.#onDownload = handler;
+  }
+  /** Test helper: simulate the browser turning a request of this page into a download. */
+  download(url: string): void {
+    this.#onDownload?.({ url, suggestedFilename: () => 'file', saveAs: () => Promise.resolve() });
   }
   failFront = false;
   bringToFront(): Promise<void> {
@@ -564,6 +573,29 @@ describe('BrowserPool', () => {
     expect(reclaimed).toEqual([stale.sessionId]);
     expect(pool.activeCount()).toBe(1);
     expect(pool.leasedSessionIds()).toEqual([fresh.sessionId]);
+    expect(pool.wasReapedLease(stale.sessionId)).toBe(true);
+    expect(pool.wasReapedLease(fresh.sessionId)).toBe(false);
+    expect(pool.reapedLeaseCount()).toBe(1);
+  });
+
+  it('remembers the last 64 reaped leases, and counts every one', async () => {
+    const { launch } = fakeLauncher();
+    let clock = 1000;
+    const pool = new BrowserPool(launch, {
+      maxContexts: 65,
+      genSessionId: counterIds(),
+      now: () => clock,
+      leaseTtlMs: 500,
+    });
+    const ids: string[] = [];
+    for (let i = 0; i < 65; i += 1) {
+      ids.push((await pool.acquire('http://localhost:3000/')).sessionId);
+    }
+    clock += 600;
+    await pool.sweepExpired();
+
+    expect(pool.reapedLeaseCount()).toBe(65);
+    expect(ids.filter((id) => !pool.wasReapedLease(id))).toEqual([ids[0]]);
   });
 
   /**
@@ -834,6 +866,26 @@ describe('BrowserPool', () => {
     expect(page.dismissedMessages).toEqual(['Delete this item?']);
     expect(heard).toEqual([
       { leaseId: lease.sessionId, kind: 'confirm', message: 'Delete this item?' },
+    ]);
+  });
+
+  it('reports each download with its lease id, so the session knows the click ended as a file (#2649)', async () => {
+    const { launch, browsers } = fakeLauncher();
+    const heard: Array<{ leaseId: string; url: string }> = [];
+    const pool = new BrowserPool(launch, {
+      maxContexts: 4,
+      genSessionId: counterIds(),
+      onDownload: (leaseId, download) => {
+        heard.push({ leaseId, url: download.url });
+      },
+    });
+
+    const lease = await pool.acquire('http://localhost:3000/exports');
+    const page = browsers[0]?.contexts[0]?.pages[0] as FakePage;
+    page.download('http://localhost:3000/exports/report.csv');
+
+    expect(heard).toEqual([
+      { leaseId: lease.sessionId, url: 'http://localhost:3000/exports/report.csv' },
     ]);
   });
 

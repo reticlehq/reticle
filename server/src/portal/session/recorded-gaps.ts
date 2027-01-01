@@ -17,6 +17,7 @@ import {
   ReticleCommand,
   agentPromptFor,
   isPeerRealm,
+  isLoopbackHostname,
   coverageOf,
   coveragePercent,
   type Coverage,
@@ -25,6 +26,7 @@ import {
   ENGINE_BLIND_SPOTS_FIELD,
   computesComparison,
   engineBlindSpots,
+  isDeployedHostname,
   type EngineBlindSpot,
   type Predicate,
 } from '@reticlehq/core';
@@ -251,6 +253,7 @@ export function forgetRecordedGaps(sessionId: string): void {
 
 /** Forget everything, apps included. For tests. */
 export function forgetAllRecordedGaps(): void {
+  zeroInstallSessions.clear();
   bySession.clear();
   dialledByProgram.clear();
   sourceSeen.clear();
@@ -389,14 +392,56 @@ export function noteNewPage(sessionId: string, origin: string | undefined): void
 }
 
 interface SdkSession {
+  readonly url?: string | undefined;
   readonly id: string;
   readonly hasCapabilities: boolean;
   readonly sourceMapping?: boolean | undefined;
   readonly runtime?: string | undefined;
 }
 
+/** The sessions a lease opened with the injected reader, noted at acquire time. */
+const zeroInstallSessions = new Set<string>();
+
+/**
+ * Note that a lease injected its reader into this session's page. The lease knows this at
+ * acquire time; the session itself never does, because the reader's SDK connects like any other.
+ */
+export function noteZeroInstall(sessionId: string): void {
+  zeroInstallSessions.add(sessionId);
+}
+
+export function forgetZeroInstall(sessionId: string): void {
+  zeroInstallSessions.delete(sessionId);
+}
+
+function isLocalLease(session: SdkSession): boolean {
+  if (!zeroInstallSessions.has(session.id) || session.url === undefined) {
+    return false;
+  }
+  try {
+    return isLoopbackHostname(new URL(session.url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** True when the session's page is a deployed site, which no folder here builds. */
+function deployedHostnameOf(url: string | undefined): boolean {
+  if (url === undefined || 0 === url.length) {
+    return false;
+  }
+  try {
+    return isDeployedHostname(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function sdkView(session: SdkSession): {
-  facts: Pick<ActionInstrumentationFacts, 'hasCapabilities' | 'sourceMappingDisabled' | 'noSdk'>;
+  facts: Pick<
+    ActionInstrumentationFacts,
+    'hasCapabilities' | 'sourceMappingDisabled' | 'noSdk' | 'deployedOrigin' | 'zeroInstall'
+  >;
   signals: { signalsAreObserved?: true };
 } {
   // A realm with no SDK in the application: advice to instrument it does not apply, and the
@@ -413,6 +458,8 @@ export function sdkView(session: SdkSession): {
       // right fix. `false` from the page is the only value that means anything; absent is unknown.
       ...(false === session.sourceMapping ? { sourceMappingDisabled: true } : {}),
       ...(noSdk ? { noSdk: true } : {}),
+      ...(deployedHostnameOf(session.url) ? { deployedOrigin: true } : {}),
+      ...(isLocalLease(session) ? { zeroInstall: true } : {}),
     },
     signals: noSdk ? { signalsAreObserved: true } : {},
   };

@@ -2,6 +2,7 @@ import { EventType, BlindSpotKind } from '@reticlehq/core/page';
 import type { Emit, Teardown } from './types.js';
 import { countUnmountedRows } from '@/dom/virtualized.js';
 import { isCaptured } from '@/dom/shadow-registry.js';
+import { isFrameCaptured, onFrameCaptureChange } from './frame-network.js';
 import { sameOriginFrameBodies } from './frames.js';
 import { nativeClearTimeout, nativeSetTimeout } from '@/timers/native/native-timers.js';
 
@@ -69,13 +70,14 @@ function currentCount(): number {
 }
 
 /**
- * Same-origin frames — observed for DOM, NOT for network.
+ * Same-origin frames observed for DOM, NOT for network: the ones `frame-network.ts` has not patched.
  *
- * Their `fetch` lives in the frame's own realm, which the top realm's patch never sees. Left
- * undeclared, `settled` can read true while a frame request is still in flight.
+ * Left undeclared, `settled` can read true while a frame request is still in flight.
  */
 function uninstrumentedFrameCount(): number {
-  return sameOriginFrameBodies(document).length;
+  return sameOriginFrameBodies(document).filter(
+    (body) => !isFrameCaptured(body.ownerDocument.defaultView),
+  ).length;
 }
 
 /**
@@ -126,16 +128,20 @@ export function installBlindSpots(emit: Emit): Teardown {
   // Since report() emits only when the count CHANGES, running it late and rarely is free: one
   // debounced document scan per quarter-second.
   let pending: ReturnType<typeof nativeSetTimeout> | undefined;
-  const observer = new MutationObserver(() => {
+  const recheck = (): void => {
     if (pending !== undefined) return;
     pending = nativeSetTimeout(() => {
       pending = undefined;
       report();
     }, RECHECK_DEBOUNCE_MS);
-  });
+  };
+  const observer = new MutationObserver(recheck);
+  // A frame can navigate, and so lose or get its patches, with no mutation in this document.
+  const stopFrameChanges = onFrameCaptureChange(recheck);
   observer.observe(document.documentElement, { childList: true, subtree: true });
   return () => {
     if (pending !== undefined) nativeClearTimeout(pending);
+    stopFrameChanges();
     observer.disconnect();
   };
 }

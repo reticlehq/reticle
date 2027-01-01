@@ -1,5 +1,6 @@
 import { PresenterMode } from '@reticlehq/core/page';
 import { nativeSetTimeout, nativeClearTimeout } from '@/timers/native/native-timers.js';
+import { BRAND_NAME } from './chrome/presenter-brand.js';
 import {
   GlowPhase,
   BorderMode,
@@ -9,9 +10,15 @@ import {
   GLOW_ON,
   GLOW_OFF,
   DATA_ON,
+  GLOW_LABEL_ATTR,
 } from './presenter-config.js';
 
-/** What the controller needs from the Presenter: the clock, the timing knobs, and a setMode callback. */
+/** Markup for the viewport glow border and its corner Reticle label. */
+export function glowHtml(): string {
+  return `<div data-reticle-glow><span ${GLOW_LABEL_ATTR} aria-hidden="true">${BRAND_NAME}</span></div>`;
+}
+
+/** What the controller needs from the Presenter: the clock, the timing knobs, and callbacks. */
 interface GlowDeps {
   now: () => number;
   idleAfterMs: number;
@@ -19,6 +26,8 @@ interface GlowDeps {
   borderMode: BorderMode;
   /** Called when the glow fades to idle, so the Presenter clears the READING/ACTING chip. */
   setMode: (mode: PresenterMode) => void;
+  /** Called when the tab becomes visible so the Presenter can reconcile session liveness. */
+  onVisible?: () => void;
 }
 
 /**
@@ -32,8 +41,10 @@ interface GlowDeps {
 export class GlowController {
   #phase: GlowPhase = GlowPhase.IDLE;
   #lastActivityMs = 0;
+  #fadeStartMs = 0;
   #idleCheckTimer: number | undefined;
   #fadeTimer: number | undefined;
+  #visibilityListeners: AbortController | undefined;
   #glow: HTMLElement | undefined;
   #cursor: HTMLElement | undefined;
   readonly #now: () => number;
@@ -41,6 +52,7 @@ export class GlowController {
   readonly #glowFadeMs: number;
   readonly #borderMode: BorderMode;
   readonly #setMode: (mode: PresenterMode) => void;
+  readonly #onVisible: (() => void) | undefined;
 
   constructor(deps: GlowDeps) {
     this.#now = deps.now;
@@ -48,12 +60,29 @@ export class GlowController {
     this.#glowFadeMs = deps.glowFadeMs;
     this.#borderMode = deps.borderMode;
     this.#setMode = deps.setMode;
+    this.#onVisible = deps.onVisible;
   }
 
   /** Wire the glow + cursor elements after the Presenter mounts the DOM. */
   setElements(glow: HTMLElement | undefined, cursor: HTMLElement | undefined): void {
+    this.#visibilityListeners?.abort();
+    this.#visibilityListeners = undefined;
     this.#glow = glow;
     this.#cursor = cursor;
+    if (glow !== undefined) {
+      this.#visibilityListeners = new AbortController();
+      const doc = glow.ownerDocument;
+      doc.addEventListener(
+        'visibilitychange',
+        () => {
+          if ('hidden' !== doc.visibilityState) {
+            this.sync();
+            this.#onVisible?.();
+          }
+        },
+        { signal: this.#visibilityListeners.signal },
+      );
+    }
   }
 
   /** Current glow phase (test/diagnostic accessor). */
@@ -77,7 +106,9 @@ export class GlowController {
    */
   markActivity(ms: number = this.#now()): void {
     this.#lastActivityMs = ms;
-    if (this.#phase === GlowPhase.IDLE || this.#phase === GlowPhase.FADING) this.#enterBusy();
+    if (this.#phase === GlowPhase.IDLE || this.#phase === GlowPhase.FADING) {
+      this.#enterBusy();
+    }
     this.#armIdleCheck();
   }
 
@@ -86,12 +117,64 @@ export class GlowController {
     this.#armIdleCheck();
   }
 
-  /** Clear both timers (called from Presenter.destroy). */
+  /**
+   * Reconcile glow state against the clock so timers delayed in a background tab cannot leave the
+   * glow stuck on when the tab returns to the foreground.
+   */
+  sync(): void {
+    const now = this.#now();
+    if (this.#phase === GlowPhase.BUSY) {
+      const quietFor = now - this.#lastActivityMs;
+      if (quietFor < this.#idleAfterMs) {
+        return;
+      }
+      if (this.#idleCheckTimer !== undefined) {
+        nativeClearTimeout(this.#idleCheckTimer);
+        this.#idleCheckTimer = undefined;
+      }
+      if (quietFor >= this.#idleAfterMs + this.#glowFadeMs) {
+        this.#setIdleVisuals();
+        this.#phase = GlowPhase.IDLE;
+        return;
+      }
+      this.#beginFade(now, this.#idleAfterMs + this.#glowFadeMs - quietFor);
+      return;
+    }
+    if (this.#phase === GlowPhase.FADING) {
+      const fadedFor = now - this.#fadeStartMs;
+      if (fadedFor >= this.#glowFadeMs) {
+        if (this.#fadeTimer !== undefined) {
+          nativeClearTimeout(this.#fadeTimer);
+          this.#fadeTimer = undefined;
+        }
+        this.#phase = GlowPhase.IDLE;
+      }
+    }
+  }
+
+  /** Stop timers and clear the busy shimmer, cursor, and mode without detaching visibility hooks. */
+  clear(): void {
+    this.#clearTimers();
+    this.#phase = GlowPhase.IDLE;
+    this.#setIdleVisuals();
+  }
+
+  /** Clear timers and visibility listeners (called from Presenter.destroy). */
   teardown(): void {
-    if (this.#idleCheckTimer !== undefined) nativeClearTimeout(this.#idleCheckTimer);
-    if (this.#fadeTimer !== undefined) nativeClearTimeout(this.#fadeTimer);
-    this.#idleCheckTimer = undefined;
-    this.#fadeTimer = undefined;
+    this.#clearTimers();
+    this.#visibilityListeners?.abort();
+    this.#visibilityListeners = undefined;
+  }
+
+  #clearTimers(): void {
+    if (this.#idleCheckTimer !== undefined) {
+      nativeClearTimeout(this.#idleCheckTimer);
+      this.#idleCheckTimer = undefined;
+    }
+    if (this.#fadeTimer !== undefined) {
+      nativeClearTimeout(this.#fadeTimer);
+      this.#fadeTimer = undefined;
+    }
   }
 
   #enterBusy(): void {
@@ -112,13 +195,17 @@ export class GlowController {
   }
 
   #armIdleCheck(): void {
-    if (this.#idleCheckTimer !== undefined) nativeClearTimeout(this.#idleCheckTimer);
+    if (this.#idleCheckTimer !== undefined) {
+      nativeClearTimeout(this.#idleCheckTimer);
+    }
     this.#idleCheckTimer = nativeSetTimeout(() => this.#checkIdle(), this.#idleAfterMs);
   }
 
   #checkIdle(): void {
     this.#idleCheckTimer = undefined;
-    if (this.#phase !== GlowPhase.BUSY) return;
+    if (this.#phase !== GlowPhase.BUSY) {
+      return;
+    }
     const quietFor = this.#now() - this.#lastActivityMs;
     if (quietFor < this.#idleAfterMs) {
       // Activity landed during the wait; re-arm for only the remaining quiet time.
@@ -131,8 +218,7 @@ export class GlowController {
     this.#beginFade();
   }
 
-  #beginFade(): void {
-    this.#phase = GlowPhase.FADING;
+  #setIdleVisuals(): void {
     if (this.#borderMode === BorderMode.SESSION) {
       // Session mode: relax the shimmer only; the base border stays on.
       this.#glow?.setAttribute(DATA_BUSY, BUSY_OFF);
@@ -143,9 +229,20 @@ export class GlowController {
     // Do NOT hide the HUD/log on idle - it persists for the whole session (sessionStart/End).
     this.#cursor?.setAttribute(DATA_ON, GLOW_OFF);
     this.#setMode(PresenterMode.IDLE); // clear the READING/ACTING chip when going quiet
+  }
+
+  #beginFade(fadeStartMs: number = this.#now(), fadeMs: number = this.#glowFadeMs): void {
+    this.#fadeStartMs = fadeStartMs;
+    this.#phase = GlowPhase.FADING;
+    this.#setIdleVisuals();
+    if (this.#fadeTimer !== undefined) {
+      nativeClearTimeout(this.#fadeTimer);
+    }
     this.#fadeTimer = nativeSetTimeout(() => {
       this.#fadeTimer = undefined;
-      if (this.#phase === GlowPhase.FADING) this.#phase = GlowPhase.IDLE;
-    }, this.#glowFadeMs);
+      if (this.#phase === GlowPhase.FADING) {
+        this.#phase = GlowPhase.IDLE;
+      }
+    }, fadeMs);
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CommandResult, ReticleEvent } from '@reticlehq/core';
+import { DepartedNetField, type CommandResult, type ReticleEvent } from '@reticlehq/core';
 import { sessionReplacedReason } from '@/portal/session/facts/session-replaced.js';
 import { PENDING_WAIT_MS, sessionPort, type PortSession } from './session-port.js';
 
@@ -147,13 +147,13 @@ describe('sessionPort drives edge cases', () => {
  * the requests it started, up to a bound.
  */
 describe('sessionPort waits for the requests a press started', () => {
-  function slowWrite(answersAfterSleeps: number) {
+  function slowWrite(answersAfterSleeps: number, mark: Record<string, unknown> = {}) {
     let clock = 0;
     let sleeps = 0;
     const pending = {
       type: 'net.pending',
       t: 1,
-      data: { id: 'r1', method: 'POST', url: '/api/g' },
+      data: { id: 'r1', method: 'POST', url: '/api/g', ...mark },
     };
     const done = {
       type: 'net.request',
@@ -200,5 +200,13 @@ describe('sessionPort waits for the requests a press started', () => {
     const { events } = await port.act('e1', 'click');
     expect(events.map((e) => e.type)).toEqual(['net.pending']);
     expect(clock()).toBeLessThanOrEqual(PENDING_WAIT_MS + 300);
+  });
+
+  it('does not wait for a write whose frame unloaded, since no answer can come (#1717)', async () => {
+    const { port, clock } = slowWrite(Number.POSITIVE_INFINITY, {
+      [DepartedNetField.PAGE_UNLOADED]: true,
+    });
+    await port.act('e1', 'click');
+    expect(clock()).toBeLessThan(PENDING_WAIT_MS);
   });
 });

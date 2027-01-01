@@ -1,6 +1,6 @@
 ---
 title: Verification for AI coding agents
-description: Reticle is the proof layer for AI coding agents. It verifies a running web app from the inside and returns a verdict with evidence, not a screenshot.
+description: Reticle is the proof layer for AI coding agents. It verifies a running web app from the inside, reads any desktop app through the accessibility tree, and returns a verdict with evidence, not a screenshot.
 mode: wide
 ---
 
@@ -11,6 +11,8 @@ AI-written code has a specific failure mode: it looks right and silently doesn't
 Reticle reads the program from **inside** your running app. Network, state, console, routing, framework internals.
 
 It answers the only question that matters: did the change actually work? On React it also tells your agent which file to open.
+
+A desktop app needs no SDK. The [computer realm](/computer) reads a desktop application on macOS, Windows or Linux (X11) through the accessibility tree of the operating system. An agent can use it to check a change, or to do any other task in the app.
 
 ## Install it
 

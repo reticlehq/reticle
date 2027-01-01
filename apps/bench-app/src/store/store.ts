@@ -26,7 +26,8 @@ export type ViewId =
   | 'stale-race'
   | 'rule-pairs'
   | 'ack-pairs'
-  | 'claim-pairs';
+  | 'claim-pairs'
+  | 'field-verdicts';
 export type EnvFilter = Env | 'all';
 
 export interface Toast {

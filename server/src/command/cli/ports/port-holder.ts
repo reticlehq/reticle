@@ -15,6 +15,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { parseNetstatListeners } from '@/command/setup/terminal/listeners.js';
 
 export interface PortHolder {
   pid: number;
@@ -169,6 +170,29 @@ export function findPortHolder(
   // port, not its owner.
   const out = exec('lsof', ['-nP', `-iTCP:${String(port)}`, '-sTCP:LISTEN', '-F', 'pc']);
   return null === out ? null : parsePortHolder(out);
+}
+
+/**
+ * The pid LISTENING on `port`, from `netstat -ano`, or null when the lookup cannot answer.
+ *
+ * Windows has no `lsof`. A daemon reports its own pid in `/status`, but a daemon in WSL2 or a
+ * container reports a pid from another process space, and that number can name an unrelated host
+ * process. `netstat` names the host process that holds the port, so it is the pid to trust there
+ * (#1306).
+ */
+export function findWindowsListenerPid(
+  port: number,
+  exec: (command: string, args: readonly string[]) => string | null,
+  platform: NodeJS.Platform = process.platform,
+): number | null {
+  if ('win32' !== platform) {
+    return null;
+  }
+  const out = exec('netstat', ['-ano']);
+  if (null === out) {
+    return null;
+  }
+  return parseNetstatListeners(out).find((row) => row.port === port)?.pid ?? null;
 }
 
 /** `lsof -Fn` emits the file name on its own line, prefixed `n`. */

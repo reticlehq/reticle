@@ -25,7 +25,7 @@ import { ReticleTool } from '@reticlehq/core';
 
 /** The short form left in the per-turn schema. Must still make sense with no instructions at all. */
 export const SHARED_PARAM_SHORT: Readonly<Record<string, string>> = {
-  sessionId: 'Target a specific tab. Omit unless you mean one — see instructions.',
+  sessionId: 'A specific tab. Omit unless you mean one.',
   since: 'Cursor (a number) from a prior act or observe result.',
   limit: 'Cap descriptors to the first N.',
 };

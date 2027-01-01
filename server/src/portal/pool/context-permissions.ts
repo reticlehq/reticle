@@ -84,7 +84,10 @@ export const LOCAL_NETWORK_ACCESS = 'local-network-access';
  * ponytail: best effort. A Playwright older than the permission name refuses it; the lease then
  * opens as before, and a page that cannot dial still reports `sdk_never_dialled`.
  */
-export async function grantLocalNetworkAccess(context: PooledContext, url: string): Promise<void> {
+export async function grantLocalNetworkAccess(
+  context: Pick<PooledContext, 'grantPermissions'>,
+  url: string,
+): Promise<void> {
   const origin = offLoopbackOrigin(url);
   if (context.grantPermissions === undefined || origin === undefined) {
     return;
@@ -94,6 +97,38 @@ export async function grantLocalNetworkAccess(context: PooledContext, url: strin
   } catch {
     // An unknown permission name on an older Playwright: open the lease without it.
   }
+}
+
+/** A request as the page reports it: only what the grant below reads. */
+interface NavigationRequest {
+  isNavigationRequest(): boolean;
+  frame(): unknown;
+  url(): string;
+}
+
+/** The part of a Playwright page that the grant below listens on. */
+export interface NavigationSource {
+  mainFrame(): unknown;
+  on(event: 'request', listener: (request: NavigationRequest) => void): unknown;
+}
+
+/**
+ * Grant Local Network Access again each time the leased tab's top frame goes to a new origin.
+ *
+ * The grant at acquire is for the first origin only. A leased tab that followed a link to another
+ * public origin loaded the reader there, and Chromium blocked its dial to the bridge, so the lease
+ * lost its session. The grant is asked for at the navigation request, before the new document
+ * exists, so it is in place before the reader dials. Sub-frames and other requests get no grant.
+ */
+export function grantLocalNetworkOnNavigation(
+  page: NavigationSource,
+  context: Pick<PooledContext, 'grantPermissions'>,
+): void {
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      void grantLocalNetworkAccess(context, request.url());
+    }
+  });
 }
 
 /**

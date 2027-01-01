@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { EventEmitter } from 'node:events';
 import { ReticleEnv } from '@reticlehq/core';
+import { PortPresence } from '@/command/daemon/binding/port-presence.js';
 import { checkReticleDaemonPid, isRunning, spawnDaemon } from './daemon.js';
 import { handleStop } from '@/command/cli/lifecycle/daemon-lifecycle.js';
 import { runKill } from '@/command/cli/cli-kill.js';
@@ -192,7 +193,20 @@ describe('unknown PID lookup (missing or failing ps)', () => {
         throw new Error(`Unexpected signal ${String(sig)} sent to ${String(pid)}`);
       });
 
-      const freed = await runKill(port, true, () => null);
+      const freed = await runKill(port, true, {
+        presence: () => Promise.resolve(PortPresence.FREE),
+        status: () => Promise.resolve(undefined),
+        listener: () => null,
+        hostListenerPid: () => null,
+        recordedPid: () => null,
+        recordedIdentity: () => checkReticleDaemonPid(process.ppid, () => null),
+        shutdown: () => Promise.resolve(false),
+        terminate: () => Promise.reject(new Error('terminate must not be called for unknown PID')),
+        removePid: () => {
+          throw new Error('removePid must not be called for unknown PID');
+        },
+        log: vi.fn(),
+      });
 
       expect(freed).toBe(false);
       expect(existsSync(file)).toBe(true);

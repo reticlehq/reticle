@@ -1,4 +1,6 @@
 import { CALL_SECRETS_ARG, callSecretsArg } from './fields/flow-secret-field.js';
+import { flowCheck } from './suite/flow-check.js';
+import { singleReplayEffect, suiteVerdictEffect } from './flow-result.js';
 import { REPLAYABILITY_OUTPUT, SKIP_WRITES_ARG } from './flow-replayable.js';
 import { HYDRATION_WAIT_OUTPUT, SUITE_HYDRATION_WAITS_OUTPUT } from './steps/hydration-wait.js';
 import { flowAuthor } from './flow-author.js';
@@ -28,6 +30,7 @@ import { withShotRun, defaultRunId } from '@/judgement/runs/default-run-id.js';
 import { resolveProjectCloud } from '@/memory/cloud/cloud-config.js';
 import { buildSuiteVerdict } from './decision.js';
 import * as Bounded from './suite/sequential-run.js';
+import { RELOAD_RECONNECT_TIMEOUT_MS } from '@/portal/session/session-reconnect.js';
 import { FLOW_ASSERTIONS_OUTPUT, classifyFlowAssertions } from './flow-classify.js';
 import { loadInvoked } from './flow-invoked.js';
 import { recordingBacktrackWarning } from './recording/recording-backtrack.js';
@@ -396,7 +399,7 @@ export const FLOW_TOOLS: ToolDef[] = [
         });
     },
   },
-  {
+  flowCheck(singleReplayEffect, {
     name: ReticleTool.FLOW_REPLAY,
     description:
       "Replay a git-checked flow from .reticle/flows/<name>.json. RE-RESOLVES each step's semantic " +
@@ -545,8 +548,8 @@ export const FLOW_TOOLS: ToolDef[] = [
         aliasParam(args, 'flowName', ['flow']),
         leasableAppUrl(deps, asString(args['sessionId'])),
       ),
-  },
-  {
+  }),
+  flowCheck(suiteVerdictEffect, {
     name: ReticleTool.FLOW_VERIFY,
     description:
       'Replay EVERY saved flow (or a given subset) and return ONE consolidated suite verdict — the ' +
@@ -792,17 +795,24 @@ export const FLOW_TOOLS: ToolDef[] = [
         const stoppedEarly = await Bounded.runSequentially(requested, {
           now: deps.now,
           budgetMs: asNumber(args['budgetMs']) ?? Bounded.DEFAULT_SUITE_BUDGET_MS,
-          sessionAlive: () => {
-            try {
-              driven = deps.sessions.resolve(driven).id;
-              return true;
-            } catch {
+          sessionAlive: async () => {
+            const back = await Bounded.sessionBack(() => deps.sessions.resolve(driven).id, {
+              sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+              timeoutMs: RELOAD_RECONNECT_TIMEOUT_MS,
+            });
+            if (back === undefined) {
               return false;
             }
+            driven = back;
+            return true;
           },
           run: async (flowName) => {
             const start = deps.now();
-            const replay = await replayAndLearn(deps, { flowName, sessionId, ...confirmed });
+            const replay = await replayAndLearn(deps, {
+              flowName,
+              sessionId: driven,
+              ...confirmed,
+            });
             const loaded = await flowsForSession(deps, target)
               .flows.load(flowName, projectId)
               .catch(() => null);
@@ -838,7 +848,7 @@ export const FLOW_TOOLS: ToolDef[] = [
           ...resultField(() => suiteResult(rootForTarget(deps, target), verdict, timed, runId)),
         };
       }),
-  },
+  }),
   {
     name: ReticleTool.FLOW_SAVE_RECORDED,
     description:

@@ -404,6 +404,8 @@ export async function resolveQuery(
 /**
  * Several queries for one control, pooled: each attempt runs every query and joins the refs, so
  * the settle budget is spent once, not once for each query. A role anchor with `alsoRoles` uses it.
+ * Each ref is counted once, so two refs are two controls, and an anchor that matches both is
+ * ambiguous (#2058).
  */
 export async function resolveAnyQuery(
   session: FlowReplaySession,
@@ -418,7 +420,9 @@ export async function resolveAnyQuery(
       reads.push(read(await session.command(ReticleCommand.QUERY, queryArgs)));
     }
     const hint = reads.find((read) => read.hint !== undefined)?.hint;
-    return { refs: reads.flatMap((read) => read.refs), ...(hint === undefined ? {} : { hint }) };
+    // One control can answer two queries: the SDK's `textbox` query also finds a search box.
+    const refs = [...new Set(reads.flatMap((read) => read.refs))];
+    return { refs, ...(hint === undefined ? {} : { hint }) };
   };
   let last = await look();
   const deadline = now() + ANCHOR_SETTLE_BUDGET_MS;

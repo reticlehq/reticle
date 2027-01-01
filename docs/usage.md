@@ -90,7 +90,7 @@ List connected tabs. → `{ sessions: [{ sessionId, url, title, lastSeenMs, hidd
 
 A semantic, accessibility-tree view of the page.
 
-- **args:** `mode?: 'full' | 'interactive' | 'status'` (default `full`), `scope?` (CSS selector or ref), `diff?: boolean`, `ids?: boolean` (add `[testid=…]` to each control that has one), `audit?: boolean` (also report text cut off with no ellipsis, controls drawn over each other, and text under WCAG contrast, as `audit: [{ kind, ref, what, detail }]`), `sessionId?`.
+- **args:** `mode?: 'full' | 'interactive' | 'status'` (default `full`), `scope?` (CSS selector or ref), `diff?: boolean`, `ids?: boolean` (add `[testid=…]` to each control that has one), `audit?: boolean` (also report text cut off with no ellipsis, controls drawn over each other, text under WCAG contrast, a last line that holds one word, a date or id split over two lines, and a row hidden under a sticky bar, as `audit: [{ kind, ref, what, detail }]`), `sessionId?`.
 - **returns:** `{ tree, status: { route, title, visibleDialogs?, overlayHidingPage? }, nodes, truncated, cost: { bytes, tokens } }`.
 - **`diff: true`** returns only what changed since your last snapshot of the same scope/mode: `{ mode: 'delta', delta: { added, removed, addedCount, removedCount } }` or `{ mode: 'unchanged' }` (no full tree). The first call (and any call after a route change) still returns the full tree. ~99% fewer tokens to re-look after an action; see [token-efficiency.md](token-efficiency.md).
 - **`cost`** is an estimated size of the result. Re-scope (`mode`/`scope`) before reading if large.
@@ -148,9 +148,9 @@ Perform one action / several in order.
 | `targetMatched` | the ref still resolved to a connected element |
 | `visible` | element was visible at the start of the action |
 | `enabled` | element was not disabled / aria-disabled at the start |
-| `defaultPrevented` | a handler called `preventDefault()` on the primary cancelable event. Only meaningful for `click`/`dblclick`/`hover`/`fill`/`type`/`insertText`/`clear`/`press`/`upload`/`drag`; always `false` for non-cancelable events (`focus`/`blur`/`select`/`check`/`uncheck`/`submit`/`scrollIntoView`). For `insertText`, `true` with `valueChanged: true` means an editor that owns its input took the text: that is success, not a refusal |
+| `defaultPrevented` | a handler called `preventDefault()` on the primary cancelable event. Only meaningful for `click`/`dblclick`/`hover`/`fill`/`type`/`insertText`/`paste`/`clear`/`press`/`upload`/`drag`; always `false` for non-cancelable events (`focus`/`blur`/`select`/`check`/`uncheck`/`submit`/`scrollIntoView`). For `insertText`, `true` with `valueChanged: true` means an editor that owns its input took the text: that is success, not a refusal. For `paste`, `true` means the app's paste handler took the data, or that the app cancelled the paste's `beforeinput`: read `valueChanged` to tell the two apart |
 | `focusMoved` | `"<prevRef>-><newRef>"` if `document.activeElement` changed, else `null` (body counts as `null`) |
-| `valueChanged` | `fill`/`type`/`clear`, and `insertText`: the field value (or the editor's text) before !== after; otherwise `false` |
+| `valueChanged` | `fill`/`type`/`clear`, `insertText` and `paste`: the field value (or the editor's text) before !== after; otherwise `false` |
 | `domMutatedWithin` | count of MutationObserver records seen in the window |
 | `occluded` | `click`/`dblclick` only: the click point hit-tested to a _foreign_ element (an overlay is on top). Synthetic dispatch still delivered the event, but **a real user could not click it**, so treat the target as visually blocked. `false` when not click-like or not hit-testable |
 | `occludedBy` | the ref of the element actually on top at the click point when `occluded`, else `null` |
@@ -325,10 +325,11 @@ On a page Reticle drives (`reticle drive`) or a leased Playwright tab (`reticle_
 reticle_run({ tool: "reticle_network_mock", args: { mocks: [{ urlContains: "/api/pay", method: "POST", status: 500 }] } })
 → { applied: true, count: 1 }      // now the checkout POST returns 500; verify the failure UI
 reticle_run({ tool: "reticle_network_mock", args: { mocks: [{ urlContains: "/api/feed", abort: true }] } })   // simulate offline
+reticle_run({ tool: "reticle_network_mock", args: { mocks: [{ urlContains: "/api/pay", status: 429, headers: { "Retry-After": "30" } }] } })   // the app reads Retry-After
 reticle_run({ tool: "reticle_network_mock", args: { clear: true } }) // turn mocking off
 ```
 
-First matching rule wins (`urlContains` + optional case-insensitive `method`). Needs a driven or leased browser; without one it returns a `recommendation` pointing at `reticle drive`.
+First matching rule wins (`urlContains` + optional case-insensitive `method`). `contentType` wins over a `Content-Type` in `headers`. A rule cannot have both `headers` and `forwardTo`, because the real server answers a forwarded request. Needs a driven or leased browser; without one it returns a `recommendation` pointing at `reticle drive`.
 
 ### `reticle_viewport`: reproducible visual baselines (driven mode)
 
@@ -346,6 +347,10 @@ This is one of three knobs for **CI-stable visual regression**. Set them togethe
 3. **`reticle_run({ tool: "reticle_visual_diff", args: { baseline, masks: [{ x, y, width, height }] } })`** neutralizes volatile regions (clocks, avatars, ids) so only real changes fail.
 
 ---
+
+### `reticle_open_realm` / `reticle_close_realm` / `reticle_attach_tab`: other realms
+
+Reach them with `reticle_run`. `reticle_open_realm { realm: "computer", app, launch? }` joins a desktop application, and `{ realm: "browser", match }` joins a tab of the person's own Chromium browser. Both answer with a `sessionId`. An agent opens only an application listed in `~/.reticle/computer-open.json`; for any other, it asks the person first. `reticle_close_realm { sessionId }` ends a session that the same agent opened. `reticle_attach_tab { match, cdpUrl? }` joins a tab directly; the browser must run with `--remote-debugging-port`. See [Open and close a realm](tools/realms.mdx) and [the computer realm](computer.mdx).
 
 ## 4. The predicate DSL
 
@@ -424,6 +429,7 @@ A `state` assertion is graded as a **consequence** (a wrong element or stale ren
 | `fill` | `{ value }` | sets value via React-safe native setter + `input`/`change` |
 | `type` | `{ text }` | appends to current value |
 | `insertText` | `{ text }` | inserts plain text into a contenteditable/Tiptap/ProseMirror editor through the browser editing pipeline: it announces `beforeinput` first, then lets the browser insert, so the editor's own model updates. `fill` and `type` refuse these surfaces. It refuses an EditContext editor (Monaco, CodeMirror 6), where a scripted update fires no `textupdate` for the model, and it refuses when the native command exists and fails, rather than writing the DOM while the editor's model stays stale |
+| `paste` | `{ text, type? }` | sends a cancelable `paste` event whose `clipboardData` holds `text` under `type` (default `text/plain`), for example tab-separated text into a spreadsheet grid. The event goes to the focused element when that element is inside the target. Otherwise the target is focused first, as a person clicks a cell before they paste. A synthetic event runs no default action, so when no handler cancels a `text/plain` paste, Reticle inserts the text at the caret of a text field or a contenteditable, as the browser does. A field first gets a cancelable `beforeinput` with `inputType: "insertFromPaste"`. When the app cancels it, nothing is inserted. A field with `maxlength` gets only the text that fits, and `effect.pasteTruncated` counts the characters that were cut. A readonly field gets the event and no insert. A disabled field is refused. On a target that is not a field or an editor, `valueChanged` is always `false`: read `defaultPrevented` and the verdict instead |
 | `clear` | n/a | empties an input |
 | `select` | `{ value }` | `<select>` option |
 | `check` / `uncheck` | n/a | checkbox/radio |
@@ -508,6 +514,17 @@ reticle_assert({ timeout_ms: 3000, predicate: { kind: "element",
 ```
 
 > Note: if your list is **virtualized** (react-window/virtuoso), an off-screen row is not in the DOM at all, so `reticle_look { action: "find" }` correctly finds nothing. Use **`reticle_scroll_to`** to scroll the windowed container until the row renders. First get the container's ref, for example with `reticle_look({ action: "find", by: "testid", value: "item-list" })`, then pass that ref: `reticle_run({ tool: "reticle_scroll_to", args: { by: "text", value: "Invoice #4821", container: "e12" } })`. `container` takes a ref, not a CSS selector. Asserting against the data with `reticle.signal` or `reticle_look { action: "state" }` also works and is cheaper.
+
+### "Exactly two rows are left after a delete"
+
+Give `count`. It counts the elements a person can see. Give `state` to count in another state. `count: 0` means none.
+
+```jsonc
+reticle_assert({ timeout_ms: 3000, predicate: { kind: "element",
+  query: { role: "button", name: "Delete" }, count: 2 } })
+```
+
+A count on a virtualized list counts only the rows in the DOM.
 
 ### "Login form: does it actually authorize?"
 

@@ -13,10 +13,14 @@ export interface NarrationBy {
   summary?: boolean;
 }
 
-export function narrationArgs(text: string, by?: NarrationBy): Record<string, unknown> {
+export function narrationArgs(
+  text: string,
+  by?: NarrationBy,
+  level = 'info',
+): Record<string, unknown> {
   return {
     text,
-    level: 'info',
+    level,
     ...(by === undefined ? {} : { actor: CommandActor.HARNESS }),
     ...(true === by?.summary ? { summary: true } : {}),
   };

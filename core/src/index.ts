@@ -51,6 +51,7 @@ export * from './wire/constants/match-args.js'; // the arguments of the `match` 
 export * from './wire/constants/dialog-consent.js'; // the positive yes to an action's confirm()
 export * from './wire/constants/render-stats.js'; // the fields of the React adapter's render store
 export * from './wire/constants/navigate-history.js'; // reticle_navigate { history } and the `history` command (#1844)
+export * from './wire/constants/paste.js'; // the arguments and refusals of the `paste` action (#2285)
 export * from './wire/constants/discovery.js'; // the call-the-founder invitation, one link for every surface
 export * from './wire/constants/determinism.js'; // the clock and random source of a deterministic lease
 export * from './identity/document-identity.js'; // which document an observation belongs to
@@ -126,6 +127,7 @@ export * from './words/upgrade.js'; // self-update policy shared by the CLI
 export * from './telemetry.js';
 export * from './words/no-session-reason.js';
 export * from './telemetry-refusal.js';
+export * from './telemetry-desktop.js';
 export * from './wire/narrow.js';
 export * from './wire/tool-names.js';
 export * from './wire/next-step.js'; // who does what next after a refusal, and the connect command
@@ -134,6 +136,7 @@ export * from './wire/platform.js';
 export * from './wire/channel.js';
 export * from './verdict/revision.js';
 export * from './realm/registry.js';
+export * from './realm/handoff.js'; // HandoffKind — what opened outside the page
 export * from './realm/picture-text.js'; // the words a desktop realm read in its picture
 // The protocol is NOT re-exported here, deliberately.
 //

@@ -85,6 +85,13 @@ describe('a check in words, when the agent gave none', () => {
     expect(failureSentence({ kind: PredicateKind.ELEMENT, query: { testid: 'x' } })).toBe(
       'The element marked "x" never appeared',
     );
+    const twoDeletes = {
+      kind: PredicateKind.ELEMENT,
+      query: { role: 'button', name: 'Delete' },
+      count: 2,
+    } as const;
+    expect(failureSentence(twoDeletes)).toBe('The page did not show 2 of the button "Delete"');
+    expect(expectSentence(twoDeletes)).toBe('The page shows 2 of the button "Delete"');
   });
 
   it('says what happened that should not have, for an absence', () => {

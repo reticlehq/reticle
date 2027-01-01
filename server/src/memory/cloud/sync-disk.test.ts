@@ -39,6 +39,22 @@ describe('reading what is on disk', () => {
     ).toEqual(['run-a', 'run-b']);
   });
 
+  // A picture of a desktop app is a PNG and stays on this machine. The platform reads a run with a
+  // schema that knows only "browser" and "rendered", and it refuses the whole run for one more.
+  it('leaves the desktop pictures out of a run it sends', () => {
+    const shot = { seq: 1, tool: 'reticle_act', width: 1, height: 1, sha256: 'x' };
+    write(join(ReticleDir.RUNS_SUBDIR, 'a.json'), {
+      runId: 'run-a',
+      screenshots: [
+        { ...shot, file: '0001-act.jpg', source: 'browser' },
+        { ...shot, seq: 2, file: '0002-act.png', source: 'desktop' },
+      ],
+    });
+    const [run] = diskSource(root, {}).runs();
+    const sent = (run?.payload ?? {}) as { screenshots?: { source: string }[] };
+    expect(sent.screenshots?.map((s) => s.source)).toEqual(['browser']);
+  });
+
   it('drops a run artifact with no id rather than re-sending it forever', () => {
     // Without an id it cannot be diffed against the server's list, so it would upload every cycle.
     write(join(ReticleDir.RUNS_SUBDIR, 'nameless.json'), { verdict: 'pass' });

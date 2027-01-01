@@ -64,11 +64,6 @@
       "count": 1
     }
   },
-  "src/hooks/hook-payload-carries-no-secret.test.ts": {
-    "curly": {
-      "count": 1
-    }
-  },
   "src/identity/checkout.ts": {
     "curly": {
       "count": 8
@@ -111,7 +106,7 @@
   },
   "src/realm/registry.ts": {
     "curly": {
-      "count": 6
+      "count": 3
     }
   },
   "src/redaction-config.test.ts": {

@@ -22,6 +22,17 @@ export function runDrivenBy<T>(
 /** The person's own request for the Harness drive running now, when they made one. */
 const askedStore = new AsyncLocalStorage<string>();
 
+/**
+ * The person's own words for the Harness drive running now, or undefined: an agent's call, a saved
+ * flow's step, or a drive nobody asked for in words.
+ */
+export function harnessAsked(): string | undefined {
+  if (current.getStore() === undefined || true === savedFlow.getStore()) {
+    return undefined;
+  }
+  return askedStore.getStore();
+}
+
 /** The Harness drive this call is part of, or undefined when the connected agent made it. */
 export function currentDrivenBy(): DrivenBy | undefined {
   return current.getStore();

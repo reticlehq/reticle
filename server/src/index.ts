@@ -13,12 +13,12 @@ import { attachCloudSync, flushWithin } from './memory/cloud/sync-daemon.js';
 import { wireHooks } from './hooks/hook-commands.js';
 import { currentDrivenBy } from './hooks/driven-by.js';
 import { artifactRootResolver } from './memory/project/artifact-root-resolver.js';
-import { liveCheckoutSource, servingDirectoryOf } from './portal/session/serving-directory.js';
+import { liveCheckoutSource, artifactDirectories } from './portal/session/serving-directory.js';
 import type { Server } from 'node:http';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
-  AGENT_STOPPED_NOTICE,
   AGENT_DETACH_GRACE_MS,
+  NARRATION_ELSEWHERE,
   RETICLE_DEFAULT_PORT,
   ReticleCommand,
   ReticleDir,
@@ -27,8 +27,11 @@ import {
 } from '@reticlehq/core';
 import { replayFromHud } from './language/flows/replay-from-hud.js';
 import { createSharedServer } from './surface/http-server.js';
+import { onPanelChange, panelConnected, startHookStream } from './hooks/hook-stream.js';
+import { routePanelControl } from './portal/session/human/panel-control.js';
 import { openLoopbackAlias } from './command/daemon/binding/loopback-alias.js';
 import { reportAppInstrumented } from './telemetry/app-instrumented.js';
+import { reportDesktopEvent } from './telemetry/desktop-events.js';
 import { resolveBridgeSecurityWithAutoToken } from './portal/bridge/bridge-security.js';
 import type { StartOptions } from './start-options.js';
 export type { StartOptions } from './start-options.js';
@@ -87,14 +90,18 @@ import { reportOnboardingStep } from './telemetry/onboarding-funnel.js';
 import { readRetainPolicy } from './memory/journal/on-disk/retain-policy.js';
 import type { RealInputProvider } from './portal/input/real-input.js';
 import { log } from './log.js';
+import { appOriginMayDial } from './portal/bridge/origin/app-origin.js';
 import {
   attachPageErrorJournal,
+  attachHudOwner,
   createBrowserPool,
+  leaseFollowPolicy,
   knownProjectRoots,
   loadHarnessConfig,
   makeNetworkDetailRouter,
   platformEnvFor,
   readerConnect,
+  resolveCdpUrl,
   resolveRealInput,
   sdkFixForProject,
 } from './start-wiring.js';
@@ -233,11 +240,19 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
     reticleRoot: options.reticleRoot ?? join(process.cwd(), ReticleDir.ROOT),
     homeDir: homedir(),
     env: process.env,
-    otherRoots: knownProjectRoots,
+    otherRoots: false === options.syncOtherRoots ? () => [] : knownProjectRoots,
     clientVersion: SERVER_VERSION,
   });
   const security = await resolveBridgeSecurityWithAutoToken(options);
-  const bridge = new Bridge({ port, sdkFix: sdkFixForProject, ...security });
+  // drive precedence: driveUrl (launch+own a browser) → CDP (attach) → none.
+  let pool: BrowserPool | undefined;
+  const bridge = new Bridge({
+    port,
+    sdkFix: sdkFixForProject,
+    // A leased tab keeps its session when it follows a link to another origin.
+    followNavigation: leaseFollowPolicy((id) => pool?.leasePageUrl(id)),
+    ...security,
+  });
   // Server-authoritative liveness: a Node-side reaper (immune to browser throttling) ends sessions
   // whose agent has gone idle, so a forgotten/crashed agent never leaves the HUD "running" forever.
   const reaper = new SessionReaper(bridge.sessions);
@@ -255,8 +270,6 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
     () => currentDrivenBy() !== undefined,
     (session) => bridge.sessions.successorId(session),
   );
-  // drive precedence: driveUrl (launch+own a browser) → CDP (attach) → none.
-  let pool: BrowserPool | undefined;
   let leaseReaper: LeaseReaper | undefined;
   // Route CDP-authoritative network detail (drive path only) onto the driven session's journal: the
   // page and the SDK session share an origin, so a NET_DETAIL is pushed to the matching connected session.
@@ -265,11 +278,14 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
   // exists to see it, and it was previously invisible to the agent (#1966). The bridge hook is
   // registered here; the pool gets the sink at its creation below.
   const pageErrorJournal = attachPageErrorJournal(bridge);
+  // One HUD for a run: while a desktop app is joined, the pages stand down (start-wiring.ts).
+  attachHudOwner(bridge, { connected: panelConnected, onChange: onPanelChange });
   const { realInput, owned } = await resolveRealInput(
     options,
     () => bridge.close(),
     routeNetworkDetail,
     readerConnect(port, security.token),
+    bridge.nonces,
   );
 
   let chatDrives: { stop: () => void } | undefined;
@@ -300,6 +316,7 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
     const project = new ProjectStore(fs, reticleRoot, { now });
     attachRouteLearning(bridge, projectStoreResolver(fs, project, reticleRoot, now));
     const annotations = new AnnotationStore();
+    const poolCdpUrl = resolveCdpUrl(options);
     pool = createBrowserPool(
       options.headless ?? true,
       readerConnect(port, security.token),
@@ -307,7 +324,11 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
       (leaseId) => pageErrorJournal.onLeaseClosed(leaseId),
       bridge.nonces,
       (leaseId, dialog) => pageErrorJournal.onPoolDialog(leaseId, dialog),
+      (leaseId, download) => pageErrorJournal.onPoolDownload(leaseId, download),
+      poolCdpUrl,
     );
+    const opened = pool;
+    bridge.sessions.setLeasePage((id) => opened.leasePageUrl(id));
     leaseReaper = new LeaseReaper(pool);
     leaseReaper.start();
     /*
@@ -327,7 +348,12 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
       const leasedIds = leasePool.leasedSessionIds();
       const leasedProjects = leasedIds.map((id) => bridge.sessions.get(id)?.projectId);
       if (shouldGreetWithLeaseNotice(session, leasedIds, leasedProjects)) {
-        session.pushNarration(AGENT_ALREADY_DRIVING_ELSEWHERE);
+        session.pushNarration(
+          AGENT_ALREADY_DRIVING_ELSEWHERE,
+          true,
+          undefined,
+          NARRATION_ELSEWHERE,
+        );
       }
     });
     const deps = {
@@ -341,11 +367,12 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
       fs,
       reticleRoot,
       linkedCloud: linkedCloudPort(fs, reticleRoot, homedir(), process.env),
-      artifactRootFor: artifactRootResolver(reticleRoot, { servingDirectory: servingDirectoryOf }),
+      artifactRootFor: artifactRootResolver(reticleRoot, artifactDirectories),
       now,
       bridgePort: port,
+      appOriginMayDial: (origin: string) => appOriginMayDial(origin, security.allowedOrigins),
       nonces: bridge.nonces,
-      browserProbe: probeLaunchableChromium,
+      ...(poolCdpUrl === undefined ? { browserProbe: probeLaunchableChromium } : {}),
       portAccepts: portAcceptsConnection,
       // The daemon's OWN project, so a tool can tell "this session is mine" from "this session
       // belongs to a sibling app under the same daemon". contract_save refuses on the second.
@@ -430,10 +457,14 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
 
   const security = await resolveBridgeSecurityWithAutoToken(options);
   const shared = createSharedServer(security.token === undefined ? {} : { token: security.token });
+  // Set once the pool exists, below. The bridge asks it only when a leased tab changes origin.
+  const leases: { pool?: BrowserPool } = {};
   const bridge = new Bridge({
     port,
     server: shared.httpServer,
     sdkFix: sdkFixForProject,
+    // A leased tab keeps its session when it follows a link to another origin.
+    followNavigation: leaseFollowPolicy((id) => leases.pool?.leasePageUrl(id)),
     ...security,
   });
   // The daemon serves every agent on the machine: scope id-less calls to the calling agent's worktree.
@@ -479,10 +510,11 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
   });
   // Called when an agent connects. The pages already up are the ones a restart would skew (#1709).
   shared.attachPageSdkVersions(() => bridge.sessions.all().map((session) => session.sdkVersion));
-  // Agent-independent presence: the daemon outlives any single agent, so when the LAST agent's MCP
-  // connection drops (it stopped, or is waiting on the human), end every session and push a clear
-  // "go to your terminal" notice to the panel — the human is on the browser and must not lose a typed
-  // prompt into a dead session. A returning agent's next tool call revives the auto-ended session.
+  // Agent-independent presence: the daemon outlives any single agent. When the LAST agent's MCP
+  // connection drops, the run STAYS OPEN (4.0): the HUD hears it from the connected-agents list and
+  // says "Agent stopped answering" after 30 s, and the note box says a note waits for an agent. It
+  // used to end every session here, which took the run away from the person mid-task; the reaper
+  // still ends a session that stays quiet for its idle window.
   // Track agent presence for the idle-shutdown predicate (below): the daemon is "idle" only when no
   // agent is attached AND no browser tab is connected AND no pool lease is active.
   // The detach waits a short grace: a proxy that reconnects inside it keeps the sessions.
@@ -491,9 +523,6 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     withDetachGrace((connected) => {
       agentConnected = connected;
       noteAgentPresence(Date.now());
-      if (!connected) {
-        endAllSessions(bridge.sessions, AGENT_STOPPED_NOTICE);
-      }
     }, AGENT_DETACH_GRACE_MS),
   );
 
@@ -503,11 +532,14 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
   // it instead of reading as a blank page (#1966). Kept beside the other shared wiring so the two
   // entry points cannot drift.
   const pageErrorJournal = attachPageErrorJournal(bridge);
+  // One HUD for a run: while a desktop app is joined, the pages stand down (start-wiring.ts).
+  attachHudOwner(bridge, { connected: panelConnected, onChange: onPanelChange });
   const { realInput, owned } = await resolveRealInput(
     options,
     () => shared.close(),
     makeNetworkDetailRouter(bridge, options.driveUrl),
     readerConnect(port, security.token),
+    bridge.nonces,
   );
 
   const fs = createNodeFileSystem();
@@ -547,6 +579,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
   const project = new ProjectStore(fs, reticleRoot, { now });
   attachRouteLearning(bridge, projectStoreResolver(fs, project, reticleRoot, now));
   const annotations = new AnnotationStore();
+  const poolCdpUrl = resolveCdpUrl(options);
   const pool = createBrowserPool(
     options.headless ?? true,
     readerConnect(port, security.token),
@@ -554,7 +587,11 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     (leaseId) => pageErrorJournal.onLeaseClosed(leaseId),
     bridge.nonces,
     (leaseId, dialog) => pageErrorJournal.onPoolDialog(leaseId, dialog),
+    (leaseId, download) => pageErrorJournal.onPoolDownload(leaseId, download),
+    poolCdpUrl,
   );
+  leases.pool = pool;
+  bridge.sessions.setLeasePage((id) => pool.leasePageUrl(id));
   const leaseReaper = new LeaseReaper(pool);
   leaseReaper.start();
   /*
@@ -636,11 +673,12 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     // daemon — the common case — so flows were listed, loaded and healed against wherever the
     // daemon happened to be launched. Wired in only one of the two places, a resolver is a resolver
     // that does not run.
-    artifactRootFor: artifactRootResolver(reticleRoot, { servingDirectory: servingDirectoryOf }),
+    artifactRootFor: artifactRootResolver(reticleRoot, artifactDirectories),
     now,
     bridgePort: port,
+    appOriginMayDial: (origin: string) => appOriginMayDial(origin, security.allowedOrigins),
     nonces: bridge.nonces,
-    browserProbe: probeLaunchableChromium,
+    ...(poolCdpUrl === undefined ? { browserProbe: probeLaunchableChromium } : {}),
     portAccepts: portAcceptsConnection,
     ...agentWiring(bridge.sessions, leaseUrl),
     // A finished verification should not sit behind a one-minute timer — see ToolDeps.onRunPersisted.
@@ -655,6 +693,12 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     ),
   );
   shared.attachDrive(leaseUrl); // `reticle drive <url>` — see cli/drive/drive-attach.ts.
+  shared.attachDesktopEvents(reportDesktopEvent); // Reticle Desktop's own moments.
+  // The hook bus over HTTP: the control panel reads every realm's run from it (hook-stream.ts).
+  const hookStream = startHookStream();
+  shared.attachEvents((req, res) => hookStream.serve(req, res));
+  // What the person did on the panel, given to the session it is for (panel-control.ts).
+  shared.attachControl((c) => routePanelControl(bridge.sessions.all(), c.control, c.sessionId));
   // The platform chat's apps and drives, run here. See chat-drives.ts.
   const chatDrives = startChatDrives(
     effectiveDeps,
@@ -758,7 +802,14 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     ...(security.token !== undefined ? { token: security.token } : {}),
     // Nobody is using this daemon — self-shuts-down once it holds for the grace window. See
     // daemon-usefulness.ts for the two ways that can be true.
-    isIdle: buildIdlePredicate(() => agentConnected, bridge.sessions, pool),
+    // The control panel on the computer keeps the daemon: it is what the person is looking at.
+    isIdle: buildIdlePredicate(
+      () => agentConnected,
+      bridge.sessions,
+      pool,
+      () => Date.now(),
+      panelConnected,
+    ),
     // Exposed so the shutdown watcher can give an ATTACHED daemon a longer grace. The predicate above
     // says WHETHER it is idle; this says how long that quiet should be tolerated — see idle-grace.
     agentAttached: () => agentConnected,
@@ -766,6 +817,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     onShutdownRequest: (handler) => shared.attachShutdown(handler),
     close: async () => {
       reaper.stop();
+      hookStream.stop();
       await cleanupCaptureDirectories();
       const vh = verifyHttp;
       if (vh !== undefined) {

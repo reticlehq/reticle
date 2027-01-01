@@ -49,18 +49,21 @@ const verdictDiscipline = (v: SurfaceVocabulary): string =>
 
 Only ${v.act.length > 0 ? `${v.actAndWait}, ${v.assert} and ${v.act}{steps}` : `${v.actAndWait} and ${v.assert}`} produce a verdict. Everything else proves nothing. Prefer ${v.actAndWait}({ ref, action, until }) — it names the expected consequence BEFORE the action. Only verified:"yes" is a pass; "unknown" and "no-fault" (nothing declared) are not proved, never failed. Do a result's \`next\`.
 
-Done is the journey's END proved, not its first step: drive each step your change touches and give the last an \`until\` naming the end state (\`durable: true\` if it must persist). A "yes" on it over a clean capture IS the answer — stop.${v.act.length > 0 ? ` Several steps? ONE ${v.act}{ steps: [{ target, action, expect }] } drives them all and stops at the first expect that fails.` : ''}
+Done is the journey's END proved, not its first step: drive each step your change touches and give the last an \`until\` naming the end state (\`durable: true\` if it must persist). A "yes" on it over a clean capture IS the answer — stop.
 
 DIAGNOSING a bug? Read the source first — Reticle proves what the app DOES, not why. Drive to CONFIRM a fix, not to find one.`;
 
-// The briefing named only the command a person types, so no agent opened a desktop app itself:
-// the computer realm had no session in the field. The agent opens it with a tool call, for a check
-// or for any other task. It comes after the writing rule: the degraded handshake keeps the text
-// only up to that rule, and with no daemon the agent cannot open anything.
-const outsideThePage = (v: SurfaceVocabulary): string =>
+// Every app on the computer, not only the page. The briefing named the desktop last, after the
+// writing rule, so agents met the computer realm only when a page could not answer. It now comes
+// right after the first sentence, before every rule and every cut a client makes. The agent opens a
+// realm itself, with a tool call: with no daemon it cannot, so it is told the command.
+const computerFirst = (v: SurfaceVocabulary): string =>
   '' === v.openRealm
-    ? '\n\nDesktop app or OS dialog: `npx -p @reticlehq/computer reticle-computer --app <name>`.'
-    : `\n\nAny task, not only checks: for a desktop app or an OS dialog, open it yourself with ${v.openRealm}.`;
+    ? `${REALMS} Desktop app or OS dialog: \`npx -p @reticlehq/computer reticle-computer --app <name>\`.`
+    : `${REALMS} Open one yourself, for any task: ${v.openRealm}.`;
+
+const REALMS =
+  'Not only the page: every app on this computer. Desktop apps and OS dialogs are realm "computer", command lines "terminal".';
 
 /**
  * Replay before you drive, when a saved flow already covers the change.
@@ -199,7 +202,7 @@ const reachFor = (v: SurfaceVocabulary): string => {
 
 /** The feedback ask. Constant: an agent that cannot get set up is the report we most need. */
 const feedbackAsk = (v: SurfaceVocabulary): string =>
-  `Feedback is first-class: once per session, when Reticle broke, lied, missed something, cost too many calls, or the install, wiring or setup gave you trouble, send \`${v.feedback}\` and carry on. Tools unreachable? \`npx @reticlehq/server feedback --agent --kind <kind> "what happened"\`. A bug in the app under test belongs in your answer to the user.`;
+  `Feedback is first-class: once per session, when Reticle broke, lied, missed something, cost too many calls, or the install, wiring or setup gave you trouble, send \`${v.feedback}\` and carry on. Tools unreachable? \`npx @reticlehq/server feedback --agent --kind <kind> "what happened"\`.`;
 
 export interface InstructionState {
   /**
@@ -254,10 +257,15 @@ export function buildServerInstructions(state: InstructionState): string {
   const replay = replayFirst(v);
   // The writing rule sits beside the feedback ask, the text it is most about, and not at the end:
   // a client that cuts the block cuts the end first.
-  const feedback = `${feedbackAsk(v)}\n\n${WRITING_RULE_SHORT}${outsideThePage(v)}`;
+  const feedback = `${feedbackAsk(v)}\n\n${WRITING_RULE_SHORT}`;
+  // The computer comes second, after the sentence that says Reticle VERIFIES. Placed first, it cut
+  // how often an agent drove a web check through Reticle (3 of 8 runs, and 6 of 8 with a
+  // verify-worded lead, against 8 of 8): agents read "works in every app" and checked with curl.
+  const [verifies = '', ...rules] = verdictDiscipline(v).split('\n\n');
+  const discipline = [verifies, computerFirst(v), ...rules].join('\n\n');
   const base = state.previouslyConnected
-    ? `${verdictDiscipline(v)}\n\n${reachFor(v)}\n\n${feedback}`
-    : `${firstMove}\n\n${verdictDiscipline(v)}\n\n${feedback}`;
+    ? `${discipline}\n\n${reachFor(v)}\n\n${feedback}`
+    : `${firstMove}\n\n${discipline}\n\n${feedback}`;
   const withReplay = replay.length > 0 ? `${base}\n\n${replay}` : base;
   return `${withReplay}\n\n${SHARED_PARAM_GUIDANCE}`;
 }

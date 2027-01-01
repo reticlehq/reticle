@@ -1,5 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  InstrumentationGapKind,
+  instrumentationGap,
+  type InstrumentationGap,
+} from '@reticlehq/core/artifacts';
+import { removeTempDir } from '@/machine/temp-dir.js';
+import { createNodeFileSystem } from '@/memory/project/fs/fs-port.js';
+import { ProjectStore } from '@/memory/project/project-store.js';
+import { createFakeSession } from '@/portal/session/fake-session.js';
 import { buildCoverageTools, parseControls } from './coverage-tools.js';
+import type { ToolDeps } from './tool-kit.js';
 
 const TREE = [
   '- main',
@@ -57,5 +70,66 @@ describe('reticle_coverage answers the agent, not the maintainers', () => {
     expect(keys).toContain('untouched');
     expect(keys).not.toContain('featureUse');
     expect(keys).not.toContain('toolHitRate');
+  });
+});
+
+/**
+ * The drop is measured against a best that an EARLIER run stored, so these runs share a real
+ * `project.json` and nothing else. A stubbed store hid that the best never reached the disk.
+ */
+describe('reticle_coverage reports a drop in observability across runs', () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'reticle-coverage-'));
+  });
+
+  afterEach(async () => {
+    await removeTempDir(dir);
+  });
+
+  /** One run: a new session and a new store that drove `driven`, with a gap on each of `gapped`. */
+  async function coverageOf(driven: string[], gapped: string[] = []): Promise<unknown> {
+    const fs = createNodeFileSystem();
+    const reticleRoot = join(dir, '.reticle');
+    const session = createFakeSession({
+      command: () =>
+        Promise.resolve({ kind: 'command_result', id: 'c', ok: true, result: { tree: TREE } }),
+      actedRefs: () => new Set(driven),
+    });
+    session.gaps.note(
+      gapped.map((ref): InstrumentationGap =>
+        instrumentationGap(InstrumentationGapKind.NO_SOURCE_MAPPING, 'no source', 'cost', {
+          ref,
+        }),
+      ),
+    );
+    const deps = {
+      sessions: { resolve: () => session },
+      fs,
+      reticleRoot,
+      project: new ProjectStore(fs, reticleRoot, { now: () => 1 }),
+      now: () => 1,
+    } as unknown as ToolDeps;
+    const [tool] = buildCoverageTools();
+    return tool?.handler(deps, {});
+  }
+
+  it('compares a run with the best an earlier run reached', async () => {
+    expect(await coverageOf(['e7', 'e8', 'e9', 'e11'])).not.toHaveProperty(
+      'observabilityRegressed',
+    );
+
+    expect(await coverageOf(['e7', 'e8', 'e9', 'e11'], ['e8'])).toMatchObject({
+      observabilityRegressed: { was: 100, now: 75 },
+    });
+  });
+
+  it('does not take a run that is too small to compare as the best', async () => {
+    await coverageOf(['e8']);
+
+    expect(await coverageOf(['e7', 'e8', 'e9', 'e11'], ['e8'])).not.toHaveProperty(
+      'observabilityRegressed',
+    );
   });
 });

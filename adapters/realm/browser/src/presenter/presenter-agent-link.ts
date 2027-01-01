@@ -9,18 +9,19 @@ import { REPORT_TEXT } from './chrome/presenter-report-copy.js';
 const COPIED_FLASH_MS = 1600;
 
 const TEXT = {
-  NONE: 'No coding agent connected',
+  // The run stays open when the agent leaves, so a note typed now is not read until one connects.
+  NONE: 'No coding agent connected · a note waits until one connects',
   named: (names: string): string => `${names} connected`,
   COPY: 'Copy prompt',
   prompt: (url: string): string =>
     `Use Reticle to check ${url} in my running app, then tell me the verdict.`,
 } as const;
 
-export const AGENT_LINK_HTML = `<div data-reticle-agent-spot class="reticle-agent-spot" hidden>
+export const AGENT_LINK_HTML: string = `<div data-reticle-agent-spot class="reticle-agent-spot" hidden>
   <div class="reticle-agent-row"><span data-reticle-agent-dot class="reticle-agent-dot" aria-hidden="true"></span><span data-reticle-agent-said class="reticle-agent-said">${TEXT.NONE}</span><button type="button" data-reticle-agent-copy class="reticle-agent-copy" aria-label="${REPORT_TEXT.COPY_PROMPT}" title="${REPORT_TEXT.COPY_PROMPT}">${TEXT.COPY}</button></div>
 </div>`;
 
-export const AGENT_LINK_CSS = `
+export const AGENT_LINK_CSS: string = `
 [data-reticle-chat-panel] .reticle-agent-spot{flex:none;display:flex;flex-direction:column;gap:3px;}
 [data-reticle-chat-panel] .reticle-agent-spot[hidden]{display:none;}
 [data-reticle-chat-panel] .reticle-agent-row{display:flex;align-items:center;gap:8px;min-width:0;min-height:30px;padding:0 var(--reticle-hud-space-2);}

@@ -23,6 +23,10 @@ export const HUD_RETRY_MS = 500;
 export const NO_ADDRESS_TO_OPEN =
   'Nothing says where this app runs, so no browser could be opened for it. Open the app once with Reticle running, or give the drive an address.';
 
+/** What a drive in the person's apps is told when this machine would have to plan it itself. */
+export const COMPUTER_NEEDS_PLATFORM =
+  'A task in the apps of this computer is planned by the Reticle platform, step by step. This drive asked this machine to plan it, so it did not run.';
+
 export interface DriveTargetPorts {
   /** The person's own tab for the drive, as the chat already picks it. Null: none may be driven. */
   pickTab: () => Promise<string | null | undefined>;
@@ -49,6 +53,13 @@ export async function prepareDrive(
   const mode = spec.mode ?? DriveMode.LOCAL;
   const ignored: SpecIgnored[] = [];
   let target = spec.target ?? DriveTarget.TAB;
+  // The person's apps, through the computer realm: no tab is picked and no browser is opened. The
+  // platform opens each app itself, and only it plans such a task.
+  if (DriveTarget.COMPUTER === target) {
+    return DriveMode.PLATFORM === mode
+      ? { sessionId: undefined, applied: { target, mode }, ignored }
+      : { sessionId: null, applied: { target, mode }, ignored, refusal: COMPUTER_NEEDS_PLATFORM };
+  }
   let sessionId: string | null | undefined;
   let url: string | undefined;
   if (DriveTarget.TAB !== target) {

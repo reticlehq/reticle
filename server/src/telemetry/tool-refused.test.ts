@@ -148,6 +148,7 @@ describe('tool_refused carries the cause inside the bucket', () => {
         'no_session',
         'no_such_option',
         'not_editable',
+        'owner_limit',
         'pool_shut_down',
         'pool_unavailable',
         'production_policy',

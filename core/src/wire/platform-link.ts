@@ -40,6 +40,8 @@ export const LinkCapability = {
   TOOL_SESSION: 'tool-session',
   /** Sends pictures of the page while it drives. */
   FRAMES: 'frames',
+  /** Runs a platform drive in the person's desktop apps, through the computer realm, not in a tab. */
+  TARGET_COMPUTER: 'target:computer',
 } as const;
 export type LinkCapability = (typeof LinkCapability)[keyof typeof LinkCapability];
 
@@ -51,6 +53,11 @@ export const DriveTarget = {
   HEADLESS: 'headless',
   /** A fresh browser window on the person's screen. */
   HEADED: 'headed',
+  /**
+   * The apps on the person's computer, through the computer realm: no tab. Only in `platform` mode:
+   * the platform opens each app the task names, and the person's open list still decides which.
+   */
+  COMPUTER: 'computer',
 } as const;
 export type DriveTarget = (typeof DriveTarget)[keyof typeof DriveTarget];
 
@@ -80,7 +87,7 @@ const STEPS_MAX = 500;
 
 /** Each field of a spec, validated on its own so one bad field never costs the others. */
 const SPEC_FIELDS = {
-  target: z.enum([DriveTarget.TAB, DriveTarget.HEADLESS, DriveTarget.HEADED]),
+  target: z.enum([DriveTarget.TAB, DriveTarget.HEADLESS, DriveTarget.HEADED, DriveTarget.COMPUTER]),
   mode: z.enum([DriveMode.LOCAL, DriveMode.PLATFORM]),
   url: z
     .string()

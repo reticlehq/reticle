@@ -24,13 +24,14 @@ describe('the coding agent, from the HUD', () => {
     expect(spot(root)?.hidden).toBe(true);
   });
 
-  it('with no agent, says so with a grey dot and offers the prompt to paste into one', () => {
+  // The run stays open when the agent leaves (4.0), so a note typed now waits: the row says so.
+  it('with no agent, says so with a grey dot, says a note waits, and offers the prompt to paste into one', () => {
     const { root, view } = mount();
     view.paint({ agents: [], notes: [] });
     expect(spot(root)?.hidden).toBe(false);
     expect(root.querySelector('.reticle-agent-row')?.getAttribute('data-connected')).toBe('0');
     expect(root.querySelector('[data-reticle-agent-said]')?.textContent).toBe(
-      'No coding agent connected',
+      'No coding agent connected · a note waits until one connects',
     );
     const copy = root.querySelector<HTMLElement>('[data-reticle-agent-copy]');
     expect(copy?.hidden).toBe(false);

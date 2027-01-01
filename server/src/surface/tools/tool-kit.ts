@@ -83,7 +83,8 @@ export interface ToolDeps<Ext = unknown> {
    * a daemon-wide queue handed one agent's "restart your MCP server" to whichever agent called next,
    * whose server matched (#1136). Absent ⇒ this connection's server matched, or it did not announce.
    */
-  peerSkew?: { take(): string | undefined };
+  /** This connection's skew: `said` (short) at the handshake, `take` (full) once on a tool result. */
+  peerSkew?: { take(): string | undefined; said?: string };
   /**
    * Who is asking: one id per MCP attach. A browser lease is handed back only to the attach that took
    * it, so two agents on one origin never share a tab (#1226). Absent ⇒ every acquire gets its own.
@@ -104,7 +105,7 @@ export interface ToolDeps<Ext = unknown> {
    */
   openUnwiredApp?: () => Promise<{ url: string; notice: string } | undefined>;
   /** The one dev server running in the caller's project folder, for a lease that names no url. */
-  projectAppUrl?: () => Promise<string | undefined>;
+  projectAppUrl?: (root?: string) => Promise<string | undefined>;
   /**
    * The first-session offer for this attach id's first call, when no app is attached and the
    * project is not wired (see zero-install-first-call.ts). Absent: no offer.
@@ -131,7 +132,11 @@ export interface ToolDeps<Ext = unknown> {
    * embedding this engine may not have a filesystem to search. Absent ⇒ `reticleRoot`, which is
    * exactly today's behaviour.
    */
-  artifactRootFor?: (projectId: ProjectId | undefined, origin?: string) => ArtifactRoot;
+  artifactRootFor?: (
+    projectId: ProjectId | undefined,
+    origin?: string,
+    projectRoot?: string,
+  ) => ArtifactRoot;
   /**
    * A verification run just landed — wake cloud sync instead of waiting for its next tick.
    *
@@ -162,6 +167,8 @@ export interface ToolDeps<Ext = unknown> {
    * ToolDeps keeps working; absent falls back to the default port.
    */
   bridgePort?: number;
+  /** Whether an app's own SDK on this origin could connect (Bridge.appOriginMayDial). */
+  appOriginMayDial?: (origin: string) => boolean;
   /**
    * The bridge's session-nonce registry. Local callers only: a production lease mints its nonce
    * here. Absent where no bridge runs in this process, and a production lease then refuses.
@@ -259,6 +266,15 @@ export const intentArg = z
       'This is shared memory: it is pooled per project and later agents read it back to avoid re-deriving what you just established. ' +
       'Recorded in .reticle/intent/, the same ledger reticle_intent writes, and marked proved by this verdict if it passes.',
   );
+
+/** `why` on an act tool: the agent's reason, shown under the step beside its pointer. */
+export const whyShape = {
+  why: z
+    .string()
+    .max(200)
+    .optional()
+    .describe('Why this step, in a few words. Shown to the person.'),
+};
 
 export const sessionIdShape = {
   sessionId: z

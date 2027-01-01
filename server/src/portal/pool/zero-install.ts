@@ -16,6 +16,13 @@ export interface InjectedConnect {
   url: string;
   /** Absent when this daemon runs without a pairing token; the bridge then asks for none. */
   token?: string;
+  /**
+   * The lease this reader belongs to. The reader connects under it on every document of the leased
+   * tab, also on another origin, where neither the URL marker nor the tab's session store has it.
+   */
+  session?: string;
+  /** The project the lease was opened for. */
+  projectId?: string;
 }
 
 /**
@@ -30,6 +37,8 @@ export function injectedConnectArgs(opts: InjectedConnect): Record<string, unkno
     // Lets a page's own SDK take this token when the bridge refused the one its build baked in.
     lease: true,
     ...(opts.token === undefined ? {} : { token: opts.token }),
+    ...(opts.session === undefined ? {} : { session: opts.session }),
+    ...(opts.projectId === undefined ? {} : { projectId: opts.projectId }),
     url: opts.url,
   };
 }

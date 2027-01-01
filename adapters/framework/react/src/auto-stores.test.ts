@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { storeNames, registerStore, unregisterStore, readStores } from '@reticlehq/browser';
+import {
+  storeNames,
+  registerStore,
+  unregisterStore,
+  readStores,
+  type StoreLike,
+} from '@reticlehq/browser';
 import {
   autoRegisterStores,
   classifyProviderValue,
@@ -151,7 +157,9 @@ describe('autoRegisterStores', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     resetAutoStores();
-    for (const name of storeNames()) unregisterStore(name);
+    for (const name of storeNames()) {
+      unregisterStore(name);
+    }
   });
 
   it('registers what it discovered so reticle_state can read it', () => {
@@ -210,6 +218,71 @@ describe('autoRegisterStores', () => {
     expect(readStores(AUTO_STORE_KEY.REDUX)).toEqual({ [AUTO_STORE_KEY.REDUX]: { n: 2 } });
   });
 
+  const storeOf = (getState: () => unknown): StoreLike => ({
+    getState,
+    subscribe: () => () => {},
+  });
+
+  /** Mount one Redux-shaped provider for each store, in tree order. */
+  const mountStores = (...stores: StoreLike[]): void => {
+    document.body.innerHTML = '';
+    const root: FakeFiber = { return: null, type: 'div' };
+    for (const store of [...stores].reverse()) {
+      const provider = providerFiber({ store });
+      provider.return = root;
+      provider.sibling = root.child ?? null;
+      root.child = provider;
+    }
+    const el = document.createElement('div');
+    (el as unknown as Record<string, unknown>)['__reactFiber$auto'] = root;
+    document.body.appendChild(el);
+  };
+
+  it('skips a store whose getState throws, and registers it once it can be read', () => {
+    let ready = false;
+    mountStores(
+      storeOf(() => {
+        if (!ready) {
+          throw new Error('not ready');
+        }
+        return { n: 1 };
+      }),
+    );
+
+    expect(autoRegisterStores(document)).toEqual([]);
+    expect(readStores()).toEqual({});
+
+    ready = true;
+    expect(autoRegisterStores(document)).toEqual([AUTO_STORE_KEY.REDUX]);
+    expect(readStores()).toEqual({ [AUTO_STORE_KEY.REDUX]: { n: 1 } });
+  });
+
+  it('keeps a registered store when a provider that throws mounts before it', () => {
+    const app = storeOf(() => ({ n: 1 }));
+    mountStores(app);
+    expect(autoRegisterStores(document)).toEqual([AUTO_STORE_KEY.REDUX]);
+
+    const broken = storeOf(() => {
+      throw new Error('not a store');
+    });
+    mountStores(broken, app);
+    expect(autoRegisterStores(document)).toEqual([]);
+    expect(readStores()).toEqual({ [AUTO_STORE_KEY.REDUX]: { n: 1 } });
+  });
+
+  it('does not keep the old state readable when a hot-reload replacement throws', () => {
+    mountStores(storeOf(() => ({ n: 1 })));
+    expect(autoRegisterStores(document)).toEqual([AUTO_STORE_KEY.REDUX]);
+
+    mountStores(
+      storeOf(() => {
+        throw new Error('broken reload');
+      }),
+    );
+    expect(autoRegisterStores(document)).toEqual([AUTO_STORE_KEY.REDUX]);
+    expect(readStores()).toEqual({ [AUTO_STORE_KEY.REDUX]: { __error: 'broken reload' } });
+  });
+
   it('does no writes on repeat passes over the same unchanged stores', () => {
     // A QueryClient is wrapped in a NEW adapter store on every discovery pass, so the comparison that
     // decides "replace" must look at the client itself, not at what discovery builds around it.
@@ -245,7 +318,9 @@ describe('autoRegisterStores does not duplicate a store that is already readable
   beforeEach(() => {
     document.body.innerHTML = '';
     resetAutoStores();
-    for (const name of storeNames()) unregisterStore(name);
+    for (const name of storeNames()) {
+      unregisterStore(name);
+    }
   });
 
   it('skips a provider holding the same store init already wired under its own name', () => {

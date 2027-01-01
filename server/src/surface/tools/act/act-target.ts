@@ -14,10 +14,19 @@ import {
   unissuedRefRefusal,
 } from '@reticlehq/core';
 import type { Session } from '@/portal/session/session.js';
+import { SessionReplacedError } from '@/portal/session/page-commands/pending-commands.js';
+import { isDocumentGoneError } from '@/portal/session/facts/session-replaced.js';
+import {
+  awaitDocumentSuccessor,
+  type SuccessorClock,
+  type SuccessorRegistry,
+} from '@/portal/session/session-successor.js';
+import { NAVIGATION_FOLLOW_GRACE_MS } from './act-observation.js';
 import {
   emptyQueryRefusal,
   normalizeQueryArgs,
   roleTextRefusal,
+  targetFieldTypeRefusal,
 } from '@/surface/tools/read/query-shape.js';
 import { resolveTargetRef, type TargetResolution } from './resolve-target.js';
 import { asRecord, asString, asNumber } from '@reticlehq/core';
@@ -29,7 +38,9 @@ import { appearanceDecision } from '@reticlehq/engine/window/appearance-budget.j
  */
 const MISSING_ACT_TARGET =
   'pass `ref` (from reticle_query/reticle_snapshot) or `target` (e.g. { testid } or { role, name }). ' +
-  'A press of Escape, Tab, or a modifier shortcut is a document key and needs neither.';
+  'A press of Escape, Tab, or a modifier shortcut is a document key and needs neither. In a ' +
+  'desktop app, any other key goes to a window: pass the ref of the window from ' +
+  'reticle_look { action: "page" }.';
 
 /**
  * Resolve an action's element: an explicit `ref`, or a `target` query resolved in the SAME call.
@@ -87,6 +98,12 @@ export async function resolveActTarget(
   if ('string' === typeof target && SESSION_REF.test(target)) {
     return { kind: 'ref', ref: target };
   }
+  // Every query field on `target` must be a string; a serialized regex (`{}`) or number would be
+  // dropped by the query and match more elements than the caller asked for (#1777).
+  const nonStringField = targetFieldTypeRefusal(target);
+  if (nonStringField !== undefined) {
+    return { kind: 'error', message: nonStringField.message };
+  }
   // Checked before normalizing, which turns `{ role, text }` into a text search (#2326).
   const roleText = roleTextRefusal(asRecord(target));
   if (roleText !== undefined) {
@@ -142,5 +159,53 @@ export async function resolveActTarget(
       return resolveTargetRef(found, asRecord(out.result)['hint']);
     }
     await new Promise((resolve) => setTimeout(resolve, decision.waitMs));
+  }
+}
+
+/** A target resolution, and the session it was answered on. */
+export type FollowedTarget = TargetResolution & { session: Session };
+
+/**
+ * `resolveActTarget`, following the page when its document is replaced mid-lookup.
+ *
+ * The lookup is a QUERY, a read, so unlike the act it precedes it is safe to ask again on the
+ * session that took over. The act dispatch already follows a replaced session (`dispatchAct`); the
+ * lookup did not, and a reconnect landing in that window (seen right after `reticle_navigate` on
+ * Next + Turbopack) reached the agent as a bare "session disconnected" (#1245).
+ *
+ * The ref that comes back belongs to the session that answered, so callers must act on the
+ * returned session, never the one they passed in. When no successor can be named within the grace,
+ * the original transport error is rethrown: refusing to guess is what `awaitDocumentSuccessor`
+ * exists for.
+ */
+export async function resolveActTargetFollowing(
+  sessions: SuccessorRegistry,
+  session: Session,
+  args: Record<string, unknown>,
+  appearanceMs?: number,
+  graceMs: number = NAVIGATION_FOLLOW_GRACE_MS,
+  clock?: SuccessorClock,
+): Promise<FollowedTarget> {
+  const now = (): number => (clock ?? { now: () => Date.now() }).now();
+  const deadline = now() + graceMs;
+  let current = session;
+  for (;;) {
+    try {
+      return { ...(await resolveActTarget(current, args, appearanceMs)), session: current };
+    } catch (error: unknown) {
+      if (!(error instanceof SessionReplacedError) && !isDocumentGoneError(error)) {
+        throw error;
+      }
+      const next = await awaitDocumentSuccessor(
+        sessions,
+        current,
+        Math.max(0, deadline - now()),
+        clock,
+      );
+      if (null === next) {
+        throw error;
+      }
+      current = next;
+    }
   }
 }

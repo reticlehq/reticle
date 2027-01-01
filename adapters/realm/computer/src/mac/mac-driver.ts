@@ -12,6 +12,7 @@ import { RETICLE_CAPTURE_FILE_PREFIX } from '@reticlehq/core';
 import { z } from 'zod';
 
 import { ActRefusal, Reach } from '../driver.js';
+import { missingPermission } from '../doctor.js';
 import type {
   ActOutcome,
   ActRequest,
@@ -34,10 +35,16 @@ const Command = {
   CAPTURE: 'capture',
   TEXTS: 'texts',
   SWITCH: 'web-tree',
+  PIN_TAB: 'pin-tab',
+  TAB: 'tab',
 } as const;
+/** The word that lets the helper bind a pinned tab again whose page went away. */
+const REBIND = 'rebind';
 const TRY_SWITCH = 'try';
 /** The word that asks the helper for the whole display, and not the window only. */
 const SCREEN = 'screen';
+/** The word that names the window to take, by its frame: "window=x,y,width,height". */
+const WINDOW_ARG = 'window=';
 const HelperError = {
   NOT_TRUSTED: 'not-trusted',
   APP_GONE: 'app-gone',
@@ -45,11 +52,13 @@ const HelperError = {
   OWN_WINDOW: 'own-window',
 } as const;
 
-const ErrorSchema = z.object({ error: z.string() });
+const ErrorSchema = z.object({ error: z.string(), responsible: z.string().optional() });
 const TreeSchema = z.object({
   tree: AxNodeSchema,
   unread: z.number(),
   windowsNotOnScreen: z.number().optional(),
+  keyWindow: z.number().optional(),
+  front: z.boolean().optional(),
 });
 const TextsSchema = z.object({
   texts: z.array(
@@ -59,12 +68,19 @@ const TextsSchema = z.object({
 const CaptureSchema = z.object({
   ok: z.boolean(),
   reason: z.string().optional(),
+  responsible: z.string().optional(),
   window: z.array(z.number()).optional(),
   scale: z.number().optional(),
   appWindow: z.array(z.number()).optional(),
 });
+const PinTabSchema = z.object({ tab: z.string() });
+const TabSchema = z.object({ same: z.boolean(), detail: z.string().optional() });
 const ReachSchema = z.object({ reach: z.enum(Reach), detail: z.string().optional() });
-const RefusedSchema = z.object({ refused: z.enum(ActRefusal), detail: z.string().optional() });
+const RefusedSchema = z.object({
+  refused: z.enum(ActRefusal),
+  detail: z.string().optional(),
+  typed: z.number().optional(),
+});
 const ActedSchema = z.object({
   delivered: z.boolean(),
   reachable: z.boolean(),
@@ -74,6 +90,8 @@ const ActedSchema = z.object({
   unreadBefore: z.number(),
   unreadAfter: z.number(),
   appGone: z.boolean().optional(),
+  /** Why an action that ran was not done: a window that did not become the key window. */
+  detail: z.string().optional(),
   bytesWritten: z.number().optional(),
   clipboardChanged: z.boolean().optional(),
   pixels: z
@@ -222,10 +240,11 @@ function toRead(tree: AxNode, unread: number): UiRead {
   return { root, unread, unmapped };
 }
 
-function refused(reason: ActRefusal, read: UiRead, detail?: string): ActOutcome {
+function refused(reason: ActRefusal, read: UiRead, detail?: string, typed?: number): ActOutcome {
   return {
     refused: reason,
     ...(detail === undefined ? {} : { detail }),
+    ...(typed === undefined ? {} : { typedBefore: typed }),
     delivered: false,
     reachable: false,
     settled: true,
@@ -285,7 +304,7 @@ export class MacDriver implements UiDriver {
     if (failed.success) {
       throw new Error(
         failed.data.error === HelperError.NOT_TRUSTED
-          ? 'reticle-ax has no Accessibility permission. Allow the terminal in System Settings, Privacy & Security, Accessibility.'
+          ? missingPermission('Accessibility', failed.data.responsible)
           : `reticle-ax: ${failed.data.error}`,
       );
     }
@@ -306,6 +325,8 @@ export class MacDriver implements UiDriver {
       ...(answer.windowsNotOnScreen === undefined
         ? {}
         : { windowsNotOnScreen: answer.windowsNotOnScreen }),
+      ...(answer.keyWindow === undefined ? {} : { keyWindow: answer.keyWindow }),
+      ...(answer.front === undefined ? {} : { front: answer.front }),
     };
   }
 
@@ -336,13 +357,18 @@ export class MacDriver implements UiDriver {
         String(this.#input.pid),
         path,
         ...(true === how?.screen ? [SCREEN] : []),
+        ...(how?.window === undefined ? [] : [`${WINDOW_ARG}${how.window.join(',')}`]),
       ]),
     );
     if (!answer.success) {
       return { ok: false, reason: 'the helper gave no picture' };
     }
     if (!answer.data.ok) {
-      return { ok: false, reason: answer.data.reason ?? 'the capture failed' };
+      return {
+        ok: false,
+        reason: answer.data.reason ?? 'the capture failed',
+        ...(answer.data.responsible === undefined ? {} : { responsible: answer.data.responsible }),
+      };
     }
     const [x = 0, y = 0, width = 0, height = 0] = answer.data.window ?? [];
     const app = answer.data.appWindow;
@@ -361,6 +387,37 @@ export class MacDriver implements UiDriver {
   async texts(path: string): Promise<readonly PictureText[] | undefined> {
     const answer = TextsSchema.safeParse(await this.#ask([Command.TEXTS, path]));
     return answer.success ? answer.data.texts : undefined;
+  }
+
+  /** Binds the tab that shows in the window `windowId` now. See `UiDriver.pinTab`. */
+  async pinTab(windowId: number): Promise<{ tab: string } | { error: string }> {
+    let answer: unknown;
+    try {
+      answer = await this.#ask([Command.PIN_TAB, String(this.#input.pid), String(windowId)]);
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+    const bound = PinTabSchema.safeParse(answer);
+    return bound.success ? bound.data : { error: "the tab of the task's window cannot be read" };
+  }
+
+  /** Why the window does not show the pinned tab now. See `UiDriver.checkTab`. */
+  async checkTab(windowId: number, tab: string, rebind: boolean): Promise<string | undefined> {
+    const answer = TabSchema.safeParse(
+      await this.#ask([
+        Command.TAB,
+        String(this.#input.pid),
+        String(windowId),
+        tab,
+        ...(rebind ? [REBIND] : []),
+      ]),
+    );
+    if (!answer.success) {
+      return "the tab of the task's window cannot be read, so the realm does not act";
+    }
+    return answer.data.same
+      ? undefined
+      : (answer.data.detail ?? "the task's window shows another tab");
   }
 
   async reach(target: Placed): Promise<ReachAnswer> {
@@ -400,14 +457,12 @@ export class MacDriver implements UiDriver {
       request.kind,
       request.value ?? '',
       String(request.budgetMs),
-      request.quietMs === undefined
-        ? request.delivery
-        : `${request.delivery}:${String(request.quietMs)}`,
+      howOf(request),
       ...request.watch,
     ]);
     const no = RefusedSchema.safeParse(answer);
     if (no.success) {
-      return refused(no.data.refused, NOTHING, no.data.detail);
+      return refused(no.data.refused, NOTHING, no.data.detail, no.data.typed);
     }
     const acted = ActedSchema.parse(answer);
     const pixelsOf = (seen: {
@@ -424,6 +479,7 @@ export class MacDriver implements UiDriver {
       reachable: acted.reachable,
       settled: acted.settled,
       ...(true === acted.appGone ? { appGone: true as const } : {}),
+      ...(acted.detail === undefined ? {} : { detail: acted.detail }),
       before: toRead(acted.before, acted.unreadBefore),
       after: toRead(acted.after, acted.unreadAfter),
       ...(acted.bytesWritten === undefined ? {} : { bytesWritten: acted.bytesWritten }),
@@ -439,4 +495,21 @@ export class MacDriver implements UiDriver {
           }),
     };
   }
+}
+
+/**
+ * The way to deliver, for the helper: "delivery", then ":quiet" and ":occluded" when given, and
+ * ":pin=<window>.<tab>.<r>" for a pinned session, which the helper checks just before the action.
+ */
+function howOf(request: ActRequest): string {
+  const quiet = request.quietMs === undefined ? '' : String(request.quietMs);
+  const pin = request.pin;
+  if (pin !== undefined) {
+    const occluded = true === request.occluded ? 'occluded' : '';
+    return `${request.delivery}:${quiet}:${occluded}:pin=${String(pin.windowId)}.${pin.tab}.${pin.rebind ? 'r' : ''}`;
+  }
+  if (true === request.occluded) {
+    return `${request.delivery}:${quiet}:occluded`;
+  }
+  return '' === quiet ? request.delivery : `${request.delivery}:${quiet}`;
 }

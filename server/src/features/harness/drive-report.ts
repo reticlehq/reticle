@@ -422,6 +422,22 @@ export function pagesReached(toolCalls: readonly ToolOutcome[]): string[] {
   return pages;
 }
 
+/** The texts the drive asserted on a page, where the assert held: `reticle_assert` text checks. */
+export function provedTexts(toolCalls: readonly ToolOutcome[]): string[] {
+  const out: string[] = [];
+  for (const call of toolCalls) {
+    if (ReticleTool.ASSERT !== call.name || call.isError) {
+      continue;
+    }
+    const predicate = asRecord(call.args['predicate']);
+    const text = asString(predicate['contains']);
+    if (text !== undefined && Verified.YES === asRecord(call.result)['verified']) {
+      out.push(text);
+    }
+  }
+  return out;
+}
+
 /** The values the drive's acts filled or typed, sequence steps included. */
 export function typedValues(toolCalls: readonly ToolOutcome[]): string[] {
   const out: string[] = [];
@@ -435,6 +451,10 @@ export function typedValues(toolCalls: readonly ToolOutcome[]): string[] {
       out.push(value);
   };
   for (const call of toolCalls) {
+    // A refused act (paused, or an error) typed nothing: counting it dropped a goal never typed.
+    if (call.isError || true === asRecord(call.result)['paused']) {
+      continue;
+    }
     const steps = call.args['steps'];
     if (Array.isArray(steps)) for (const step of steps) read(asRecord(step));
     else read(call.args);

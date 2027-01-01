@@ -169,6 +169,27 @@ describe('writeLines', () => {
     expect(written.tree).not.toContain('gone.zip');
   });
 
+  // Reticle Desktop's task page: a group with no place (0,0,0,0) holds the task's heading. The
+  // group is left out, but its heading was still written one level deeper than the button before
+  // it, so it read as inside the "Account" button. Two agents took the markup to be wrong.
+  it('writes an element at the depth of the elements shown above it, not under a left-out group', () => {
+    const page = node(UiRole.WINDOW, 'Reticle', {
+      frame: [0, 0, 800, 600],
+      children: [
+        node(UiRole.BUTTON, 'Account', { frame: [10, 550, 200, 40] }),
+        node(UiRole.GROUP, '', {
+          frame: [0, 0, 0, 0],
+          children: [node(UiRole.HEADING, 'Check every link', { frame: [260, 20, 400, 30] })],
+        }),
+      ],
+    });
+    expect(writeWindows(page, new RefTable()).tree.split('\n')).toEqual([
+      '- window "Reticle" (ref=e1)',
+      '  - button "Account" (ref=e2)',
+      '  - heading "Check every link" (ref=e3)',
+    ]);
+  });
+
   it('says how many rows of a table are not shown, and keeps a ref with its row after a scroll', () => {
     const table = (first: number): UiNode =>
       node(UiRole.LIST, 'Files', {

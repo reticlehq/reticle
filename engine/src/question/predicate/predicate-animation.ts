@@ -7,7 +7,20 @@ export interface AnimationRuntime {
   readonly endEventType: string;
   readonly animationsCommand: string;
   readonly targetArg: string;
+  /** The event for a changed attribute, with `attr` and `value`. Absent: the realm reports none. */
+  readonly attributeEventType?: string;
 }
+
+/** A style value that moves an element the way a scripted fade or slide does. */
+const SCRIPTED_MOTION = /\b(opacity|transform)\s*:/i;
+const STYLE_ATTRIBUTE = 'style';
+/** The assertion a miss of the animation itself reports. */
+const ANIMATION_PRESENT = 'animation.present';
+/** Why a miss is not a `no` when a script may have run the animation (#2484). */
+export const SCRIPTED_ANIMATION_UNOBSERVABLE =
+  'a script-driven animation is not observable: no animation event and no running animation matched, ' +
+  'but the inline opacity or transform of the element changed in the window. A fade that a script ' +
+  'writes frame by frame sends no event. Check the end state instead, for example its visibility';
 
 interface AnimationInputEvent {
   type: string;
@@ -282,7 +295,7 @@ function animationMiss(
     failureReason: `no animation matched ${JSON.stringify(p)}`,
     observed: observedAnimations(events, live),
     expected: `an animation matching ${JSON.stringify(p)}`,
-    assertion: 'animation.present',
+    assertion: ANIMATION_PRESENT,
   };
 }
 
@@ -358,6 +371,51 @@ async function readAnimationSnapshot(
   return result.ok ? animationSnapshotFrom(result.result) : undefined;
 }
 
+/**
+ * Whether the window holds an inline opacity or transform change, on the target when one is named.
+ * Such a change can be a fade that a script runs, and Reticle sees no event for it.
+ */
+function scriptedMotionInWindow(
+  events: readonly AnimationInputEvent[],
+  predicate: AnimationPredicate,
+  live: AnimationSnapshot | undefined,
+  runtime: AnimationRuntime,
+): boolean {
+  if (runtime.attributeEventType === undefined) {
+    return false;
+  }
+  const refs =
+    predicate.target === undefined ? undefined : (live?.target?.refs ?? [predicate.target]);
+  return events.some(
+    (event) =>
+      runtime.attributeEventType === event.type &&
+      STYLE_ATTRIBUTE === str(event.data['attr']) &&
+      SCRIPTED_MOTION.test(str(event.data['value']) ?? '') &&
+      (refs === undefined || (event.ref !== undefined && refs.includes(event.ref))),
+  );
+}
+
+/** A miss that a scripted fade can explain is not a `no`: Reticle could not see it. */
+function unlessScripted(
+  result: EvalResult,
+  events: readonly AnimationInputEvent[],
+  predicate: AnimationPredicate,
+  live: AnimationSnapshot | undefined,
+  runtime: AnimationRuntime,
+): EvalResult {
+  if (result.pass || ANIMATION_PRESENT !== result.assertion) {
+    return result;
+  }
+  if (!scriptedMotionInWindow(events, predicate, live, runtime)) {
+    return result;
+  }
+  return {
+    ...result,
+    failureReason: SCRIPTED_ANIMATION_UNOBSERVABLE,
+    inconclusive: SCRIPTED_ANIMATION_UNOBSERVABLE,
+  };
+}
+
 export async function evalAnimationPredicate(
   session: PredicateSession,
   events: AnimationInputEvent[],
@@ -375,10 +433,16 @@ export async function evalAnimationPredicate(
     useLiveAnimations || snapshot === undefined ? snapshot : { ...snapshot, animations: [] };
   const eventResult = evalAnimation(observed, predicate, eventSnapshot);
   if (eventResult.pass || !useLiveAnimations) {
-    return eventResult;
+    return unlessScripted(eventResult, events, predicate, snapshot, runtime);
   }
   if (snapshot === undefined) {
     snapshot = await readAnimationSnapshot(session, predicate, runtime);
   }
-  return evalAnimation(observed, predicate, snapshot);
+  return unlessScripted(
+    evalAnimation(observed, predicate, snapshot),
+    events,
+    predicate,
+    snapshot,
+    runtime,
+  );
 }

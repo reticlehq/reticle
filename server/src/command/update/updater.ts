@@ -209,7 +209,11 @@ async function installVersion(version: string, kind: ExecutionKind): Promise<voi
  * then exit so Claude Code restarts with the new binary. Saves the current version
  * first so rollback can restore it.
  */
-export async function applyUpdate(targetVersion: string): Promise<void> {
+export async function applyUpdate(
+  targetVersion: string,
+  /** Runs after the install and before the exit: the CLI settles an older daemon here. */
+  afterInstall: () => Promise<unknown> = () => Promise.resolve(),
+): Promise<void> {
   const manifest = loadManifest();
   if (manifest !== null) {
     saveManifest({ ...manifest, previousVersion: manifest.currentVersion });
@@ -219,6 +223,11 @@ export async function applyUpdate(targetVersion: string): Promise<void> {
   log('reticle_update_applying', { version: targetVersion, executionKind: kind });
   await installVersion(targetVersion, kind);
   log('reticle_update_applied', { version: targetVersion, executionKind: kind });
+  // Under npx nothing was installed: the next start fetches the new version, so a restart now would
+  // start the old one again.
+  if (kind !== ExecutionKind.NPX) {
+    await afterInstall();
+  }
   // Emitted AFTER the install succeeded, so the metric counts versions that actually landed rather
   // than attempts. Awaited, unlike every other send in the product: `process.exit(0)` on the next
   // line would kill an in-flight fire-and-forget POST, and this event is rare enough that the wait

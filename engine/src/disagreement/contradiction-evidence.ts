@@ -911,6 +911,18 @@ export const RETICLE_SIGNAL_NAMESPACE = 'reticle:';
  * mutates nothing within itself, and a Pause button whose store updates on the media `pause` event
  * renders its new label only later. Neither must be called dead.
  */
+/**
+ * Content arrived in the window: text changed or an element was added. With a declared text or
+ * element that held and was not true before, this is the action's effect even when it landed after
+ * the mutation count closed (a slow machine) and the request went to another host (not counted).
+ *
+ * ponytail: a dead click whose declared text arrives by itself in the same window reads as an
+ * effect, the same risk the route rule takes. Tie the event to the declared text if that shows up.
+ */
+export function contentArrived(events: readonly ReticleEvent[]): boolean {
+  return events.some((e) => EventType.DOM_TEXT === e.type || EventType.DOM_ADDED === e.type);
+}
+
 export function didNothing(
   events: readonly ReticleEvent[],
   requests: readonly NetCall[],

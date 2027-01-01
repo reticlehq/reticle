@@ -14,7 +14,7 @@ The presenter panel in your app shows a live transcript of what the agent is doi
 | --- | --- |
 | `list` | Which tabs are connected, and whether they can be driven. Your first call. An empty list carries a `why` naming the cause |
 | `feedback` | Tell the maintainers Reticle got something wrong. Takes the fields described under [Feedback](#feedback) below |
-| `yield` | Hand control back between turns. `mode: "waiting"` or `"ask"`. Revivable |
+| `yield` | Hand control back between turns. `mode: "waiting"` or `"ask"`. With `ask`, a question card for the person; see [Ask the person a question](/human-control#ask-the-person-a-question). Revivable |
 | `end` | The whole task is done. Ends the session for good, and it does not revive. Ending a leased tab also releases the lease |
 | `tune` | Adjust session behaviour: `idleEndMs`, the idle-end window, or `hud`: `hidden`, `shown`, `removed` (until reload), or a corner (`top-left`, `top-right`, `bottom-left`, `bottom-right`) when the HUD covers a control you must test |
 | `resume` | Clear a pause the human applied |

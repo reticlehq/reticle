@@ -108,6 +108,9 @@ function missed(predicate: Predicate, assertion?: string): string {
           : 'The route never changed';
     case PredicateKind.ELEMENT: {
       const subject = elementNoun(predicate.query);
+      if (predicate.count !== undefined) {
+        return `The page did not show ${String(predicate.count)} of ${subject}`;
+      }
       if (true === predicate.absent) return `${capital(subject)} appeared${SHOULD_NOT}`;
       if (predicate.state !== undefined) return `${capital(subject)} was not ${predicate.state}`;
       return subject.startsWith('a ')
@@ -218,6 +221,9 @@ export function expectSentence(predicate: Predicate): string {
           ? `The address holds "${predicate.contains}"`
           : 'The route changes';
     case PredicateKind.ELEMENT: {
+      if (predicate.count !== undefined) {
+        return `The page shows ${String(predicate.count)} of ${elementNoun(predicate.query)}`;
+      }
       const subject = capital(elementNoun(predicate.query));
       if (true === predicate.absent) return `${subject} does not appear`;
       return predicate.state === undefined

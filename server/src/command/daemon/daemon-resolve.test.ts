@@ -215,6 +215,22 @@ describe('resolveMcpPort', () => {
     ).resolves.toBe(4400);
   });
 
+  // A program that is not Reticle took 4400 after the daemon stopped as idle. "No usable daemon"
+  // read as "the port is free", so every wake chose 4400, could not bind, and was refused: the
+  // agent had no Reticle for hours. A port a stranger holds is not free.
+  it('moves off the preferred port when a program that is not Reticle holds it', async () => {
+    const dir = home([]);
+    const held = (port: number): Promise<boolean> => Promise.resolve(4400 === port);
+    await expect(
+      resolveMcpPort(4400, 'shop', dir, {
+        alive: live,
+        daemonPresent: absent,
+        pickPort: assigned,
+        held,
+      }),
+    ).resolves.toBe(51234);
+  });
+
   it('keeps the preferred port when its daemon runs inside this project', async () => {
     const repo = join(tmpdir(), 'repo');
     const dir = home([

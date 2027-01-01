@@ -105,6 +105,8 @@ const PINNED: readonly PublicSurface[] = [
       'question/predicate/predicate-asks.ts',
       'question/predicate/predicate-compare.ts',
       'question/predicate/predicate-console.ts',
+      // New public entry point: an element check with a count.
+      'question/predicate/predicate-count.ts',
       'question/predicate/predicate-element.ts',
       'question/predicate/predicate-eval-kit.ts',
       'question/predicate/predicate-eval.ts',

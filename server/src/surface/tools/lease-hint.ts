@@ -19,6 +19,7 @@
  */
 
 import { isLoopbackHostname, LeaseNotReadyReason } from '@reticlehq/core';
+import type { ConnectModuleFailure } from '@/portal/pool/connect-failure.js';
 import { HeldLeaseReload, type LeaseReaderFailure } from './lease-readiness.js';
 import { INIT_COMMAND } from '@/portal/session/no-session-next-action.js';
 
@@ -56,6 +57,11 @@ export interface LeaseEvidence {
    * Absent means the page said nothing, never that it dialled correctly.
    */
   dialledUrl?: string;
+  /**
+   * A load or import-time error from the app's Reticle connect module (`/@reticle-connect`,
+   * `src/reticle-dev.ts`, or equivalent), recorded before `goto` finished (#1241).
+   */
+  connectFailure?: ConnectModuleFailure;
 }
 
 const NUXT = 'nuxt';
@@ -107,8 +113,23 @@ function isRemoteUrl(url: string): boolean {
   }
 }
 
+/** The https form of `url` when it is plain http on a host that is not loopback, else undefined. */
+function insecureRemoteUrl(url: string): string | undefined {
+  if (!URL.canParse(url)) {
+    return undefined;
+  }
+  const target = new URL(url);
+  if ('http:' !== target.protocol || isLoopbackHostname(target.hostname.toLowerCase())) {
+    return undefined;
+  }
+  target.protocol = 'https:';
+  return target.href;
+}
+
 function markerClause(sdkMarker: boolean | undefined): string {
-  if (sdkMarker === undefined) return '';
+  if (sdkMarker === undefined) {
+    return '';
+  }
   return sdkMarker
     ? ' A Reticle SDK marker WAS found in the page that loaded, so the app does ship the SDK — the ' +
         'question is only why it did not reach this daemon.'
@@ -125,13 +146,42 @@ function markerClause(sdkMarker: boolean | undefined): string {
  * branch outranks every other cause. No answer is correct here; a plausible one is not.
  */
 function dialledPort(url: string | undefined): number | undefined {
-  if (url === undefined) return undefined;
+  if (url === undefined) {
+    return undefined;
+  }
   try {
     const port = new URL(url).port;
     return '' === port ? undefined : Number(port);
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The reason that goes with {@link leaseNotConnectedHint}. It is a refused dial only when the hint
+ * names the refusal, so the two cannot disagree: the checks here must match the checks before the
+ * refusal branch there.
+ */
+export function leaseNotConnectedReason(
+  url: string,
+  port: number,
+  evidence: LeaseEvidence = {},
+): LeaseNotReadyReason {
+  const dialled = dialledPort(evidence.dialledUrl);
+  if (
+    (dialled !== undefined && dialled !== port) ||
+    (evidence.cspBlock !== undefined && evidence.refusal === undefined) ||
+    insecureRemoteUrl(url) !== undefined
+  ) {
+    return LeaseNotReadyReason.SDK_NEVER_DIALLED;
+  }
+  if (evidence.refusal !== undefined) {
+    return LeaseNotReadyReason.SDK_DIAL_REFUSED;
+  }
+  if (evidence.connectFailure !== undefined) {
+    return LeaseNotReadyReason.CONNECT_MODULE_FAILED;
+  }
+  return LeaseNotReadyReason.SDK_NEVER_DIALLED;
 }
 
 export function leaseNotConnectedHint(
@@ -166,8 +216,9 @@ export function leaseNotConnectedHint(
   // 0b. The page's own policy forbids the connection. Read off the document it served, so it is
   //     proof about the page in hand, and it holds whether or not the app ships an SDK: neither
   //     `init` nor the zero-install reader can dial out of a page that forbids it. Every cause
-  //     below presupposes a page that is allowed to connect, which is why this comes first.
-  if (evidence.cspBlock !== undefined) {
+  //     below presupposes a page that is allowed to connect, which is why this comes first. A
+  //     recorded refusal is the exception: that dial arrived, so the policy did not stop it (#1532).
+  if (evidence.cspBlock !== undefined && evidence.refusal === undefined) {
     return (
       `${opening} This page's Content-Security-Policy blocks the connection: ` +
       `${evidence.cspBlock.problem}. That is true whether or not the app has Reticle installed, ` +
@@ -176,9 +227,32 @@ export function leaseNotConnectedHint(
     );
   }
 
+  // 0c. A plain-http page on another host. Chrome blocks a page that is not a secure context from
+  //     dialling loopback, and the Local Network Access grant does not apply to it. Seen on a
+  //     held-out task: the reader was on the page, and the hint said to run init.
+  const insecure = insecureRemoteUrl(url);
+  if (insecure !== undefined) {
+    return (
+      `${opening} The page is plain http on a host that is not this machine, so it is not a ` +
+      'secure context, and the browser blocks it from connecting to this machine. No install ' +
+      `changes that. Acquire ${insecure} if the site serves https, or a copy of the app on ` +
+      `localhost. ${RELEASE}`
+    );
+  }
+
   // 1. A recorded refusal. The only cause with proof behind it, so nothing outranks it.
   if (evidence.refusal !== undefined) {
-    return `${opening} A dial DID arrive and was refused: ${evidence.refusal}${marker} ${RELEASE}`;
+    return `the leased tab loaded ${url}. A dial DID arrive and was refused: ${evidence.refusal}${marker} ${RELEASE}`;
+  }
+
+  // 1b. The app's Reticle connect module failed to load or threw during import (#1241). Proof
+  //     about the page in hand, so it outranks inferred causes and `reticle init`.
+  if (evidence.connectFailure !== undefined) {
+    return (
+      `${opening} The app's Reticle connect module failed to load ` +
+      `(${evidence.connectFailure.url}): ${evidence.connectFailure.detail}. ` +
+      `Fix that module and reload or acquire again. ${RELEASE}`
+    );
   }
 
   // 2. Nuxt, whose most likely cause differs from every other framework's and which `init` warns
@@ -255,6 +329,24 @@ export function leaseReaderFailedHint(url: string, failure: LeaseReaderFailure):
         'If the tab closed during setup, acquire again.';
 }
 
+/**
+ * The hint for a ready lease whose app connect module failed to load (#1241). Without this, a
+ * lease that falls back to the zero-install reader returns `ready: true` and hides the broken
+ * connect module until a later call fails.
+ */
+export function leaseConnectModuleFailedHint(
+  failure: ConnectModuleFailure,
+  zeroInstall: boolean,
+): string {
+  const fallback = zeroInstall
+    ? ' The lease fell back to the zero-install reader, so app-specific Reticle capabilities are missing.'
+    : '';
+  return (
+    `The app's Reticle connect module failed to load (${failure.url}): ${failure.detail}.` +
+    `${fallback} Fix that module and reload or acquire again.`
+  );
+}
+
 /** What `reticle_lease` answers for a held lease that it loaded again and that did not connect. */
 export interface KeptLeaseAnswer {
   sessionId: string;
@@ -274,7 +366,13 @@ export interface KeptLeaseAnswer {
  * whether its page loaded again; `cause` is why it did not connect, or why it did not load.
  */
 export function keptLeaseAnswer(
-  lease: { sessionId: string; origin: string; url: string; reload: HeldLeaseReload },
+  lease: {
+    sessionId: string;
+    origin: string;
+    url: string;
+    reload: HeldLeaseReload;
+    notReadyReason?: LeaseNotReadyReason;
+  },
   pool: { leaseTtlMs(): number; activeCount(): number; queuedCount(): number },
   cause: string,
 ): KeptLeaseAnswer {
@@ -286,7 +384,7 @@ export function keptLeaseAnswer(
     sessionId: lease.sessionId,
     url: lease.url,
     ready: false,
-    notReadyReason: LeaseNotReadyReason.SDK_NEVER_DIALLED,
+    notReadyReason: lease.notReadyReason ?? LeaseNotReadyReason.SDK_NEVER_DIALLED,
     reused: true,
     expiresInMs: pool.leaseTtlMs(),
     leased: pool.activeCount(),

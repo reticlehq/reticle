@@ -450,6 +450,27 @@ function lerp(a: Point, b: Point, t: number): Point {
 }
 
 /**
+ * The element an HTML5 drag from `from` starts on: the `draggable="true"` element at or above what
+ * is under the pointer inside `source`, as a browser picks it. When the point does not land inside
+ * `source`, the search starts at `source` itself. With nothing draggable, `source` is kept.
+ */
+function html5DragSource(source: ActionTarget, from: Point): Element {
+  return hitWithin(source, from).closest('[draggable="true"]') ?? source;
+}
+
+/**
+ * What a person's pointer at `at` lands on inside `target`: the element under it when that is
+ * `target` or inside it, else `target`. An event sent there still bubbles to `target`'s own
+ * listeners, and also reaches a listener on the child (TodoMVC edits on its label's dblclick).
+ */
+export function hitWithin(target: ActionTarget, at: Point): ActionTarget {
+  const root = target.getRootNode() as Partial<Document>;
+  const hit = root.elementFromPoint?.(at.x, at.y) ?? null;
+  const inside = hit !== null && target.contains(hit);
+  return inside && (hit instanceof HTMLElement || hit instanceof SVGElement) ? hit : target;
+}
+
+/**
  * Pointer-based drag (dnd-kit / react-beautiful-dnd) + best-effort HTML5 DnD. Async: yields a
  * frame between phases so React commits state between steps (fixes stale-closure handlers).
  *
@@ -465,15 +486,19 @@ export async function dragElement(
   points: { at?: BoxFraction | undefined; to?: BoxFraction | undefined } = {},
   /** Modifiers held for the whole drag (a canvas editor reads shiftKey to snap a line). */
   input: ClickInput = PLAIN_CLICK,
+  /** Pixels from the source point. Set only when the caller named an offset, not a drop target. */
+  by?: { x: number; y: number },
 ): Promise<boolean> {
   const dest = target ?? source;
   const from = pointOf(source, points.at);
-  const to = pointOf(dest, points.to);
+  const to = undefined === by ? pointOf(dest, points.to) : { x: from.x + by.x, y: from.y + by.y };
   /** Is this path point inside an element's box? Rects are cached; jsdom reports zeros otherwise. */
   const sourceRect = source.getBoundingClientRect();
   const destRect = target !== null ? dest.getBoundingClientRect() : null;
   const crosses = (rect: DOMRect, p: Point): boolean =>
     p.x >= rect.left && p.x <= rect.right && p.y >= rect.top && p.y <= rect.bottom;
+  // Read before any event is sent: the app may re-render under the pointer once the drag begins.
+  const dragSource = html5DragSource(source, from);
 
   fireAt(source, 'pointerdown', from, BUTTON_HELD, undefined, 0, input);
   fireAt(source, 'mousedown', from, BUTTON_HELD, undefined, 0, input);
@@ -528,13 +553,13 @@ export async function dragElement(
     if (dataTransfer !== null) {
       init.dataTransfer = dataTransfer;
     }
-    source.dispatchEvent(new DragEvent('dragstart', init));
+    dragSource.dispatchEvent(new DragEvent('dragstart', init));
     await nativeFrame();
     dest.dispatchEvent(new DragEvent('dragenter', init));
     dest.dispatchEvent(new DragEvent('dragover', init));
     await nativeFrame();
     dropPrevented = !dest.dispatchEvent(new DragEvent('drop', init));
-    source.dispatchEvent(new DragEvent('dragend', init));
+    dragSource.dispatchEvent(new DragEvent('dragend', init));
   }
   return dropPrevented;
 }

@@ -182,4 +182,64 @@ describe('animation predicate', () => {
     expect(result.failureReason).toContain('target ".missing" matched no element');
     expect(result.assertion).toBe('animation.target');
   });
+  // #2484: a fade that a script runs (a requestAnimationFrame loop writes style.opacity) sends no
+  // animation event, and the page reports no live animation when it ends. The check answered `no`
+  // about a fade that ran. Reticle cannot see such a fade, so it must not say that it did not run.
+  describe('a fade that a script runs', () => {
+    const fadeStep = (opacity: string, ref = 'e1', t = 10) =>
+      ev(EventType.DOM_ATTR, { attr: 'style', value: `opacity: ${opacity};` }, t, ref);
+
+    it('is unknown, not no, when the inline style of the target moved in the window', async () => {
+      const session = new AnimationSession([fadeStep('0.4'), fadeStep('1', 'e1', 20)], {
+        animations: [],
+        target: { target: '.panel', matched: true, refs: ['e1'] },
+      });
+
+      const result = await evaluatePredicate(session, { kind: 'animation', target: '.panel' });
+
+      expect(result.pass).toBe(false);
+      expect(result.inconclusive).toMatch(/script/);
+    });
+
+    it('is unknown with no target named, when any inline opacity or transform moved', async () => {
+      const session = new AnimationSession([fadeStep('0.4', 'e7')], { animations: [] });
+
+      const result = await evaluatePredicate(session, { kind: 'animation' });
+
+      expect(result.inconclusive).toMatch(/script/);
+    });
+
+    it('stays no when only the style of another element moved', async () => {
+      const session = new AnimationSession([fadeStep('0.4', 'e9')], {
+        animations: [],
+        target: { target: '.panel', matched: true, refs: ['e1'] },
+      });
+
+      const result = await evaluatePredicate(session, { kind: 'animation', target: '.panel' });
+
+      expect(result.pass).toBe(false);
+      expect(result.inconclusive).toBeUndefined();
+    });
+
+    it('stays no when a style change touches no opacity or transform', async () => {
+      const colour = ev(EventType.DOM_ATTR, { attr: 'style', value: 'color: red;' }, 10, 'e1');
+      const session = new AnimationSession([colour], {
+        animations: [],
+        target: { target: '.panel', matched: true, refs: ['e1'] },
+      });
+
+      const result = await evaluatePredicate(session, { kind: 'animation', target: '.panel' });
+
+      expect(result.inconclusive).toBeUndefined();
+    });
+
+    it('stays no on a page where nothing moved', async () => {
+      const session = new AnimationSession([], { animations: [] });
+
+      const result = await evaluatePredicate(session, { kind: 'animation' });
+
+      expect(result.pass).toBe(false);
+      expect(result.inconclusive).toBeUndefined();
+    });
+  });
 });

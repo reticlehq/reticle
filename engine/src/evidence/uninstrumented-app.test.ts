@@ -116,7 +116,7 @@ describe('it stays quiet where it should', () => {
    */
   it('says nothing when capabilities are unknown', () => {
     const { hasCapabilities: _drop, ...withoutField } = declared;
-    expect(kinds(withoutField as Parameters<typeof gapsForAction>[0])).toEqual([]);
+    expect(kinds(withoutField)).toEqual([]);
   });
 
   /** The existing rule still stands on its own terms. */

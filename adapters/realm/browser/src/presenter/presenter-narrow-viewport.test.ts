@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Presenter } from './presenter.js';
 import { rememberLeftOpen } from './presenter-shell.js';
-import { CHAT_ATTR, FAB_ATTR, MIN_ATTR } from './presenter-config.js';
+import { CHAT_ATTR, FAB_ATTR, MIN_ATTR, SETTINGS_STORAGE_KEY } from './presenter-config.js';
 
 /**
  * On a phone-width page the HUD covered the app's controls (#2071).
@@ -68,7 +68,8 @@ describe('the HUD on a narrow viewport', { timeout: HUD_MOUNT_TIMEOUT_MS }, () =
     presenter.destroy();
   });
 
-  it('leaves a desktop width as it was: the first row opens the chat', () => {
+  it('leaves a desktop width as it was: the first row opens the chat when the person asked for that', () => {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ autoOpenChat: true }));
     setViewportWidth(DESKTOP_WIDTH);
     const presenter = new Presenter({});
     presenter.mount();

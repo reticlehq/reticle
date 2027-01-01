@@ -31,11 +31,19 @@ export interface MintOptions {
   origin?: string;
   ttlMs?: number;
   production?: ProductionGrant;
+  /**
+   * The lease this nonce is for. Only a HELLO under this session id may present it, and `revoke`
+   * ends it when the lease is released. Each use gives it a new full time limit, so a lease that
+   * keeps working keeps its credential.
+   */
+  session?: string;
 }
 
 interface Entry extends NonceGrant {
   /** The session that redeemed it first. Only that session may present it again. */
   boundTo?: string;
+  /** Set for a lease credential: the lease it was minted for, and its time limit. */
+  lease?: { session: string; ttlMs: number };
 }
 
 export class SessionNonces {
@@ -51,7 +59,8 @@ export class SessionNonces {
   mint(options: MintOptions): { nonce: string; expiresAt: number; production?: ProductionDrive } {
     this.#sweep();
     const nonce = this.#random();
-    const expiresAt = this.#clock() + (options.ttlMs ?? SESSION_NONCE_TTL_MS);
+    const ttlMs = options.ttlMs ?? SESSION_NONCE_TTL_MS;
+    const expiresAt = this.#clock() + ttlMs;
     // One drive per nonce, shared by every reconnect of its tab, so what it created survives a reload.
     const production =
       options.production === undefined
@@ -60,6 +69,9 @@ export class SessionNonces {
     this.#entries.set(nonce, {
       ...(options.origin === undefined ? {} : { origin: options.origin }),
       ...(production === undefined ? {} : { production }),
+      ...(options.session === undefined
+        ? {}
+        : { boundTo: options.session, lease: { session: options.session, ttlMs } }),
       expiresAt,
     });
     return { nonce, expiresAt, ...(production === undefined ? {} : { production }) };
@@ -77,7 +89,19 @@ export class SessionNonces {
     if (entry === undefined) return undefined;
     if (entry.boundTo !== undefined && entry.boundTo !== sessionId) return undefined;
     entry.boundTo = sessionId;
+    if (entry.lease !== undefined) {
+      entry.expiresAt = this.#clock() + entry.lease.ttlMs;
+    }
     return entry;
+  }
+
+  /** End every credential minted for this lease. The pool calls it when the lease is released. */
+  revoke(session: string): void {
+    for (const [nonce, entry] of this.#entries) {
+      if (entry.lease?.session === session) {
+        this.#entries.delete(nonce);
+      }
+    }
   }
 
   /** True while a live nonce was minted for this origin. */

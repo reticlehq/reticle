@@ -12,7 +12,7 @@ import {
   outwardRefusal,
   withoutFilenameTokens,
 } from '@reticlehq/core';
-import { currentDrivenBy, harnessOutwardAllowed } from '@/hooks/driven-by.js';
+import { currentDrivenBy, harnessAsked, harnessOutwardAllowed } from '@/hooks/driven-by.js';
 import { asRecord, asString } from '@reticlehq/core';
 
 /**
@@ -150,15 +150,56 @@ export function assertNativeInputSupported(innerArgs: Record<string, unknown>): 
  * - a consent the caller wrote itself is dropped: the flag is the only way to give it;
  * - `DIALOG_CONSENT_ARG: false` beside the flag keeps the no: `compare` sends it, because it sets
  *   the flag for every press on a disposable build, not as a person's yes;
- * - a Harness call: its run sets the flag for the whole journey.
+ * - a Harness call whose person did not say to accept the dialog: its run sets the flag for the
+ *   whole journey, so the flag alone is no yes. See `asksToAcceptDialog`.
  */
 export function withOwnDialogConsent(innerArgs: Record<string, unknown>): Record<string, unknown> {
   const { [DIALOG_CONSENT_ARG]: written, ...rest } = innerArgs;
-  return true === innerArgs[DANGEROUS_ACTION_CONFIRM_ARG] &&
-    false !== written &&
-    currentDrivenBy() === undefined
+  const asked = currentDrivenBy() === undefined || asksToAcceptDialog(harnessAsked() ?? '');
+  return true === innerArgs[DANGEROUS_ACTION_CONFIRM_ARG] && false !== written && asked
     ? { ...rest, [DIALOG_CONSENT_ARG]: true }
     : rest;
+}
+
+/**
+ * Words that ask to say yes to a dialog: "accept the confirm dialog", "click OK on the dialog". A
+ * long task asked for that, and the Harness pressed its button 55 times to a no each time. The
+ * outward-action guard still decides which control the Harness may press; this decides only its
+ * confirm(). "Confirm" alone is no yes: people write it for "check" ("confirm the dialog appears").
+ */
+const ACCEPT_DIALOG =
+  /\b(?:accept|agree to|say yes to)\b[^.;,]{0,30}?\b(?:dialog|confirm|prompt|pop-?up)\b|\b(?:click|press|choose)\s+(?:ok|yes)\b/i;
+/** A negation just before: "do not accept the dialog". */
+const NEGATED = /(?:\bnot|\bnever|n't|\bwithout)\s+(?:\w+\s+){0,2}$/i;
+/** A clause that says the dialog appears or shows something is a check, not a yes. */
+const DESCRIBES = /\b(?:appears?|shows?|shown|opens|displays?|displayed|pops up|is visible)\b/i;
+
+/** "accept it": a yes only when its own sentence, before it, names the dialog it means. */
+const ACCEPT_IT = /\baccept\s+(?:it|that|this)\b/i;
+const NAMES_DIALOG = /\b(?:confirm|alert|dialog|prompt|pop-?up)\b/i;
+
+/** The match of `ACCEPT_IT` whose sentence names a dialog before it, or null. */
+function acceptsNamedDialog(asked: string): RegExpExecArray | null {
+  const match = ACCEPT_IT.exec(asked);
+  if (null === match) {
+    return null;
+  }
+  const sentence =
+    asked
+      .slice(0, match.index)
+      .split(/[.;!?]/)
+      .at(-1) ?? '';
+  return NAMES_DIALOG.test(sentence) ? match : null;
+}
+
+/** Whether the person's words ask the Harness to say yes to a dialog, and do not negate it. */
+export function asksToAcceptDialog(asked: string): boolean {
+  const match = ACCEPT_DIALOG.exec(asked) ?? acceptsNamedDialog(asked);
+  if (null === match || NEGATED.test(asked.slice(0, match.index))) {
+    return false;
+  }
+  const clause = asked.slice(match.index).split(/[.;,]|\b(?:and|then)\b/i)[0] ?? '';
+  return !DESCRIBES.test(clause);
 }
 
 /** A `reticle_act` call with its inner args through `withOwnDialogConsent`: the caller's own yes. */

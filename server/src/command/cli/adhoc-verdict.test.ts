@@ -270,6 +270,78 @@ describe('a url with no connected tab', () => {
     expect(c.calls.map((x) => x.name)).toEqual([ReticleTool.ASSERT]);
   });
 
+  it('does not reload the live root for a hidden route or a tab on another origin', async () => {
+    const c = leasing();
+    await runAdhocVerdict({
+      port: 4400,
+      url: 'http://localhost:5190/',
+      predicate: { kind: 'text', contains: 'x' },
+      connect: () => Promise.resolve(c.tool),
+      sessions: () =>
+        Promise.resolve([
+          { url: 'http://localhost:5190/terms', hidden: true },
+          { url: 'http://localhost:5191/terms' },
+          { url: 'http://localhost:5190/' },
+        ]),
+    });
+    expect(c.calls.map((x) => x.name)).toEqual([ReticleTool.ASSERT]);
+  });
+
+  it('navigates one tab from the root to terms and back before each assertion', async () => {
+    const c = leasing();
+    const root = 'http://localhost:5190/';
+    const terms = root + 'terms';
+    const tab = { url: root };
+    for (const url of [root, terms, root]) {
+      await runAdhocVerdict({
+        port: 4400,
+        url,
+        predicate: { kind: 'text', contains: 'x' },
+        connect: () => Promise.resolve(c.tool),
+        sessions: () => Promise.resolve([tab]),
+      });
+      tab.url = url;
+    }
+    expect(
+      c.calls.map(({ name, args }) => (name === ReticleTool.NAVIGATE ? args.url : name)),
+    ).toEqual([ReticleTool.ASSERT, terms, ReticleTool.ASSERT, root, ReticleTool.ASSERT]);
+  });
+
+  // #2636: a hidden record still sitting on the root url must not count as "already there" when
+  // the live tab is on another path. `decideOpen` filters hidden tabs out; the already-at check
+  // read the unfiltered list, so `verify <origin>/` skipped the navigation and graded /terms.
+  it('navigates to the root when only a hidden tab sits there', async () => {
+    const c = leasing();
+    await runAdhocVerdict({
+      port: 4400,
+      url: 'http://localhost:5190/',
+      predicate: { kind: 'text', contains: 'x' },
+      connect: () => Promise.resolve(c.tool),
+      sessions: () =>
+        Promise.resolve([
+          { url: 'http://localhost:5190/', hidden: true },
+          { url: 'http://localhost:5190/terms' },
+        ]),
+    });
+    expect(c.calls.map((x) => x.name)).toEqual([ReticleTool.NAVIGATE, ReticleTool.ASSERT]);
+  });
+
+  it('navigates to the root when an old root record still looks visible alongside the live route', async () => {
+    const c = leasing();
+    await runAdhocVerdict({
+      port: 4400,
+      url: 'http://localhost:5190/',
+      predicate: { kind: 'text', contains: 'x' },
+      connect: () => Promise.resolve(c.tool),
+      sessions: () =>
+        Promise.resolve([
+          { url: 'http://localhost:5190/' },
+          { url: 'http://localhost:5190/terms' },
+        ]),
+    });
+    expect(c.calls.map((x) => x.name)).toEqual([ReticleTool.NAVIGATE, ReticleTool.ASSERT]);
+  });
+
   // `--session-id` skipped the same-document check entirely, so a pinned tab already on the url was
   // reloaded: page 2 of a list went back to page 1 before the assert read it (#1409).
   describe('with --session-id', () => {
@@ -346,6 +418,100 @@ describe('a url with no connected tab', () => {
 
 // `init` must not count a lease that only connected through Reticle's injected reader as the
 // install connecting, and it can only tell from the flag carried here.
+// #1714: with a storage state, always lease a fresh seeded tab.
+describe('a check with a storage state', () => {
+  const actionOf = (args: Record<string, unknown>): string | undefined =>
+    (args['args'] as { action?: string } | undefined)?.action;
+  const leaseArgs = (args: Record<string, unknown>): Record<string, unknown> =>
+    (args['args'] as Record<string, unknown> | undefined) ?? {};
+  const SEED = { cookies: { session: 'restricted-user' } };
+
+  const leasing = () => {
+    const calls: { name: string; args: Record<string, unknown> }[] = [];
+    const tool: ToolCaller = {
+      call: (name, args) => {
+        calls.push({ name, args });
+        if (ReticleTool.RUN === name && 'acquire' === actionOf(args)) {
+          return Promise.resolve({ structuredContent: { sessionId: 'seeded-1' } });
+        }
+        return Promise.resolve({ structuredContent: { verified: 'yes' } });
+      },
+      close: () => Promise.resolve(),
+    };
+    return { calls, tool };
+  };
+
+  it('does not use a tab already open on the same url, and leases a seeded one', async () => {
+    const c = leasing();
+    const result = await runAdhocVerdict({
+      port: 4400,
+      url: 'http://localhost:3000/admin',
+      predicate: { kind: 'route', pathname: '/admin' },
+      connect: () => Promise.resolve(c.tool),
+      sessions: () =>
+        Promise.resolve([{ url: 'http://localhost:3000/admin', sessionId: 'admin-tab' }]),
+      freshLease: { seedStorage: SEED },
+    });
+    expect(result.code).toBe(0);
+    expect(c.calls.map((x) => [x.name, actionOf(x.args)])).toEqual([
+      [ReticleTool.RUN, 'acquire'],
+      [ReticleTool.ASSERT, undefined],
+      [ReticleTool.RUN, 'release'],
+    ]);
+    const acquire = c.calls[0];
+    expect(acquire === undefined ? undefined : leaseArgs(acquire.args)['seedStorage']).toEqual(
+      SEED,
+    );
+    expect(c.calls[1]?.args['sessionId']).toBe('seeded-1');
+    expect(c.calls.some((x) => 'admin-tab' === x.args['sessionId'])).toBe(false);
+  });
+
+  it('still leases a new tab when the state file had nothing to seed', async () => {
+    const c = leasing();
+    await runAdhocVerdict({
+      port: 4400,
+      url: 'http://localhost:3000/admin',
+      predicate: { kind: 'route', pathname: '/admin' },
+      connect: () => Promise.resolve(c.tool),
+      sessions: () => Promise.resolve([{ url: 'http://localhost:3000/admin' }]),
+      freshLease: {},
+    });
+    const acquire = c.calls[0];
+    expect(acquire === undefined ? undefined : actionOf(acquire.args)).toBe('acquire');
+    expect(acquire === undefined ? {} : leaseArgs(acquire.args)).not.toHaveProperty('seedStorage');
+    expect(c.calls.at(-1)?.args).toMatchObject({ args: { action: 'release' } });
+  });
+
+  it('releases the seeded lease when the assert throws', async () => {
+    const calls: { name: string; args: Record<string, unknown> }[] = [];
+    const tool: ToolCaller = {
+      call: (name, args) => {
+        calls.push({ name, args });
+        if (ReticleTool.RUN === name && 'acquire' === actionOf(args)) {
+          return Promise.resolve({ structuredContent: { sessionId: 'seeded-1' } });
+        }
+        if (ReticleTool.ASSERT === name) {
+          return Promise.reject(new Error('boom'));
+        }
+        return Promise.resolve({ structuredContent: {} });
+      },
+      close: () => Promise.resolve(),
+    };
+    const result = await runAdhocVerdict({
+      port: 4400,
+      url: 'http://localhost:3000/admin',
+      predicate: { kind: 'route', pathname: '/admin' },
+      connect: () => Promise.resolve(tool),
+      sessions: () => Promise.resolve([]),
+      freshLease: { seedStorage: SEED },
+    });
+    expect(result.code).toBe(1);
+    expect(calls.at(-1)?.args).toMatchObject({
+      args: { action: 'release', sessionId: 'seeded-1' },
+    });
+  });
+});
+
 describe('a lease that had to supply its own reader', () => {
   const answering = (report: Record<string, unknown>): ToolCaller => ({
     call: () => Promise.resolve({ structuredContent: report }),

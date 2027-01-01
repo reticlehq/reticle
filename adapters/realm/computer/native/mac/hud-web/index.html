@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- The HUD of the computer realm: the browser HUD, on a transparent window as big as the screen.
+     reticle-hud loads this page. native-hud.js is the browser HUD as one script; the build copies
+     it here from @reticlehq/browser. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: transparent;
+      }
+    </style>
+  </head>
+  <body>
+    <script src="native-hud.js"></script>
+    <script>
+      // macOS (reticle-hud): the pointer and the glow are windows of their own, so the page draws
+      // the HUD only, and its window is only as big as the HUD.
+      // Windows and Linux (reticle-panel, a Tauri window over the whole screen): the page draws the
+      // pointer and its tip too, and sends what the person did through the shell's `post` command.
+      var tauri = window.__TAURI__ && window.__TAURI__.core;
+      window.reticleNative = ReticleNativeHud.mountNativeHud(
+        function (message) {
+          if (tauri) {
+            tauri.invoke('post', { message: message });
+          } else {
+            window.webkit.messageHandlers.reticle.postMessage(message);
+          }
+        },
+        { pointerWindow: !tauri },
+      );
+    </script>
+  </body>
+</html>

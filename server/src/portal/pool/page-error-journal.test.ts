@@ -222,3 +222,31 @@ describe('a native dialog the leased-tab pool dismissed', () => {
     expect(() => journal.onPoolDialog('lease-1', { kind: 'confirm', message: 'x' })).not.toThrow();
   });
 });
+
+describe('a download on a leased tab', () => {
+  it("is handed to the lease's session, so its pending navigation is not reported as stuck (#2649)", () => {
+    const noted: Array<{ sessionId: string; url: string }> = [];
+    const session = fakeSession('lease-1');
+    const journal = makePageErrorJournal({
+      resolveSession: () => session,
+      sleep: immediate,
+      noteDownload: (to, url) => noted.push({ sessionId: to.id, url }),
+    });
+
+    journal.onPoolDownload('lease-1', { url: 'http://app.test/export.csv' });
+
+    expect(noted).toEqual([{ sessionId: 'lease-1', url: 'http://app.test/export.csv' }]);
+    expect(session.eventsSince(0), 'a download is a health fact, not app evidence').toEqual([]);
+  });
+
+  it('is dropped when no session has connected for the lease yet', () => {
+    const noted: string[] = [];
+    const journal = makePageErrorJournal({
+      resolveSession: () => undefined,
+      sleep: immediate,
+      noteDownload: (_to, url) => noted.push(url),
+    });
+    journal.onPoolDownload('lease-1', { url: 'http://app.test/export.csv' });
+    expect(noted).toEqual([]);
+  });
+});

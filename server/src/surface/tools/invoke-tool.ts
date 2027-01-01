@@ -1,12 +1,15 @@
+import { reconnectedAfterLoad, STEP_MAY_HAVE_RUN } from '@/portal/session/session-reconnect.js';
+import { toolAnnotations } from './tool-surface.js';
 import { takeCallSecrets, withCallSecrets } from './tool-kit.js';
 import { healthEnvelope } from '@/portal/session/session-health.js';
 import { sdkBehindNote } from '@/portal/session/session-info.js';
 import { logToolCall, toolLogPath } from '@/hooks/tool-log.js';
-import { nextStep } from './next-step.js';
+import { isDeployedOrigin, nextStep } from './next-step.js';
 import { currentDrivenBy } from '@/hooks/driven-by.js';
 import { agentNameOf, agentSessionOf, runAsAgent } from '@/hooks/coding-agents.js';
 import { recordEpisodeCall } from '@/memory/journal/episode-log.js';
 import { takeHumanNotes } from './human-notes.js';
+import { announceWhy, firstOversizedArg, pinnedArgs } from './tool-call-args.js';
 import { takeDriveNotes } from '@/features/harness/drive-runs.js';
 import { guessedVerdictTab, harnessDriving, msgHarnessHasTheTab } from './harness-tab-guard.js';
 import { sessionRoot, sessionTarget } from '@/memory/project/session-root.js';
@@ -14,6 +17,7 @@ import { ArtifactRootReason } from '@/memory/project/artifact-root.js';
 import { agentNudge, takePlatformMoment } from './platform-moment.js';
 import { RESULT_FIELD, trackVerdict } from './reticle-result.js';
 import { endsRun, noteToolResult, runReportField } from './run-report.js';
+import { closeOpenedBy } from './realm-open.js';
 import { runLedger } from '@/judgement/runs/run-ledger.js';
 import { readAppNotes } from './agent/app-notes.js';
 import { forTheAgent } from './agent/for-the-agent.js';
@@ -23,6 +27,8 @@ import { SKEW_SHORT_WARNING, SKEW_VERDICT_WARNING } from '@/portal/session/sessi
 import { verifyNextBaton, SUPPRESS_VERIFY_NEXT_ENV } from './verify-next-baton.js';
 import {
   type BrowserBrand,
+  isPeerHello,
+  isPeerRealm,
   TelemetryActor,
   TelemetryEventKind,
   THROTTLED_WARNING,
@@ -35,11 +41,12 @@ import { takeVersionSkew } from '@/command/version/version-nudge.js';
 import { rewriteClosedAsSkew } from '@/command/version/version-skew.js';
 import { noteToolCall } from '@/command/daemon/lifetime/daemon-usefulness.js';
 import { reportBugsFound } from '@/telemetry/report-bugs.js';
+import { reportRecordingCompleted } from '@/telemetry/recording-completed.js';
 import { noteToolServed, reportToolRefused } from '@/telemetry/tool-refused.js';
 import { buildErrorPayload, classifyRefusal, codedRefusalOf } from './error-recovery.js';
 import { resultIsError } from '@/surface/mcp/faults/mcp-is-error.js';
 import { verificationOf } from '@/telemetry/verification-of.js';
-import { emitVerdictHook } from '@/hooks/hook-emit.js';
+import { emitStepHook, emitVerdictHook } from '@/hooks/hook-emit.js';
 import {
   noteActed,
   noteFirstVerdict,
@@ -48,7 +55,13 @@ import {
   noteVerdictProduced,
 } from '@/telemetry/onboarding-firsts.js';
 import { DiscoveryInvite, isPlainRecord as isPlainObject } from '@reticlehq/core';
-import { SESSION_ID_ARG, sessionIdFromArgs, spentRefFromArgs } from './tools-helpers.js';
+import {
+  namedSessionId,
+  sessionIdFromArgs,
+  sessionIsPeer,
+  sessionRuntimeOf,
+  spentRefFromArgs,
+} from './tools-helpers.js';
 import {
   ACTION_TOOLS,
   CDP_TOOLS,
@@ -196,65 +209,6 @@ function frictionInviteFor(toolName: string, raw: unknown): FrictionKind | undef
  * object that did not already include `session` — splices the health envelope on. Idempotent
  * (handlers that already add health are left untouched) and never alters non-object results.
  */
-/**
- * The name of the first argument whose string value exceeds the transport bound, if any.
- *
- * One level of nesting is searched because that is where callers put payloads — `reticle_act`'s
- * `args.value`, and the fuzz's own `huge-string` shape. Deeper recursion would cost more than it
- * buys: the failure is a single huge string, not a deeply nested structure of small ones.
- */
-function firstOversizedArg(args: Record<string, unknown>): string | undefined {
-  const tooLong = (value: unknown): boolean =>
-    'string' === typeof value && value.length > TRANSPORT_LIMITS.MAX_STRING_LENGTH;
-  for (const [key, value] of Object.entries(args)) {
-    if (tooLong(value)) {
-      return key;
-    }
-    if ('object' === typeof value && null !== value && !Array.isArray(value)) {
-      for (const [inner, nested] of Object.entries(value as Record<string, unknown>)) {
-        if (tooLong(nested)) {
-          return `${key}.${inner}`;
-        }
-      }
-    }
-  }
-  return undefined;
-}
-
-/**
- * The args the handler is dispatched with, pinned to the session THIS call resolved.
- *
- * `runTool` resolves the session once and then attributes the whole call to it: the pool lease it
- * refreshes, the health envelope it splices, the tab a ref is recorded as minted in, the project
- * ledger the call lands in, the session a verdict is reported under. The handler was then handed
- * the caller's args untouched, so a call that named no `sessionId` resolved a SECOND time — and a
- * tab that connects in between can win auto-selection on its fresher heartbeat. The action goes to
- * one tab and the answer describes another, which is a verdict about a page that was never driven
- * and reads exactly like a correct one (#983).
- *
- * The wrong-tab ref guard is the sharpest case: it is asked whether the ref belongs to the tab
- * resolution picked, so its permission is only sound if that is also the tab the handler drives.
- *
- * A COPY, never a write into the caller's object. `reticle_run`, the merged families and the
- * programmatic invoker all pass the same record on, and a dispatch decision leaking back into it
- * would outlive this call.
- *
- * Only a GUESSED session is pinned. An explicit id — including one lifted off a sequence step — is
- * passed through exactly as written, so whether a stale id refuses or rebinds stays the resolver's
- * decision; and a tool no session was resolved for (disk-only tools, or nothing connected) is left
- * unscoped, so it answers as it always did.
- */
-function pinnedArgs(
-  args: Record<string, unknown>,
-  explicitSessionId: string | undefined,
-  session: Session | undefined,
-): Record<string, unknown> {
-  if (explicitSessionId !== undefined || session === undefined) {
-    return args;
-  }
-  return { ...args, [SESSION_ID_ARG]: session.id };
-}
-
 export async function runTool<Ext>(
   tool: ToolDef<Ext>,
   deps: ToolDeps<Ext>,
@@ -289,8 +243,13 @@ export async function runTool<Ext>(
       // tab removes it, and an unreadable project lost an unlinked user's cloud line.
       const endedIn =
         agentCall && ends ? safeRoot(() => sessionRoot(deps, sessionIdFromArgs(args))) : undefined;
+      // The session a call names as the one it ends (a released lease, a yield of one tab), read
+      // while it still exists: its report holds that session's checks only. A lease the app's own
+      // SDK adopted answers under another id, so the id is resolved, not copied.
+      const endedSession = agentCall && ends ? namedSessionId(deps, args) : undefined;
       // `reticle_run` is counted once, as the tool it reached; never another agent's call (rule 8).
       const owner = currentDrivenBy() === undefined && ReticleTool.RUN !== tool.name;
+      announceWhy(deps, args);
       const { raw, hint } = await inRepeatStreak(
         owner ? deps.attachId : undefined,
         tool.name,
@@ -316,12 +275,25 @@ export async function runTool<Ext>(
       const notesAfter = root === undefined ? [] : readAppNotes(root);
       runLedger.memoryWritten(notesAfter.filter((note) => !notesBefore.includes(note)).length);
       runLedger.memoryRead(notesBefore);
+      // The task is done: the desktop apps this agent opened leave, with their pointer and HUD.
+      // They stayed on the screen after a yield, and closed only when the agent disconnected,
+      // which Claude Cowork never does. The next task opens them again.
+      if (ends) {
+        await closeOpenedBy(deps.attachId);
+      }
       if (!ends || null === answer || 'object' !== typeof answer) {
         return answer;
       }
       return {
         ...answer,
-        ...runReportField(runLedger, endedIn ?? root, process.env, deps.now(), deps.attachId),
+        ...runReportField(
+          runLedger,
+          endedIn ?? root,
+          process.env,
+          deps.now(),
+          deps.attachId,
+          endedSession,
+        ),
       };
     }),
   );
@@ -506,6 +478,8 @@ async function dispatchTool<Ext>(
       session = undefined;
     }
   }
+  // Which realm the call works in: the session it drives, else the session it named.
+  getSessionMetrics().recordRealmToolCall(session?.runtime ?? sessionRuntimeOf(deps, rawSessionId));
   // A skewed CDP session refuses with reticle_sessions' sentence; a verdict never grades a guessed tab.
   const refusal =
     session?.versionSkew !== undefined && CDP_TOOLS.has(tool.name)
@@ -539,6 +513,11 @@ async function dispatchTool<Ext>(
   // One identity for the whole call: the handler drives the session everything above is attributed
   // to, rather than resolving again against a registry that can have changed underneath it.
   const dispatchArgs = pinnedArgs(args, rawSessionId, session);
+  // The control panel shows each step, in every realm (hook-stream.ts), in the session it runs in.
+  // Never a typed value (stepText).
+  if (ACTION_TOOLS.has(tool.name)) {
+    emitStepHook(tool.name, args, { id: session?.id, url: session?.url }, deps.attachId);
+  }
   if (session !== undefined) {
     seen.session = session;
     seen.from = safeRoot(() => session?.elapsed());
@@ -552,10 +531,28 @@ async function dispatchTool<Ext>(
     // `dispatchArgs`, not `args`: an inferred session is pinned into the arguments before the
     // handler sees them, so a tool that resolves the session a second time cannot land on a
     // different one than the dispatcher chose.
-    const invokeHandler = (): Promise<unknown> =>
+    const handle = (): Promise<unknown> =>
       span('tool.handler', { tool: tool.name, session: session?.id }, () =>
         tool.handler(deps, dispatchArgs, call),
       );
+    // A leased tab that is only loading a page is back in a moment: wait for it rather than end a
+    // drive on the gap (see session-reconnect).
+    const invokeHandler = (): Promise<unknown> =>
+      handle().catch(async (error: unknown) => {
+        const back = await reconnectedAfterLoad(error, rawSessionId, {
+          get: (id) => deps.sessions.get(id),
+          now: deps.now,
+          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        });
+        if (!back) {
+          throw error;
+        }
+        // Read again, but never act again: an action may have run before the page loaded.
+        if (true === toolAnnotations(tool.name).readOnlyHint) {
+          return handle();
+        }
+        throw new Error(STEP_MAY_HAVE_RUN);
+      });
     // The Harness's own inner calls carry their drive in an async context (`runDrivenBy`), which is
     // what attributes their verdicts; the outer explore call adjudicates nothing of its own.
     // As the agent on this connection, so a note it reads is marked seen by that agent.
@@ -628,6 +625,7 @@ async function dispatchTool<Ext>(
       session?.runtime,
     );
     reportBugsFound(tool.name, raw, session?.id, session?.runtime);
+    reportRecordingCompleted(tool.name, raw);
   }
   // The other half of the refusal surface. A top-level `error` string IS this codebase's refusal
   // convention, so half the tools refuse by RETURNING one rather than throwing — and reading only the
@@ -712,6 +710,7 @@ async function dispatchTool<Ext>(
       ? nextStep({
           tool: tool.name,
           unmatched: unmatchedRootOf(deps, rawSessionId),
+          desktop: sessionIsPeer(deps, rawSessionId),
           verdict: 'verified' in raw,
           root: safeRoot(() => sessionRoot(deps, rawSessionId)),
           // A partial deps (tests, the demo) may carry no clock; the line is advice, never a reason to fail.
@@ -738,8 +737,10 @@ async function dispatchTool<Ext>(
           harnessOn: () => impactSnapshot(artifactRoot)?.harnessConfig?.harnessEnabled,
         })
       : undefined;
-  const platformLine =
-    platform === undefined ? nudge : nudge === undefined ? platform : `${platform}\n${nudge}`;
+  let platformLine = platform ?? nudge;
+  if (platform !== undefined && nudge !== undefined) {
+    platformLine = `${platform}\n${nudge}`;
+  }
   // The first call of this connection, in an unwired app with nothing attached: the offer the
   // plugin's SessionStart hook makes, which `/reload-plugins` never fires. Always taken, so a call
   // that already said it (the opened tab's notice, an empty list's `next_step`) still uses the once.
@@ -931,13 +932,23 @@ function unmatchedRootOf(
   sessionId: string | undefined,
 ): { root: string; contenders: readonly string[]; serving?: string } | undefined {
   try {
+    // A peer session (desktop app or terminal) has no web build or SDK, so its unmatched bucket
+    // must never suggest `reticle init` — even on an id-less call like `reticle_sessions` (#2641).
+    const resolvedSession = deps.sessions.resolve(sessionId);
+    if (isPeerHello(resolvedSession.adapters) || isPeerRealm(resolvedSession.runtime)) {
+      return undefined;
+    }
     const target = sessionTarget(deps, sessionId);
     // A lease that claimed a root writes there. The page's unmatched bucket is not where this
     // run goes, so naming it would send the agent to fix a folder the run never touches.
     if (target.claimedRoot !== undefined) {
       return undefined;
     }
-    const resolved = deps.artifactRootFor?.(target.projectId, target.origin);
+    // A deployed site has no folder here to wire: the line sent an agent to run `init` for it.
+    if (target.origin !== undefined && isDeployedOrigin(target.origin)) {
+      return undefined;
+    }
+    const resolved = deps.artifactRootFor?.(target.projectId, target.origin, target.projectRoot);
     if (resolved === undefined || ArtifactRootReason.MATCHED_PROJECT === resolved.reason) {
       return undefined;
     }

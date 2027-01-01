@@ -1,0 +1,29 @@
+---
+title: reticle computer
+description: Start Reticle on this machine and open the control panel, for every realm.
+icon: desktop
+---
+
+`reticle computer` is the start of Reticle on a machine. It starts the daemon when it is not running, then opens the control panel. The panel shows what an agent does in a desktop app, a browser or a terminal: each step, the plan, the agent's questions and each verdict, with **Pause** and **Stop**.
+
+```bash
+npx @reticlehq/server computer [--app <name> | --command <json> | --list] [--port N]
+```
+
+## Arguments and flags
+
+| Argument | What it does |
+| --- | --- |
+| none | Open the control panel. It joins no application. It shows the run of every agent on this daemon |
+| `--app <name>` | Join a desktop application as a session, with the panel |
+| `--command <json>` | Join a command-line program as a terminal session. Give the command as a JSON list of words: `--command '["npm","test"]'` |
+| `--list` | List the applications that can be joined, as JSON, and exit |
+| `--port N` | The daemon port. Default `4400`, or `RETICLE_PORT` |
+
+Other flags go to `reticle-computer` as they are. [The computer realm](/computer) lists them.
+
+## What it runs
+
+It runs `reticle-computer` from `@reticlehq/computer`, at the version of this server. Set `RETICLE_COMPUTER_BIN` to run another `reticle-computer`. The agent's `reticle_open_realm` runs the same program.
+
+The panel stays open until you press Ctrl-C or **Stop**. The exit code is the exit code of `reticle-computer`.

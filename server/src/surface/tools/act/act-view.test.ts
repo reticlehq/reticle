@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ACT_SEQ_FIELD } from '@reticlehq/core';
 import { leanActResult } from './act-view.js';
 
 describe('leanActResult', () => {
@@ -57,6 +58,26 @@ describe('leanActResult', () => {
       defaultPrevented: true,
       valueChanged: true,
     });
+  });
+
+  // #2815: #2092 added an element's position among its component anchor's matches to the act
+  // result. The flow recorder needs it (captureAct reads the raw result); the agent never sends it
+  // back, and it cost ~20 tokens on every observe cell of the benchmark.
+  it('leaves the recorder-only component position out of the copy the agent reads', () => {
+    const raw = {
+      ok: true,
+      component: 'TodoItem',
+      componentNth: 2,
+      componentOf: 5,
+      role: 'button',
+    };
+    expect(leanActResult(raw)).toEqual({ ok: true, component: 'TodoItem', role: 'button' });
+    expect(raw.componentNth, 'the recorder still reads the raw result').toBe(2);
+  });
+
+  // #2818: the act number is for the sequence tool and the engine; the agent never sends it back.
+  it('leaves the act number out of the copy the agent reads', () => {
+    expect(leanActResult({ ok: true, [ACT_SEQ_FIELD]: 4 })).toEqual({ ok: true });
   });
 
   it('passes non-objects and effect-less results through unchanged', () => {

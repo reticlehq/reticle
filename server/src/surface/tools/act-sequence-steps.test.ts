@@ -526,3 +526,28 @@ describe('a step whose ref Reticle never issued', () => {
     ).not.toThrow();
   });
 });
+
+/**
+ * A non-string field inside a step's `target` (e.g. a serialized RegExp `{}`) must refuse the
+ * whole sequence up front so earlier steps do not run before the bad target is reached (#1777).
+ */
+describe('a step whose target carries a non-string field (#1777)', () => {
+  it.each([
+    ['object', {}],
+    ['number', 42],
+    ['array', ['Learn']],
+  ])('refuses the sequence before any step runs when target.name is a %s', (_label, bad) => {
+    expect(() =>
+      assertSequenceSteps([
+        { ref: 'e1', action: 'click' },
+        { target: { role: 'link', name: bad }, action: 'click' },
+      ]),
+    ).toThrow(/step 1: `target\.name` must be a string.*Nothing was acted on/s);
+  });
+
+  it('refuses non-string strategy fields in steps too', () => {
+    expect(() => assertSequenceSteps([{ target: { testid: 99 }, action: 'click' }])).toThrow(
+      /step 0: `target\.testid` must be a string.*Nothing was acted on/s,
+    );
+  });
+});

@@ -161,6 +161,46 @@ The JS engine counts each block of code that runs. On a leased tab, Reticle read
 
 A take returns what ran since the previous take. A range with `count: 0` is code that did not run. `jsCoverage: true` on acquire starts coverage before the page's first script, so the code that runs while the page loads is counted. `{ "mode": "start" }` starts it later, and misses that code. A take stops at `maxRanges` (default 20000) and names what it dropped in `truncated`; `filteredOut` counts the scripts that `urlContains` left out. Chromium only.
 
+### Record a leased tab, with private data blurred
+
+`record: true` on acquire records the tab until you release it:
+
+```json
+{ "tool": "reticle_lease", "args": { "action": "acquire", "url": "http://localhost:5173", "record": true } }
+{ "tool": "reticle_lease", "args": { "action": "release" } }
+```
+
+```json
+{
+  "released": true,
+  "recording": {
+    "dir": "/your/app/.reticle/recordings/lease-1a2b-1796181125846",
+    "frames": 52,
+    "dropped": { "overCap": 0, "unconfirmed": 3, "throttled": 239 },
+    "redacted": { "fields": 1, "shown": 3, "rules": 0 }
+  }
+}
+```
+
+The folder holds the frames as JPEG files and `manifest.json`, which lists each frame and its time. When `ffmpeg` is installed, it also holds `recording.mp4`, in which each frame shows until the next was taken, so the video plays at the speed of the run. Without `ffmpeg`, release answers `videoSkipped` with the reason, and the frames are complete. Its `chapters` list the agent's steps during the recording, `{ at, tool, action? }`, so a viewer can jump to each step. A step that was a check also carries its verdict: `verified`, the `claim` it checked, and the `source` (`file:line`) it pointed at. A chapter never holds a value the agent typed. Before each frame, the page blurs typed passwords and the private data it shows: email addresses, payment cards, phone numbers and IBANs. `redacted` counts what it blurred.
+
+- A page that does not confirm its blur is not recorded. Acquire then answers `recordingRefused` and says why.
+- After a reload or a navigation, no frame is kept until the new page confirms its blur again. `dropped.unconfirmed` counts those frames.
+- At most about 10 frames a second are kept. The last frame of a burst is always kept, because it shows the page when it settled. `dropped.throttled` counts the rest.
+- A recording keeps 3000 frames at most. At that cap, it removes every other frame and keeps half as many frames each second from then on. So a long run is still recorded to its end. `dropped.overCap` counts the removed frames.
+
+Chromium only. Recording is off by default. Only a leased tab can be recorded: a tab you opened yourself cannot.
+
+To blur more than Reticle finds by itself, name it in `.reticle.json` at the root of the project:
+
+```json
+{ "recording": { "blur": [".patient-name", "[data-account-number]"] } }
+```
+
+Each entry is a CSS selector, and the page blurs every element it matches in every frame. Acquire answers `recording.blurRules`, the number of selectors in use. An entry that is not a string of 1 to 200 characters, or past the 50th, is not used, and `recording.blurRulesIgnored` counts it.
+
+A recording stays on this machine, under `.reticle/recordings/`, and git ignores it. It counts as evidence, like session journals and run results: when the evidence in `.reticle/` passes 512 MB, Reticle deletes the oldest evidence first, whole recordings included. To keep a recording, copy its folder somewhere else.
+
 ### Crawl: click everything, report anomalies
 
 ```json

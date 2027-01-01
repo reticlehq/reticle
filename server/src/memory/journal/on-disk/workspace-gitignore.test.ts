@@ -112,6 +112,31 @@ describe('the workspace gitignore', () => {
     expect(readIgnore()).toBe(once);
   });
 
+  /**
+   * The defect it prevents: recordings (4.0) write screenshots of the app into `.reticle/`, and an
+   * ignore file from 3.x has no line for them, so one `git add -A` would commit hundreds of frames.
+   */
+  it('adds recordings/ to an older one, once, beside what the user wrote', async () => {
+    mkdirSync(root, { recursive: true });
+    writeFileSync(
+      join(root, '.gitignore'),
+      'mine\nrequest.json\nrequests.jsonl\nrequests.1.jsonl\n',
+      'utf8',
+    );
+    await ensureWorkspaceGitignore(createNodeFileSystem(), root);
+    const lines = readIgnore().split('\n');
+    expect(lines[0]).toBe('mine');
+    expect(lines.filter((l) => l === `${ReticleDir.RECORDINGS_SUBDIR}/`)).toHaveLength(1);
+    const once = readIgnore();
+    await ensureWorkspaceGitignore(createNodeFileSystem(), root);
+    expect(readIgnore()).toBe(once);
+  });
+
+  it('ignores recordings/ in a new one', async () => {
+    await ensureWorkspaceGitignore(createNodeFileSystem(), root);
+    expect(readIgnore().split('\n')).toContain(`${ReticleDir.RECORDINGS_SUBDIR}/`);
+  });
+
   it('ignores the rotated prompt history in a new one', async () => {
     await ensureWorkspaceGitignore(createNodeFileSystem(), root);
     expect(readIgnore().split('\n')).toContain(ReticleDir.REQUESTS_LOG_ROTATED_FILE);

@@ -16,7 +16,13 @@ import { ResponseBodyReason } from './constants/response-body-reason.js';
 import { BlindSpotKind } from '@/verdict/verified-constants.js';
 import { BrowserBrand } from '@/browser-brand.js';
 import { HudUseDataSchema, HumanControlDataSchema, HumanMarkDataSchema } from './messages.js';
-import { DepartedNetField, NEXT_ACTION_FIELD, REQUEST_SHAPE_FIELD } from './net.js';
+import {
+  ACT_SEQ_FIELD,
+  DepartedNetField,
+  FRAME_URL_FIELD,
+  NEXT_ACTION_FIELD,
+  REQUEST_SHAPE_FIELD,
+} from './net.js';
 
 export { INSIDE_FIELD } from './constants/event-types.js';
 
@@ -120,8 +126,10 @@ const netRequestSchema = z
     durationMs: z.number(),
     initiator: z.string(),
     urlRaw: z.string().optional(),
+    [FRAME_URL_FIELD]: z.string().optional(),
     [NEXT_ACTION_FIELD]: z.string().optional(),
     [REQUEST_SHAPE_FIELD]: z.string().optional(),
+    [ACT_SEQ_FIELD]: z.number().int().nonnegative().optional(),
     [DepartedNetField.FROM_DEPARTED_DOCUMENT]: z.boolean().optional(),
   })
   .passthrough();
@@ -178,6 +186,7 @@ export const EVENT_PAYLOAD_SCHEMAS = {
     url: z.string(),
     initiator: z.string(),
     urlRaw: z.string().optional(),
+    [FRAME_URL_FIELD]: z.string().optional(),
     [DepartedNetField.FROM_DEPARTED_DOCUMENT]: z.boolean().optional(),
     [DepartedNetField.PAGE_UNLOADED]: z.boolean().optional(),
   }),

@@ -95,6 +95,23 @@ const MOVE_HISTORY_FLAG = '--move-history';
  */
 const DEFAULT_SYNC_INTERVAL_MS = 60_000;
 
+/** The largest delay `setTimeout` keeps. A larger one, like NaN, zero or a negative, runs after 1 ms. */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/**
+ * The `sync --watch` interval from `RETICLE_SYNC_INTERVAL_MS`, as `resolveHeartbeatMs` reads its
+ * variable. A value that is not a usable number of milliseconds gives the default, so a typo such
+ * as `30s` cannot make the watch loop sync every millisecond.
+ */
+export function resolveSyncIntervalMs(raw: string | undefined): number {
+  // Unset gives NaN and a blank value gives 0, so both take the default below.
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1 || n > MAX_TIMER_MS) {
+    return DEFAULT_SYNC_INTERVAL_MS;
+  }
+  return Math.floor(n);
+}
+
 /**
  * The `.reticle` this folder's commands read and write: the project `link` binds (see
  * `linkDirectoryFor`), so `sync` from a monorepo root reaches the app it linked — unless only this
@@ -332,7 +349,7 @@ const cmdSync = async (argv: readonly string[]): Promise<number> => {
   const watch = argv.includes(WATCH_FLAG);
   if (!watch) return once();
 
-  const everyMs = Number(process.env['RETICLE_SYNC_INTERVAL_MS'] ?? DEFAULT_SYNC_INTERVAL_MS);
+  const everyMs = resolveSyncIntervalMs(process.env['RETICLE_SYNC_INTERVAL_MS']);
   hint(`watching ${reticleRoot} — syncing every ${String(Math.round(everyMs / 1000))}s`);
   for (;;) {
     await once();

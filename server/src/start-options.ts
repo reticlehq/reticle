@@ -37,7 +37,11 @@ export interface StartOptions {
   /** launch headless (default true; CLI `--headed` sets false). */
   headless?: boolean;
   /** injected so tests swap in a fake launched provider instead of real Playwright. */
-  realInputFactory?: (opts: { driveUrl: string; headless: boolean }) => OwnedRealInputProvider;
+  realInputFactory?: (
+    opts: { driveUrl: string; headless: boolean },
+    /** The zero-install reader for a driven page with no SDK. */
+    zeroInstallScript?: () => string | undefined,
+  ) => OwnedRealInputProvider;
   /** When driving, force the page's SDK to (re)connect to our bridge with this token — verify a hosted preview. */
   injectConnect?: InjectConnectOptions;
   /** Path to a Playwright storageState JSON so the driven browser starts authenticated (past a login wall). */
@@ -59,4 +63,6 @@ export interface StartOptions {
   httpVerifyPort?: number;
   /** Shared token for the verify endpoint. Defaults to env RETICLE_VERIFY_TOKEN, else open (localhost). */
   httpVerifyToken?: string;
+  /** Whether to synchronize other roots with the main root. */
+  syncOtherRoots?: boolean;
 }

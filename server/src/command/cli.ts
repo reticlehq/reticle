@@ -21,6 +21,7 @@ import { handleStatus } from './cli/status-fields.js';
 export { handleStatus, reportStatus } from './cli/status-fields.js';
 import { reticleStateHome } from './daemon/daemon.js';
 import { ensureDaemon } from './cli/ensure-daemon.js';
+import { handleComputer } from './cli/lifecycle/computer-command.js';
 import { handleMcp } from './cli/mcp-command.js';
 import { handleReport } from './cli/report-command.js';
 import { handleContext } from './cli/context-command.js';
@@ -93,6 +94,7 @@ import {
   readProjectId,
   workspacePortConflict,
   projectDirOf,
+  expoPortIn,
 } from './cli/ports/resolve/cli-port.js';
 import {
   helpRunsAt,
@@ -682,7 +684,7 @@ export function main(): void {
   const projectPort = readProjectPort(process.cwd());
   // Say so rather than letting the daemon fight the dev server for the port and fail with an
   // EADDRINUSE that mentions neither file nor cause.
-  if (projectPort !== undefined && isLikelyDevServerPort(projectPort)) {
+  if (projectPort !== undefined && isLikelyDevServerPort(projectPort, expoPortIn(process.cwd()))) {
     process.stderr.write(`${devServerPortWarning(projectPort)}\n`);
   }
   // A monorepo root whose wired apps disagree on a port: nothing is picked, and without this line the
@@ -826,6 +828,11 @@ export function main(): void {
         );
       });
       break;
+    case 'computer':
+      void handleComputer(parsed.port, parsed.rest, { ensureDaemon }).then((code) =>
+        process.exit(code),
+      );
+      break;
     case 'open':
       handleOpen(parsed.port, parsed.url, parsed.navigate);
       break;
@@ -889,7 +896,7 @@ export function main(): void {
       void handleContext(parsed.session);
       break;
     case 'update':
-      void handleUpdate();
+      void handleUpdate(process.cwd(), defaultPort);
       break;
     case 'rollback':
       void handleRollback();

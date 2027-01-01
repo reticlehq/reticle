@@ -13,6 +13,12 @@
 import { LEASE_CLOSE_TIMEOUT_MS, NavigateHistory, unreachableUrlIn } from '@reticlehq/core';
 import { log } from '@/log.js';
 import { closeLeaseTab, LEASE_CLOSE_TIMED_OUT, settledWithin } from './bounded-close.js';
+import {
+  browserOf,
+  dropBrowser,
+  HeadlessBrowserCrashedError,
+  isBrowserCrash,
+} from './browser-slot.js';
 import { seedStorageInto, targetOriginOf } from './storage-seed.js';
 import { installLeaseMarker, leaseMarkerOf } from './lease-marker-stamp.js';
 import {
@@ -22,6 +28,7 @@ import {
   widenLeaseCsp,
 } from './context-permissions.js';
 import type {
+  FrameCaptureRisk,
   InitScriptHandle,
   Launcher,
   PooledBrowser,
@@ -29,8 +36,10 @@ import type {
   PooledCoverage,
   PooledMockRule,
   PooledPage,
+  PooledUploadPayload,
   ScreenshotOptions,
 } from './pool-contract.js';
+import { UPLOAD_MARKER_PREFIX, uploadOnLease } from './pool-upload.js';
 import type { RealInputArgs, RealInputResult } from '@/portal/input/real-input.js';
 import { readViewport, type LeaseMedia } from './lease-emulation.js';
 import { injectReaderInto } from './zero-install.js';
@@ -49,24 +58,29 @@ export type {
   PooledPageError,
 } from './pool-contract.js';
 import {
+  captureLeaseScreenshot,
   DEFAULT_LEASE_TTL_MS,
   DEFAULT_NAV_TIMEOUT_MS,
   INIT_SCRIPT_UNSUPPORTED,
-  MAX_REMEMBERED_REAPED_LEASES,
   NO_HEADED_BROWSER,
   ORPHANED_LEASE_GRACE_MS,
   navStatusOf,
+  SameSiteRedirect,
+  throwOnSameSiteLanding,
   pageLoading,
   PoolAtCapacityError,
+  ReapedLeases,
+  reclaimCrashedSlot,
   type AcquireOptions,
   type ActiveLease,
   type BrowserPoolOptions,
   type BrowserSlot,
   type Lease,
 } from './pool-lease.js';
+import { clearConnectFailure } from './connect-failure.js';
 import {
-  listenForPageErrors,
-  reportLeaseClosed,
+  closeLeaseListeners,
+  listenOnLeasePage,
   type LeasePageErrorHooks,
 } from './lease-page-error.js';
 export {
@@ -95,20 +109,9 @@ export class BrowserPool {
   readonly #headless: BrowserSlot;
   readonly #headed: BrowserSlot;
   #closed = false;
-  /** Leases reclaimed for going stale — see reapedLeaseCount(). */
-  #reapedLeases = 0;
-  /**
-   * The session ids of recently reaped leases, most recent last.
-   *
-   * The count above answers "has anything ever aged out", which is not a
-   * question any caller actually has: it latches true for the life of the
-   * daemon (#611). The ids answer the question the no-session diagnosis is
-   * really asking — was THIS session a lease that aged out — so a closed
-   * human tab is no longer blamed on an expired lease forever after.
-   *
-   * Bounded because a long-lived daemon reaps unboundedly many.
-   */
-  readonly #reapedLeaseIds: string[] = [];
+  #uploadMarkerSeq = 0;
+  /** Leases reclaimed for going stale — see wasReapedLease(). */
+  readonly #reaped = new ReapedLeases();
   readonly #active = new Map<string, ActiveLease>();
   /** Registered-session-id → lease id, for apps that keep their own session name. See `alias`. */
   readonly #aliases = new Map<string, string>();
@@ -236,14 +239,8 @@ export class BrowserPool {
    * registers under its OWN session id, so the id `reticle_sessions` shows an agent is routinely the
    * alias rather than the lease key. Four capabilities used the raw map instead — screenshots,
    * hover, network mocks and the dial-failure diagnostic — and every one of them refused for a
-   * lease that was alive and working, addressed by the only id the agent had been given.
-   *
-   * `reticle_network_mock` is where that surfaced: it reported `no-cdp-provider` in every
-   * configuration a reporter could reach, including after `reticle drive`, and the recommendation it
-   * printed ("start with `reticle drive <url>`") could not fix it because the provider was never the
-   * problem. Their conclusion was that error-path verification was impossible without shipping
-   * failure-injection code inside the application — which is exactly what an external mock exists to
-   * avoid.
+   * lease that was alive and working, addressed by the only id the agent had been given
+   * (`reticle_network_mock` reported `no-cdp-provider` in every configuration a reporter tried).
    *
    * `acquire` and `#release` are the two exceptions and must stay raw: the first is registering the
    * lease key itself before any alias can exist, and the second must delete that key rather than
@@ -300,37 +297,26 @@ export class BrowserPool {
   }
 
   /**
-   * Reclaim leases untouched for longer than the TTL — a hung/crashed agent never holds a slot
-   * forever. Returns the released sessionIds. This is the fault-tolerance backstop for the pool.
-   */
-  /**
    * Capture a leased page, or undefined when this session is not a lease or cannot be captured.
-   *
-   * A lease IS a real browser page, so the pixels were always available — the visual tools simply had
-   * no route to them and answered "no provider" for every context an agent can actually get. That
-   * made visual regression impossible on exactly the isolated contexts the pool exists to hand out.
-   *
-   * Touches the lease like any other tool call, so capturing keeps it alive rather than letting the
-   * reaper take it out from under a diff.
+   * Leases are real pages; without this route visual tools returned "no provider" for contexts the
+   * pool had just handed out. Touching the lease prevents the reaper from releasing it mid-capture.
    */
   async screenshotLease(
     sessionId: string,
     opts: ScreenshotOptions = {},
   ): Promise<Uint8Array | undefined> {
     const lease = this.#active.get(this.#leaseIdOf(sessionId));
-    if (lease === undefined || lease.page.screenshot === undefined) {
+    return captureLeaseScreenshot(lease, opts, () => this.touch(sessionId));
+  }
+
+  /** Inspect a lease before accepting a full-page screenshot. Inspection errors propagate. */
+  async leaseFrameRisks(sessionId: string): Promise<FrameCaptureRisk[] | undefined> {
+    const lease = this.#active.get(this.#leaseIdOf(sessionId));
+    if (lease?.page.frameCaptureRisks === undefined) {
       return undefined;
     }
     this.touch(sessionId);
-    delete lease.captureError;
-    try {
-      return await lease.page.screenshot(opts);
-    } catch (error) {
-      // A capture that fails is not a broken lease. Keep the reason and leave the lease usable,
-      // so the screenshot error says why the browser capture failed.
-      lease.captureError = error instanceof Error ? error.message : String(error);
-      return undefined;
-    }
+    return lease.page.frameCaptureRisks();
   }
 
   /** The reason {@link screenshotLease} last failed for this session, if it did. */
@@ -349,6 +335,7 @@ export class BrowserPool {
    * connected session". False when this is not a lease or the page would not go.
    */
   async gotoLease(sessionId: string, url: string, timeoutMs?: number): Promise<boolean> {
+    clearConnectFailure(this.#leaseIdOf(sessionId));
     return this.#onLeasePage(sessionId, (page) =>
       page.goto(url, timeoutMs === undefined ? {} : { timeoutMs }),
     );
@@ -459,6 +446,28 @@ export class BrowserPool {
     return lease.dialogs.during(acceptConfirm, async () => await lease.page.press?.(args));
   }
 
+  /** Whether this session is a lease whose page can set files on a marked `<input type="file">`. */
+  hasFileUpload(sessionId: string): boolean {
+    return this.#active.get(this.#leaseIdOf(sessionId))?.page.setInputFiles !== undefined;
+  }
+
+  /** Set files on a marked `<input type="file">` of a leased page, or false when unsupported. */
+  async uploadLease(
+    sessionId: string,
+    marker: string,
+    files: PooledUploadPayload,
+    acceptConfirm = false,
+  ): Promise<boolean> {
+    const lease = this.#active.get(this.#leaseIdOf(sessionId));
+    return uploadOnLease(lease, marker, files, acceptConfirm, () => this.touch(sessionId));
+  }
+
+  /** Mint a unique one-shot marker value for leased-tab native file uploads (#1556). */
+  nextUploadMarker(): string {
+    this.#uploadMarkerSeq += 1;
+    return `${UPLOAD_MARKER_PREFIX}${String(this.#uploadMarkerSeq)}`;
+  }
+
   /**
    * Install network mocks on a leased page, or false when this session is not a lease or cannot
    * intercept. Same optional-capability contract as screenshotLease: absence must read as "could not
@@ -512,6 +521,10 @@ export class BrowserPool {
     return this.#active.get(this.#leaseIdOf(sessionId))?.page.jsCoverage;
   }
 
+  /** The screencast of a lease's page, or undefined when this is not a lease or cannot cast. */
+  screencastOf(sessionId: string): PooledPage['screencast'] {
+    return this.#active.get(this.#leaseIdOf(sessionId))?.page.screencast;
+  }
   /** Guard a leased page's requests, or false when this is not a lease or its page cannot. */
   async guardLease(
     sessionId: string,
@@ -561,6 +574,7 @@ export class BrowserPool {
     return lease === undefined ? undefined : readNotificationPermission(lease.page);
   }
 
+  /** Reclaim hung or crashed leases after the TTL; this is the pool's fault-tolerance backstop. */
   async sweepExpired(): Promise<string[]> {
     const now = this.#now();
     const expired = [...this.#active.entries()]
@@ -573,13 +587,7 @@ export class BrowserPool {
     for (const sessionId of expired) {
       await this.#release(sessionId);
     }
-    this.#reapedLeases += expired.length;
-    for (const sessionId of expired) {
-      this.#reapedLeaseIds.push(sessionId);
-      if (this.#reapedLeaseIds.length > MAX_REMEMBERED_REAPED_LEASES) {
-        this.#reapedLeaseIds.shift();
-      }
-    }
+    this.#reaped.record(expired);
     return expired;
   }
 
@@ -591,7 +599,7 @@ export class BrowserPool {
    * answers about a specific session.
    */
   reapedLeaseCount(): number {
-    return this.#reapedLeases;
+    return this.#reaped.count;
   }
 
   /**
@@ -601,14 +609,10 @@ export class BrowserPool {
    * which meant that once any lease had ever aged out, every closed human tab for the rest of the
    * daemon's life was reported as an expired lease — and the recovery that followed
    * (`reticle_lease {acquire}`) would open an unauthenticated headless context and lose the app
-   * session (#611).
-   *
-   * Only the last {@link MAX_REMEMBERED_REAPED_LEASES} are remembered, so this answers `false` for
-   * a lease reaped long enough ago that thousands have followed. That direction is the safe one:
-   * it falls back to the generic "the tab was closed" wording rather than inventing a lease.
+   * session (#611). Only recent ones are remembered: see {@link ReapedLeases}.
    */
   wasReapedLease(sessionId: string): boolean {
-    return this.#reapedLeaseIds.includes(sessionId);
+    return this.#reaped.has(sessionId);
   }
 
   /**
@@ -616,7 +620,7 @@ export class BrowserPool {
    * waits FIFO until a slot frees (or until `signal` aborts, if provided), unless `whenFull` is
    * `'refuse'`: then it throws {@link PoolAtCapacityError} at once and claims nothing.
    */
-  async acquire(url: string, opts: AcquireOptions = {}): Promise<Lease> {
+  async acquire(url: string, opts: AcquireOptions = {}, crashRetry = false): Promise<Lease> {
     if (this.#closed) {
       throw new Error('browser pool is shut down');
     }
@@ -637,10 +641,12 @@ export class BrowserPool {
     }
     const sessionId = opts.sessionId ?? this.#genId();
     let context: PooledContext | undefined;
+    let browser: PooledBrowser | undefined;
+    let tabOpen = false;
     let pending: string | undefined;
     const dialogs = new LeaseDialogs();
     try {
-      const browser = await this.#ensureBrowser(slot);
+      browser = await this.#ensureBrowser(slot);
       const contextOpts = {
         ...(true === opts.ignoreHTTPSErrors ? { ignoreHTTPSErrors: true } : {}),
         ...(true === opts.jsCoverage ? { jsCoverage: true } : {}),
@@ -655,6 +661,7 @@ export class BrowserPool {
       await grantLocalNetworkAccess(context, url);
       const csp = await widenLeaseCsp(context, url, this.#daemonOrigin);
       const page = await context.newPage({ now: this.#now });
+      tabOpen = true;
       // A desktop-shell stub must exist before the app's first module: added before goto, and kept.
       let hostStub: InitScriptHandle | undefined;
       if (opts.initScript !== undefined) {
@@ -693,7 +700,7 @@ export class BrowserPool {
         this.#pageErrorHooks?.onDialog?.(sessionId, { message, accepted, ...kindField });
       });
       // Listener on BEFORE goto — an import-time throw lands during it (#1966).
-      await listenForPageErrors(page, sessionId, this.#pageErrorHooks);
+      await listenOnLeasePage(page, sessionId, this.#pageErrorHooks, this.#now);
       const marker = leaseMarkerOf(url);
       if (marker?.session === sessionId) {
         await installLeaseMarker(page, sessionId, targetOriginOf(url), marker.project);
@@ -721,6 +728,7 @@ export class BrowserPool {
       if (slot.browser !== browser) {
         throw new Error('browser crashed during navigation');
       }
+      throwOnSameSiteLanding(url, navRes, opts); // reticle.sh 308 to www: start again there
       // Foreground it: a page opened beside other tabs can start hidden (#1351). Best-effort — a tab
       // that stays hidden is reported by name at the lease, which failing here would lose.
       await page.bringToFront?.().catch(() => undefined);
@@ -756,6 +764,20 @@ export class BrowserPool {
         await settledWithin(context.close(), LEASE_CLOSE_TIMEOUT_MS);
       }
       this.#releaseSlot();
+      // Only before the tab exists: nothing of the app has run, so a second try repeats nothing.
+      if (!slot.headed && !tabOpen && browser !== undefined && isBrowserCrash(err)) {
+        // Another lease, or an acquire in flight, may use this browser. Keep it then.
+        if (this.#occupied === this.#active.size && !this.#hasLease(slot.headed)) {
+          await dropBrowser(slot, browser);
+        }
+        if (crashRetry) {
+          throw new HeadlessBrowserCrashedError(err, this.#headed.launch !== undefined);
+        }
+        return this.acquire(url, { ...opts, sessionId }, true);
+      }
+      if (err instanceof SameSiteRedirect) {
+        return this.acquire(err.url, { ...opts, redirected: true, sessionId });
+      }
       throw err;
     }
   }
@@ -811,7 +833,7 @@ export class BrowserPool {
       return;
     } // already released or lost to a crash
     this.#active.delete(sessionId);
-    reportLeaseClosed(this.#pageErrorHooks, sessionId);
+    closeLeaseListeners(this.#pageErrorHooks, sessionId);
     // Drop any alias pointing here, or the map grows for the life of the daemon and a later lease
     // reusing that registered name would resolve to a context that is already closed.
     for (const [registered, leaseId] of this.#aliases) {
@@ -831,15 +853,16 @@ export class BrowserPool {
   /** Close the browser of a tab that did not close in time, unless another lease still uses it. */
   async #dropWedgedBrowser(sessionId: string, headed: boolean): Promise<void> {
     const slot = headed ? this.#headed : this.#headless;
-    const shared = [...this.#active.values()].some((other) => other.headed === headed);
     const browser = slot.browser;
-    const drop = !shared && browser !== undefined && slot.launching === undefined;
+    const drop = !this.#hasLease(headed) && browser !== undefined && slot.launching === undefined;
     log(LEASE_CLOSE_TIMED_OUT, { lease: sessionId, browserClosed: drop });
-    if (!drop) {
-      return;
+    if (drop) {
+      await dropBrowser(slot, browser);
     }
-    slot.browser = undefined;
-    await settledWithin(browser.close(), LEASE_CLOSE_TIMEOUT_MS);
+  }
+
+  #hasLease(headed: boolean): boolean {
+    return [...this.#active.values()].some((lease) => lease.headed === headed);
   }
 
   /**
@@ -856,8 +879,7 @@ export class BrowserPool {
       if (browser === undefined || slot.launching !== undefined) {
         continue;
       }
-      slot.browser = undefined;
-      await settledWithin(browser.close(), LEASE_CLOSE_TIMEOUT_MS);
+      await dropBrowser(slot, browser);
     }
   }
 
@@ -927,31 +949,7 @@ export class BrowserPool {
     if (this.#closed) {
       throw new Error('browser pool is shut down');
     }
-    if (slot.browser !== undefined && slot.browser.isConnected()) {
-      return slot.browser;
-    }
-    const launch = slot.launch;
-    if (launch === undefined) {
-      throw new Error(NO_HEADED_BROWSER);
-    }
-    // De-dupe concurrent launches: the first acquire to find no browser starts one; the rest await it.
-    if (slot.launching === undefined) {
-      // The in-flight promise MUST be cleared on failure as well as success. It used to be cleared only
-      // in the success callback, so the first failed launch — Chromium not downloaded, a transient
-      // EAGAIN — left a permanently rejected promise here, and every subsequent acquire for the daemon's
-      // lifetime re-returned that same stale rejection. Running `npx playwright install` did not help;
-      // only restarting the daemon did. A retry must be allowed to actually retry.
-      slot.launching = launch()
-        .then((b) => {
-          b.onDisconnected(() => this.#onCrash(slot, b));
-          slot.browser = b;
-          return b;
-        })
-        .finally(() => {
-          slot.launching = undefined;
-        });
-    }
-    return slot.launching;
+    return browserOf(slot, (crashed) => this.#onCrash(slot, crashed));
   }
 
   /**
@@ -959,24 +957,7 @@ export class BrowserPool {
    * acquire of that kind relaunches it. The other browser's leases live on.
    */
   #onCrash(slot: BrowserSlot, crashed: PooledBrowser): void {
-    if (slot.browser !== crashed) {
-      return;
-    } // a stale handler from a prior browser
-    slot.browser = undefined;
-    let freed = 0;
-    for (const [id, lease] of this.#active) {
-      if (lease.headed !== slot.headed) {
-        continue;
-      }
-      this.#active.delete(id);
-      freed += 1;
-    }
-    // A lease mid-acquire on the dead browser holds a slot too; it frees it in its own catch. When
-    // every lease belonged to this browser, nothing else can be holding one.
-    this.#occupied = 0 === this.#active.size ? 0 : Math.max(0, this.#occupied - freed);
-    for (const waiter of this.#waiters.splice(0)) {
-      waiter();
-    } // let them re-claim + relaunch
+    this.#occupied = reclaimCrashedSlot(slot, crashed, this.#active, this.#occupied, this.#waiters);
   }
 
   /** The origin added to this lease's page CSP `connect-src`, or undefined if none was (#2016). */

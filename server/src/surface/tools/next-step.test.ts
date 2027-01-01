@@ -111,6 +111,32 @@ describe('what the agent is told to do next', () => {
     ).not.toBe(first);
   });
 
+  // Seen in a simulation of a new user: the agent's first `reticle_open_realm` for TextEdit was
+  // told that "init adds a dev-only SDK to package.json and edits the build config". A desktop app
+  // has no package.json, no build and no SDK: the line sent the agent to wire a web app.
+  it('says nothing about wiring a web app on a desktop app or a realm call', () => {
+    const r = root({ 'request.json': { at: NOW } });
+    const unmatched = { root: '/home/me/.reticle/unmatched/unnamed', contenders: [] };
+    const realm = nextStep({
+      tool: 'reticle_open_realm',
+      verdict: false,
+      root: r,
+      now: NOW,
+      unmatched,
+    });
+    const desktop = nextStep({
+      tool: 'reticle_look',
+      verdict: false,
+      root: r,
+      now: NOW,
+      unmatched,
+      desktop: true,
+    });
+    for (const line of [realm, desktop]) {
+      expect(line ?? '').not.toContain('init');
+    }
+  });
+
   /*
    * The warning was said once per daemon: a fresh agent session in the clone drove, proved `yes`
    * and saved a flow into ~/.reticle/unmatched with nothing said, because an earlier session had
@@ -244,6 +270,41 @@ describe('an app with saved flows', () => {
 
   it('says nothing about flows that do not exist', () => {
     const line = nextStep({ tool: 'reticle_look', verdict: false, root: root(), now: 0 });
+    expect(line ?? '').not.toContain('saved flow');
+  });
+});
+
+/**
+ * Driven: a desktop app's first look was told "This app has 4 saved flow(s). Replay them". All four
+ * were flows of a web page the same project had driven. A desktop session hears nothing about them,
+ * and the page's session is still told on its own first call.
+ */
+describe('saved flows and a desktop app', () => {
+  it('are not offered to a desktop session, and are still offered to the page after it', () => {
+    const dir = root();
+    mkdirSync(join(dir, 'flows'), { recursive: true });
+    writeFileSync(join(dir, 'flows', 'upload.json'), '{}');
+    const desktop = nextStep({
+      tool: 'reticle_look',
+      verdict: false,
+      root: dir,
+      now: 0,
+      desktop: true,
+    });
+    expect(desktop ?? '').not.toContain('saved flow');
+    expect(nextStep({ tool: 'reticle_look', verdict: false, root: dir, now: 0 })).toBe(
+      NextText.REPLAY(1),
+    );
+  });
+});
+
+/** Driven: the call that opens a desktop app was told to replay a web page's saved flows. */
+describe('saved flows and the call that opens a desktop app', () => {
+  it('are not offered on reticle_open_realm', () => {
+    const dir = root();
+    mkdirSync(join(dir, 'flows'), { recursive: true });
+    writeFileSync(join(dir, 'flows', 'upload.json'), '{}');
+    const line = nextStep({ tool: 'reticle_open_realm', verdict: false, root: dir, now: 0 });
     expect(line ?? '').not.toContain('saved flow');
   });
 });

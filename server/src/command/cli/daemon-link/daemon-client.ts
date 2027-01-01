@@ -8,7 +8,13 @@
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { LOOPBACK_HOST, MCP_SSE_PATH, ReticleTool, asString as asText } from '@reticlehq/core';
+import {
+  LOOPBACK_HOST,
+  MCP_SSE_PATH,
+  ReticleTool,
+  asString as asText,
+  type SeedStorage,
+} from '@reticlehq/core';
 import { CLI_CLIENT_NAME } from '@/judgement/runs/verification-sync.js';
 import { TOKEN_QUERY_PARAM } from '@/portal/bridge/token-auth.js';
 import { LEASE_KEPT_SENTENCE, LEASE_RELEASED_SENTENCE } from '@/surface/tools/lease-hint.js';
@@ -50,6 +56,8 @@ export async function acquireLease(
   headed?: boolean,
   /** The `.reticle` the lease's runs belong in: the caller's project, not wherever the page resolves. */
   root?: string,
+  /** Cookies/localStorage to seed before the first navigation. */
+  seedStorage?: SeedStorage,
 ): Promise<{ leased: string; zeroInstall: boolean } | { failed: string[] }> {
   const ask = (withRoot: boolean): Promise<unknown> =>
     caller.call(
@@ -61,6 +69,7 @@ export async function acquireLease(
           url,
           ...(true === headed ? { headed } : {}),
           ...(withRoot && root !== undefined ? { root } : {}),
+          ...(seedStorage === undefined ? {} : { seedStorage }),
         },
       },
       LEASE_TIMEOUT_MS,

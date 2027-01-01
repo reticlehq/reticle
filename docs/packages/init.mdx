@@ -1,0 +1,41 @@
+---
+title: '@reticlehq/init'
+description: The project scaffolder behind reticle init. It detects the framework, writes the files, and registers the MCP server. It runs at build time and has no runtime.
+icon: wand-magic-sparkles
+---
+
+`@reticlehq/init` is the code behind `reticle init`. It detects the framework and the package manager, writes `.reticle.json`, patches the build config, writes the connect snippet and the agent rules, and registers the MCP server with the agents on the machine.
+
+**Apache 2.0. Depends on [`@reticlehq/core`](/packages/core) only.**
+
+## Why it is a separate package
+
+Nothing in it observes a running app. It runs once, at build time. It writes files and runs the package manager. It never opens a socket and imports nothing from `@reticlehq/server`. The version it stamps, the tracer, the outcome reporter and the pairing token come in through one injected `InitHost`.
+
+## Exports
+
+One entry point. The module layout inside the package is not a contract.
+
+| Export | What it is |
+| --- | --- |
+| `runInit`, `InitIo`, `InitOptions`, `InitResult` | Run `init` with the IO you give it. |
+| `buildNodeIo`, `probeCli`, `InitHost`, `SILENT_HOST` | The Node IO, and the host that the daemon gives to `init`. |
+| `detectPackageManager`, `Framework`, `PackageManager`, `installCommandParts`, `parseMajor` | Detect the framework and the package manager. |
+| `findWorkspaceApps`, `enclosingWorkspaceRoot`, `workspacePackageDirs`, `isWebApp` | Find the apps of a monorepo. |
+| `DEV_SERVER_PORTS`, `frameworkDevPort`, `isLikelyDevServerPort`, `devServerPortWarning` | The dev server ports of each framework. |
+| `diagnoseDesktop`, `isDesktopProject`, `desktopLaunch` | Detect an Electron or Tauri project, and how to start it. |
+| `diagnoseWebCsp`, `diagnoseObservedWebCsp`, `resolveWebCspFindings`, `webCspOptionsFor` | Find a Content Security Policy that blocks the SDK. |
+| `connectArg`, `reticleConfigContent`, `withStaticSnippet` | The connect snippet and the config file. |
+| `McpClient`, `MCP_CLIENTS`, `mergeClientConfig`, `detectMcpClients`, `serverInvocation` | Register the MCP server with each agent. `reticle setup mcp` uses them too. |
+| `installPromptHook`, `uninstallPromptHook`, `promptHookInstalled`, `PROMPT_HOOK_AGENTS` | The prompt-capture hook, for `reticle hook install`, `uninstall` and `status`. |
+| `RETICLE_VERSION`, `RETICLE_NPM_PACKAGE`, `InitFailure`, `NodePlatform` | The version, the package name, the failure reasons and the platform names. |
+
+## Do you install it?
+
+No. `@reticlehq/server` depends on it at the same version, and the `reticle` CLI runs it. Run it with:
+
+```bash
+npx @reticlehq/server init
+```
+
+See [`reticle init`](/cli/init).

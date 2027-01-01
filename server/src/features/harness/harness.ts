@@ -216,7 +216,10 @@ function actKey(name: string, args: Record<string, unknown>): string | undefined
   if (!ACTING_TOOLS.has(name)) return undefined;
   const target = args['ref'] ?? args['target'];
   if (target === undefined) return undefined;
-  return JSON.stringify([target, args['action'] ?? null, args['value'] ?? null]);
+  // The permission is part of the action: the same click WITH confirmDangerous answers a confirm
+  // "yes" that the first click's "no" never reached. Keyed alike, the retry was refused as a repeat.
+  const allowed = true === asRecord(args['args'])['confirmDangerous'];
+  return JSON.stringify([target, args['action'] ?? null, args['value'] ?? null, allowed]);
 }
 
 /** Whether a result's reaction digest says the page did nothing at all; undefined when it has none. */

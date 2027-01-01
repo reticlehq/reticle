@@ -22,6 +22,10 @@ import {
 } from '@reticlehq/core';
 import { SELF_RECOVERING_MARKER } from '@/portal/session/no-session-diagnosis.js';
 import {
+  DESKTOP_TIMEOUT_LEAD,
+  LEASED_TIMEOUT_LEAD,
+} from '@/portal/session/timing/command-timeout.js';
+import {
   MSG_HARNESS_DISABLED,
   MSG_HARNESS_UNCLAIMED,
   MSG_HARNESS_UNCONFIRMED,
@@ -29,7 +33,12 @@ import {
   RefusalLead,
 } from '@/features/harness/platform/refusal.js';
 import { BODY_CLAUSE_REFUSAL_OPENING } from '@reticlehq/engine/evidence/body-capture-remedy.js';
-import { EMPTY_FIND_OPENING, ROLE_TEXT_FIND_OPENING } from './read/query-shape.js';
+import {
+  EMPTY_FIND_OPENING,
+  ROLE_TEXT_FIND_OPENING,
+  TARGET_FIELD_STRING_SUFFIX,
+} from './read/query-shape.js';
+export { targetFieldTypeRefusal } from './read/query-shape.js';
 import { UNKNOWN_FLOW_OPENING } from '@/language/flows/suite-selection.js';
 import {
   ARTIFACT_ROOT_ABSOLUTE_REFUSAL,
@@ -132,6 +141,11 @@ function isSelfRecovering(message: string): boolean {
 
 /** The recovery hints, named so they are not free strings and can be asserted in tests. */
 export const RECOVERY = {
+  OWNER_LIMIT:
+    'This is the person at the machine, not a defect: a limit they set (background-only in ' +
+    '~/.reticle/computer.json, or Pause or Stop in the Reticle window), the screen is locked, or ' +
+    'they are using the keyboard or the pointer now. Do not work around it. Tell the person at the machine what you ' +
+    'were about to do, and wait for them.',
   NO_SESSION:
     "No app is connected to Reticle. If nothing is serving the app, start the project's own dev " +
     'script (from its package.json) in the BACKGROUND yourself and tell the human in one line that ' +
@@ -262,6 +276,11 @@ export const RECOVERY = {
     'on purpose. If you mean it, send the SAME call again with ' +
     '`args: { confirmDangerous: true }` — it goes inside the `args` object, not beside it. This is ' +
     'a deliberate refusal, not a defect: there is nothing to report.',
+  RETICLE_BROWSER_COVERS:
+    "The window over the target is Reticle's own browser (Google Chrome for Testing), opened by a " +
+    'lease for a web task. When the web part is done, release it: reticle_run({ tool: "reticle_lease", ' +
+    'args: { action: "release" } }) closes its window. Then act again. This is a deliberate ' +
+    'refusal, not a defect: there is nothing to report.',
   COVERED_TARGET:
     'Another element covers the target, so a person could not click it, and Reticle did not send ' +
     'the click. Close or dismiss what covers it first (the refusal names it: usually a dialog, a ' +
@@ -282,6 +301,10 @@ export const RECOVERY = {
     "`insertText` arrived. The action is valid, so the page's version is at fault, not the call: " +
     'update the `@reticlehq/browser` package it loads, then type again. Until then, use `press` for ' +
     'a key.',
+  SDK_PREDATES_PASTE:
+    "The page answered `unknown action 'paste'`, so its SDK is older than the `paste` action. The " +
+    "action is valid, so the page's version is at fault, not the call: update the " +
+    '`@reticlehq/browser` package it loads, then paste again. Do not change the arguments.',
   HOVER_NEEDS_POINTER:
     'Hover needs a real pointer: a synthetic mouseover does not apply CSS :hover, and Reticle ' +
     'refuses rather than reporting the styles as applied. Acquire a tab with ' +
@@ -308,6 +331,31 @@ export const RECOVERY = {
     'that reloaded may come back under the same sessionId or a new one, so match on url rather than ' +
     'on the id, and re-query for refs either way — every ref taken before the reload is gone. An ' +
     'empty list means the page was closed and the human has to reopen it.',
+  DESKTOP_TIMEOUT:
+    'The desktop app did not answer within the command window. Retry once: a first capture or a first ' +
+    'read of a large window takes longer. If it repeats, look at the app: a dialog or a sheet that ' +
+    'waits for the person, or a busy app. Do not lease a browser for it: a desktop app is not a tab.',
+  COMPUTER_BEHIND:
+    'The application is behind another application, so a person could not reach the control. ' +
+    'This is a deliberate refusal, not a defect. Bring the application to the front: the action ' +
+    '"focus" on its window with args { foreground: true }. Then act again.',
+  COMPUTER_NO_SUCH_ACTION:
+    'The computer realm has no action by that name, and the message lists the ones it has. It is ' +
+    'not a defect in Reticle. Retry with one of the listed actions: for example "scroll" with ' +
+    'args { fraction } or args { dy } in place of scrollIntoView.',
+  COMPUTER_REFUSED:
+    'The operating system refused the action, and the message says why. It is not a defect in ' +
+    'Reticle. Read the page again, then take the step the message names.',
+  COMPUTER_VALUE_CHANGED:
+    'The field holds other text than the text sent. On a Mac this is often the system changing ' +
+    'typed text: a capital first letter, or curly quotes in place of straight quotes. Read the ' +
+    'field. If only capitals or quotes differ, check for the text the field holds, or set the ' +
+    'value again with the action "fill".',
+  LEASED_TIMEOUT:
+    'Reticle owns this leased tab, so it is not throttled and no person can bring it forward. The ' +
+    'page\'s own code is busy or stopped. Read reticle_observe { action: "console" } for what it hit, ' +
+    'then retry once. If it times out again, release the lease and acquire a new one on the same ' +
+    'url: a crashed renderer does not come back.',
   COMMAND_TIMEOUT:
     'The page did not answer within the command window. That is a fact about the page, not a Reticle ' +
     'failure: check reticle_sessions for `throttled`/`stale` on this session — a backgrounded tab is ' +
@@ -374,6 +422,8 @@ export const RECOVERY = {
  * fact.
  */
 const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
+  // Reticle refuses on purpose: the person at the machine set the limit.
+  OWNER_LIMIT: RefusalReason.UNSUPPORTED,
   NO_SESSION: RefusalReason.NO_SESSION,
   MULTIPLE_SESSIONS: RefusalReason.NO_SESSION,
   UNKNOWN_SESSION: RefusalReason.NO_SESSION,
@@ -381,6 +431,12 @@ const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
   SESSION_GONE: RefusalReason.NO_SESSION,
   THROTTLED: RefusalReason.NOT_READY,
   COMMAND_TIMEOUT: RefusalReason.NOT_READY,
+  LEASED_TIMEOUT: RefusalReason.NOT_READY,
+  COMPUTER_BEHIND: RefusalReason.UNSUPPORTED,
+  COMPUTER_NO_SUCH_ACTION: RefusalReason.BAD_ARGS,
+  COMPUTER_REFUSED: RefusalReason.UNSUPPORTED,
+  COMPUTER_VALUE_CHANGED: RefusalReason.UNSUPPORTED,
+  DESKTOP_TIMEOUT: RefusalReason.NOT_READY,
   NO_POOL: RefusalReason.NOT_READY,
   CHROMIUM_PATH: RefusalReason.NOT_READY,
   TOKEN_REQUIRED: RefusalReason.NOT_READY,
@@ -398,10 +454,12 @@ const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
   FLOW_STEP_MISSING: RefusalReason.NO_MATCH,
   UNSUPPORTED_SURFACE: RefusalReason.UNSUPPORTED,
   SDK_PREDATES_INSERT_TEXT: RefusalReason.UNSUPPORTED,
+  SDK_PREDATES_PASTE: RefusalReason.UNSUPPORTED,
   HOVER_NEEDS_POINTER: RefusalReason.UNSUPPORTED,
   NOT_EDITABLE: RefusalReason.UNSUPPORTED,
   CONFIRM_DANGEROUS: RefusalReason.UNSUPPORTED,
   COVERED_TARGET: RefusalReason.UNSUPPORTED,
+  RETICLE_BROWSER_COVERS: RefusalReason.UNSUPPORTED,
   WRONG_TARGET: RefusalReason.UNSUPPORTED,
   // The call was valid; the drive's policy refuses what it asked for, as for a destructive control.
   PRODUCTION_POLICY: RefusalReason.UNSUPPORTED,
@@ -419,6 +477,7 @@ const REASON_OF: Record<keyof typeof RECOVERY, RefusalReason> = {
  * recovery (`NO_POOL` covers three causes with one hint).
  */
 const DETAIL_OF: Record<keyof typeof RECOVERY, RefusalDetail> = {
+  OWNER_LIMIT: RefusalDetail.OWNER_LIMIT,
   NO_SESSION: RefusalDetail.NO_SESSION,
   MULTIPLE_SESSIONS: RefusalDetail.MULTIPLE_SESSIONS,
   UNKNOWN_SESSION: RefusalDetail.UNKNOWN_SESSION,
@@ -426,6 +485,12 @@ const DETAIL_OF: Record<keyof typeof RECOVERY, RefusalDetail> = {
   SESSION_GONE: RefusalDetail.SESSION_GONE,
   THROTTLED: RefusalDetail.THROTTLED,
   COMMAND_TIMEOUT: RefusalDetail.COMMAND_TIMEOUT,
+  LEASED_TIMEOUT: RefusalDetail.COMMAND_TIMEOUT,
+  COMPUTER_BEHIND: RefusalDetail.COVERED_TARGET,
+  COMPUTER_NO_SUCH_ACTION: RefusalDetail.BAD_ARGUMENTS,
+  COMPUTER_REFUSED: RefusalDetail.UNSUPPORTED_SURFACE,
+  COMPUTER_VALUE_CHANGED: RefusalDetail.NOT_EDITABLE,
+  DESKTOP_TIMEOUT: RefusalDetail.COMMAND_TIMEOUT,
   NO_POOL: RefusalDetail.POOL_UNAVAILABLE,
   CHROMIUM_PATH: RefusalDetail.CHROMIUM_PATH,
   TOKEN_REQUIRED: RefusalDetail.TOKEN_REQUIRED,
@@ -440,10 +505,12 @@ const DETAIL_OF: Record<keyof typeof RECOVERY, RefusalDetail> = {
   FLOW_STEP_MISSING: RefusalDetail.FLOW_STEP_MISSING,
   UNSUPPORTED_SURFACE: RefusalDetail.UNSUPPORTED_SURFACE,
   SDK_PREDATES_INSERT_TEXT: RefusalDetail.UNSUPPORTED_SURFACE,
+  SDK_PREDATES_PASTE: RefusalDetail.UNSUPPORTED_SURFACE,
   HOVER_NEEDS_POINTER: RefusalDetail.HOVER_NEEDS_POINTER,
   NOT_EDITABLE: RefusalDetail.NOT_EDITABLE,
   CONFIRM_DANGEROUS: RefusalDetail.CONFIRM_DANGEROUS,
   COVERED_TARGET: RefusalDetail.COVERED_TARGET,
+  RETICLE_BROWSER_COVERS: RefusalDetail.COVERED_TARGET,
   WRONG_TARGET: RefusalDetail.WRONG_TARGET,
   PRODUCTION_POLICY: RefusalDetail.PRODUCTION_POLICY,
   BAD_ARGUMENTS: RefusalDetail.BAD_ARGUMENTS,
@@ -481,6 +548,12 @@ const RULES: readonly RecoveryRule[] = [
   // its call failed the schema. Not anchored, so a launch error that wraps it is still caught. The
   // prefix has no regex metacharacters, so it is used as is.
   { match: new RegExp(CHROMIUM_PATH_REFUSAL_PREFIX), hint: RECOVERY.CHROMIUM_PATH },
+  // The computer realm's own words for a limit the person set (peer/commands.ts).
+  {
+    match:
+      /joined with --background-only|the person at the machine (?:paused|stopped|is using)|did not keep the keyboard|^The screen is locked\./,
+    hint: RECOVERY.OWNER_LIMIT,
+  },
   { match: /no browser session connected/i, hint: RECOVERY.NO_SESSION },
   { match: /multiple sessions connected/i, hint: RECOVERY.MULTIPLE_SESSIONS },
   { match: /no connected session with id/i, hint: RECOVERY.UNKNOWN_SESSION },
@@ -517,6 +590,28 @@ const RULES: readonly RecoveryRule[] = [
     hint: RECOVERY.SCOPE_MISMATCH,
   },
   { match: /^session disconnected$|session .* never connected/i, hint: RECOVERY.SESSION_GONE },
+  // A desktop app first: the generic rule below would send it to a backgrounded tab and a lease.
+  {
+    match: new RegExp(`timed out after \\d+ms\\. ${escapeRegExp(DESKTOP_TIMEOUT_LEAD)}`),
+    hint: RECOVERY.DESKTOP_TIMEOUT,
+  },
+  // The computer realm's own refusals (adapters/realm/computer/src/peer/act-effect.ts). Each one
+  // names its cause and its next step; without a rule each asked for a bug report.
+  // Checked before the covered-target rules: their `$` anchor misses these longer variants (#2830).
+  {
+    match: /^a person cannot reach .*(is behind another application|is the front window)\./,
+    hint: RECOVERY.COMPUTER_BEHIND,
+  },
+  { match: / did not take the value: it holds /, hint: RECOVERY.COMPUTER_VALUE_CHANGED },
+  {
+    match: /^the computer realm does not have the action /,
+    hint: RECOVERY.COMPUTER_NO_SUCH_ACTION,
+  },
+  { match: / did not take the action: /, hint: RECOVERY.COMPUTER_REFUSED },
+  {
+    match: new RegExp(`timed out after \\d+ms\\. ${escapeRegExp(LEASED_TIMEOUT_LEAD)}`),
+    hint: RECOVERY.LEASED_TIMEOUT,
+  },
   { match: /^command '[^']*' timed out after/i, hint: RECOVERY.COMMAND_TIMEOUT },
   // Flow replay: the recorded anchor is gone. Ordinary drift, and the tool that fixes it exists.
   { match: /did not resolve in current page/i, hint: RECOVERY.FLOW_STEP_MISSING },
@@ -549,6 +644,8 @@ const RULES: readonly RecoveryRule[] = [
   // `unknown action '<verb>'` rule read it as a bad argument, so the agent retried the same call
   // and never typed into the editor. Specific first: this one names the page's version as the fault.
   { match: /^unknown action 'insertText'/i, hint: RECOVERY.SDK_PREDATES_INSERT_TEXT },
+  // The same for `paste` (#2285). The closing quote keeps an unknown `pasteHtml` a bad argument.
+  { match: /^unknown action 'paste'/i, hint: RECOVERY.SDK_PREDATES_PASTE },
   // The EditContext refusal from insertText. Its message names no `contenteditable`, so it used to
   // fall through to the feedback ask — a deliberate refusal of a surface we cannot type into yet
   // read as "Reticle may be broken".
@@ -561,6 +658,13 @@ const RULES: readonly RecoveryRule[] = [
     hint: RECOVERY.CONFIRM_DANGEROUS,
   },
   { match: /^click refused: .* covers the target/i, hint: RECOVERY.COVERED_TARGET },
+  // The computer realm's words for the same refusal (peer/commands.ts).
+  // Reticle's own lease browser over a desktop app: first, so the generic cover hint does not win.
+  {
+    match: /^a person cannot reach .* of Google Chrome for Testing\b.* is over it\.?$/,
+    hint: RECOVERY.RETICLE_BROWSER_COVERS,
+  },
+  { match: /^a person cannot reach .* is over it\.?$/, hint: RECOVERY.COVERED_TARGET },
   // Split in two because `^` binds to the FIRST alternative only. As one pattern this read as though
   // the anchor governed all four spellings; it never did, and the next person to add a fifth would
   // have had a coin-flip's chance of getting the behaviour they intended. The anchored spelling is
@@ -590,6 +694,10 @@ const RULES: readonly RecoveryRule[] = [
   { match: /^unknown action '/i, hint: RECOVERY.BAD_ARGUMENTS },
   { match: /^unsupported query strategy '/i, hint: RECOVERY.BAD_ARGUMENTS },
   { match: /^\w+ requires a string `\w+`/i, hint: RECOVERY.BAD_ARGUMENTS },
+  {
+    match: new RegExp(`\`target\\.[a-z]+\`${escapeRegExp(TARGET_FIELD_STRING_SUFFIX)}`, 'i'),
+    hint: RECOVERY.BAD_ARGUMENTS,
+  },
   // A message naming a `reticle_*` tool or an `args.*` parameter is one WE authored about our own
   // API — an invalid call, not an unanticipated failure. Left unmatched it collected the feedback
   // ask, which pushed agents to file reports about their own bad arguments. Kept LAST so a specific

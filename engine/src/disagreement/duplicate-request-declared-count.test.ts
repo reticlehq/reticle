@@ -33,10 +33,15 @@ function saves(times: number, method = 'POST'): ReticleEvent[] {
   );
 }
 
-function duplicatesUnder(events: ReticleEvent[], predicate: Record<string, unknown>): string[] {
+function duplicatesUnder(
+  events: ReticleEvent[],
+  predicate: Record<string, unknown>,
+  actionStarts?: readonly number[],
+): string[] {
   const declared = declaredExpectations(PredicateSchema.parse(predicate));
   return findContradictions(events, {
     actionSince: 0,
+    ...(actionStarts === undefined ? {} : { actionStarts }),
     namedNetUrls: declared.netUrls,
     repeatableNetUrls: declared.repeatableNetUrls,
   })
@@ -81,14 +86,71 @@ describe('writes the assertion counted', () => {
     ]);
   });
 
-  it('records the known gap: one click the app submits twice, with count: 2, is not reported', () => {
-    // A single click that the app sends twice leaves the same evidence as two clicks that each
-    // save once: two landed writes of one shape. With `count: 2` both are the declared
-    // consequence, so this now gives `yes` where it gave `unknown` before. The rule cannot tell
-    // the two apart until it counts the actions, which is the second half of #2273. When that
-    // lands, this expectation should become `[ContradictionKind.DUPLICATE_REQUEST]`.
-    const oneClickSubmittedTwice = saves(2);
-    expect(duplicatesUnder(oneClickSubmittedTwice, counted(2))).toEqual([]);
+  it('report one click the app submits twice, with count: 2, when the actions are known', () => {
+    // A single click that the app sends twice leaves the same writes as two clicks that each save
+    // once. Only the action starts tell them apart: here both writes follow the one action.
+    expect(duplicatesUnder(saves(2), counted(2), [0])).toEqual([
+      ContradictionKind.DUPLICATE_REQUEST,
+    ]);
+  });
+
+  it('are not a double submit when each of two actions landed one write', () => {
+    // The issue's fixture: two checkboxes in one act sequence, one save each, `count: 2`.
+    expect(duplicatesUnder(saves(2), counted(2), [0, 30])).toEqual([]);
+  });
+
+  it('are not a double submit when two actions each landed one write and no count was declared', () => {
+    expect(
+      duplicatesUnder(
+        saves(2),
+        { kind: 'net', method: 'POST', urlContains: '/notification-preferences' },
+        [0, 30],
+      ),
+    ).toEqual([]);
+  });
+
+  it('report the click that submitted twice in a sequence of two, with count: 2', () => {
+    // Writes at 10, 50 and 90; actions at 0 and 70. The first action landed two writes.
+    expect(duplicatesUnder(saves(3), counted(2), [0, 70])).toEqual([
+      ContradictionKind.DUPLICATE_REQUEST,
+    ]);
+  });
+
+  it('attribute a save to the action that sent it, not the one it came back during', () => {
+    // The first click's save is sent at 10 and comes back at 45, after the second click at 30.
+    // By completion time both saves follow the second click; by send time each has its own.
+    const sentThenLanded = (id: string, sent: number, landed: number): ReticleEvent[] => [
+      {
+        type: EventType.NET_PENDING,
+        t: sent,
+        data: { id, method: 'POST', url: URL, initiator: 'fetch' },
+      } as unknown as ReticleEvent,
+      {
+        type: EventType.NET_REQUEST,
+        t: landed,
+        data: {
+          id,
+          method: 'POST',
+          url: URL,
+          status: 200,
+          ok: true,
+          [REQUEST_SHAPE_FIELD]: 'p1p2p3p4',
+        },
+      } as unknown as ReticleEvent,
+    ];
+    const events = [...sentThenLanded('a', 10, 45), ...sentThenLanded('b', 35, 60)];
+    expect(duplicatesUnder(events, counted(2), [0, 30])).toEqual([]);
+  });
+
+  it('say how many actions ran when a sequence of several reports a double submit', () => {
+    const declared = declaredExpectations(PredicateSchema.parse(counted(2)));
+    const found = findContradictions(saves(3), {
+      actionSince: 0,
+      actionStarts: [0, 70],
+      namedNetUrls: declared.netUrls,
+      repeatableNetUrls: declared.repeatableNetUrls,
+    }).find((c) => c.kind === ContradictionKind.DUPLICATE_REQUEST);
+    expect(found?.claim).toBe('each of 2 user actions was performed once');
   });
 
   it('do not excuse writes to an endpoint the counted clause did not name', () => {

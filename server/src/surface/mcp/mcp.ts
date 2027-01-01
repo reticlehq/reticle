@@ -18,7 +18,11 @@ import { refusedKeyRedirect, sharedParamShort } from './shared-params.js';
 import { buildDynamicTools, descriptionOf } from '@/surface/tools/dynamic-tools.js';
 import { runTool } from '@/surface/tools/invoke-tool.js';
 import { sessionEnvelopeShape, newSnapshotCache, type ToolCall } from '@/surface/tools/tool-kit.js';
-import { buildErrorPayload, codedRefusalOf } from '@/surface/tools/error-recovery.js';
+import {
+  buildErrorPayload,
+  codedRefusalOf,
+  targetFieldTypeRefusal,
+} from '@/surface/tools/error-recovery.js';
 import { withRepeatHint } from '@/surface/tools/repeat-hint.js';
 import { connectionSkew, takeVersionSkewOnto } from '@/command/version/version-nudge.js';
 import { resultIsError } from './faults/mcp-is-error.js';
@@ -152,7 +156,7 @@ const PREDICATE_KINDS =
  */
 const PREDICATE_FIELD_GRAMMAR_HINT =
   ' Bug-catching options: net.count (exact request count — catches double-submit), ' +
-  'net.bodyMatches (a JSON field match on what the SERVER answered, keyed by the field: { status: "completed" }, never { field, value }; a dotted key reaches a nested field; ' +
+  'net.bodyMatches (a JSON field match on what the SERVER answered, keyed by the field: { status: "completed" }, never { field, value }; a dotted key reaches a nested field and items[0].id an element; ' +
   'because a substring of the body matches key names too), net.requestBodyMatches (the same on what ' +
   'the UI SENT — the verdict for "applying this filter actually puts it in the payload"), ' +
   'compare (page text vs server answer, no expected value: { left:{from:"text",scope}, ' +
@@ -461,7 +465,7 @@ function unknownKeys(args: unknown, allowed?: ReadonlySet<string>): string[] {
   if (allowed === undefined || typeof args !== 'object' || null === args) {
     return [];
   }
-  return Object.keys(args as Record<string, unknown>).filter((key) => !allowed.has(key));
+  return Object.keys(args).filter((key) => !allowed.has(key));
 }
 
 export function installFriendlyArgErrors(
@@ -522,6 +526,17 @@ export function installFriendlyArgErrors(
         example === undefined
           ? ` Call reticle_tools { names: ["${toolName}"] } for its parameters.`
           : ` A valid call looks like: ${toolName} ${example}`;
+      // A non-string query field on `target` (for example a serialized regex `{}`) fails the
+      // `z.record(z.string(), z.string())` schema before the handler runs; name the field directly
+      // instead of returning a raw zod issue list (#1777).
+      const targetHelp = targetFieldTypeRefusal(
+        'object' === typeof args && null !== args
+          ? (args as Record<string, unknown>)['target']
+          : undefined,
+      );
+      if (targetHelp !== undefined) {
+        throw new McpError(ErrorCode.InvalidParams, `${targetHelp.message}.${help}`);
+      }
       throw new McpError(ErrorCode.InvalidParams, `${detail}${help}`);
     }
   };
@@ -751,14 +766,18 @@ export function createMcpServer(
   // different products from inside an agent's context, so outcomes are only comparable when the
   // session says which one it saw.
   getSessionMetrics().recordSurface(profile);
+  const briefing = buildServerInstructions({
+    ...('boolean' === typeof previouslyConnected ? { previouslyConnected } : previouslyConnected),
+    // The surface this server is about to serve. Without it the briefing describes the tools this
+    // package SHIPS rather than the ones this daemon advertises, and on any trimmed surface that
+    // is a briefing for a different product — measured cost: an agent that stopped driving.
+    advertised: advertisedTools(profile, tools).map((tool) => tool.name),
+  });
+  // This connection's skew goes first, at the handshake: an agent that reads the instructions and
+  // calls no tool is still told. The daemon builds this text, so an old proxy carries it as it is.
+  const said = deps.peerSkew?.said;
   const server = new McpServer(SERVER_INFO, {
-    instructions: buildServerInstructions({
-      ...('boolean' === typeof previouslyConnected ? { previouslyConnected } : previouslyConnected),
-      // The surface this server is about to serve. Without it the briefing describes the tools this
-      // package SHIPS rather than the ones this daemon advertises, and on any trimmed surface that
-      // is a briefing for a different product — measured cost: an agent that stopped driving.
-      advertised: advertisedTools(profile, tools).map((tool) => tool.name),
-    }),
+    instructions: said === undefined ? briefing : `${said}\n\n${briefing}`,
   });
   /**
    * Record WHICH agent attached, at the handshake, for every session.

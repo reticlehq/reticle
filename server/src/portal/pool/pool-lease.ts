@@ -1,6 +1,6 @@
 /**
- * The pool's lease handle and lease record, its options, and its limits: the types and constants
- * `BrowserPool` is built from.
+ * The pool's lease handle and lease record, its options, its limits, and its record of reaped
+ * leases: the parts `BrowserPool` is built from.
  */
 
 import type {
@@ -9,8 +9,10 @@ import type {
   PooledBrowser,
   PooledContext,
   AnsweredDialog,
+  DownloadedUrl,
   PooledPage,
   PooledPageError,
+  ScreenshotOptions,
 } from './pool-contract.js';
 import type { LeaseDialogs } from './lease-dialogs.js';
 import type { SeedStorage } from '@reticlehq/core';
@@ -25,6 +27,8 @@ export interface AcquireOptions {
    */
   whenFull?: 'wait' | 'refuse';
   sessionId?: string;
+  /** Set by the pool when it starts a lease again on the origin a redirect landed on. */
+  redirected?: boolean;
   seedStorage?: SeedStorage;
   owner?: string;
   /** In a browser with a window the person can watch. */
@@ -76,7 +80,46 @@ export const DEFAULT_NAV_TIMEOUT_MS = 30_000;
  * How many reaped lease ids to remember. Only the most recent departure is ever asked about, so
  * this is slack for a burst sweep, not a history.
  */
-export const MAX_REMEMBERED_REAPED_LEASES = 64;
+const MAX_REMEMBERED_REAPED_LEASES = 64;
+
+/**
+ * The leases a pool reclaimed for going stale: how many, and the ids of the recent ones.
+ *
+ * The count answers "has anything ever aged out", which is not a question any caller actually has:
+ * it latches true for the life of the daemon (#611). The ids answer the question the no-session
+ * diagnosis is really asking — was THIS session a lease that aged out — so a closed human tab is no
+ * longer blamed on an expired lease forever after.
+ */
+export class ReapedLeases {
+  #count = 0;
+  /** Most recent last. Bounded because a long-lived daemon reaps unboundedly many. */
+  readonly #ids: string[] = [];
+
+  /** How many leases were ever reclaimed. A lifetime total that never resets. */
+  get count(): number {
+    return this.#count;
+  }
+
+  /** Remember the leases one sweep reclaimed, and forget the oldest past the bound. */
+  record(sessionIds: readonly string[]): void {
+    this.#count += sessionIds.length;
+    for (const sessionId of sessionIds) {
+      this.#ids.push(sessionId);
+      if (this.#ids.length > MAX_REMEMBERED_REAPED_LEASES) {
+        this.#ids.shift();
+      }
+    }
+  }
+
+  /**
+   * Whether `sessionId` is one of the last {@link MAX_REMEMBERED_REAPED_LEASES} reclaimed. An older
+   * one answers `false`. That direction is the safe one: the diagnosis falls back to the generic
+   * "the tab was closed" wording rather than inventing a lease.
+   */
+  has(sessionId: string): boolean {
+    return this.#ids.includes(sessionId);
+  }
+}
 
 export interface BrowserPoolOptions {
   /** Max simultaneous leased contexts. Over-cap acquires queue. */
@@ -119,6 +162,12 @@ export interface BrowserPoolOptions {
    * one `confirm` a press with the caller's `confirmDangerous` said yes to (#2167). Optional.
    */
   onDialog?: (leaseId: string, dialog: AnsweredDialog) => void;
+  /**
+   * Sink for each request a lease's page turned into a download, with the lease id. The page never
+   * sees that response, so the wiring tells the session, and a pending navigation to that URL is not
+   * reported as stuck (#2649). Optional: without it a download stays pending on session health.
+   */
+  onDownload?: (leaseId: string, download: DownloadedUrl) => void;
   /**
    * Launches a browser with a window, for a lease somebody wants to watch. Launched only when the
    * first headed lease is asked for. Absent: a headed lease is refused.
@@ -216,6 +265,62 @@ export async function pageLoading(page: Pick<PooledPage, 'evaluate'>): Promise<b
 }
 
 /**
+ * Capture a leased page, keeping any failure message on `lease.captureError` while leaving the
+ * lease usable. Returns undefined when the lease is absent or its page has no screenshotter.
+ */
+export async function captureLeaseScreenshot(
+  lease: ActiveLease | undefined,
+  opts: ScreenshotOptions,
+  onTouch: () => void,
+): Promise<Uint8Array | undefined> {
+  if (lease === undefined || lease.page.screenshot === undefined) {
+    return undefined;
+  }
+  onTouch();
+  delete lease.captureError;
+  try {
+    return await lease.page.screenshot(opts);
+  } catch (error) {
+    // A capture that fails is not a broken lease. Keep the reason and leave the lease usable,
+    // so the screenshot error says why the browser capture failed.
+    lease.captureError = error instanceof Error ? error.message : String(error);
+    return undefined;
+  }
+}
+
+/**
+ * Drop every active lease belonging to a crashed browser slot, clear the slot, and return the
+ * updated occupied count while waking queued waiters to relaunch.
+ */
+export function reclaimCrashedSlot(
+  slot: BrowserSlot,
+  crashed: PooledBrowser,
+  active: Map<string, ActiveLease>,
+  occupied: number,
+  waiters: Array<() => void>,
+): number {
+  if (slot.browser !== crashed) {
+    return occupied;
+  } // a stale handler from a prior browser
+  slot.browser = undefined;
+  let freed = 0;
+  for (const [id, lease] of active) {
+    if (lease.headed !== slot.headed) {
+      continue;
+    }
+    active.delete(id);
+    freed += 1;
+  }
+  // A lease mid-acquire on the dead browser holds a slot too; it frees it in its own catch. When
+  // every lease belonged to this browser, nothing else can be holding one.
+  const nextOccupied = 0 === active.size ? 0 : Math.max(0, occupied - freed);
+  for (const waiter of waiters.splice(0)) {
+    waiter();
+  } // let them re-claim + relaunch
+  return nextOccupied;
+}
+
+/**
  * The HTTP status a navigation ended on, or undefined when the page shape reports none.
  *
  * Real Playwright answers `goto` with a response object exposing `status()`; the fakes hand back
@@ -236,4 +341,63 @@ export function navStatusOf(navRes: unknown): number | undefined {
     }
   }
   return 'number' === typeof s ? s : undefined;
+}
+
+/** A host without a leading `www.`: `www.example.com` and `example.com` are one site. */
+function bareHost(host: string): string {
+  return host.startsWith('www.') ? host.slice(4) : host;
+}
+
+/**
+ * The URL the first load landed on, when it is the same site on another origin: the `www.` name
+ * or the apex, or `https` for `http`. Undefined for a load that stayed, or that went to another site
+ * (an identity provider keeps its own origin, and the lease never follows it). The landed URL keeps
+ * the lease marker of the requested one.
+ */
+export function sameSiteLanding(requested: string, navRes: unknown): string | undefined {
+  const read: unknown =
+    null !== navRes && 'object' === typeof navRes && 'url' in navRes
+      ? (navRes as { url?: unknown }).url
+      : undefined;
+  if ('function' !== typeof read) {
+    return undefined;
+  }
+  try {
+    const from = new URL(requested);
+    const to = new URL(String(read.call(navRes)));
+    if (from.origin === to.origin || bareHost(from.hostname) !== bareHost(to.hostname)) {
+      return undefined;
+    }
+    for (const [key, value] of from.searchParams) {
+      if (key.startsWith('__reticle') && !to.searchParams.has(key)) {
+        to.searchParams.set(key, value);
+      }
+    }
+    return to.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Thrown inside `acquire` to start the lease again on the URL `sameSiteLanding` gave. The marker,
+ * the reader's nonce and the CSP widening are all for one origin, so the page on the landed origin
+ * never connected.
+ */
+export class SameSiteRedirect extends Error {
+  constructor(readonly url: string) {
+    super(`the page landed on ${url}`);
+  }
+}
+
+/** Throws `SameSiteRedirect` when the first load landed on the same site under another origin. */
+export function throwOnSameSiteLanding(
+  url: string,
+  navRes: unknown,
+  opts: Pick<AcquireOptions, 'redirected'>,
+): void {
+  const landed = true === opts.redirected ? undefined : sameSiteLanding(url, navRes);
+  if (landed !== undefined) {
+    throw new SameSiteRedirect(landed);
+  }
 }

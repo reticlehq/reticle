@@ -129,9 +129,13 @@ export interface RemoteDriveDeps {
   }>;
   /**
    * Reticle's tools on the driven tab, for a drive the platform orchestrates. Absent: a platform
-   * drive is refused, and this daemon does not report the tool-session capability.
+   * drive is refused, and this daemon does not report the tool-session capability. `target` says
+   * where the drive runs: a drive in the person's apps (`computer`) has no tab to lock the tools to.
    */
-  session?: (sessionId: string | undefined) => {
+  session?: (
+    sessionId: string | undefined,
+    target?: DriveTarget,
+  ) => {
     /** What it can run, as the model is shown each tool: sent once, on the first ask. */
     tools?: readonly { name: string; description: string; inputSchema: Record<string, unknown> }[];
     invoke: (tool: string, args: Record<string, unknown>) => Promise<unknown>;
@@ -278,7 +282,7 @@ export function startRemoteDrives(deps: RemoteDriveDeps): RemoteDrives {
       const session = deps.session;
       if (DriveMode.PLATFORM === prepared.applied.mode && session !== undefined) {
         try {
-          const tools = session(sessionId);
+          const tools = session(sessionId, prepared.applied.target);
           await runToolSession(
             (body) =>
               doFetch(`${platform.url}${LinkPath.driveSession(driveId)}`, {

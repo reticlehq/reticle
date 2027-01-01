@@ -21,10 +21,14 @@ function safeArea(get: () => Storage): Storage | null {
 
 function readArea(storage: Storage | null): Record<string, string> {
   const out: Record<string, string> = {};
-  if (null === storage) return out;
+  if (null === storage) {
+    return out;
+  }
   for (let i = 0; i < storage.length; i += 1) {
     const key = storage.key(i);
-    if (null === key) continue;
+    if (null === key) {
+      continue;
+    }
     // Redact credential-bearing keys (token/session/password/…) so auth state never leaks verbatim.
     // Also scrub high-confidence secret shapes (e.g. JWTs) from values under benign keys.
     const val = storage.getItem(key) ?? '';
@@ -45,9 +49,13 @@ function readCookies(): Record<string, string> {
   }
   for (const part of raw.split(';')) {
     const eq = part.indexOf('=');
-    if (-1 === eq) continue;
+    if (-1 === eq) {
+      continue;
+    }
     const key = part.slice(0, eq).trim();
-    if ('' === key) continue;
+    if ('' === key) {
+      continue;
+    }
     if (isSensitiveKey(key)) {
       out[key] = REDACTED_VALUE;
       continue;
@@ -70,9 +78,15 @@ function readCookies(): Record<string, string> {
  * for all three. Sensitive keys are redacted; httpOnly cookies are unreadable by design (documented).
  */
 export function readStorage(area?: string): StorageSnapshot | Record<string, string> {
-  if (area === StorageArea.LOCAL) return readArea(safeArea(() => window.localStorage));
-  if (area === StorageArea.SESSION) return readArea(safeArea(() => window.sessionStorage));
-  if (StorageArea.COOKIE === area) return readCookies();
+  if (area === StorageArea.LOCAL) {
+    return readArea(safeArea(() => window.localStorage));
+  }
+  if (area === StorageArea.SESSION) {
+    return readArea(safeArea(() => window.sessionStorage));
+  }
+  if (StorageArea.COOKIE === area) {
+    return readCookies();
+  }
   return {
     local: readArea(safeArea(() => window.localStorage)),
     session: readArea(safeArea(() => window.sessionStorage)),
@@ -82,7 +96,9 @@ export function readStorage(area?: string): StorageSnapshot | Record<string, str
 
 /** Redact a value when its key is credential-bearing — the same rule the pull path applies. */
 function redactFor(key: string, value: string | null): string | undefined {
-  if (null === value) return undefined;
+  if (null === value) {
+    return undefined;
+  }
   return isSensitiveKey(key) ? REDACTED_VALUE : scrubKnownSecrets(value);
 }
 
@@ -98,7 +114,9 @@ type ClearFn = (this: Storage) => void;
  * method access) and re-dispatched via `.call(this)`. Fully reversible; values redacted like the reads.
  */
 export function installStorage(emit: Emit): Teardown {
-  if ('undefined' === typeof Storage) return () => undefined;
+  if ('undefined' === typeof Storage) {
+    return () => undefined;
+  }
   const proto = Storage.prototype;
   const origSet = Object.getOwnPropertyDescriptor(proto, 'setItem')?.value as SetItemFn | undefined;
   const origRemove = Object.getOwnPropertyDescriptor(proto, 'removeItem')?.value as
@@ -125,21 +143,28 @@ export function installStorage(emit: Emit): Teardown {
     // The app's write happens FIRST and outside the guard — it must succeed or fail on its own terms.
     const old = observeValue(() => readOld(this, key)) ?? null;
     origSet.call(this, key, value);
+    // The browser stores String(value). Apps pass numbers and booleans, so compare and report what
+    // was stored. The raw value made scrubKnownSecrets throw, and the write emitted nothing.
+    const stored = String(value);
     // A rewrite of the same bytes is not a change, and emitting it is not free. One field app wrote a
     // single UI key thousands of times a minute with byte-identical content; those no-ops filled the
     // ring buffer (held 2000, dropped 70482), and the verdict taken in that window reported
     // `net.total: 0` and "state never changed" while the request carrying the root cause was on the
     // wire. Dropped HERE rather than at the verdict, because the cost is the buffer slot, not the
     // rendering — and a diff whose `old` equals its `new` carries nothing to render either way.
-    if (old === value) return;
+    if (old === stored) {
+      return;
+    }
     // The HUD's own bookkeeping is not the app changing its storage; see storage-keys.ts.
-    if (isReticleStorageKey(key)) return;
+    if (isReticleStorageKey(key)) {
+      return;
+    }
     observeSafely(() => {
       emit(EventType.STORAGE_CHANGE, {
         area: areaOf(this),
         key,
         ...(redactFor(key, old) === undefined ? {} : { old: redactFor(key, old) }),
-        new: redactFor(key, value) ?? REDACTED_VALUE,
+        new: redactFor(key, stored) ?? REDACTED_VALUE,
       });
     });
   };
@@ -148,7 +173,13 @@ export function installStorage(emit: Emit): Teardown {
   const patchedRemoveItem = function (this: Storage, key: string): void {
     const old = observeValue(() => readOld(this, key)) ?? null;
     origRemove.call(this, key);
-    if (isReticleStorageKey(key)) return;
+    // Removing an absent key changes nothing. Like a same-value setItem, it must not use a buffer slot.
+    if (null === old) {
+      return;
+    }
+    if (isReticleStorageKey(key)) {
+      return;
+    }
     observeSafely(() => {
       // No `new` field ⇒ the key was removed.
       emit(EventType.STORAGE_CHANGE, {
@@ -169,8 +200,9 @@ export function installStorage(emit: Emit): Teardown {
     try {
       for (let i = 0; i < this.length; i += 1) {
         const key = this.key(i);
-        if (key !== null && !isReticleStorageKey(key))
+        if (key !== null && !isReticleStorageKey(key)) {
           removed.push({ key, old: readOld(this, key) });
+        }
       }
     } catch {
       // Enumerating keys can throw in a locked-down context; clear anyway, just without the diff.
@@ -191,8 +223,14 @@ export function installStorage(emit: Emit): Teardown {
   return () => {
     // Restore only if the slot still holds Reticle's wrapper — never uninstall a wrapper the app layered
     // on top of ours after connect().
-    if (proto.setItem === patchedSetItem) proto.setItem = origSet;
-    if (proto.removeItem === patchedRemoveItem) proto.removeItem = origRemove;
-    if (proto.clear === patchedClear) proto.clear = origClear;
+    if (proto.setItem === patchedSetItem) {
+      proto.setItem = origSet;
+    }
+    if (proto.removeItem === patchedRemoveItem) {
+      proto.removeItem = origRemove;
+    }
+    if (proto.clear === patchedClear) {
+      proto.clear = origClear;
+    }
   };
 }

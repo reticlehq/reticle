@@ -8,6 +8,7 @@ import {
   STATUS_PATH,
   STATUS_HOLD_QUERY,
   DRIVE_PATH,
+  DESKTOP_EVENT_PATH,
   SHUTDOWN_PATH,
   PROXY_ID_PARAM,
 } from '@reticlehq/core';
@@ -27,8 +28,21 @@ import {
   requestToken,
   tokensMatch,
 } from '@/portal/bridge/token-auth.js';
+import {
+  HOOK_STREAM_PATH,
+  PANEL_CONTROL_PATH,
+  PanelControlSchema,
+  type PanelControl,
+} from '@reticlehq/core/hooks';
+
+/** What a POST /control body must be. */
+const CONTROL_SHAPE = 'expected { control, sessionId? }';
 import { clientDirectoryFromPeer, runWithClientDirectory } from '@/hooks/client-directory.js';
 import { LOOPBACK_IDLE_MS } from './loopback-agent.js';
+
+/** What the session side did with a panel control: given to a session, or refused with a reason. */
+export type PanelControlResult =
+  { applied: true; sessionId: string } | { applied: false; reason: string };
 
 export interface SharedServer {
   readonly httpServer: http.Server;
@@ -59,11 +73,29 @@ export interface SharedServer {
    */
   attachDrive(provider: (url: string) => Promise<unknown>): void;
   /**
+   * Register the handler behind POST /desktop/event: Reticle Desktop's telemetry moments, sent to
+   * the engine it bundles. The handler returns false for a body it refused (400). Left unattached,
+   * the route 404s.
+   */
+  attachDesktopEvents(handler: (body: unknown) => boolean): void;
+  /**
    * Register the handler behind POST /shutdown: the daemon's normal shutdown path. Only a loopback
    * caller with the pairing token reaches it. Left unattached, the route 404s, and the caller falls
    * back to a signal.
    */
   attachShutdown(handler: () => void): void;
+  /**
+   * Register the reader behind GET /events: the hook bus as server-sent events, which the control
+   * panel reads a run from in every realm. Loopback with the pairing token only, as /shutdown: it
+   * carries page addresses and step text. Left unattached, the route 404s.
+   */
+  attachEvents(serve: (req: http.IncomingMessage, res: http.ServerResponse) => void): void;
+  /**
+   * Register the handler behind POST /control: what the person did on the control panel, given to
+   * the session it is for. Loopback with the pairing token, JSON only (as /drive: a page on another
+   * localhost port cannot send it without a preflight we never answer). Left unattached, it 404s.
+   */
+  attachControl(handle: (control: PanelControl) => PanelControlResult): void;
   /**
    * Register a callback fired when the AGENT presence changes — true when the first MCP client (any
    * agent: Codex/OpenCode/Claude/Hermes) connects, false when the last one disconnects. Agent-
@@ -98,7 +130,10 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
   let pageSdkVersions: () => readonly (string | undefined)[] = () => [];
   let statusProvider: ((held: boolean) => unknown) | undefined;
   let driveProvider: ((url: string) => Promise<unknown>) | undefined;
+  let desktopEvents: ((body: unknown) => boolean) | undefined;
   let shutdownHandler: (() => void) | undefined;
+  let eventsServer: ((req: http.IncomingMessage, res: http.ServerResponse) => void) | undefined;
+  let controlHandler: ((control: PanelControl) => PanelControlResult) | undefined;
   let agentPresence: ((connected: boolean) => void) | undefined;
   const transports = new Map<string, SSEServerTransport>();
   /**
@@ -156,6 +191,7 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
     if (
       path === STATUS_PATH ||
       path === DRIVE_PATH ||
+      path === DESKTOP_EVENT_PATH ||
       path === MCP_SSE_PATH ||
       path === MCP_MESSAGE_PATH
     ) {
@@ -181,6 +217,67 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
       return;
     }
 
+    if ('GET' === req.method && path === HOOK_STREAM_PATH) {
+      if (!isLoopbackPeer(req.socket.remoteAddress) || token === undefined) {
+        res.writeHead(403, { 'Content-Type': 'text/plain' });
+        res.end('forbidden');
+        return;
+      }
+      if (!tokensMatch(token, requestToken(req, url))) {
+        res.writeHead(401, { 'Content-Type': 'text/plain' });
+        res.end('unauthorized');
+        return;
+      }
+      if (eventsServer === undefined) {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('not found');
+        return;
+      }
+      eventsServer(req, res);
+      return;
+    }
+
+    if ('POST' === req.method && path === PANEL_CONTROL_PATH) {
+      if (!isLoopbackPeer(req.socket.remoteAddress) || token === undefined) {
+        res.writeHead(403, { 'Content-Type': 'text/plain' });
+        res.end('forbidden');
+        return;
+      }
+      if (!tokensMatch(token, requestToken(req, url))) {
+        res.writeHead(401, { 'Content-Type': 'text/plain' });
+        res.end('unauthorized');
+        return;
+      }
+      if (!isJsonRequest(req)) {
+        res.writeHead(415, { 'Content-Type': 'text/plain' });
+        res.end('expected content-type: application/json');
+        return;
+      }
+      const handle = controlHandler;
+      if (handle === undefined) {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('not found');
+        return;
+      }
+      readBody(req)
+        .then((body) => {
+          const parsed = PanelControlSchema.safeParse(JSON.parse(body || '{}'));
+          if (!parsed.success) {
+            res.writeHead(400, { 'Content-Type': 'text/plain' });
+            res.end(CONTROL_SHAPE);
+            return;
+          }
+          const result = handle(parsed.data);
+          res.writeHead(result.applied ? 200 : 409, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(result));
+        })
+        .catch(() => {
+          res.writeHead(400, { 'Content-Type': 'text/plain' });
+          res.end(CONTROL_SHAPE);
+        });
+      return;
+    }
+
     if ('POST' === req.method && path === SHUTDOWN_PATH) {
       // Stricter than the routes above: loopback alone is not enough to stop a daemon that serves
       // every agent on this machine. The caller must also show the pairing token.
@@ -203,6 +300,11 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
       // Answer first: the shutdown closes this server.
       res.writeHead(202, { 'Content-Type': 'text/plain' });
       res.end('stopping', () => handler());
+      return;
+    }
+
+    if ('POST' === req.method && path === DESKTOP_EVENT_PATH) {
+      answerDesktopEvent(req, res, desktopEvents);
       return;
     }
 
@@ -366,12 +468,26 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
     statusProvider = provider;
   }
 
+  function attachDesktopEvents(handler: (body: unknown) => boolean): void {
+    desktopEvents = handler;
+  }
+
   function attachDrive(provider: (url: string) => Promise<unknown>): void {
     driveProvider = provider;
   }
 
   function attachShutdown(handler: () => void): void {
     shutdownHandler = handler;
+  }
+
+  function attachEvents(
+    serve: (req: http.IncomingMessage, res: http.ServerResponse) => void,
+  ): void {
+    eventsServer = serve;
+  }
+
+  function attachControl(handle: (control: PanelControl) => PanelControlResult): void {
+    controlHandler = handle;
   }
 
   function attachAgentPresence(cb: (connected: boolean) => void): void {
@@ -444,7 +560,10 @@ export function createSharedServer(options: { token?: string } = {}): SharedServ
     attachPageSdkVersions,
     attachStatus,
     attachDrive,
+    attachDesktopEvents,
     attachShutdown,
+    attachEvents,
+    attachControl,
     attachAgentPresence,
     announceShutdown,
     close,
@@ -468,6 +587,43 @@ const JSON_MEDIA_TYPE = 'application/json';
 const PROXY_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function proxyIdOf(raw: string | null): string | undefined {
   return null !== raw && PROXY_ID_SHAPE.test(raw) ? raw : undefined;
+}
+
+/**
+ * POST /desktop/event: JSON only, for the same reason as /drive (a browser cannot send it cross-origin
+ * without a preflight). 202 when the handler took the event, 400 when it refused the body.
+ */
+function answerDesktopEvent(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  handler: ((body: unknown) => boolean) | undefined,
+): void {
+  if (handler === undefined) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('not found');
+    return;
+  }
+  if (!isJsonRequest(req)) {
+    res.writeHead(415, { 'Content-Type': 'text/plain' });
+    res.end('expected content-type: application/json');
+    return;
+  }
+  readBody(req)
+    .then((body) => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(body);
+      } catch {
+        parsed = undefined;
+      }
+      const took = parsed !== undefined && handler(parsed);
+      res.writeHead(took ? 202 : 400, { 'Content-Type': 'text/plain' });
+      res.end(took ? 'sent' : 'not a desktop event');
+    })
+    .catch(() => {
+      res.writeHead(400, { 'Content-Type': 'text/plain' });
+      res.end('not a desktop event');
+    });
 }
 
 function isJsonRequest(req: http.IncomingMessage): boolean {

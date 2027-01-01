@@ -16,7 +16,7 @@ import {
   VERIFY_COMMAND,
   missingOperand,
   missingValue,
-  notANumber,
+  parseWholeNumber,
   retiredFlag,
   unknownArgument,
   type ParseError,
@@ -60,6 +60,7 @@ const RESTART_COMMAND = 'restart';
 const RESTART_FLAG = '--restart';
 const STATUS_COMMAND = 'status';
 const OPEN_COMMAND = 'open';
+const COMPUTER_COMMAND = 'computer';
 const DRIVE_COMMAND = 'drive';
 /** Kept for one release as `gate --list`. */
 const AFFECTED_COMMAND = 'affected';
@@ -125,6 +126,7 @@ export const LOCAL_COMMANDS: readonly string[] = [
   RESTART_COMMAND,
   STATUS_COMMAND,
   OPEN_COMMAND,
+  COMPUTER_COMMAND,
   DRIVE_COMMAND,
   VERIFY_COMMAND,
   COMPARE_COMMAND,
@@ -312,6 +314,7 @@ export type CliResult =
   | { kind: 'setup-wait-agents' }
   | { kind: 'setup-install'; runtimeSecs: number; installSecs: number; mcp: boolean }
   | { kind: 'open'; port: number; url?: string; navigate: boolean }
+  | { kind: 'computer'; port: number; rest: string[] }
   | {
       kind: '_daemon';
       port: number;
@@ -360,17 +363,20 @@ const unknownCommand = (command: string): ParseError => ({
   message: `unknown command '${command}'`,
 });
 
-function parsePortFlag(args: string[], defaultPort: number): number {
+function parsePortFlag(args: string[], defaultPort: number): number | ParseError {
   const idx = args.indexOf(PORT_FLAG);
   if (-1 === idx) {
-    return defaultPort;
+    // `--port=5000` must not fall back to the default: `stop` would stop another daemon.
+    const joined = args.find((arg) => arg.startsWith(`${PORT_FLAG}=`));
+    return joined === undefined
+      ? defaultPort
+      : parseWholeNumber(PORT_FLAG, joined.slice(PORT_FLAG.length + 1));
   }
   const n = args[idx + 1];
   if (n === undefined) {
-    return defaultPort;
+    return missingValue(PORT_FLAG);
   }
-  const parsed = parseInt(n, 10);
-  return isNaN(parsed) ? defaultPort : parsed;
+  return parseWholeNumber(PORT_FLAG, n);
 }
 
 type DriveSuffix =
@@ -460,9 +466,9 @@ function parseInitFlags(args: string[]): InitFlags {
       if (n === undefined) {
         return missingValue(PORT_FLAG);
       }
-      const parsed = parseInt(n, 10);
-      if (isNaN(parsed)) {
-        return notANumber(PORT_FLAG, n);
+      const parsed = parseWholeNumber(PORT_FLAG, n);
+      if (typeof parsed !== 'number') {
+        return parsed;
       }
       port = parsed;
     } else if (arg === APP_FLAG) {
@@ -521,9 +527,9 @@ function parseInitFlags(args: string[]): InitFlags {
       if (value === undefined) {
         return missingValue(TIMEOUT_FLAG_INIT);
       }
-      const seconds = parseInt(value, 10);
-      if (isNaN(seconds)) {
-        return notANumber(TIMEOUT_FLAG_INIT, value);
+      const seconds = parseWholeNumber(TIMEOUT_FLAG_INIT, value);
+      if (typeof seconds !== 'number') {
+        return seconds;
       }
       timeoutSeconds = seconds;
     } else if (arg === NO_MCP_FLAG) {
@@ -587,19 +593,31 @@ function implicitSince(files: readonly string[]): string | undefined {
   return 0 === files.length ? WORKING_TREE_REF : undefined;
 }
 
-function parseTargetArgs(rest: string[]): { files: string[]; since?: string } {
+function parseTargetArgs(rest: string[]): { files: string[]; since?: string } | ParseError {
   const files: string[] = [];
   let since: string | undefined;
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
-    if (arg === SINCE_FLAG) {
-      since = rest[i + 1];
-      i += 1;
+    if (arg === undefined) {
       continue;
     }
-    if (arg !== undefined && !arg.startsWith('-')) {
-      files.push(arg);
+    if (arg === SINCE_FLAG || arg.startsWith(`${SINCE_FLAG}=`)) {
+      if (arg === SINCE_FLAG) {
+        i += 1;
+        since = rest[i];
+      } else {
+        since = arg.slice(SINCE_FLAG.length + 1);
+      }
+      if (since === undefined || '' === since) {
+        return missingValue(SINCE_FLAG);
+      }
+      continue;
     }
+    // A flag nobody reads would leave the gate checking something other than what was asked.
+    if (arg.startsWith('-')) {
+      return unknownArgument(arg);
+    }
+    files.push(arg);
   }
   return since === undefined ? { files } : { files, since };
 }
@@ -704,11 +722,11 @@ export function parseCliArgs(
     }
     case SERVE_COMMAND: {
       if (rest.includes(RESTART_FLAG)) {
-        return {
-          kind: 'restart',
-          port: parsePortFlag(rest, defaultPort),
-          force: rest.includes(FORCE_FLAG),
-        };
+        const port = parsePortFlag(rest, defaultPort);
+        if (typeof port !== 'number') {
+          return port;
+        }
+        return { kind: 'restart', port, force: rest.includes(FORCE_FLAG) };
       }
       if (rest.includes(FORCE_FLAG)) {
         return { kind: 'error', message: `${FORCE_FLAG} works only with ${RESTART_FLAG}` };
@@ -729,6 +747,9 @@ export function parseCliArgs(
     }
     case STOP_COMMAND: {
       const port = parsePortFlag(rest, defaultPort);
+      if (typeof port !== 'number') {
+        return port;
+      }
       // `stop --force` is what `kill` was: free the port by its listener, which must still be a
       // Reticle daemon. Overriding that refusal stays on `serve --restart --force`.
       if (rest.includes(FORCE_FLAG)) {
@@ -739,10 +760,16 @@ export function parseCliArgs(
     }
     case RESTART_COMMAND: {
       const port = parsePortFlag(rest, defaultPort);
+      if (typeof port !== 'number') {
+        return port;
+      }
       return { kind: 'restart', port, force: rest.includes(FORCE_FLAG) };
     }
     case STATUS_COMMAND: {
       const port = parsePortFlag(rest, defaultPort);
+      if (typeof port !== 'number') {
+        return port;
+      }
       // The block is the default and the JSON is the opt-in, which is the way round `tutorial`
       // already settled on: a person typing this should not have to ask for prose, and a caller
       // parsing it knows to ask for the object.
@@ -750,6 +777,9 @@ export function parseCliArgs(
     }
     case DOCTOR_COMMAND: {
       const port = parsePortFlag(rest, defaultPort);
+      if (typeof port !== 'number') {
+        return port;
+      }
       return { kind: 'doctor', port, fix: rest.includes(FIX_FLAG) };
     }
     /*
@@ -807,8 +837,18 @@ export function parseCliArgs(
     }
     case FEEDBACK_COMMAND:
       return parseFeedbackArgs(rest);
+    case COMPUTER_COMMAND: {
+      const port = parsePortFlag(rest, defaultPort);
+      if (typeof port !== 'number') {
+        return port;
+      }
+      return { kind: 'computer', port, rest };
+    }
     case OPEN_COMMAND: {
       const port = parsePortFlag(rest, defaultPort);
+      if (typeof port !== 'number') {
+        return port;
+      }
       // The first non-flag arg is the url (optional — omitting reuses a connected tab).
       const url = rest.find((a) => !a.startsWith('--') && a !== String(port));
       const navigate = rest.includes(NAVIGATE_FLAG);
@@ -861,6 +901,9 @@ export function parseCliArgs(
     }
     case AFFECTED_COMMAND: {
       const t = parseTargetArgs(rest);
+      if ('kind' in t) {
+        return t;
+      }
       const since = t.since ?? implicitSince(t.files);
       return { kind: 'affected', files: t.files, ...(since === undefined ? {} : { since }) };
     }
@@ -871,6 +914,9 @@ export function parseCliArgs(
       const t = parseTargetArgs(
         rest.filter((a) => a !== HOOK_FLAG && a !== ACCEPT_COVERAGE_FLAG && a !== LIST_FLAG),
       );
+      if ('kind' in t) {
+        return t;
+      }
       const since = t.since ?? implicitSince(t.files);
       if (rest.includes(LIST_FLAG)) {
         return { kind: 'affected', files: t.files, ...(since === undefined ? {} : { since }) };

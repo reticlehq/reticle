@@ -16,7 +16,9 @@ export const VITE_CONFIG_CANDIDATES = [
   'vite.config.ts',
   'vite.config.js',
   'vite.config.mjs',
+  'vite.config.cjs',
   'vite.config.mts',
+  'vite.config.cts',
 ];
 export const ELECTRON_VITE_CONFIG_CANDIDATES = [
   'electron.vite.config.ts',
@@ -91,11 +93,10 @@ function fromPnpm(yaml: string): string[] {
 }
 
 function fromPkg(workspaces: unknown): string[] {
-  const list = Array.isArray(workspaces)
-    ? workspaces
-    : 'object' === typeof workspaces && workspaces !== null
+  const list =
+    'object' === typeof workspaces && workspaces !== null && !Array.isArray(workspaces)
       ? (workspaces as { packages?: unknown }).packages
-      : undefined;
+      : workspaces;
   if (!Array.isArray(list)) {
     return [];
   }

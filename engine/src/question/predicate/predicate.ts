@@ -36,6 +36,7 @@ import { evalAnimationPredicate } from './predicate-animation.js';
 export { PredicateSchema, PredicateKind };
 export type { Predicate, EvalResult };
 import { withinBudget, type PredicateSession } from './predicate-session.js';
+import { evalElementCount } from './predicate-count.js';
 import { ELEMENT_STATE_ASSERTION, unansweredRead, withoutReadError } from './predicate-eval-kit.js';
 export type { PredicateSession } from './predicate-session.js';
 
@@ -44,6 +45,7 @@ const ANIMATION_RUNTIME = {
   endEventType: EventType.ANIM_END,
   animationsCommand: ReticleCommand.ANIMATIONS,
   targetArg: 'target',
+  attributeEventType: EventType.DOM_ATTR,
 } as const;
 
 /**
@@ -434,6 +436,10 @@ async function evaluatePredicateRaw(
   }
   switch (predicate.kind) {
     case PredicateKind.ELEMENT:
+      if (predicate.count !== undefined) {
+        const { query, state, absent, count } = predicate;
+        return evalElementCount(session, query, state, true === absent, count, diagnose);
+      }
       return evalElement(
         session,
         predicate.query,
@@ -468,7 +474,9 @@ async function evaluatePredicateRaw(
       );
     }
     case PredicateKind.NET: {
-      const result = evalNet(events, predicate, session.sdkVersion);
+      // The floor, not only the predicate's own field: the act gives its window as `since`, and a
+      // miss there is not a request from before the SDK attached.
+      const result = evalNet(events, { ...predicate, since: floor }, session.sdkVersion);
       if (result.pass || keepsAnswers || result.inconclusive !== undefined) {
         return result;
       }
@@ -492,7 +500,7 @@ async function evaluatePredicateRaw(
       // against the app — see unansweredIn.
       return evalRoute(events, predicate, session.url, Math.max(since, predicateSince(predicate)));
     case PredicateKind.CONSOLE:
-      return evalConsole(events, predicate);
+      return evalConsole(events, { ...predicate, since: floor });
     case PredicateKind.ANIMATION:
       return evalAnimationPredicate(session, events, predicate, floor, ANIMATION_RUNTIME);
     case PredicateKind.SIGNAL:

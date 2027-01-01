@@ -9,6 +9,7 @@ import { identifyComponent } from '@/registry/stores/adapters.js';
 import { auditLayout, type LayoutFinding } from './layout-audit.js';
 import { readCharts, type ChartReading } from './chart-geometry.js';
 import { pageRoute } from '@/security/page-location.js';
+import { pageLang } from '@/registry/declared-platform.js';
 import { isIgnored, isReticleOverlay } from './dom-ignore.js';
 
 export const INTERACTIVE = new Set([
@@ -123,6 +124,8 @@ function foldsIntoParent(el: Element): boolean {
 interface SnapshotStatus {
   route: string;
   title: string;
+  /** The page language (`<html lang>`), OMITTED when the page sets none. Replay compares it (#2278). */
+  lang?: string;
   /** Open dialogs, OMITTED when there are none — absence means "no dialog is up". */
   visibleDialogs?: string[];
   /**
@@ -199,6 +202,9 @@ interface SnapshotResult {
    */
   unreadOverflow?: true;
 }
+
+/** The most elements one snapshot walks. A larger page is cut and says so (`truncated`, `unread`). */
+export const SNAPSHOT_MAX_NODES = 400;
 
 interface SnapshotOptions {
   scope?: string | undefined;
@@ -282,6 +288,8 @@ function formatLine(
   ownText = '',
   /** Name the element's test id on its line (`SnapshotOptions.ids`). */
   withTestId = false,
+  /** The row a control sits in (`rowLabel`), when the row says more than the control does. */
+  row = '',
 ): string {
   const indent = '  '.repeat(depth);
   const value = getValue(el);
@@ -305,6 +313,7 @@ function formatLine(
   // ACCESSIBLE NAME, and two of them on one line would be unreadable. This is the element's own
   // text and never a descendant's, so a reader can tell whose it is — which is the whole complaint.
   const textPart = ownText.length > 0 ? ` [text="${ownText}"]` : '';
+  const rowPart = row.length > 0 ? ` [row="${row}"]` : '';
   const testid = withTestId ? readTestId(el) : null;
   // Without a test id, the component it renders in is the next most stable identity a map can key on;
   // and where it is written, so a finding on it names the file to open.
@@ -318,7 +327,30 @@ function formatLine(
     who = ` [component=${component}]`;
   }
   const idPart = `${who}${where === undefined ? '' : ` [src=${where.file}:${String(where.line)}]`}`;
-  return `${indent}- ${role}${namePart}${refPart}${valuePart}${textPart}${layoutPart}${stateSuffix(el)}${idPart}`;
+  return `${indent}- ${role}${namePart}${refPart}${valuePart}${textPart}${rowPart}${layoutPart}${stateSuffix(el)}${idPart}`;
+}
+
+/** A container that holds one item of a list or table: its text tells its controls apart. */
+const ROW_SELECTOR = 'li, tr, [role="row"], [role="listitem"], article';
+/** The most characters of a row's text a control carries: a label, not the row's content. */
+const ROW_LABEL_MAX = 40;
+
+/**
+ * The text of the row a control sits in, without the control's own name, cut to a short label.
+ * Seen through Reticle Desktop on TodoMVC: every row's checkbox is "Toggle Todo", the interactive
+ * snapshot printed identical lines, and "mark pay bills as completed" ticked a row by luck. Empty
+ * when the row says no more than the control ("<li><a>Home</a></li>"), so a menu costs nothing.
+ */
+function rowLabel(el: Element, name: string): string {
+  const row = el.parentElement?.closest(ROW_SELECTOR);
+  if (null === row || row === undefined) {
+    return '';
+  }
+  const text = (row.textContent ?? '').replace(/\s+/g, ' ').replace(name, '').trim();
+  if (0 === text.length || name.includes(text)) {
+    return '';
+  }
+  return text.length > ROW_LABEL_MAX ? `${text.slice(0, ROW_LABEL_MAX - 1)}…` : text;
 }
 
 /** A generic container's own text content, with no ref (kept lean — text isn't actionable). */
@@ -436,6 +468,17 @@ function visit(child: Element, depth: number, ctx: WalkCtx, inLive: boolean): vo
     ctx.hiddenSkipped += 1;
     return;
   }
+  // Not painted, and takes no click: a closed drawer listed its controls, and a click on one gave
+  // "outside the viewport". A child can set visibility back, so the walk goes on below it. Counted
+  // once, at the root of the hidden part.
+  if (style !== null && 'visible' !== style.visibility) {
+    const parent = child.parentElement;
+    if (null === parent || 'visible' === view?.getComputedStyle(parent).visibility) {
+      ctx.hiddenSkipped += 1;
+    }
+    walk(child, depth, ctx, inLive);
+    return;
+  }
   // Its text is already in its parent's sentence (see directText); what it holds is still walked.
   if (style !== null && 'inline' === style.display && !inLive && foldsIntoParent(child)) {
     walk(child, depth, ctx, inLive);
@@ -512,7 +555,16 @@ function visit(child: Element, depth: number, ctx: WalkCtx, inLive: boolean): vo
       // away what kind of element it was, which is half of what a snapshot is for.
       'generic' === role && 0 === name.length && text.length > 0 && 0 === layout.length
         ? formatTextLine(depth, text)
-        : formatLine(child, depth, role, name, layout, text, true === ctx.ids),
+        : formatLine(
+            child,
+            depth,
+            role,
+            name,
+            layout,
+            text,
+            true === ctx.ids,
+            lean && interactive ? rowLabel(child, name) : '',
+          ),
     );
     walk(child, depth + 1, ctx, announce);
   } else {
@@ -644,9 +696,11 @@ function overlayHidingPage(root: ParentNode): string | undefined {
 function buildStatus(root: ParentNode): SnapshotStatus {
   const visibleDialogs = collectDialogs(root);
   const overlay = overlayHidingPage(root);
+  const lang = pageLang();
   return {
     route: pageRoute(),
     title: document.title,
+    ...(lang !== undefined ? { lang } : {}),
     ...(visibleDialogs.length > 0 ? { visibleDialogs } : {}),
     ...(overlay !== undefined ? { overlayHidingPage: overlay } : {}),
   };
@@ -686,7 +740,8 @@ export function buildSnapshot(options: SnapshotOptions = {}): SnapshotResult {
     hiddenSkipped: 0,
     truncated: false,
     mode,
-    maxNodes: options.maxNodes ?? 400,
+    // A caller's `limit` can only make a read smaller than the walk's own cap.
+    maxNodes: Math.max(1, Math.min(options.maxNodes ?? SNAPSHOT_MAX_NODES, SNAPSHOT_MAX_NODES)),
     maxDepth: options.maxDepth ?? 20,
     unread: [],
     unreadOverflow: false,

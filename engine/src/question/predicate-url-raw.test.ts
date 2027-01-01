@@ -7,7 +7,13 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { EventType, REDACTED_VALUE, URL_RAW, type ReticleEvent } from '@reticlehq/core';
+import {
+  ACT_SEQ_FIELD,
+  EventType,
+  REDACTED_VALUE,
+  URL_RAW,
+  type ReticleEvent,
+} from '@reticlehq/core';
 import { evalNet } from './predicate/predicate-eval.js';
 import { PredicateKind } from './predicate/predicate.js';
 import { matchNet, withoutUrlRaw } from '@/window/event-filters.js';
@@ -68,5 +74,14 @@ describe('matchNet and withoutUrlRaw', () => {
     const stripped = withoutUrlRaw(REFRESH) as ReticleEvent;
     expect(stripped.data[URL_RAW]).toBeUndefined();
     expect(stripped.data['url']).toBe(`/auth/token/${REDACTED_VALUE}`);
+  });
+
+  // #2818: the act number is for the engine's duplicate-request grouping. An agent never acts on it,
+  // and shown on every request it cost ~8 tokens per observe cell on the CI bench.
+  it('strips the act number the engine groups writes by', () => {
+    const stamped = { ...REFRESH, data: { ...REFRESH.data, [ACT_SEQ_FIELD]: 3 } };
+    const stripped = withoutUrlRaw(stamped) as ReticleEvent;
+    expect(stripped.data[ACT_SEQ_FIELD]).toBeUndefined();
+    expect(stamped.data[ACT_SEQ_FIELD], 'the engine still reads the buffered event').toBe(3);
   });
 });

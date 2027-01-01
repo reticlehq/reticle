@@ -1,5 +1,5 @@
 import { describe, expect, it, afterEach } from 'vitest';
-import { buildSnapshot, MAX_UNREAD_BRANCHES } from './snapshot.js';
+import { buildSnapshot, MAX_UNREAD_BRANCHES, SNAPSHOT_MAX_NODES } from './snapshot.js';
 
 /**
  * A truncated snapshot used to say only THAT it was cut, never WHERE. A reader could not re-read the
@@ -9,6 +9,18 @@ import { buildSnapshot, MAX_UNREAD_BRANCHES } from './snapshot.js';
 describe('a truncated snapshot names the branches it did not read', () => {
   afterEach(() => {
     document.body.innerHTML = '';
+  });
+
+  // `look { action: "page", limit }` passes the cap from the agent. It can only make a read
+  // smaller: a limit above the walk's own cap still stops at the cap, and says so.
+  it('a cap above the walk cap is the walk cap', () => {
+    document.body.innerHTML = Array.from(
+      { length: SNAPSHOT_MAX_NODES + 50 },
+      (_, i) => `<button>B${String(i)}</button>`,
+    ).join('');
+    const snap = buildSnapshot({ maxNodes: SNAPSHOT_MAX_NODES * 10 });
+    expect(snap.truncated).toBe(true);
+    expect(snap.nodes).toBeLessThanOrEqual(SNAPSHOT_MAX_NODES);
   });
 
   it('omits both fields when nothing was cut', () => {

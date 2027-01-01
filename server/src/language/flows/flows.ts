@@ -16,6 +16,7 @@ import {
 export { REDACTED_FILL, secretEnvKey } from './fields/flow-secret-field.js';
 import { safeProjectId, type FlowResult } from './flow-result.js';
 import { changeInPlace } from './narrow-write.js';
+import { namesDeep, unscopedNames } from './flow-listing.js';
 import { dirname } from 'node:path';
 import { gitTracks, gitTracksFile } from '@/machine/git-tracks.js';
 export type { FlowResult } from './flow-result.js';
@@ -579,6 +580,7 @@ export class FlowStore {
     program: CompiledProgram,
     annotations: FlowAnnotations | undefined,
     pid: ProjectId | undefined,
+    exactNumbers: boolean,
   ): FlowFile {
     const steps = program.steps.map(recordedStepToFlowStep);
     const base: FlowFile = {
@@ -588,8 +590,7 @@ export class FlowStore {
       createdAt: this.#clock.now(),
       steps,
       /*
-       * The route the journey started on, when the recording captured one.
-       *
+       * The route the journey started on, and its page language (#2278), when the recording has them.
        * The in-page recorder has always written this; the agent's recording had nowhere to put it,
        * so a flow an agent recorded replayed from wherever the tab happened to be. A first step
        * whose whole consequence is "this navigation fetches" fetches nothing when replay already
@@ -597,6 +598,7 @@ export class FlowStore {
        * the app. Observed doing exactly that.
        */
       ...(program.startPath === undefined ? {} : { startPath: program.startPath }),
+      ...(program.startLang === undefined ? {} : { startLang: program.startLang }),
     };
     const intent = program.steps.find((step) => step.intent !== undefined)?.intent;
     const annotated = withAnnotations(base, annotations);
@@ -612,6 +614,7 @@ export class FlowStore {
         ...routeClaims(annotated.startPath, annotated.steps),
         ...(program.author === undefined ? {} : { author: program.author }),
       }),
+      exactNumbers,
     );
   }
 
@@ -629,7 +632,8 @@ export class FlowStore {
       return { ok: false, code: FlowErrorCode.INVALID_NAME };
     }
     const pid = safeProjectId(projectId);
-    const base = this.#build(program, annotations, pid);
+    // A flow saved on purpose: its checks are the author's claims, so each number stays (#2469).
+    const base = this.#build(program, annotations, pid, true);
     const flow = await this.#linkIntent(base);
     await this.#fs.mkdir(flowParentDir(this.#root, program.name, pid));
     await this.#fs.writeFile(flowPath(this.#root, program.name, pid), this.#serialize(flow));
@@ -647,7 +651,7 @@ export class FlowStore {
       return { ok: false, code: FlowErrorCode.INVALID_NAME };
     }
     const pid = safeProjectId(projectId);
-    const fresh = this.#build(program, undefined, pid);
+    const fresh = this.#build(program, undefined, pid, false);
     const saved: FlowFile[] = [];
     const trackedNames = new Set<string>();
     const freshPrint = journeyFingerprint(fresh);
@@ -876,28 +880,15 @@ export class FlowStore {
   async #listOwn(projectId?: ProjectId): Promise<string[]> {
     const flowsDir = reticleDirPaths(this.#root).flows;
     const pid = safeProjectId(projectId);
-    const legacy = await this.#namesIn(flowsDir);
     if (pid !== undefined) {
-      const own = await this.#namesIn(flowDir(this.#root, pid));
+      // Flat files in `.reticle/flows/` are the legacy untagged set. Subdirectories of that folder
+      // are other projects, so this listing does not walk them. This project's own namespaces live
+      // under its directory, and those are walked.
+      const legacy = await this.#namesIn(flowsDir);
+      const own = await namesDeep(this.#fs, flowDir(this.#root, pid));
       return [...new Set([...own, ...legacy])].sort();
     }
-    if (!(await this.#fs.exists(flowsDir))) {
-      return [];
-    }
-    let entries: string[];
-    try {
-      entries = await this.#fs.readdir(flowsDir);
-    } catch {
-      return legacy.sort();
-    }
-    // Every subdirectory of `.reticle/flows/` is a project's, by construction: this class is the
-    // only thing that creates one, and it creates it from a projectId that already passed
-    // `safeProjectId`. Reading the name back is the third provenance boundary, not a cast.
-    const subdirs = entries.filter((e) => !e.endsWith(FLOW_SUFFIX));
-    const nested = (
-      await Promise.all(subdirs.map((d) => this.#namesIn(flowDir(this.#root, asProjectId(d)))))
-    ).flat();
-    return [...new Set([...legacy, ...nested])].sort();
+    return unscopedNames(this.#fs, flowsDir);
   }
 
   /** The path a flow actually lives at: nested (per-project) if present, else legacy flat, else null. */

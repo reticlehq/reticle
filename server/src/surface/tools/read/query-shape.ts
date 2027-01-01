@@ -30,7 +30,9 @@ const FIELD_TO_STRATEGY: readonly (readonly [string, string])[] = [
 
 export function normalizeQueryArgs(args: Record<string, unknown>): Record<string, unknown> {
   // An explicit pair is the contract; never second-guess it.
-  if ('string' === typeof args['by'] && 'string' === typeof args['value']) return args;
+  if ('string' === typeof args['by'] && 'string' === typeof args['value']) {
+    return args;
+  }
   for (const [field, strategy] of FIELD_TO_STRATEGY) {
     const value = args[field];
     if ('string' === typeof value && value.length > 0) {
@@ -39,6 +41,41 @@ export function normalizeQueryArgs(args: Record<string, unknown>): Record<string
     }
   }
   return args;
+}
+
+/**
+ * Every field `resolveActTarget` and `normalizeQueryArgs` read from a `target` object. All of them
+ * carry strings; a non-string value (for example a RegExp serialized as `{}`) was ignored by the
+ * query and widened the match to every element of that role (#1777).
+ */
+const TARGET_STRING_FIELDS: readonly string[] = [
+  'ref',
+  'by',
+  'value',
+  'name',
+  'scope',
+  ...FIELD_TO_STRATEGY.map(([field]) => field),
+];
+
+/** Suffix of a non-string target field refusal: the error table recognizes it by these words. */
+export const TARGET_FIELD_STRING_SUFFIX = ' must be a string';
+
+/**
+ * The error when any query field on a `target` object is present with a non-string value, or
+ * `undefined` when every present field is a string.
+ */
+export function targetFieldTypeRefusal(target: unknown): Error | undefined {
+  if (null === target || 'object' !== typeof target || Array.isArray(target)) {
+    return undefined;
+  }
+  const record = target as Record<string, unknown>;
+  for (const field of TARGET_STRING_FIELDS) {
+    const value = record[field];
+    if (value !== undefined && 'string' !== typeof value) {
+      return new Error(`\`target.${field}\`${TARGET_FIELD_STRING_SUFFIX}`);
+    }
+  }
+  return undefined;
 }
 
 /** How the refusal of a role find with `text` opens: the error table recognizes it by these words. */
@@ -77,8 +114,13 @@ export const EMPTY_FIND_OPENING = 'Nothing was searched: this find names nothing
  * a question nobody asked. A container asked for itself (`self`) needs no other field.
  */
 export function emptyQueryRefusal(args: Record<string, unknown>): Error | undefined {
-  if (true === args['self'] || 'string' === typeof args['by'] || 'string' === typeof args['value'])
+  if (
+    true === args['self'] ||
+    'string' === typeof args['by'] ||
+    'string' === typeof args['value']
+  ) {
     return undefined;
+  }
   return new Error(
     `${EMPTY_FIND_OPENING} Pass one of testid, text, role ` +
       '(with name), label, placeholder or alt, e.g. { testid: "submit" } or { role: "button", ' +

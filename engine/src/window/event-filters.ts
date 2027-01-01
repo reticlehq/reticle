@@ -1,6 +1,8 @@
 import {
+  ACT_SEQ_FIELD,
   DepartedNetField,
   EventType,
+  FRAME_URL_FIELD,
   NetInitiator,
   URL_RAW,
   urlForMatch,
@@ -111,11 +113,12 @@ export function reconcileNet(events: ReticleEvent[]): ReticleEvent[] {
 }
 
 /**
- * Strip the grader-only raw URL before an event is rendered to the agent.
+ * Strip the grader-only fields before an event is rendered to the agent.
  *
  * `urlRaw` exists so `urlContains` can match a path redaction rewrote. It is a secret-bearing field
  * by construction (the whole reason `url` was redacted) and must never appear in observe, evidence,
- * or a network listing.
+ * or a network listing. `actSeq` exists so `duplicate-request` groups a sequence's writes by the act
+ * that caused them (#2818); an agent never acts on it, and on every request it costs tokens.
  */
 export function withoutUrlRaw(event: unknown): unknown {
   if (typeof event !== 'object' || null === event) {
@@ -123,10 +126,10 @@ export function withoutUrlRaw(event: unknown): unknown {
   }
   const rec = event as Record<string, unknown>;
   const data = rec['data'];
-  if (typeof data !== 'object' || null === data || !(URL_RAW in data)) {
+  if (typeof data !== 'object' || null === data || !(URL_RAW in data || ACT_SEQ_FIELD in data)) {
     return event;
   }
-  const { [URL_RAW]: _raw, ...rest } = data as Record<string, unknown>;
+  const { [URL_RAW]: _raw, [ACT_SEQ_FIELD]: _act, ...rest } = data as Record<string, unknown>;
   return { ...rec, data: rest };
 }
 
@@ -161,6 +164,8 @@ interface NetCallView {
   fromDepartedDocument?: boolean;
   /** Its page unloaded before the answer arrived: the outcome is unknown, not failed (#1944). */
   pageUnloaded?: boolean;
+  /** The same-origin frame that made this request. Absent for the page's own (#1717). */
+  frameUrl?: string;
 }
 export function projectNetCall(e: ReticleEvent, includeBodies = true): NetCallView {
   const status = e.data['status'];
@@ -211,6 +216,10 @@ export function projectNetCall(e: ReticleEvent, includeBodies = true): NetCallVi
   }
   if (true === e.data[DepartedNetField.PAGE_UNLOADED]) {
     view.pageUnloaded = true;
+  }
+  const frameUrl = asString(e.data[FRAME_URL_FIELD]);
+  if (frameUrl !== undefined) {
+    view.frameUrl = frameUrl;
   }
   const headers = e.data['headers'];
   if (headers !== null && 'object' === typeof headers) {
@@ -405,8 +414,8 @@ export function unpatchedInWindow(
 
 /**
  * Did the page send a request this filter names, inside the window, and unload before its answer
- * arrived (#1944)? The daemon marks such a carried `NET_PENDING` `pageUnloaded`. Its outcome is
- * unknown, so a miss over it is unobservable, not a failure.
+ * arrived (#1944)? Such a `NET_PENDING` is marked `pageUnloaded`, for a page and for a frame (#1717).
+ * Its outcome is unknown, so a miss over it is unobservable, not a failure.
  */
 export function unloadedInWindow(
   events: readonly ReticleEvent[],

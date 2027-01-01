@@ -9,6 +9,7 @@
 
 import {
   ActionType,
+  DepartedNetField,
   EventType,
   ReticleCommand,
   ReticleTool,
@@ -40,13 +41,19 @@ export interface PortSession {
 export const PENDING_WAIT_MS = 10_000;
 const PENDING_POLL_MS = 100;
 
-/** A request that was sent and has not answered: a `net.pending` with no `net.request` of its id. */
+/**
+ * A request that was sent and can still answer: a `net.pending` with no `net.request` of its id. A
+ * request whose document unloaded gets no answer, so a press does not wait for it.
+ */
 function inFlight(events: readonly ReticleEvent[]): boolean {
   const answered = new Set(
     events.filter((e) => EventType.NET_REQUEST === e.type).map((e) => asString(e.data['id'])),
   );
   return events.some(
-    (e) => EventType.NET_PENDING === e.type && !answered.has(asString(e.data['id'])),
+    (e) =>
+      EventType.NET_PENDING === e.type &&
+      true !== e.data[DepartedNetField.PAGE_UNLOADED] &&
+      !answered.has(asString(e.data['id'])),
   );
 }
 

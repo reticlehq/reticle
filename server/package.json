@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/server",
-  "version": "3.11.1",
+  "version": "4.4.8",
   "mcpName": "io.github.reticlehq/reticle",
   "description": "Reticle CLI, bridge and MCP server: a coding agent drives your running web app from the inside and gets a verdict with evidence, for change verification, access control, accessibility, performance and SEO checks.",
   "type": "module",
@@ -30,13 +30,13 @@
     "prepack": "node ../scripts/prepare-dist.mjs --clean dist && tsc -b --force && node ../scripts/alias-dist.mjs && node ../scripts/prepare-dist.mjs dist && node ../scripts/stamp-issuer-key.mjs && node ../scripts/pack-docs.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@reticlehq/browser": "workspace:*",
     "@reticlehq/core": "workspace:*",
     "@reticlehq/engine": "workspace:*",
     "@reticlehq/init": "workspace:*",
     "open-verification": "workspace:*",
-    "ws": "^8.22.1",
+    "ws": "^8.23.4",
     "zod": "^4.6.6"
   },
   "devDependencies": {
@@ -47,7 +47,7 @@
   },
   "optionalDependencies": {
     "pixelmatch": "^8.0.0",
-    "playwright": "^1.64.1",
+    "playwright": "^1.66.1",
     "pngjs": "^7.0.0"
   },
   "license": "Apache-2.0",
@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "3.11.1 makes the computer realm start on a Mac from npm: in 3.11.0 its two Mac programs could not run. An agent can now open a realm itself with reticle_open_realm (an app the person allows when the agent asks, or a tab of their browser), and close what it opened.",
+    "changelog": "4.4.8 fixes a broken install and a false verdict. reticle init no longer hides a vite.config.cjs or vite.config.cts behind a second config that dropped the app's aliases and plugins. A write answered with { status: \"success\", message } is no longer graded as an ignored field. The page audit now reports a lone last word in a heading, a date or id split over two lines, and a row under a sticky bar. A local zero-install lease now points to reticle init.",
     "breakingChanges": []
   },
   "publishConfig": {

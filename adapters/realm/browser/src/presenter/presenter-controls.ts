@@ -2,12 +2,13 @@ import { readTestId, testIdSelector } from '@/dom/addressing/testid-attr.js';
 import { type FlowChip } from '@reticlehq/core';
 import {
   FlowProgressStatus,
+  HUMAN_DONE,
   HumanControlKind,
   PresenterTone,
   SessionState,
 } from '@reticlehq/core/page';
 import { nativeSetTimeout, nativeClearTimeout } from '@/timers/native/native-timers.js';
-import { COPY_MARKS_ATTR, MARKS_ROW_ATTR } from './presenter-config.js';
+import { BUSY_OFF, COPY_MARKS_ATTR, DATA_BUSY, MARKS_ROW_ATTR } from './presenter-config.js';
 export type { ControlIntent, ControlHandler } from './presenter-config.js';
 import { PresenterIcon, PRESENTER_ICON_SIZE, hiIcon, hiIconHtml } from './icons/presenter-icons.js';
 import { getPresenterSettings } from './presenter-settings.js';
@@ -29,6 +30,7 @@ const CONTROL_LABEL = {
   PAUSE: 'Pause',
   RESUME: 'Resume',
   END: 'End',
+  DONE: 'Done',
   SEND: 'Send',
 };
 const PAUSED_BADGE_TEXT = 'PAUSED';
@@ -53,9 +55,12 @@ interface FlowProgress {
 
 function parseFlowProgress(args: Record<string, unknown>): FlowProgress | undefined {
   const { name, done, total, status } = args;
-  if ('string' !== typeof name || 'number' !== typeof done || 'number' !== typeof total)
+  if ('string' !== typeof name || 'number' !== typeof done || 'number' !== typeof total) {
     return undefined;
-  if (!(Object.values(FlowProgressStatus) as unknown[]).includes(status)) return undefined;
+  }
+  if (!(Object.values(FlowProgressStatus) as unknown[]).includes(status)) {
+    return undefined;
+  }
   return { name, done, total, status: status as FlowProgressStatus };
 }
 const COPIED_TEXT = 'Copied ✓';
@@ -196,9 +201,9 @@ function paintPauseBtn(btn: HTMLButtonElement, paused: boolean): void {
 const COPY_MARKS_LABEL = 'Copy for your agent';
 const TB = PRESENTER_ICON_SIZE.TOOLBAR;
 /** Run artifact actions replace Pause and Stop in the status strip after a run ends. */
-export const CONTROLS_STATUS_HTML = `<button type="button" data-reticle-pause class="reticle-status-btn" title="${CONTROL_LABEL.PAUSE}" aria-label="${CONTROL_LABEL.PAUSE}">${hiIconHtml(PresenterIcon.PAUSE, TB)}</button><span data-reticle-badge class="reticle-pause-badge">${PAUSED_BADGE_TEXT}</span><button type="button" data-reticle-end class="reticle-status-btn reticle-status-stop" title="${CONTROL_LABEL.END}" aria-label="${CONTROL_LABEL.END}">${hiIconHtml(PresenterIcon.STOP, TB)}</button><button type="button" data-reticle-copy class="reticle-status-btn" title="${COPY_LABEL}" aria-label="${COPY_LABEL}" hidden>${hiIconHtml(PresenterIcon.COPY, TB)}</button><button type="button" data-reticle-export class="reticle-status-btn" title="${EXPORT_LABEL}" aria-label="${EXPORT_LABEL}" hidden>${hiIconHtml(PresenterIcon.DOWNLOAD, TB)}</button><span data-reticle-export-msg class="reticle-export-msg" aria-live="polite"></span>`;
+export const CONTROLS_STATUS_HTML: string = `<button type="button" data-reticle-pause class="reticle-status-btn" title="${CONTROL_LABEL.PAUSE}" aria-label="${CONTROL_LABEL.PAUSE}">${hiIconHtml(PresenterIcon.PAUSE, TB)}</button><span data-reticle-badge class="reticle-pause-badge">${PAUSED_BADGE_TEXT}</span><button type="button" data-reticle-end class="reticle-status-btn reticle-status-stop" title="${CONTROL_LABEL.END}" aria-label="${CONTROL_LABEL.END}">${hiIconHtml(PresenterIcon.STOP, TB)}</button><button type="button" data-reticle-done class="reticle-status-btn reticle-status-done" title="${CONTROL_LABEL.DONE}" aria-label="${CONTROL_LABEL.DONE}" hidden>${CONTROL_LABEL.DONE}</button><button type="button" data-reticle-copy class="reticle-status-btn" title="${COPY_LABEL}" aria-label="${COPY_LABEL}" hidden>${hiIconHtml(PresenterIcon.COPY, TB)}</button><button type="button" data-reticle-export class="reticle-status-btn" title="${EXPORT_LABEL}" aria-label="${EXPORT_LABEL}" hidden>${hiIconHtml(PresenterIcon.DOWNLOAD, TB)}</button><span data-reticle-export-msg class="reticle-export-msg" aria-live="polite"></span>`;
 /** Banner markup (between head and log, hidden unless ended). */
-export const CONTROLS_BANNER_HTML = `<div data-reticle-banner class="reticle-banner">${ENDED_BANNER_TEXT}</div>`;
+export const CONTROLS_BANNER_HTML: string = `<div data-reticle-banner class="reticle-banner">${ENDED_BANNER_TEXT}</div>`;
 /**
  * The page's annotations, once there are any, with the way to hand them to an agent.
  *
@@ -206,7 +211,7 @@ export const CONTROLS_BANNER_HTML = `<div data-reticle-banner class="reticle-ban
  * somebody annotating with no agent running needs telling where their notes go. The toolbar was
  * also full to the pixel.
  */
-export const CONTROLS_MARKS_HTML = `<div ${MARKS_ROW_ATTR} class="reticle-marks-row" hidden><span data-reticle-marks-text class="reticle-marks-text"></span><button type="button" ${COPY_MARKS_ATTR} class="reticle-marks-copy" title="${COPY_MARKS_LABEL}">${hiIconHtml(PresenterIcon.COPY, PRESENTER_ICON_SIZE.HELP)}<span>${COPY_MARKS_LABEL}</span></button></div>`;
+export const CONTROLS_MARKS_HTML: string = `<div ${MARKS_ROW_ATTR} class="reticle-marks-row" hidden><span data-reticle-marks-text class="reticle-marks-text"></span><button type="button" ${COPY_MARKS_ATTR} class="reticle-marks-copy" title="${COPY_MARKS_LABEL}">${hiIconHtml(PresenterIcon.COPY, PRESENTER_ICON_SIZE.HELP)}<span>${COPY_MARKS_LABEL}</span></button></div>`;
 /** Replay-a-flow row (between log and footer); buttons are filled in by setFlows once flows arrive. */
 /**
  * Footer markup: the workspace row.
@@ -217,11 +222,13 @@ export const CONTROLS_MARKS_HTML = `<div ${MARKS_ROW_ATTR} class="reticle-marks-
  *
  * The row it shared a stack with stays: it is read and clicked, not typed into.
  */
-export const CONTROLS_FOOT_HTML = `<div data-reticle-foot><div class="reticle-foot-stack">${CHAT_VIEWS_HTML}<div class="reticle-foot-workspace-row">${workspaceRowHtml()}</div></div></div>`;
+export const CONTROLS_FOOT_HTML: string = `<div data-reticle-foot><div class="reticle-foot-stack">${CHAT_VIEWS_HTML}<div class="reticle-foot-workspace-row">${workspaceRowHtml()}</div></div></div>`;
 
 interface ControlRefs {
   pauseBtn: HTMLButtonElement | undefined;
   endBtn: HTMLButtonElement | undefined;
+  /** The person's turn ends: shown only while the agent waits on them (tone "ask"). */
+  doneBtn: HTMLButtonElement | undefined;
   banner: HTMLElement | undefined;
   copyBtn: HTMLButtonElement | undefined;
   exportBtn: HTMLButtonElement | undefined;
@@ -233,6 +240,7 @@ function queryControlRefs(root: HTMLElement): ControlRefs {
   return {
     pauseBtn: root.querySelector<HTMLButtonElement>('[data-reticle-pause]') ?? undefined,
     endBtn: root.querySelector<HTMLButtonElement>('[data-reticle-end]') ?? undefined,
+    doneBtn: root.querySelector<HTMLButtonElement>('[data-reticle-done]') ?? undefined,
     banner: root.querySelector<HTMLElement>('[data-reticle-banner]') ?? undefined,
     copyBtn: root.querySelector<HTMLButtonElement>('[data-reticle-copy]') ?? undefined,
     exportBtn: root.querySelector<HTMLButtonElement>('[data-reticle-export]') ?? undefined,
@@ -244,6 +252,7 @@ function queryControlRefs(root: HTMLElement): ControlRefs {
 interface ControlPanelHost {
   emit: (kind: HumanControlKind, text?: string) => void;
   logHuman: (text: string) => void;
+  now: () => number;
   endedFadeMs: number;
   runState: () => unknown;
   clearRunLog?: () => void;
@@ -260,6 +269,7 @@ export class ControlPanel {
   #refs: ControlRefs = {
     pauseBtn: undefined,
     endBtn: undefined,
+    doneBtn: undefined,
     banner: undefined,
     copyBtn: undefined,
     exportBtn: undefined,
@@ -268,6 +278,7 @@ export class ControlPanel {
   };
   #state: SessionState = SessionState.ACTIVE;
   #fadeTimer: ReturnType<typeof nativeSetTimeout> | undefined;
+  #endedAtMs: number | undefined;
   #root: HTMLElement | undefined;
   #glow: HTMLElement | undefined;
   /** The full replayable-flow list from the last push; re-filtered per page on route change. */
@@ -304,12 +315,26 @@ export class ControlPanel {
     }
     this.#refs.pauseBtn?.addEventListener('click', () => this.#onPauseToggle(), { signal });
     this.#refs.endBtn?.addEventListener('click', () => this.#onEnd(), { signal });
+    // The person finished their turn: the agent reads the same message from a page and a screen.
+    this.#refs.doneBtn?.addEventListener(
+      'click',
+      () => {
+        this.#host.emit(HumanControlKind.MESSAGE, HUMAN_DONE);
+        // The agent's turn again, as Pause and End apply their state on the click.
+        this.setState(SessionState.ACTIVE);
+      },
+      { signal },
+    );
     // One ▶ click on the Saved flows page re-runs that flow, no agent. Delegated over every row.
     const onReplay = (e: Event): void => {
       const target = e.target;
-      if (!(target instanceof HTMLElement)) return;
+      if (!(target instanceof HTMLElement)) {
+        return;
+      }
       const button = target.closest<HTMLButtonElement>('[data-reticle-replay]');
-      if (null === button || button.disabled) return;
+      if (null === button || button.disabled) {
+        return;
+      }
       const name = button.getAttribute('data-reticle-replay');
       if (name !== null && name.length > 0) {
         this.#host.emit(HumanControlKind.REPLAY, name);
@@ -359,8 +384,31 @@ export class ControlPanel {
     this.#listeners = undefined;
     this.#workspaceTeardown?.();
     this.#workspaceTeardown = undefined;
-    if (this.#fadeTimer !== undefined) nativeClearTimeout(this.#fadeTimer);
+    if (this.#fadeTimer !== undefined) {
+      nativeClearTimeout(this.#fadeTimer);
+    }
     this.#fadeTimer = undefined;
+    this.#endedAtMs = undefined;
+  }
+
+  /** Turn the viewport glow off immediately and cancel any pending ended-fade timer. */
+  clearGlow(): void {
+    if (this.#fadeTimer !== undefined) {
+      nativeClearTimeout(this.#fadeTimer);
+      this.#fadeTimer = undefined;
+    }
+    this.#glow?.setAttribute(DATA_ON, GLOW_OFF);
+    this.#glow?.setAttribute(DATA_BUSY, BUSY_OFF);
+  }
+
+  /** Reconcile ended-border fade against the clock when a background tab delayed the timer. */
+  sync(): void {
+    if (this.#state !== SessionState.ENDED || this.#endedAtMs === undefined) {
+      return;
+    }
+    if (this.#host.now() - this.#endedAtMs >= this.#host.endedFadeMs) {
+      this.clearGlow();
+    }
   }
   #onPauseToggle(): void {
     if (this.#state === SessionState.PAUSED) {
@@ -372,7 +420,9 @@ export class ControlPanel {
     }
   }
   #onEnd(): void {
-    if (this.#state === SessionState.ENDED) return;
+    if (this.#state === SessionState.ENDED) {
+      return;
+    }
     this.#host.emit(HumanControlKind.END);
     this.setState(SessionState.ENDED);
   }
@@ -386,9 +436,13 @@ export class ControlPanel {
    */
   setFlowProgress(args: Record<string, unknown>): void {
     const progress = parseFlowProgress(args);
-    if (progress === undefined) return;
+    if (progress === undefined) {
+      return;
+    }
     this.#progress = progress;
-    if (this.#progressTimer !== undefined) nativeClearTimeout(this.#progressTimer);
+    if (this.#progressTimer !== undefined) {
+      nativeClearTimeout(this.#progressTimer);
+    }
     this.#progressTimer =
       FlowProgressStatus.PLAYING === progress.status
         ? undefined
@@ -410,19 +464,26 @@ export class ControlPanel {
         if (!mine) {
           btn.removeAttribute('data-state');
           btn.style.removeProperty('--reticle-flow-progress');
-          if (btn.classList.contains('reticle-flow')) btn.textContent = `▶ ${name}`;
+          if (btn.classList.contains('reticle-flow')) {
+            btn.textContent = `▶ ${name}`;
+          }
           continue;
         }
         const share = 0 < progress.total ? Math.round((100 * progress.done) / progress.total) : 4;
         btn.setAttribute('data-state', progress.status);
         btn.style.setProperty('--reticle-flow-progress', `${String(Math.max(4, share))}%`);
         const glyph = PROGRESS_GLYPH[progress.status];
-        if (btn.classList.contains('reticle-flow')) btn.textContent = `${glyph} ${name}`;
+        if (btn.classList.contains('reticle-flow')) {
+          btn.textContent = `${glyph} ${name}`;
+        }
         const play = btn.querySelector('.reticle-flow-play');
-        if (play !== null) play.textContent = glyph;
+        if (play !== null) {
+          play.textContent = glyph;
+        }
         const meta = btn.querySelector('.reticle-flow-meta');
-        if (meta !== null && 0 < progress.total)
+        if (meta !== null && 0 < progress.total) {
           meta.textContent = `Step ${String(progress.done)} of ${String(progress.total)}`;
+        }
       }
     }
   }
@@ -431,11 +492,15 @@ export class ControlPanel {
     const list: unknown[] = Array.isArray(flows) ? flows : [];
     this.#flowItems = list
       .map((f): FlowChip | null => {
-        if ('string' === typeof f) return f.length > 0 ? { name: f } : null;
+        if ('string' === typeof f) {
+          return f.length > 0 ? { name: f } : null;
+        }
         if ('object' === typeof f && f !== null) {
           const rec = f as Record<string, unknown>;
           const name = rec['name'];
-          if (typeof name !== 'string' || 0 === name.length) return null;
+          if (typeof name !== 'string' || 0 === name.length) {
+            return null;
+          }
           const start = rec['start'];
           const createdAt = rec['createdAt'];
           return {
@@ -461,7 +526,9 @@ export class ControlPanel {
   }
   #renderFlows(): void {
     const all = this.#refs.allFlows;
-    if (all === undefined) return;
+    if (all === undefined) {
+      return;
+    }
     const doc = all.ownerDocument;
     const testids = new Set(
       Array.from(doc.querySelectorAll(testIdSelector())).map((n) => readTestId(n)),
@@ -505,8 +572,9 @@ export class ControlPanel {
       } else {
         for (const flow of [...this.#flowItems].sort(
           (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0),
-        ))
+        )) {
           addRow(all, flow, playable(flow));
+        }
       }
     }
     this.#paintProgress();
@@ -521,8 +589,11 @@ export class ControlPanel {
     this.#root?.setAttribute(DATA_RETICLE_STATE, state);
     // A handoff tone (waiting/ask/warn) drives a distinct panel treatment; calm/undefined = a plain end.
     const handoff = tone !== undefined && tone !== PresenterTone.CALM;
-    if (handoff) this.#root?.setAttribute(DATA_RETICLE_TONE, tone);
-    else this.#root?.removeAttribute(DATA_RETICLE_TONE);
+    if (handoff) {
+      this.#root?.setAttribute(DATA_RETICLE_TONE, tone);
+    } else {
+      this.#root?.removeAttribute(DATA_RETICLE_TONE);
+    }
     if (this.#fadeTimer !== undefined) {
       nativeClearTimeout(this.#fadeTimer);
       this.#fadeTimer = undefined;
@@ -533,14 +604,25 @@ export class ControlPanel {
       paintPauseBtn(refs.pauseBtn, state === SessionState.PAUSED);
       refs.pauseBtn.hidden = ended;
     }
-    if (refs.endBtn !== undefined) refs.endBtn.hidden = ended;
+    if (refs.endBtn !== undefined) {
+      refs.endBtn.hidden = ended;
+    }
+    if (refs.doneBtn !== undefined) {
+      refs.doneBtn.hidden = !(ended && tone === PresenterTone.ASK);
+    }
     if (refs.copyBtn !== undefined) {
-      if (ended) refs.copyBtn.removeAttribute('hidden');
-      else refs.copyBtn.setAttribute('hidden', '');
+      if (ended) {
+        refs.copyBtn.removeAttribute('hidden');
+      } else {
+        refs.copyBtn.setAttribute('hidden', '');
+      }
     }
     if (refs.exportBtn !== undefined) {
-      if (ended) refs.exportBtn.removeAttribute('hidden');
-      else refs.exportBtn.setAttribute('hidden', '');
+      if (ended) {
+        refs.exportBtn.removeAttribute('hidden');
+      } else {
+        refs.exportBtn.setAttribute('hidden', '');
+      }
     }
     // A calm end leads with "Session ended"; a handoff (waiting/ask/warn) leads with the notice itself,
     // since the toned styling already conveys "ended" and the notice is the actionable headline.
@@ -554,10 +636,16 @@ export class ControlPanel {
     if (ended) {
       // End the run: fade out the page BORDER (testing is over) but KEEP the panel so the human can
       // read the result and access Copy/Export in the same two control positions.
-      const glow = this.#glow;
-      this.#fadeTimer = nativeSetTimeout(() => {
-        glow?.setAttribute(DATA_ON, GLOW_OFF);
-      }, this.#host.endedFadeMs);
+      this.#endedAtMs = this.#host.now();
+      if (this.#host.endedFadeMs <= 0) {
+        this.clearGlow();
+      } else {
+        this.#fadeTimer = nativeSetTimeout(() => {
+          this.clearGlow();
+        }, this.#host.endedFadeMs);
+      }
+    } else {
+      this.#endedAtMs = undefined;
     }
     this.#host.onStateChange?.(state);
   }

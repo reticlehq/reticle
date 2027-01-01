@@ -73,6 +73,7 @@ import {
 } from './assert/assert-grade.js';
 import { assertVerdict, withPendingNavigation } from './assert/assert-verdict.js';
 import { followLostObservation } from './act/act-observation.js';
+import { awaitShownMatch } from './act/after-match.js';
 import { engineBlindSpotsOutput, withGapNovelty } from './gap-novelty.js';
 import { engineBlindSpotsField } from '@/portal/session/recorded-gaps.js';
 import { assertionSource } from './assert/assert-source.js';
@@ -576,13 +577,9 @@ export const OBSERVE_TOOLS: ToolDef[] = [
         asString(args['intent']),
         PredicateKind.SETTLED === predicate.kind ? undefined : predicate,
       );
-      // A full-document navigation tears the in-page SDK down mid-wait, and the predicate finishes
-      // `observationLost` against a channel that no longer exists. `act_and_wait` has followed the
-      // document that took over since the MPA drive was fixed; this path did not, so an assertion
-      // straddling a navigation came back "Reticle could not tell" while the answer was sitting on
-      // the successor — reported four times from the field, every one of them proving `yes` on the
-      // UNCHANGED predicate after a manual reconnect. Re-asking is not fabricating: the consequence
-      // is evaluated on a live document, and where there is no unique successor to follow,
+      // A full-document navigation tears the in-page SDK down mid-wait (`observationLost`). Like
+      // `act_and_wait`, follow the document that took over: an assertion across a navigation said
+      // "Reticle could not tell" while the successor proved `yes`. With no unique successor,
       // `followLostObservation` refuses to guess and the honest lost verdict stands.
       const predicateStarted = session.elapsed();
       const followed = await followLostObservation({
@@ -601,7 +598,17 @@ export const OBSERVE_TOOLS: ToolDef[] = [
         since = 0;
       }
       session = followed.session;
-      const verdict = withPendingNavigation(session, withLateSession(followed.verdict, resolved));
+      // A text hidden from the start and shown after a load gets the rest of the timeout to show.
+      const shown = await awaitShownMatch(
+        session,
+        predicate,
+        since,
+        undefined,
+        followed.verdict,
+        () => predicateBudget - (session.elapsed() - predicateStarted),
+        predicateBudget,
+      );
+      const verdict = withPendingNavigation(session, withLateSession(shown, resolved));
       // A GREEN presence-only assertion is the dangerous case (a wrong element can fake it) — nudge
       // toward a consequence. Never on a failing verdict (moot) or when a signal/net is asserted.
       // Two nudges, both only on a GREEN verdict (a failing one is moot): a presence-only assertion

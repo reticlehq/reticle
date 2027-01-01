@@ -27,6 +27,8 @@ export function actionVerb(action: string): string {
       return 'Toggling';
     case ActionType.UPLOAD:
       return 'Uploading to';
+    case ActionType.PASTE:
+      return 'Pasting into';
     case ActionType.DRAG:
       return 'Dragging';
     default:

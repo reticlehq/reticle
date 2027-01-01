@@ -36,6 +36,8 @@ import type { OwnContradiction } from './contradiction-types.js';
  *  - server-stamped audit columns (`updated_at` and its spellings) are not compared;
  *  - if the key appears anywhere in the response carrying the requested value, it is treated as
  *    applied — an envelope that echoes both the old and the new value is not a dropped write;
+ *  - the result word of an envelope (`{status: "success", message}`) describes the call and is not
+ *    compared. In a plain record the same word is a stored value and is;
  *  - the response must look like a restatement of the request before any key is compared. Reported
  *    from the field: a command bus POSTed `{command:'chat.send', ...}` and the server answered with
  *    the current viewer snapshot. The message arrived over the socket and rendered. `id` in the
@@ -347,6 +349,46 @@ function scalarsByKey(
   return into;
 }
 
+/** Words an envelope uses for the result of the call, in the form `normalize` gives. */
+const ENVELOPE_RESULT_WORDS: ReadonlySet<string> = new Set(['success', 'ok', 'error', 'failed']);
+
+/** Keys that stand next to the result word in an envelope, and carry its text or its payload. */
+const ENVELOPE_COMPANION_KEYS = ['message', 'data'] as const;
+
+/**
+ * The response without the result word of its envelope (#1767).
+ *
+ * `{ status: "success", message: "updated" }` says how the call went, not which `status` the server
+ * stored. The word alone is not enough to skip a value: `{ id: 7, status: "ok" }` is a plain record,
+ * and for a write of `suspended` it is a dropped write. So the value goes only when a companion key
+ * is next to it, and only when the request did not send that key, because then it is a field of the
+ * record. Only the outer object is an envelope, or each item of an outer array for a batch. The same
+ * key inside the record is still compared.
+ */
+function withoutEnvelopeResult(
+  response: unknown,
+  asked: ReadonlyMap<string, ReadonlySet<string>>,
+): unknown {
+  if (Array.isArray(response)) {
+    return response.map((item: unknown) =>
+      isRecord(item) ? withoutEnvelopeResult(item, asked) : item,
+    );
+  }
+  if (!isRecord(response)) {
+    return response;
+  }
+  const isEnvelope = ENVELOPE_COMPANION_KEYS.some((key) => key in response && !asked.has(key));
+  if (!isEnvelope) {
+    return response;
+  }
+  return Object.fromEntries(
+    Object.entries(response).filter(([, value]) => {
+      const scalar = normalize(value);
+      return scalar === undefined || !ENVELOPE_RESULT_WORDS.has(scalar);
+    }),
+  );
+}
+
 /** A boolean as the bit MySQL and SQLite store it as, and many APIs echo. */
 const BOOLEAN_AS_BIT: Readonly<Record<string, string>> = { true: '1', false: '0' };
 
@@ -519,8 +561,8 @@ export function findEchoMismatches(
       continue;
     }
 
-    const echoed = scalarsByKey(response);
     const asked = scalarsByKey(request, new Map(), 0, true);
+    const echoed = scalarsByKey(withoutEnvelopeResult(response, asked));
     if (!responseRestatesRequest(asked, echoed)) {
       continue;
     }

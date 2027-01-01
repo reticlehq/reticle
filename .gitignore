@@ -170,3 +170,4 @@ scripts/.local-registry/
 /artifacts/smoke/
 /artifacts/install-packages/
 /artifacts/install-sandbox/
+adapters/realm/computer/native/mac/hud-web/native-hud.js

@@ -285,44 +285,61 @@ export function detectDevCommandInProject(
   if (here !== undefined) {
     return here;
   }
-  // No package.json and no pnpm workspace file: a task folder, with the app one level down. With two
-  // apps there, choosing the first would start the wrong one; the caller names them through
-  // `childDevApps`. With none, the workspace search below still looks a level deeper.
+  // Two apps is a choice for the caller: starting the first would start the wrong one. The caller
+  // names them through `projectDevApps`.
+  const [only, ...others] = projectDevApps(directory, read, listDirs, writable);
+  if (only === undefined || 0 < others.length) {
+    return undefined;
+  }
+  // A task folder's app carries its own lockfile; a workspace package uses the root's.
+  const child = join(directory, only);
+  const taskFolder =
+    read(join(directory, PACKAGE_JSON)) === undefined &&
+    read(join(directory, PNPM_WORKSPACE)) === undefined;
+  const found = devCommandFor(child, taskFolder ? packageManager(child, read) : manager, read);
+  return found === undefined ? undefined : { ...found, directory: only };
+}
+
+/**
+ * The app folders below `directory` that have a dev command, as paths relative to it: the web apps
+ * when there are any (see `preferWebApps`).
+ *
+ * A task folder (no package.json and no pnpm workspace file) holds its apps one level down. A
+ * workspace lists them. The workspace search took the first of two web apps, where the task-folder
+ * search refused to choose, and an agent was told to start a different app from its own. Both
+ * searches now answer with every app, and only one app gets a command.
+ */
+export function projectDevApps(
+  directory: string,
+  read: (path: string) => string | undefined = readTextFile,
+  listDirs: (path: string) => readonly string[] = readDirNames,
+  writable: (path: string) => boolean = isWritableDirectory,
+): readonly string[] {
+  if (devCommandFor(directory, packageManager(directory, read), read) !== undefined) {
+    return [];
+  }
   if (
     read(join(directory, PACKAGE_JSON)) === undefined &&
     read(join(directory, PNPM_WORKSPACE)) === undefined
   ) {
-    const [only, ...others] = childDevApps(directory, read, listDirs, writable);
-    if (0 < others.length) {
-      return undefined;
-    }
-    if (only !== undefined) {
-      const child = join(directory, only);
-      const found = devCommandFor(child, packageManager(child, read), read);
-      if (found !== undefined) {
-        return { ...found, directory: only };
-      }
+    const children = childDevApps(directory, read, listDirs, writable);
+    if (0 < children.length) {
+      return children;
     }
   }
+  const manager = packageManager(directory, read);
   const packages = workspacePackageDirs({
     readFile: (path) => read(join(directory, path)) ?? null,
     listDirs: (path) => listDirs(join(directory, path)),
   });
-  const candidates: { sub: string; child: string; command: DevCommand }[] = [];
-  for (const sub of packages) {
-    const child = join(directory, sub);
-    const command = devCommandFor(child, manager, read);
-    if (command !== undefined) {
-      candidates.push({ sub, child, command });
-    }
-  }
-  // Same rule as the child folders above, so a workspace and a task folder cannot disagree.
-  const [first] = preferWebApps(
-    candidates,
-    (entry) => isWebAppAt(entry.child, read),
-    (entry) => writable(entry.child),
+  const withCommand = packages.filter(
+    (sub) => devCommandFor(join(directory, sub), manager, read) !== undefined,
   );
-  return first === undefined ? undefined : { ...first.command, directory: first.sub };
+  return preferWebApps(
+    withCommand,
+    (sub) => isWebAppAt(join(directory, sub), read),
+    (sub) => writable(join(directory, sub)),
+  );
 }
 
 /**

@@ -19,6 +19,13 @@ export const BUSY_ON = '1';
 export const BUSY_OFF = '0';
 
 export interface PresenterOptions {
+  /**
+   * What the person turned on in the control panel's Settings. Read at each decision, so a switch
+   * counts from the next step. Absent: the old page settings decide.
+   */
+  view?: () => { pointerTip: boolean; spotlight: boolean; sponsored: boolean };
+  /** Parts of Reticle on the page that the pointer tip must not cover (the control panel). */
+  avoid?: () => readonly { left: number; top: number; right: number; bottom: number }[];
   paceMs?: number;
   /** Settings' Kill Reticle was confirmed. The SDK disconnects itself from the page. */
   onKill?: () => void;
@@ -77,7 +84,9 @@ export function effectivePaceMs(
   requested: number | undefined,
   nav: Navigator | undefined = 'undefined' === typeof navigator ? undefined : navigator,
 ): number {
-  if (requested !== undefined) return requested;
+  if (requested !== undefined) {
+    return requested;
+  }
   return true === nav?.webdriver ? 0 : DEFAULT_PACE;
 }
 
@@ -138,6 +147,8 @@ export const GLOW_FADE_MS = 250;
 export const GLOW_ON = '1';
 export const GLOW_OFF = '0';
 export const DATA_ON = 'data-on';
+/** Corner label inside the viewport glow so the border reads as Reticle's, not the app's. */
+export const GLOW_LABEL_ATTR = 'data-reticle-glow-label';
 /** The overlay root's state attribute, which the shell styles resolve colour against. */
 export const STATE_ATTR = 'data-reticle-state';
 /**
@@ -281,5 +292,11 @@ export const Z_HUD_TOOLTIP = 100;
 export interface ControlIntent {
   kind: HumanControlKind;
   text?: string;
+  /** ANSWER: the ask this answers, and the answer (text or chosen labels), or skipped. */
+  askId?: string;
+  value?: string | string[];
+  skipped?: boolean;
+  /** HANDBACK: what the person changed while they had the controls. */
+  changes?: string[];
 }
 export type ControlHandler = (intent: ControlIntent) => void;

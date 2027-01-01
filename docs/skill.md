@@ -1,9 +1,9 @@
 ---
 name: reticle-docs
-description: Install, instrument and verify this running web app from the inside (DOM, network, routing, console and framework state) instead of screenshots or guessing. Drives one real flow end to end and returns a verdict with the file:line to fix. Use when the user asks to set up or install Reticle, when a user-facing change needs proving before you call it done, when a test passes but the UI is broken, or when the user types /reticle.
+description: Verify and drive any app on this computer from the inside, instead of screenshots or guessing. Desktop apps and OS dialogs, command-line programs, and the web app you build (DOM, network, routing, console and framework state). Drives one real flow end to end and returns a verdict with the file:line to fix. Use when the user asks to set up or install Reticle, when a user-facing change needs proving before you call it done, when a test passes but the UI is broken, when a task needs a desktop app or an OS dialog, or when the user types /reticle.
 license: Apache-2.0
 metadata:
-  version: 3.11.1
+  version: 4.4.8
   homepage: https://docs.reticle.sh
   repository: https://github.com/reticlehq/reticle
   internal: true
@@ -11,9 +11,11 @@ metadata:
 
 # Reticle
 
-Reticle is the proof layer for AI coding agents. A dev-only SDK inside the user's running app gives you `reticle_*` MCP tools that read the DOM, network, routing, console and framework state. You act on the real app and get a verdict: `yes`, `no`, or `unknown` (could not tell), with evidence and the `file:line` to open. No screenshots: it drives the tab the user already has open.
+Reticle is the proof layer for AI coding agents. It works in every app on the user's computer: desktop apps and OS dialogs (`computer`), command-line programs (`terminal`), and the web app you build (`browser`), where a dev-only SDK reads the DOM, network, routing, console and framework state. You act on the real app and get a verdict: `yes`, `no`, or `unknown` (could not tell), with evidence and the `file:line` to open.
 
-**Your first goal: one real verdict in the user's app.** Do the steps in order. Do not stop to explain Reticle first.
+**A desktop app or a command?** No install: see [Every app on the computer](#every-app-on-the-computer).
+
+**The web app?** First goal: one real verdict in it. Do the steps in order. Do not stop to explain Reticle first.
 
 ## 1. Check the app, with nothing installed
 
@@ -64,9 +66,9 @@ Do not say them after `no` or `unknown`, in a later session, or twice. The user 
 
 ## The rules, every call
 
-1. Only `verified: "yes"` passes. `"unknown"` (could not tell) and `"no-fault"` (nothing was declared) are not proved, never "failed" and never "working". `"no"` names what it found instead.
+1. Only `verified: "yes"` passes. `"unknown"` (could not tell) and `"no-fault"` (nothing was declared) are not proved, never "failed" and never "working". `"no"` names what it found.
 2. Name the consequence BEFORE acting: `reticle_act_and_wait { target, action, until }`. `durable: true` re-checks it after a reload.
-3. Verdicts come only from `reticle_act_and_wait`, `reticle_assert`, `reticle_act { steps }` with an `expect`, and `reticle_verify` (`change`/`flows`). `look`, `navigate`, `observe` and a bare `act` prove nothing.
+3. Verdicts come only from `reticle_act_and_wait`, `reticle_assert`, `reticle_act { steps }` with an `expect`, and `reticle_verify` (`change`/`flows`).
 4. **Never weaken a check to make it pass.** On a `no`, read `expected` / `observed` / the nearest candidates, then fix the app or the target.
 5. Target by `{ testid }`, `{ role, name }`, `{ label }` or `{ text }`; an ambiguous target is refused, a missing one says what is there.
 6. Diagnosing a bug? Read the source first. Reticle proves what the app does, not why; drive to confirm a fix.
@@ -88,7 +90,7 @@ The advertised surface is small (`default` 10, `all` 30). Do not set `RETICLE_AD
 | `reticle_verify` | replay, coverage, Harness | `action`: `change` `flows` `affected` `coverage` `crawl` `explore` `mutate` `heal` |
 | `reticle_tools` / `reticle_run` | everything else (below) | `names`; `tool`, `args` |
 
-Actions: `click` `dblclick` `hover` `focus` `blur` `fill` `type` `clear` `select` `check` `uncheck` `submit` `press` `upload` `scrollIntoView` `scroll` `drag` `tap` `zoom` `insertText`. `args`: `{ value }` for fill/select, `{ text: "Enter" }` for press, `{ toRef }` for drag, `{ path }` for upload, `{ native: true }` for a trusted click. `insertText` takes `{ text }` and types into a contenteditable/Tiptap/ProseMirror editor, where `fill` and `type` are refused. A control whose label reads as destructive is refused until you pass `args.confirmDangerous: true`, and only do that when the user asked for it.
+Actions: `click` `dblclick` `hover` `focus` `blur` `fill` `type` `clear` `select` `check` `uncheck` `submit` `press` `upload` `scrollIntoView` `scroll` `drag` `tap` `zoom` `insertText` `paste`. `args`: `{ value }` for fill/select, `{ text: "Enter" }` for press, `{ toRef }` for drag, `{ path }` for upload, `{ native: true }` for a trusted click. `insertText` takes `{ text }` and types into a contenteditable/Tiptap/ProseMirror editor, where `fill` and `type` are refused. A control whose label reads as destructive is refused until you pass `args.confirmDangerous: true`, and only when the user asked for it.
 
 Beyond the advertised set, one hop each:
 
@@ -108,7 +110,7 @@ Every `until`, `predicate` and `expect` is `{ kind, ...fields }`; unknown fields
 | --- | --- |
 | `element` | `query: { testid \| role+name \| text \| label \| placeholder \| alt \| component, scope? }`, `state?`: `visible` `hidden` `enabled` `disabled` `checked` `expanded` `pressed` `focused` `present` `inViewport` `receivesPointer` `painted`, `absent?` |
 | `text` | `contains`, `scope?`, `visible?`, `absent?`, `ignoreCase?`, `satisfies?` |
-| `net` | `method`, `urlContains`, `status`, `ok`, `count` (exact; omit = ≥1; 0 = never), `bodyContains`, `bodyMatches`, `requestBodyMatches`, `repeatable` |
+| `net` | `method`, `urlContains`, `status`, `ok`, `count` (exact; omit = ≥1; 0 = never; 2 same-shape writes in 1 action = `duplicate-request`), `bodyContains`, `bodyMatches`, `requestBodyMatches`, `repeatable` (allows them) |
 | `route` | `pathname` or `contains` |
 | `signal` | `name`, `dataMatches?`, `count?` (as `net`) |
 | `state` | `store`, `path`, `equals` or `satisfies` |
@@ -164,9 +166,9 @@ A journey in one call: `reticle_act { steps: [{ target, action, args?, expect? }
 
 **Instrumentation** raises what a verdict can see; `npx @reticlehq/server doctor` scores it, with a fix for each gap: keep the build plugin `init` added (`file:line`), put `data-testid` on every control a flow uses, `registerStore(name, store)` from `@reticlehq/browser`, and `reticle.signal("order:placed", { id })` once each user-visible outcome commits. Every check and the Harness work at any score, so never wait for instrumentation. Tell the user once that it makes verdicts more accurate, and offer to add it.
 
-## Outside the page: Reticle's computer
+## Every app on the computer
 
-The browser sees the page: network, state, source. The computer sees the rest: a native app, an OS dialog, a popup. Open one yourself, for any task: `reticle_run({ tool: "reticle_open_realm", args: { realm: "computer", app } })`; its answer says what to do next. Joined a browser? `reticle_run({ tool: "reticle_attach_tab", args: { match } })` joins its page too. Act in one; prove in the other.
+Open one yourself: `reticle_run({ tool: "reticle_open_realm", args: { realm: "computer", app } })`, or `realm: "terminal", command: [...]`. Joined a browser? `reticle_run({ tool: "reticle_attach_tab", args: { match } })` joins its page too. Act in one; prove in the other.
 
 ## When it goes wrong
 

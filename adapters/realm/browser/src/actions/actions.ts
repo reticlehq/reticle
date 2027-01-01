@@ -1,6 +1,5 @@
 import {
   ACT_POINT_ARG,
-  DRAG_TO_REF_ARG,
   ActionType,
   ActionWarning,
   actPointProblem,
@@ -14,11 +13,13 @@ import {
   ElementState,
   NATIVE_INPUT_ARG,
   SettleReason,
+  UPLOAD_LEASE_TARGET_ARG,
 } from '@reticlehq/core/page';
 import { isHiddenNativeOption } from '@/dom/query-finders.js';
 import { isReticleUi, isUnobserved } from '@/dom/dom-ignore.js';
 
 import { asSyntheticInput } from './synthetic/synthetic-input.js';
+import { beginAct } from '@/observers/act-seq.js';
 import { actionConsent } from '@/observers/dialogs.js';
 import { echoRef, refs } from '@/dom/addressing/refs.js';
 import {
@@ -51,7 +52,7 @@ import { asSettleBudget, nativeSetTimeout, settle } from '@/timers/native/native
 import { publishSettledField, watchActedField } from '@/observers/field.js';
 import { AppearedText } from './appeared-text.js';
 import { alreadyAtCheckedState, assertAriaToggleLanded, isAriaToggle } from './check-state.js';
-import { resolveUploadInput } from './upload-input.js';
+import { deliverUpload, hasUploadPayload, resolveUploadInput } from './upload-input.js';
 import {
   focusedOrDocument,
   isReflessDocumentPress,
@@ -76,10 +77,6 @@ import {
   type ActionResult,
 } from './action-report.js';
 
-function asString(value: unknown, fallback = ''): string {
-  return 'string' === typeof value ? value : fallback;
-}
-
 function requireElement(ref: string): ActionTarget {
   const el = refs.resolve(ref);
   if (null === el) {
@@ -100,6 +97,7 @@ const FILL_LIKE = new Set<string>([
   ActionType.CLEAR,
   ActionType.SELECT,
   ActionType.INSERT_TEXT,
+  ActionType.PASTE,
 ]);
 const isFillLike = (action: string): boolean => FILL_LIKE.has(action);
 
@@ -128,20 +126,6 @@ const CLICK_LIKE = new Set<string>([
  */
 
 /**
- * The drop target a `drag` names, under either spelling.
- *
- * `toRef` is what the source has always read and it appears NOWHERE in the tool description an
- * agent sees — the `args` sentence names `value`, `text`, `native`, `holdMs` and `confirmDangerous`
- * and omits the one argument without which this action cannot do its job. So agents guess, and
- * `target` is the guess they make. Accepting it costs nothing and removes a whole class of
- * silently-target-less drags; the description now documents `toRef` as well.
- */
-function dragTargetRef(args: Record<string, unknown>): string {
-  const named = asString(args[DRAG_TO_REF_ARG]);
-  return '' !== named ? named : asString(args['target']);
-}
-
-/**
  * The keys `upload` actually reads, and the generic ones every action accepts.
  *
  * `path` and `__base64` are NOT listed here. `path` is intercepted by the daemon before the
@@ -151,13 +135,21 @@ function dragTargetRef(args: Record<string, unknown>): string {
  * bytes under the right name. The browser cannot read disk files; the daemon is the only valid
  * path for that crossing.
  */
-const UPLOAD_ARG_KEYS: ReadonlySet<string> = new Set(['content', 'name', 'type', '__base64']);
+const UPLOAD_ARG_KEYS: ReadonlySet<string> = new Set([
+  'content',
+  'name',
+  'type',
+  '__base64',
+  UPLOAD_LEASE_TARGET_ARG,
+]);
 const GENERIC_ACTION_ARG_KEYS: ReadonlySet<string> = new Set([
   ALLOW_OCCLUDED_ARG,
   DANGEROUS_ACTION_CONFIRM_ARG,
   DIALOG_CONSENT_ARG,
   NATIVE_INPUT_ARG,
   'holdMs',
+  // A burst adds this to every step to skip the settle and pace the sequence itself.
+  'settleMs',
 ]);
 
 /**
@@ -186,7 +178,7 @@ const GENERIC_ACTION_ARG_KEYS: ReadonlySet<string> = new Set([
 function assertUploadArgs(args: Record<string, unknown>): void {
   const keys = Object.keys(args);
   const dropped = keys.filter((k) => !UPLOAD_ARG_KEYS.has(k) && !GENERIC_ACTION_ARG_KEYS.has(k));
-  if (0 === dropped.length && keys.some((k) => UPLOAD_ARG_KEYS.has(k))) {
+  if (0 === dropped.length && hasUploadPayload(args, UPLOAD_ARG_KEYS)) {
     return;
   }
   const detail =
@@ -195,8 +187,8 @@ function assertUploadArgs(args: Record<string, unknown>): void {
       : `upload does not read ${dropped.join(', ')}, so it would be dropped`;
   throw new Error(
     `upload needs the file described as args: { name, content?, type? } — ${detail}. ` +
-      'To upload a file from disk, use the reticle daemon which reads it via args.path and ' +
-      'delivers real bytes; calling with { path } directly reaches only fabricated content.',
+      'To upload a file from disk, pass args: { path: "<file>" }. The Reticle daemon reads the ' +
+      'file and sends its bytes. Without the daemon, a path reaches the page only as a name.',
   );
 }
 
@@ -273,7 +265,9 @@ import {
   coordsAt,
   coordsIn,
   pointOf,
+  hitWithin,
 } from './actions-dom.js';
+import { DRAG_DATA_ARG, assertDragArgs, dragTargetRef } from './drag-args.js';
 import { scrollFrom } from './scroll.js';
 import { clickHitsNoControl } from './click-target.js';
 
@@ -281,6 +275,13 @@ import { clickHitsNoControl } from './click-target.js';
 function enabledOf(el: Element): boolean {
   return !getStates(el).includes(ElementState.DISABLED);
 }
+
+/**
+ * Why an action is refused on a natively disabled control. One sentence, shared by every action.
+ * `aria-disabled` alone is not a refusal: it does not block a real click in Chrome.
+ */
+const DISABLED_CONTROL_REFUSAL =
+  'a disabled control — a real user could not, so neither will Reticle';
 
 /** Current value for inputs/textareas/selects and rich-text surfaces, else undefined. */
 function valueOf(el: Element): string | undefined {
@@ -320,6 +321,8 @@ function activeRef(el: Element): string | null {
 interface DispatchOutcome {
   prevented: boolean;
   heldMs: number;
+  /** paste only: the characters that the field's `maxlength` cut from the paste. */
+  truncated?: number;
 }
 
 /**
@@ -331,6 +334,11 @@ async function dispatchFor(
   action: string,
   args: Record<string, unknown>,
 ): Promise<DispatchOutcome> {
+  if ((ActionType.CLICK === action || ActionType.TAP === action) && el.matches(':disabled')) {
+    // A natively disabled control never receives the gesture. `aria-disabled` alone does not block
+    // a real click in Chrome, so it is not a refusal (#1858).
+    throw new Error(`cannot ${action} ${DISABLED_CONTROL_REFUSAL}`);
+  }
   if (ActionType.CLICK === action) {
     // Full pointer/mouse sequence (not a bare click) so pointer- and focus-gated handlers fire the
     // way they do for a real user.
@@ -355,6 +363,11 @@ async function dispatchFor(
       0 === hold ? undefined : { ms: hold, sleep, now: () => Date.now() },
       boxFractionFromArgs(args, ACT_POINT_ARG),
     );
+  }
+  if (ActionType.PASTE === action) {
+    // Imported here, as insertText is: a page that never pastes pays nothing for it on load.
+    const { prevented, truncated } = (await import('./paste.js')).paste(el, args);
+    return { prevented, heldMs: 0, truncated };
   }
   return { prevented: await dispatchOther(el, action, args), heldMs: 0 };
 }
@@ -391,11 +404,13 @@ async function dispatchOther(
     case ActionType.DBLCLICK: {
       const input = clickInputOf(args);
       const point = boxFractionFromArgs(args, ACT_POINT_ARG);
-      await fireClickSequence(el, undefined, 1, input, point);
-      await fireClickSequence(el, undefined, 2, input, point);
+      // To what is under the pointer, as a person's double-click: see hitWithin.
+      const at = hitWithin(el, pointOf(el, point));
+      await fireClickSequence(at, undefined, 1, input, point);
+      await fireClickSequence(at, undefined, 2, input, point);
       return !asSyntheticInput(() =>
-        el.dispatchEvent(
-          mouseEventFor(el, 'dblclick', {
+        at.dispatchEvent(
+          mouseEventFor(at, 'dblclick', {
             bubbles: true,
             cancelable: true,
             detail: 2,
@@ -566,9 +581,7 @@ async function dispatchOther(
       // Same rule as the readonly/disabled refusal on fill: if a real user could not do it, forcing
       // it is not a test, it is damage — and a green over it is a false one.
       if (!enabledOf(el)) {
-        throw new Error(
-          `cannot ${action} a disabled control — a real user could not, so neither will Reticle`,
-        );
+        throw new Error(`cannot ${action} ${DISABLED_CONTROL_REFUSAL}`);
       }
       // A radio is deselected by selecting another radio, never on its own. Refusing is the same
       // rule as the disabled control above: a state no user could reach must not be forced.
@@ -689,34 +702,10 @@ async function dispatchOther(
     case ActionType.UPLOAD: {
       const input = isInput(el) && 'file' === el.type ? el : resolveUploadInput(el);
       assertUploadArgs(args);
-      // When the daemon read a file from disk it base64-encoded the bytes so they survive JSON
-      // serialisation across the bridge. Decode back to binary before handing to the File API.
-      // Without this the browser would treat the base64 string as UTF-16 text, and the app
-      // would receive garbled bytes — correct name and type, wrong payload, still a false green.
-      const rawContent = asString(args['content'], 'reticle test file');
-      let fileBody: BlobPart = rawContent;
-      if (true === args['__base64']) {
-        const bin = atob(rawContent);
-        const arr = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) {
-          arr[i] = bin.charCodeAt(i);
-        }
-        // Use slice(0) to get a plain ArrayBuffer from the Uint8Array's backing store.
-        // arr.buffer is SharedArrayBuffer-typed in strict tsconfigs; slice(0) narrows it to
-        // ArrayBuffer and avoids the type assertion the linter would flag.
-        fileBody = arr.buffer.slice(0);
-      }
-      const file = new File([fileBody], asString(args['name'], 'file.txt'), {
-        type: asString(args['type'], 'text/plain'),
-      });
-      const dt = new DataTransfer();
-      dt.items.add(file);
-      input.files = dt.files;
-      const inputOk = input.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-      return !inputOk;
+      return deliverUpload(input, args);
     }
     case ActionType.DRAG: {
+      const by = assertDragArgs(args, GENERIC_ACTION_ARG_KEYS);
       const toRef = dragTargetRef(args);
       // asString falls back to '' (never undefined), so the old `!== undefined` was always true and
       // handed '' to refs.resolve. A drag with NO target named is a free drag — resolve nothing.
@@ -724,8 +713,12 @@ async function dispatchOther(
         at: boxFractionFromArgs(args, ACT_POINT_ARG),
         to: boxFractionFromArgs(args, DRAG_TO_POINT_ARG),
       };
+      // An offset is that free drag with a destination, so it does not look up a ref.
+      if (undefined !== by) {
+        return await dragElement(el, null, args[DRAG_DATA_ARG], points, clickInputOf(args), by);
+      }
       if ('' === toRef) {
-        return await dragElement(el, null, args['data'], points, clickInputOf(args));
+        return await dragElement(el, null, args[DRAG_DATA_ARG], points, clickInputOf(args));
       }
       // A target WAS named and did not resolve. That is a malformed call, not a free drag: dragging
       // nowhere and reporting `ok: true` is a false green, and a guessed target name reads as "no
@@ -737,7 +730,7 @@ async function dispatchOther(
             'reticle_snapshot or reticle_query as args.toRef (alias: args.target)',
         );
       }
-      return await dragElement(el, resolved, args['data'], points, clickInputOf(args));
+      return await dragElement(el, resolved, args[DRAG_DATA_ARG], points, clickInputOf(args));
     }
     default:
       throw new Error(`unknown action '${action}'`);
@@ -764,6 +757,7 @@ export async function executeAction(
   action: string,
   args: Record<string, unknown> = {},
 ): Promise<ActionResult> {
+  beginAct();
   const named = 0 < ref.length;
   const pointProblem = actPointProblem(action, args);
   if (pointProblem !== undefined) {
@@ -836,6 +830,7 @@ export async function executeAction(
   let defaultPrevented = false;
   /** How long the pointer was actually held down. Zero for every action that cannot hold. */
   let heldMs = 0;
+  let pasteTruncated = 0;
   let settled = false;
   let settleReason: SettleReason | null = null;
   try {
@@ -844,6 +839,7 @@ export async function executeAction(
     const outcome = await dispatchFor(el, action, args);
     defaultPrevented = outcome.prevented;
     heldMs = outcome.heldMs;
+    pasteTruncated = outcome.truncated ?? 0;
   } finally {
     actionConsent(-1); // first: the yes ends with the dispatch, before the settle below
     // bounded settle — microtask + one BOUNDED frame so React's commit (and the resulting DOM
@@ -894,6 +890,7 @@ export async function executeAction(
     // Omitted when there was no hold: an absent key says "this action does not hold", where a 0
     // would read as "it held for no time", which is a different and misleading claim.
     ...(heldMs > 0 ? { heldMs } : {}),
+    ...(pasteTruncated > 0 ? { pasteTruncated } : {}),
     // Omitted unless it applies: an absent key means the action actually drove the control (or is
     // not a check at all), which is the only reading that must not be ambiguous.
     ...(alreadyAtValue ? { alreadyAtValue: true as const } : {}),

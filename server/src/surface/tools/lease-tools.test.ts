@@ -21,6 +21,7 @@ import {
   scrubSeedFromError,
 } from './lease-tools.js';
 import { serverAcceptedAfterTimeout } from './lease-seed.js';
+import { CdpConnectError } from '@/portal/pool/playwright-launcher.js';
 import {
   LEASE_READY_TIMEOUT_MS,
   awaitLeaseAnswering,
@@ -39,6 +40,11 @@ import { ReticleTool } from '@reticlehq/core';
 import type { ToolDeps } from './tool-kit.js';
 import { claimedArtifactRoot } from '@/memory/project/root-claims.js';
 import { PoolAtCapacityError, type BrowserPool, type Lease } from '@/portal/pool/browser-pool.js';
+import {
+  clearConnectFailure,
+  connectFailureFromConsole,
+  recordConnectFailure,
+} from '@/portal/pool/connect-failure.js';
 import { NotHtmlDocumentError } from '@/portal/pool/zero-install.js';
 
 function tool(name: string): (deps: ToolDeps, args: Record<string, unknown>) => Promise<unknown> {
@@ -457,6 +463,30 @@ describe('reticle_lease_acquire preflights the browser (#400)', () => {
     const { pool, acquired } = fakePool();
     await tool(ReticleTool.LEASE_ACQUIRE)({ ...baseDeps, pool }, { url: 'http://localhost:3000/' });
     expect(acquired).toHaveLength(1);
+  });
+
+  it('surfaces CdpConnectError directly without asking whether the app is running or probing the port (#2858)', async () => {
+    let probed = false;
+    const cdpError = new CdpConnectError(
+      'could not connect to browser at RETICLE_CDP_URL (http://127.0.0.1:9222): Timeout 30000ms exceeded. Make sure the browser is running with --remote-debugging-port, or unset RETICLE_CDP_URL.',
+    );
+    const { pool } = fakePool();
+    pool.acquire = () => Promise.reject(cdpError);
+    const attempt = tool(ReticleTool.LEASE_ACQUIRE)(
+      {
+        ...baseDeps,
+        pool,
+        portAccepts: () => {
+          probed = true;
+          return Promise.resolve(true);
+        },
+      },
+      { url: 'http://localhost:3000/' },
+    );
+    await expect(attempt).rejects.toThrow(/RETICLE_CDP_URL/);
+    await expect(attempt).rejects.not.toThrow(/is the app running/);
+    await expect(attempt).rejects.not.toThrow(/compiling/);
+    expect(probed).toBe(false);
   });
 });
 
@@ -946,6 +976,33 @@ describe('reticle_lease_acquire', () => {
     expect(second.hint).toContain('seedStorage');
   });
 
+  it('names a refused dial on a held lease that loads again (#1842)', async () => {
+    const fake = fakePool();
+    const first = (await tool(ReticleTool.LEASE_ACQUIRE)(
+      { ...baseDeps, pool: fake.pool },
+      { url: 'http://localhost:3000/' },
+    )) as { sessionId: string };
+    const pool = {
+      ...fake.pool,
+      gotoLease: () => Promise.resolve(true),
+    } as unknown as BrowserPool;
+    const cause = 'the pairing token does not match';
+    const sessions = {
+      get: (id: string) => (id === first.sessionId ? undefined : { id }),
+      all: () => [],
+      lastClosure: () => ({ at: fakeTime + 60_000, reason: cause }),
+      connectedSinceLastClosure: () => false,
+    };
+
+    const second = (await tool(ReticleTool.LEASE_ACQUIRE)(
+      { ...baseDeps, pool, sessions } as unknown as ToolDeps,
+      { url: 'http://localhost:3000/', timeout_ms: 0 },
+    )) as { notReadyReason?: string; hint?: string };
+
+    expect(second.notReadyReason).toBe(LeaseNotReadyReason.SDK_DIAL_REFUSED);
+    expect(second.hint).toContain(cause);
+  });
+
   // A dev server that restarts during the retry refuses the navigation, but the tab and its
   // context are still open. Releasing it then threw the sign-in away, and the mint failed too.
   it('keeps a held lease whose page is open but did not load, and says the app did not answer', async () => {
@@ -1215,6 +1272,47 @@ describe('reticle_lease_acquire', () => {
     expect(probes).toEqual([ReticleCommand.CAPABILITIES]);
   });
 
+  describe('a refused dial (#1842)', () => {
+    const cause = 'the pairing token does not match';
+    const acquire = async (
+      closure: { at: number; reason: string } | undefined,
+      connectedSinceLastClosure = false,
+    ) => {
+      const { pool } = fakePool();
+      const sessions = {
+        get: () => undefined,
+        all: () => [],
+        lastClosure: () => closure,
+        connectedSinceLastClosure: () => connectedSinceLastClosure,
+      };
+      return (await tool(ReticleTool.LEASE_ACQUIRE)(
+        { ...baseDeps, pool, sessions } as unknown as ToolDeps,
+        { url: 'http://localhost:3000/', timeout_ms: 0 },
+      )) as { ready: boolean; notReadyReason?: string; hint?: string };
+    };
+
+    it('is named, and the hint carries the cause', async () => {
+      const result = await acquire({ at: fakeTime + 60_000, reason: cause });
+
+      expect(result.ready).toBe(false);
+      expect(result.notReadyReason).toBe(LeaseNotReadyReason.SDK_DIAL_REFUSED);
+      expect(result.hint).toContain(cause);
+    }, 20_000);
+
+    it('is not named for a refusal from before this call', async () => {
+      const result = await acquire({ at: 1, reason: cause });
+
+      expect(result.notReadyReason).toBe(LeaseNotReadyReason.SDK_NEVER_DIALLED);
+      expect(result.hint).not.toContain(cause);
+    }, 20_000);
+
+    it('is not named when a page connected after the refusal', async () => {
+      const result = await acquire({ at: fakeTime + 60_000, reason: cause }, true);
+
+      expect(result.notReadyReason).toBe(LeaseNotReadyReason.SDK_NEVER_DIALLED);
+    }, 20_000);
+  });
+
   it('names the other reason when no SDK ever dialled in', async () => {
     // The two `ready: false` situations are opposite, and they used to share a bare `false`: check
     // the install, versus recover a tab that is wedged.
@@ -1370,6 +1468,19 @@ describe('reticle_lease_release', () => {
 
     expect(result.released).toBe(true);
     expect(result.leased).toBe(1);
+  });
+
+  // A release after the lease aged out was refused as "did not match the tool's schema". The call
+  // was right: the lease was closed already. Say so, and do not throw.
+  it('answers an expired lease as closed already, not as a wrong call', async () => {
+    const { pool } = fakePool();
+    const aged = Object.assign(pool, { wasReapedLease: (id: string) => 'lease-aged' === id });
+    const result = (await tool(ReticleTool.LEASE_RELEASE)(
+      { ...baseDeps, pool: aged },
+      { sessionId: 'lease-aged' },
+    )) as { released: boolean; note?: string };
+    expect(result.released).toBe(false);
+    expect(result.note).toMatch(/expired/);
   });
 
   it('refuses an id that holds no lease, instead of answering released: true', async () => {
@@ -2167,7 +2278,12 @@ describe('reticle_lease with seedStorage', () => {
         blindSpots: () => ({}),
         queryEvents: () => Promise.resolve([]),
         lostSince: () => false,
-        lastAct: { cursor: () => 0, source: () => undefined },
+        lastAct: {
+          cursor: () => 0,
+          source: () => undefined,
+          actionStarts: () => undefined,
+          actionActs: () => undefined,
+        },
         hasCapabilities: true,
         command: () =>
           Promise.resolve({ ok: true, result: { matched: false, count: 0, elements: [] } }),
@@ -2230,7 +2346,12 @@ describe('reticle_lease with seedStorage', () => {
         blindSpots: () => ({}),
         queryEvents: () => Promise.resolve([]),
         lostSince: () => false,
-        lastAct: { cursor: () => 0, source: () => undefined },
+        lastAct: {
+          cursor: () => 0,
+          source: () => undefined,
+          actionStarts: () => undefined,
+          actionActs: () => undefined,
+        },
         hasCapabilities: true,
         command: () =>
           Promise.resolve({ ok: true, result: { matched: false, count: 0, elements: [] } }),
@@ -2442,5 +2563,252 @@ describe('reticle_lease release with no sessionId', () => {
     await acquire(mine, 'http://localhost:4000/');
     await expect(tool(ReticleTool.LEASE_RELEASE)(mine, {})).rejects.toThrow(/2 leases/);
     expect(released).toEqual([]);
+  });
+
+  /*
+   * `reticle_session { action: "end" }` releases the lease of the session it ends. An agent that then
+   * sends the release it was told to send got a refusal, though nothing was left to do.
+   */
+  it('answers released: false, and does not refuse, when the caller holds no lease', async () => {
+    const { pool, released } = fakePool();
+    const mine = { ...baseDeps, pool } as ToolDeps;
+    const theirs = { ...baseDeps, pool, attachId: 'agent-2' } as ToolDeps;
+    await acquire(theirs, 'http://localhost:4000/');
+    const result = (await tool(ReticleTool.LEASE_RELEASE)(mine, {})) as {
+      released: boolean;
+      leased: number;
+      note?: string;
+    };
+    expect(result.released).toBe(false);
+    expect(result.leased).toBe(1);
+    expect(result.note).toMatch(/holds no lease/);
+    expect(released).toEqual([]);
+  });
+});
+
+// #1241: a connect module that fails to import must be named on acquire, whether the lease fell
+// back to zero-install or never connected.
+describe('a connect module that failed to load (#1241)', () => {
+  const brokenUrl = 'http://localhost:5173/src/reticle-dev.ts';
+  const detail =
+    'Failed to load resource: the server responded with a status of 500 (Internal Server Error)';
+
+  it('names the failed connect module when acquire falls back to zero-install', async () => {
+    let injectedId: string | undefined;
+    const { pool } = fakePool();
+    const baseAcquire = pool.acquire.bind(pool);
+    pool.acquire = async (url, opts) => {
+      const lease = await baseAcquire(url, opts);
+      recordConnectFailure(lease.sessionId, connectFailureFromConsole(detail, brokenUrl));
+      return {
+        ...lease,
+        injectReader: () => {
+          injectedId = lease.sessionId;
+          return Promise.resolve(true);
+        },
+      };
+    };
+    const sessions = {
+      get: (id: string) =>
+        id === injectedId
+          ? { info: () => ({ hidden: false }), command: () => Promise.resolve({ ok: true }) }
+          : undefined,
+      all: () => (injectedId === undefined ? [] : [{ id: injectedId }]),
+    };
+
+    const result = (await tool(ReticleTool.LEASE_ACQUIRE)(
+      { ...baseDeps, pool, sessions } as unknown as ToolDeps,
+      { url: 'http://localhost:5173/', timeout_ms: 0 },
+    )) as { sessionId: string; ready: boolean; zeroInstall?: boolean; hint?: string };
+    try {
+      expect(result.ready).toBe(true);
+      expect(result.zeroInstall).toBe(true);
+      expect(result.hint).toContain("app's Reticle connect module failed to load");
+      expect(result.hint).toContain(brokenUrl);
+      expect(result.hint).toContain('zero-install reader');
+    } finally {
+      clearConnectFailure(result.sessionId);
+    }
+  });
+
+  it('reports connect_module_failed and names the URL when the lease never connects', async () => {
+    const { pool } = fakePool();
+    const baseAcquire = pool.acquire.bind(pool);
+    pool.acquire = async (url, opts) => {
+      const lease = await baseAcquire(url, opts);
+      recordConnectFailure(lease.sessionId, connectFailureFromConsole(detail, brokenUrl));
+      return lease;
+    };
+    const sessions = { get: () => undefined, all: () => [], lastClosure: () => undefined };
+
+    const result = (await tool(ReticleTool.LEASE_ACQUIRE)(
+      { ...baseDeps, pool, sessions } as unknown as ToolDeps,
+      { url: 'http://localhost:5173/', timeout_ms: 0 },
+    )) as { sessionId: string; ready: boolean; notReadyReason?: string; hint?: string };
+    try {
+      expect(result.ready).toBe(false);
+      expect(result.notReadyReason).toBe(LeaseNotReadyReason.CONNECT_MODULE_FAILED);
+      expect(result.hint).toContain("app's Reticle connect module failed to load");
+      expect(result.hint).toContain(brokenUrl);
+    } finally {
+      clearConnectFailure(result.sessionId);
+    }
+  });
+
+  it('reports connect_module_failed when a reused held lease reloads and fails again', async () => {
+    const fake = fakePool();
+    const baseAcquire = fake.pool.acquire.bind(fake.pool);
+    fake.pool.acquire = async (url, opts) => {
+      const lease = await baseAcquire(url, opts);
+      recordConnectFailure(lease.sessionId, connectFailureFromConsole(detail, brokenUrl));
+      return lease;
+    };
+    const pool = {
+      ...fake.pool,
+      gotoLease: () => Promise.resolve(true),
+    } as unknown as BrowserPool;
+    const sessions = { get: () => undefined, all: () => [], lastClosure: () => undefined };
+    const deps = { ...baseDeps, pool, sessions } as unknown as ToolDeps;
+
+    const first = (await tool(ReticleTool.LEASE_ACQUIRE)(deps, {
+      url: 'http://localhost:5173/',
+      timeout_ms: 0,
+    })) as { sessionId: string };
+    try {
+      const second = (await tool(ReticleTool.LEASE_ACQUIRE)(deps, {
+        url: 'http://localhost:5173/',
+        timeout_ms: 0,
+      })) as { ready: boolean; reused?: boolean; notReadyReason?: string; hint?: string };
+      expect(second.ready).toBe(false);
+      expect(second.reused).toBe(true);
+      expect(second.notReadyReason).toBe(LeaseNotReadyReason.CONNECT_MODULE_FAILED);
+      expect(second.hint).toContain(brokenUrl);
+    } finally {
+      clearConnectFailure(first.sessionId);
+    }
+  });
+
+  it('does not blame the connect module on a connected lease after a clean reload', async () => {
+    let liveId: string | undefined;
+    const { pool } = fakePool();
+    const baseAcquire = pool.acquire.bind(pool);
+    pool.acquire = async (url, opts) => {
+      const lease = await baseAcquire(url, opts);
+      // Initial load failed, then the page reloaded cleanly (clearing the failure) and connected.
+      recordConnectFailure(lease.sessionId, connectFailureFromConsole(detail, brokenUrl));
+      clearConnectFailure(lease.sessionId);
+      liveId = lease.sessionId;
+      return lease;
+    };
+    const sessions = {
+      get: (id: string) =>
+        id === liveId
+          ? { info: () => ({ hidden: false }), command: () => Promise.resolve({ ok: true }) }
+          : undefined,
+      all: () => (liveId === undefined ? [] : [{ id: liveId }]),
+    };
+
+    const result = (await tool(ReticleTool.LEASE_ACQUIRE)(
+      { ...baseDeps, pool, sessions } as unknown as ToolDeps,
+      { url: 'http://localhost:5173/', timeout_ms: 0 },
+    )) as { sessionId: string; ready: boolean; hint?: string };
+    expect(result.ready).toBe(true);
+    expect(result.hint).toBeUndefined();
+  });
+
+  // Rule 11: the hint keeps the first line of the error, so each answer that prints it says so.
+  describe('connectFailureTruncated', () => {
+    const longDetail = `Failed to fetch dynamically imported module: ${brokenUrl}\nCaused by: a 500`;
+
+    interface Answer {
+      sessionId: string;
+      ready: boolean;
+      reused?: boolean;
+      hint?: string;
+      connectFailureTruncated?: boolean;
+    }
+
+    /** Acquire `times` on a lease whose connect module failed with `text`; `live` says if it connects. */
+    async function acquireWith(
+      text: string,
+      { live, times = 1, dialled }: { live: boolean; times?: number; dialled?: string },
+    ): Promise<Answer> {
+      let liveId: string | undefined;
+      const fake = fakePool();
+      const baseAcquire = fake.pool.acquire.bind(fake.pool);
+      fake.pool.acquire = async (url, opts) => {
+        const lease = await baseAcquire(url, opts);
+        recordConnectFailure(lease.sessionId, connectFailureFromConsole(text, brokenUrl));
+        liveId = lease.sessionId;
+        return lease;
+      };
+      const pool = {
+        ...fake.pool,
+        gotoLease: () => Promise.resolve(true),
+        dialFailureUrl: () => dialled,
+      } as unknown as BrowserPool;
+      const session = {
+        url: 'http://localhost:5173/',
+        info: () => ({ hidden: false }),
+        command: () => Promise.resolve({ ok: true }),
+      };
+      const isLive = (id: string | undefined): boolean => live && id !== undefined && id === liveId;
+      const sessions = {
+        get: (id: string) => (isLive(id) ? session : undefined),
+        all: () => (isLive(liveId) ? [{ id: liveId }] : []),
+        lastClosure: () => undefined,
+      };
+      const deps = { ...baseDeps, pool, sessions } as unknown as ToolDeps;
+      let answer: Answer | undefined;
+      try {
+        for (let i = 0; i < times; i += 1) {
+          answer = (await tool(ReticleTool.LEASE_ACQUIRE)(deps, {
+            url: 'http://localhost:5173/',
+            timeout_ms: 0,
+          })) as Answer;
+        }
+      } finally {
+        if (liveId !== undefined) {
+          clearConnectFailure(liveId);
+        }
+      }
+      if (answer === undefined) {
+        throw new Error('acquire did not run');
+      }
+      return answer;
+    }
+
+    it.each([
+      { path: 'a new lease that connected', live: true, times: 1, reused: undefined },
+      { path: 'a new lease that never connected', live: false, times: 1, reused: undefined },
+      { path: 'a held lease that is connected', live: true, times: 2, reused: true },
+      { path: 'a held lease that reloaded and failed', live: false, times: 2, reused: true },
+    ])('is true for $path when the error had more lines', async ({ live, times, reused }) => {
+      const answer = await acquireWith(longDetail, { live, times });
+      expect(answer.ready).toBe(live);
+      expect(answer.reused).toBe(reused);
+      expect(answer.hint).toContain(brokenUrl);
+      expect(answer.hint).not.toContain('Caused by');
+      expect(answer.connectFailureTruncated).toBe(true);
+    });
+
+    it.each([
+      { live: true, times: 1 },
+      { live: false, times: 1 },
+      { live: true, times: 2 },
+      { live: false, times: 2 },
+    ])('is absent for a one-line error (live $live, acquires $times)', async (options) => {
+      const answer = await acquireWith(detail, options);
+      expect(answer.hint).toContain(brokenUrl);
+      expect(answer).not.toHaveProperty('connectFailureTruncated');
+    });
+
+    it('is absent when the hint gives another cause and does not print the error', async () => {
+      const dialled = 'ws://localhost:4999/reticle';
+      const answer = await acquireWith(longDetail, { live: false, dialled });
+      expect(answer.hint).toContain(dialled);
+      expect(answer.hint).not.toContain(brokenUrl);
+      expect(answer).not.toHaveProperty('connectFailureTruncated');
+    });
   });
 });

@@ -72,6 +72,11 @@ export interface NetworkDetail {
    * drive URL, so the fallback matched nothing at all. Cross-origin API calls are most API calls.
    */
   pageUrl?: string;
+  /**
+   * The URL the page asked for, raw, on a download that a redirect led to. For the router only: it
+   * notes the download on the session and leaves this out of the event, so no agent reads it.
+   */
+  requestedUrl?: string;
 }
 
 /** Bound on a captured wire body — matches the in-page capture so the two are comparable. */

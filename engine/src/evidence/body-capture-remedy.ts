@@ -37,7 +37,9 @@ function isAtLeast(version: string, minimum: string): boolean {
   for (let i = 0; i < Math.max(have.length, want.length); i += 1) {
     const a = have[i] ?? 0;
     const b = want[i] ?? 0;
-    if (a !== b) return a > b;
+    if (a !== b) {
+      return a > b;
+    }
   }
   return true;
 }
@@ -62,7 +64,9 @@ const ENABLE_IT =
 export function bodyCaptureRemedy(sdkVersion: string | undefined, skipReason?: unknown): string {
   // Capture is ON and the SDK skipped this body on purpose: switching it on changes nothing (#1520).
   const skipped = skippedBodyRemedy(skipReason);
-  if (skipped !== undefined) return skipped;
+  if (skipped !== undefined) {
+    return skipped;
+  }
   if (sdkVersion !== undefined && !isAtLeast(sdkVersion, BODY_CAPTURE_MIN_VERSION)) {
     return (
       `this page's SDK is ${sdkVersion}, and body capture needs ${BODY_CAPTURE_MIN_VERSION} or ` +
@@ -73,24 +77,46 @@ export function bodyCaptureRemedy(sdkVersion: string | undefined, skipReason?: u
   return ENABLE_IT;
 }
 
-/** Clause names that can only be answered from a recorded body. */
-const BODY_CLAUSE_FIELDS = [
-  'bodyContains',
-  'bodyMatches',
-  'requestBodyContains',
-  'requestBodyMatches',
-] as const;
+/** Clause names that can only be answered from a recorded response body. */
+const RESPONSE_BODY_FIELDS = ['bodyContains', 'bodyMatches'] as const;
 
-/** Does this predicate, or anything nested in it, ask about a body? */
-function asksAboutBody(predicate: unknown): boolean {
-  if (null === predicate || 'object' !== typeof predicate) return false;
+/** Clause names that can only be answered from a recorded request body. */
+const REQUEST_BODY_FIELDS = ['requestBodyContains', 'requestBodyMatches'] as const;
+
+/**
+ * The lowest status whose response body the page keeps with capture off.
+ *
+ * The same bound as `shouldCaptureErrorBody` in the browser SDK. The page cuts such a body at 4096
+ * characters and marks it truncated, so a clause on text after the cut is undecided, not failed.
+ */
+const FAILED_STATUS_MIN = 400;
+
+/** Does this predicate, or anything nested in it, read a body that this session does not keep? */
+function readsUnkeptBody(predicate: unknown, keepsErrorBodies: boolean): boolean {
+  if (null === predicate || 'object' !== typeof predicate) {
+    return false;
+  }
   const node = predicate as Record<string, unknown>;
-  if (BODY_CLAUSE_FIELDS.some((f) => node[f] !== undefined)) return true;
+  if (REQUEST_BODY_FIELDS.some((f) => node[f] !== undefined)) {
+    return true;
+  }
+  // The status must be on the SAME node as the body clause. A failed status on a neighbour says
+  // nothing about the call this clause reads.
+  const status = node['status'];
+  const expectsFailure = 'number' === typeof status && status >= FAILED_STATUS_MIN;
+  if (
+    RESPONSE_BODY_FIELDS.some((f) => node[f] !== undefined) &&
+    !(keepsErrorBodies && expectsFailure)
+  ) {
+    return true;
+  }
   // The reported shape is an `allOf` carrying route + console + the net clause that needs bodies.
   // Checking only the top level would miss every realistic call.
   const nested = node['predicates'] ?? node['predicate'];
-  if (Array.isArray(nested)) return nested.some(asksAboutBody);
-  return asksAboutBody(nested);
+  if (Array.isArray(nested)) {
+    return nested.some((child) => readsUnkeptBody(child, keepsErrorBodies));
+  }
+  return readsUnkeptBody(nested, keepsErrorBodies);
 }
 
 /**
@@ -118,13 +144,24 @@ export const BODY_CLAUSE_REFUSAL_OPENING =
  * Refuses ONLY on a DECLARED `captureBodies: false`. An SDK too old to announce the setting sends
  * nothing, and refusing on silence would break every session predating the announcement for a clause
  * many of them satisfy — the same asymmetry that makes an unknown VERSION count as capable.
+ *
+ * A response body clause that expects a failed status is NOT refused: the page keeps that body with
+ * capture off, unless it declared `captureErrorBodies: false` (#2129).
  */
 export function bodyClauseRefusal(
   predicate: unknown,
-  session: { captureBodies?: boolean | undefined; sdkVersion?: string | undefined },
+  session: {
+    captureBodies?: boolean | undefined;
+    captureErrorBodies?: boolean | undefined;
+    sdkVersion?: string | undefined;
+  },
 ): string | undefined {
-  if (false !== session.captureBodies) return undefined;
-  if (!asksAboutBody(predicate)) return undefined;
+  if (false !== session.captureBodies) {
+    return undefined;
+  }
+  if (!readsUnkeptBody(predicate, false !== session.captureErrorBodies)) {
+    return undefined;
+  }
   return (
     `${BODY_CLAUSE_REFUSAL_OPENING} — it ` +
     `would fail whatever the app did. Nothing ran, so no action was spent. ${bodyCaptureRemedy(session.sdkVersion)}`

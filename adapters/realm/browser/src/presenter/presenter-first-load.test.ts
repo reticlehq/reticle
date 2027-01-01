@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Presenter } from './presenter.js';
 import { HudShell } from './presenter-shell.js';
-import { CHAT_ATTR, CHAT_PANEL_ATTR, MIN_ATTR } from './presenter-config.js';
+import { CHAT_ATTR, CHAT_PANEL_ATTR, MIN_ATTR, SETTINGS_STORAGE_KEY } from './presenter-config.js';
 import { RAIL_ATTR, RAIL_SIGNIN_ATTR } from './presenter-frame.js';
 
 /**
@@ -82,7 +82,15 @@ describe('the HUD on first load', { timeout: HUD_MOUNT_TIMEOUT_MS }, () => {
     presenter.destroy();
   });
 
-  it('opens the panel when the agent starts to act in this tab', () => {
+  it('keeps the panel closed when the agent starts to act: the pointer tip carries the step', () => {
+    const presenter = load();
+    presenter.narrate('Opening the settings page');
+    expect(chatOpen()).toBe(false);
+    presenter.destroy();
+  });
+
+  it('opens the panel when the agent starts to act, for a person who turned that on', () => {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ autoOpenChat: true }));
     const presenter = load();
     presenter.narrate('Opening the settings page');
     expect(chatOpen()).toBe(true);

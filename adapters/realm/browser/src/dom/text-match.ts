@@ -48,10 +48,33 @@ export function fuzzyVisibleText(actual: string, expected: string): boolean {
   return comparableText(actual).toLowerCase().includes(comparableText(expected).toLowerCase());
 }
 
-/** The text rule a query asked for: case-exact when it is a check, forgiving when it is a search. */
+/** The no-break space and the narrow no-break space that `Intl` puts into times and numbers. */
+const NO_BREAK_SPACE = /[\u00a0\u202f]/;
+/** Every whitespace character except the two no-break spaces. */
+const BREAKING_SPACE = /[^\S\u00a0\u202f]+/g;
+
+/** `comparableText`, with the no-break spaces kept as they are. */
+function spacedText(value: string): string {
+  return foldTypography(
+    value.replace(INVISIBLE_FORMAT, '').replace(BREAKING_SPACE, ' ').trim().normalize('NFC'),
+  );
+}
+
+/**
+ * The text rule a query asked for: case-exact when it is a check, forgiving when it is a search.
+ *
+ * A no-break space written into a check is a claim about spacing, so a check keeps it. An agent
+ * could not check a change that put no-break spaces into a line: every check folded them into plain
+ * spaces, and a check for the no-break form passed on a page with plain spaces. A check written with
+ * plain spaces still passes on no-break text, because an agent types a plain space for the U+202F
+ * that `Intl` puts into a time.
+ */
 export function textMatches(actual: string, query: ElementQuery, expected: string): boolean {
   if (true !== query.matchCase) {
     return fuzzyVisibleText(actual, expected);
+  }
+  if (NO_BREAK_SPACE.test(expected)) {
+    return spacedText(actual).includes(spacedText(expected));
   }
   return comparableText(actual).includes(comparableText(expected));
 }

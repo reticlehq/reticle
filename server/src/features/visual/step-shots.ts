@@ -5,7 +5,8 @@
  * into every result would cost more than every other field together. The path is named the moment
  * the step's outcome is decided and the file lands right after, so a capture never holds a verdict
  * back. The capture itself STARTS before this returns, which is what makes it a picture of the
- * moment the verdict was decided rather than of whatever the next call did.
+ * moment the verdict was decided rather than of whatever the next call did. A sequence and a
+ * replay start their next step at once, so there the answer also waits for the pixels (#2479, #2793).
  *
  * Two sources, best first. `browser` is a real screenshot of a page this daemon drives (a leased
  * tab, or the CDP provider). `rendered` is the page drawn by the SDK in-page — approximate, and
@@ -23,8 +24,10 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import {
   asRecord,
+  isPeerRealm,
   ReticleCommand,
   ScreenshotSource,
+  RENDERED_LIMITATIONS,
   STEP_SCREENSHOT,
   ReticleTool,
   type FlowStepResult,
@@ -45,7 +48,19 @@ type Session = ReturnType<ToolDeps['sessions']['resolve']>;
 export interface ShotOptions {
   step?: string;
   verdict?: boolean;
+  /** Another step follows at once: answer after the picture is taken, so that step cannot be in it. */
+  untilTaken?: boolean;
+  /** How long `untilTaken` waits for the pixels (`UNTIL_TAKEN_MS`). A test sets it shorter. */
+  untilTakenMs?: number;
 }
+
+/**
+ * How long a step waits for its picture to be taken. A page slow to draw itself held each replayed
+ * step for as long as its render command took (#2872): a suite verify went from 11 s to past its
+ * 60 s timeout. Past this bound the step goes on and the shot says it may show a later step. The
+ * bound paces replay only; it decides no verdict.
+ */
+export const UNTIL_TAKEN_MS = 2_000;
 
 /**
  * What a tool result carries: where the picture is and how it was taken, or why there is none.
@@ -53,7 +68,24 @@ export interface ShotOptions {
  * `pending: true` means the path is reserved and the capture has started, but the file may not yet be on disk. This happens on the fast path when a prior capture on the same tab proved the source works: the step does not wait for the write to land. Copy the file only after a short delay, or poll until it appears.
  */
 export type ScreenshotField =
-  { path: string; source: ScreenshotSource; pending?: true } | { error: string };
+  | {
+      path: string;
+      source: ScreenshotSource;
+      pending?: true;
+      limitations?: string;
+      /** The step did not wait for this picture: it was still being taken, and may show a later step. */
+      takenLate?: true;
+    }
+  | { error: string };
+
+/** The answer of `untilTaken` when the bound passed before the pixels came. */
+const LATE = Symbol('late');
+
+function screenshotSource(source: ScreenshotSource) {
+  return source === ScreenshotSource.RENDERED
+    ? { source, limitations: RENDERED_LIMITATIONS }
+    : { source };
+}
 
 const JPEG_EXT = '.jpg';
 const PNG_EXT = '.png';
@@ -216,7 +248,11 @@ async function capture(deps: ToolDeps, session: Session): Promise<Pixels | strin
       const png = (await desktopCapture(deps, session.id, false).catch(() => undefined))?.png;
       const size = png === undefined ? undefined : pngSize(png);
       if (png !== undefined && size !== undefined) {
-        return { bytes: png, source: ScreenshotSource.BROWSER, ext: PNG_EXT, ...size };
+        // A computer session's picture is of an application window, not of a browser.
+        const source = isPeerRealm(session.runtime)
+          ? ScreenshotSource.DESKTOP
+          : ScreenshotSource.BROWSER;
+        return { bytes: png, source, ext: PNG_EXT, ...size };
       }
       reasons.push('the desktop shell did not capture its window');
     }
@@ -310,11 +346,29 @@ export async function takeStepShot(
   }
 }
 
+/** `pending`, or `LATE` when it has not settled within `ms`. The timer never holds the process. */
+function withinBound<T>(pending: Promise<T>, ms: number): Promise<T | typeof LATE> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(LATE), ms);
+    timer.unref?.();
+    void pending.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(LATE);
+      },
+    );
+  });
+}
+
 async function shoot(
   deps: ToolDeps,
   session: Session,
   tool: string,
-  { step, verdict }: ShotOptions,
+  { step, verdict, untilTaken, untilTakenMs = UNTIL_TAKEN_MS }: ShotOptions,
 ): Promise<ScreenshotField> {
   const root = session.artifactRoot ?? deps.reticleRoot;
   // Read before anything is awaited: the action this call's verdict was recorded on.
@@ -361,7 +415,7 @@ async function shoot(
         ...(step === undefined ? {} : { step: step.slice(0, UPLOAD_TEXT_MAX) }),
         ...(true === verdict ? { verdict } : {}),
         ...(actionId === undefined ? {} : { actionId }),
-        source: pixels.source,
+        ...screenshotSource(pixels.source),
         width: pixels.width,
         height: pixels.height,
         sha256: createHash('sha256').update(pixels.bytes).digest('hex'),
@@ -380,8 +434,18 @@ async function shoot(
     dir,
     land.then(() => undefined),
   );
-  if (predicted !== undefined) {
-    return { path: predictedPath, source: predicted, pending: true };
+  // The pixels only, never the disk. A capture that got nothing falls through to say why.
+  const early = true === untilTaken ? await withinBound(taken, untilTakenMs) : undefined;
+  if (predicted !== undefined && early === LATE) {
+    return { path: predictedPath, ...screenshotSource(predicted), pending: true, takenLate: true };
+  }
+  if (predicted !== undefined && 'string' !== typeof early) {
+    if (early !== undefined && early !== LATE) {
+      // The picture is in hand, so name what it is and not what the last one was.
+      const path = join(dir, name(early.ext));
+      return { path, ...screenshotSource(early.source), pending: true };
+    }
+    return { path: predictedPath, ...screenshotSource(predicted), pending: true };
   }
   // Nothing worked last time: wait, and tell the truth either way.
   const pixels = await taken;
@@ -393,7 +457,7 @@ async function shoot(
   if (landed.unwritten !== undefined) {
     return { error: `no screenshot: the file could not be written (${landed.unwritten})` };
   }
-  return { path: join(dir, name(pixels.ext)), source: pixels.source };
+  return { path: join(dir, name(pixels.ext)), ...screenshotSource(pixels.source) };
 }
 
 /** The replay hook that gives every reported flow step its screenshot, filed as `<flow>#<step>`. */
@@ -404,6 +468,8 @@ export function replayStepShooter(
   return async (result, flow) => {
     result.screenshot = await takeStepShot(deps, sessionId, ReticleTool.REPLAY, {
       step: `${flow}#${String(result.step)}`,
+      // The replay starts its next step when this returns, and that step can change the page (#2793).
+      untilTaken: true,
     });
   };
 }

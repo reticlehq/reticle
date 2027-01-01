@@ -12,6 +12,7 @@
  */
 
 import { HookEvent } from '@reticlehq/core/hooks';
+import { AgentPlanSchema, AskSpecSchema, ReticleCommand } from '@reticlehq/core';
 import { emitHook } from './hook-bus.js';
 
 /** The fields of a tool result this mapping reads. Everything is optional; results vary by tool. */
@@ -131,4 +132,139 @@ export function emitSyncHook(report: {
       ...(report.error === undefined ? {} : { error: report.error }),
     }),
   );
+}
+
+/** A step's text is at most this long: it is one line on the control panel. */
+const STEP_TEXT_MAX = 120;
+/** Actions whose `args.text` is a key name, safe to show. Every other action's text may be typed input. */
+const KEY_ACTIONS: ReadonlySet<string> = new Set(['press']);
+
+const clip = (text: string): string =>
+  text.length <= STEP_TEXT_MAX ? text : `${text.slice(0, STEP_TEXT_MAX - 1)}…`;
+
+/**
+ * What a step does, in a few words, from the tool's arguments: the action and the target's own name.
+ *
+ * NEVER a typed value: `fill`, `type` and `insertText` carry what the person or the agent typed,
+ * which can be a password, so their `args` are not read. A pressed key's name is safe and is shown.
+ */
+export function stepText(tool: string, args: Record<string, unknown>): string {
+  const steps = args['steps'];
+  if (Array.isArray(steps)) {
+    return `${String(steps.length)} steps`;
+  }
+  const action = str(args['action']) ?? tool;
+  const target = args['target'];
+  let what: string | undefined;
+  if ('object' === typeof target && target !== null) {
+    const t = target as Record<string, unknown>;
+    what = str(t['text']) ?? str(t['name']) ?? str(t['label']) ?? str(t['testid']);
+  }
+  const inner = args['args'];
+  const key =
+    KEY_ACTIONS.has(action) && 'object' === typeof inner && inner !== null
+      ? str((inner as Record<string, unknown>)['text'])
+      : undefined;
+  if (what !== undefined) {
+    return clip(`${action} "${what}"`);
+  }
+  if (key !== undefined) {
+    return clip(`${action} ${key}`);
+  }
+  const ref = str(args['ref']);
+  return clip(ref === undefined ? action : `${action} ${ref}`);
+}
+
+/** The agent takes a step (an action tool), with the why it gave. */
+export function emitStepHook(
+  tool: string,
+  args: Record<string, unknown>,
+  session: { id?: string | undefined; url?: string | undefined },
+  agent?: string,
+): void {
+  const why = str(args['why']);
+  emitHook(
+    withProject({
+      event: HookEvent.STEP,
+      at: nowIso(),
+      tool,
+      text: stepText(tool, args),
+      ...(why === undefined ? {} : { why: clip(why) }),
+      ...(session.id === undefined ? {} : { sessionId: session.id }),
+      ...(session.url === undefined ? {} : { url: session.url }),
+      ...(agent === undefined ? {} : { agent }),
+    }),
+  );
+}
+
+/** The agent asked the person something. */
+export function emitAskHook(
+  ask: { askId: string; question: string; kind: string; options: readonly string[] },
+  sessionId?: string,
+): void {
+  emitHook(
+    withProject({
+      event: HookEvent.ASK,
+      at: nowIso(),
+      askId: ask.askId,
+      question: ask.question,
+      kind: ask.kind,
+      options: [...ask.options],
+      ...(sessionId === undefined ? {} : { sessionId }),
+    }),
+  );
+}
+
+/** The agent said the steps of its plan. */
+export function emitPlanHook(steps: readonly string[], sessionId?: string): void {
+  emitHook(
+    withProject({
+      event: HookEvent.PLAN,
+      at: nowIso(),
+      steps: steps.map(clip),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    }),
+  );
+}
+
+/** Whose turn it is changed. */
+export function emitTurnHook(state: string, text?: string, sessionId?: string): void {
+  emitHook(
+    withProject({
+      event: HookEvent.TURN,
+      at: nowIso(),
+      state,
+      ...(text === undefined ? {} : { text: clip(text) }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    }),
+  );
+}
+
+/**
+ * A HUD view the session pushed, said on the bus when it is an ask or a plan: the control panel
+ * shows both from there, whatever realm the session is in. Anything else is a picture for one tab.
+ */
+export function hudViewHook(name: string, args: object, sessionId: string): void {
+  if (ReticleCommand.ASK === name) {
+    const askId = (args as Record<string, unknown>)['askId'];
+    const spec = AskSpecSchema.safeParse(args);
+    if ('string' === typeof askId && spec.success) {
+      emitAskHook(
+        {
+          askId,
+          question: spec.data.question,
+          kind: spec.data.kind,
+          options: spec.data.options ?? [],
+        },
+        sessionId,
+      );
+    }
+    return;
+  }
+  if (ReticleCommand.AGENT_PLAN === name) {
+    const plan = AgentPlanSchema.safeParse(args);
+    if (plan.success) {
+      emitPlanHook(plan.data.steps, sessionId);
+    }
+  }
 }

@@ -246,6 +246,64 @@ describe('RunStore — temp-dir filesystem, never touches the repo', () => {
     RUN_WRITE_TIMEOUT_MS,
   );
 
+  /**
+   * A drive's debounced flush and its session teardown write one run id, each through its own store.
+   * The last call holds the last verdict, so its content must be the one on disk.
+   */
+  it('keeps the last of several overlapping writes to one run, across stores', async () => {
+    const runId = 'run-overlap';
+    const names = Array.from({ length: 8 }, (_, i) => `flow-${String(i)}`);
+    const flows = names.map((name) => flowResult(name, RunFlowStatus.PASS));
+
+    const writes = await Promise.allSettled(
+      flows.map((_, i) =>
+        new RunStore(fs, root).write(withFlows(runId, 1000, flows.slice(0, i + 1))),
+      ),
+    );
+
+    expect(writes.filter((write) => 'rejected' === write.status)).toEqual([]);
+    const back = await store.read(asRunId(runId));
+    expect(back.ok && back.run.flows.map((flow) => flow.name)).toEqual(names);
+  });
+
+  it('an older write that is slow to publish does not replace a newer one', async () => {
+    const runId = 'run-slow';
+    let slow = true;
+    const slowFirst: FileSystemPort = {
+      ...fs,
+      writeFile: async (path, contents) => {
+        if (slow) {
+          slow = false;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        await fs.writeFile(path, contents);
+      },
+    };
+    const older = new RunStore(slowFirst, root).write(make(runId, 1000));
+    const newer = new RunStore(fs, root).write(make(runId, 2000));
+    await Promise.all([older, newer]);
+
+    const back = await store.read(asRunId(runId));
+    expect(back.ok && back.run.createdAt).toBe(2000);
+  });
+
+  it('a failed write does not stop the next write of the same run', async () => {
+    const runId = 'run-after-failure';
+    const broken: FileSystemPort = {
+      ...fs,
+      writeFile: () => Promise.reject(new Error('disk full')),
+    };
+    const [failed, next] = await Promise.allSettled([
+      new RunStore(broken, root).write(make(runId, 1000)),
+      new RunStore(fs, root).write(make(runId, 2000)),
+    ]);
+
+    expect(failed.status).toBe('rejected');
+    expect(next.status).toBe('fulfilled');
+    const back = await store.read(asRunId(runId));
+    expect(back.ok && back.run.createdAt).toBe(2000);
+  });
+
   it('leaves no .tmp file after a write (atomic publish)', async () => {
     await store.write(make('run-x', 1));
     const entries = await readdir(join(root, 'runs'));

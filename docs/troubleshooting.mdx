@@ -128,6 +128,19 @@ docker compose build frontend && docker compose up -d --renew-anon-volumes front
 
 `reticle init` prints all three as a notice when it finds a `Dockerfile` or a compose file near the app, so on a fresh install you should meet this page having already been told.
 
+### The dev host uses HTTPS or a non-local hostname
+
+Some browsers block `ws://` connections from HTTPS pages. Chrome allows these connections to `ws://localhost` after any required Local Network Access check.
+
+For a dev site such as `https://app.test`, follow these steps even if the name resolves to your own machine. For `https://localhost` with a local bridge, follow only step 3. Chrome does not need a Local Network Access grant for this connection.
+
+1. **Allow the app's origin on the daemon.** Add `https://app.test` to `RETICLE_ALLOWED_ORIGINS` in the daemon's environment and restart the daemon. Include the port if it is not the default. Separate multiple origins with commas.
+2. **Allow the hostname in the SDK.** With Vite, set `reticle({ allowNonLocalhost: true })` in the plugin config or start the dev server with `VITE_RETICLE_ALLOW_NON_LOCALHOST=1`. If you call `reticle.connect` yourself, pass `allowNonLocalhost: true`.
+3. **Use the daemon's pairing token.** The Vite plugin reads `~/.reticle/pairing-token` by default. If the dev server runs in a container, [share the token file](#the-dev-server-runs-in-a-container). For a manual connection, pass the same token as `token` to `reticle.connect`. Keep it out of source control.
+4. **Check Chrome's [Local Network Access](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access) permission.** Chrome may ask for permission when a non-loopback page connects to localhost. Use HTTPS so Chrome can prompt you. Allow access only for a dev site you trust. If you denied access earlier, check the Local Network Access entries in Chrome's site settings. Reload the page.
+
+For a non-loopback origin, `reticle_lease` already tries to grant Local Network Access before navigation. To request it explicitly, pass `permissions: ["local-network-access"]` when you acquire a fresh lease. If Playwright does not support the permission, the lease opens without the automatic grant. An explicit request fails in that case.
+
 ### The port mismatch
 
 Your app dials a port; the daemon listens on one. When they disagree, the app runs perfectly and silently never connects. The browser console says so:
@@ -139,7 +152,9 @@ is not there from one it is not allowed to reach, so this is not evidence about 
 answers it: run `npx @reticlehq/server status` to see whether one is listening and on which port.
 If your app runs in a container, devcontainer or WSL, the daemon is on a different host, so point
 the page at it: RETICLE_PORT or reticle({ port }) with the Vite plugin, reticle.connect({ url })
-by hand. An https page cannot open a ws:// socket. Still retrying…
+by hand. Some browsers block ws:// connections from HTTPS pages. Chrome may ask for Local
+Network Access when a non-loopback page connects to localhost. Allow it only for trusted sites.
+A new lease can request it with `permissions: ["local-network-access"]`. Still retrying…
 ```
 
 **You should not have to read this page to find that out.** If the agent opened the app with `reticle_lease`, which is the path `init` steers it to, the daemon reads that address off the page's own console, compares it with the port it is bound to, and puts the mismatch in the tool result:
@@ -288,6 +303,26 @@ Add it only in the builds that Reticle drives, never in the policy that you depl
 Some clients read their MCP tool list once, at startup, and never again. Cursor Cloud Agent is the usual report: the daemon is listening on port 4400, the app is instrumented, and `reticle_*` is absent for the whole session. Restarting the client picks the tools up when a restart is possible. When it is not, the same tools are on the HTTP transport.
 
 `GET /mcp/sse` opens the session. The first SSE frame is an `endpoint` event whose data is the path to POST to, including the session id. POST JSON-RPC there. The POST answers `202` with an empty body, and the result comes back on the SSE stream. The handshake and a working client are in [HTTP transport](/http-transport).
+
+## The computer realm
+
+For a desktop application joined with `reticle-computer` or `reticle_open_realm`. On macOS, run `reticle-computer --app <name> --doctor` first: it checks each item below and says what to do. See [the computer realm](/computer).
+
+**No Accessibility permission (macOS).** macOS gives the permission to the program that started Reticle, and the error names that program. In a terminal, it is the terminal. In Claude Cowork and Claude Desktop, it is `node` (for example `/usr/local/bin/node`): Claude starts the MCP server with it. Open System Settings, Privacy & Security, Accessibility, and switch on the program that the error names. If it is not in the list, add it with **+**. `reticle_screenshot` also needs Screen Recording for the same program.
+
+**Claude Cowork: run nothing in the shell.** Cowork runs shell commands in a Linux virtual machine. A `reticle-computer` started there sees no Mac application, and it cannot reach the daemon. Open the application with `reticle_open_realm` instead: the MCP server runs on the Mac.
+
+**The screen is locked.** A locked macOS screen gives no window of any application. The realm says so. Unlock the screen and read again.
+
+**The application has no window.** The window is on another Space, or behind a full-screen app. The join answer then has `readable: false` and `why`. Bring the application to the front, or move its window to the Space that you look at.
+
+**A press in an Electron app or a Chromium browser does nothing.** Electron answers "done" to a press and does nothing until its accessibility switch is on. `reticle-computer` sets the switch and waits until the tree changes. Do not give `--no-electron-switch`. A command killed with `kill -9` cannot set the switch back, so close the application to reset it.
+
+**A step on Linux is refused for the real pointer.** A Wayland session takes no input from a program. The realm still reads and acts through the accessibility interface (press, fill). For a drag, a hover or a point of a picture, log in to an X11 session, or use `reticle-computer --sandbox linux`.
+
+**`EACCES` when the helper starts (3.11.0 on macOS).** The npm package held `reticle-ax` and `reticle-hud` without the execute bit. Update to 3.11.1 or later, which sets the bit before it starts them.
+
+**The realm calls `swiftc`, or fails with no Swift compiler (3.11.1 and earlier on macOS).** An installed package took its shipped helper for an old one and built it again. This is fixed in the next release, which uses the shipped helper. Until then, install the Xcode command-line tools (`xcode-select --install`).
 
 ## Restarting things
 

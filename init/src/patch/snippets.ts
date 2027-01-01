@@ -597,11 +597,18 @@ export function staticPageSnippet(connectArgLiteral: string): string {
 }
 
 /** The same snippet, with the token read from the gitignored module beside the page. */
+/**
+ * The page snippet that reads the token from its module. The module is beside the page, else at
+ * the site root: a page on a nested route (`/Orders/Index`) asked for `/Orders/reticle.local.js`,
+ * connected with no token, and the daemon refused it.
+ */
 export function staticPageSnippetWithLocalToken(connectArgLiteral: string): string {
   return `      <script type="module">
         Promise.all([
           import('${CDN_SDK_URL}'),
-          import('./${LOCAL_TOKEN_MODULE}').catch(() => ({})),
+          import('./${LOCAL_TOKEN_MODULE}')
+            .catch(() => import('/${LOCAL_TOKEN_MODULE}'))
+            .catch(() => ({})),
         ]).then(([{ reticle }, local]) => reticle.connect(${withTokenExpression(connectArgLiteral, LOCAL_TOKEN_EXPR)}));
       </script>`;
 }

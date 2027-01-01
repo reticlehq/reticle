@@ -8,12 +8,13 @@
  * 4. RETICLE_DEFAULT_PORT (4400)
  */
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
   SILENT_HOST,
   buildNodeIo,
   deriveProjectId,
+  expoWebPort,
   findWorkspaceApps,
   isDesktopProject,
   packageName,
@@ -152,6 +153,20 @@ function readConfigAt(dir: string): Record<string, unknown> | undefined {
  * diagnosis, and `cli.ts`) are unchanged.
  */
 export { DEV_SERVER_PORTS, isLikelyDevServerPort, devServerPortWarning } from '@reticlehq/init';
+
+/**
+ * Expo web's port when `directory` is an Expo app, or undefined. Kept out of DEV_SERVER_PORTS: 8081
+ * is Metro's port for every React Native app, so only an Expo project's scans and warnings add it.
+ */
+export function expoPortIn(directory: string): number | undefined {
+  let manifest: string | undefined;
+  try {
+    manifest = readFileSync(join(directory, 'package.json'), 'utf8');
+  } catch {
+    manifest = undefined;
+  }
+  return expoWebPort(manifest, (name) => existsSync(join(directory, name)));
+}
 
 /** A config's `port`, when it is a usable TCP port. */
 function configPort(config: Record<string, unknown> | undefined): number | undefined {

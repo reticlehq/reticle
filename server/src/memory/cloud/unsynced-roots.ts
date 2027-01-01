@@ -157,11 +157,7 @@ export function describeUnsynced(entry: UnsyncedRoot, from: string): string {
     ...(0 < entry.flows ? [`${String(entry.flows)} flow(s)`] : []),
   ].join(' and ');
   if (isUnmatchedRoot(entry.root)) {
-    return (
-      `${what} in ${entry.root.split(sep).join('/')} are not on your dashboard: no project claimed ` +
-      'them — the checkout that made them shares its project id with another, or has none. They stay ' +
-      'on this machine; serve the app from the checkout that owns the id, or give this one its own, so new work reaches it'
-    );
+    return `${what} in ${entry.root.split(sep).join('/')} are not on your dashboard: ${UNCLAIMED_WHY}`;
   }
   // `connect`, not `link`: it signs in first when it has to, so it is the one command that works.
   if (!entry.linked)
@@ -171,6 +167,39 @@ export function describeUnsynced(entry: UnsyncedRoot, from: string): string {
     ? `${what} in ${where} are not on your dashboard: \`reticle config --flows on\` there if flow ` +
         'sync is off; `reticle sync` names any the platform refused'
     : `${what} in ${where} are waiting to be sent: run \`reticle sync\` there`;
+}
+
+/** Why an unclaimed bucket stays here, and what sends new work of a project to the dashboard. */
+const UNCLAIMED_WHY =
+  'no project claimed them (a desktop app, a site that you do not build here, or a copy of a ' +
+  'project that shares its project id). They stay on this machine. For a project of yours, run ' +
+  '`reticle init` in it, or give a copy its own id, so that new work reaches the dashboard';
+
+/**
+ * Every project folder one by one, and the unclaimed buckets in one line: `doctor` printed one
+ * line for each of sixty buckets, each with the same sentence.
+ */
+export function describeUnsyncedForDoctor(
+  entries: readonly UnsyncedRoot[],
+  from: string,
+): string[] {
+  const unclaimed = entries.filter((entry) => isUnmatchedRoot(entry.root));
+  const claimed = entries.filter((entry) => !isUnmatchedRoot(entry.root));
+  const lines = claimed.map((entry) => describeUnsynced(entry, from));
+  if (1 === unclaimed.length) {
+    return unclaimed.map((entry) => describeUnsynced(entry, from)).concat(lines);
+  }
+  if (0 === unclaimed.length) {
+    return lines;
+  }
+  const runs = unclaimed.reduce((sum, entry) => sum + entry.runs, 0);
+  const flows = unclaimed.reduce((sum, entry) => sum + entry.flows, 0);
+  const what = [`${String(runs)} run(s)`, ...(0 < flows ? [`${String(flows)} flow(s)`] : [])];
+  return [
+    `${what.join(' and ')} in ${String(unclaimed.length)} folders under ~/${ReticleDir.ROOT}/${UNMATCHED_SUBDIR} ` +
+      `are not on your dashboard: ${UNCLAIMED_WHY}`,
+    ...lines,
+  ];
 }
 
 /** Folders named one by one before the rest are counted. */

@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/eslint-plugin",
-  "version": "3.11.1",
+  "version": "4.4.8",
   "description": "Reticle ESLint plugin — keeps the signal layer self-enforcing (mutation-without-signal).",
   "type": "module",
   "main": "./dist/index.js",
@@ -19,13 +19,13 @@
     "prepack": "node ../../../scripts/prepare-dist.mjs --clean dist && tsc -b --force && node ../../../scripts/alias-dist.mjs && node ../../../scripts/prepare-dist.mjs dist"
   },
   "dependencies": {
-    "@typescript-eslint/utils": "^8.72.1"
+    "@typescript-eslint/utils": "^8.77.0"
   },
   "peerDependencies": {
     "eslint": ">=9"
   },
   "devDependencies": {
-    "@typescript-eslint/rule-tester": "^8.72.1"
+    "@typescript-eslint/rule-tester": "^8.77.0"
   },
   "license": "Apache-2.0",
   "author": "Reticle contributors",

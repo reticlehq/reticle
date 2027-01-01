@@ -92,6 +92,7 @@ describe('QUERY output schema declares every field a descriptor can carry', () =
     const keys = Object.keys((obj as z.ZodObject<Record<string, z.ZodType>>).shape);
     expect(keys).toContain('chart');
     expect(keys).toContain('source');
+    expect(keys).toContain('attrsTruncated');
   });
 
   it('the STATE tool declares `truncation` — a false-green guard must survive schema validation', () => {

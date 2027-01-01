@@ -301,6 +301,35 @@ export const INSPECT_REVEAL_ARG = 'reveal';
  * must read that absence as unknown, never as out of view.
  */
 export const INSPECT_IN_VIEWPORT_FIELD = 'inViewport';
+/**
+ * INSPECT result field carrying a media element's playback state. Present only for a `<video>` or
+ * `<audio>`, so an ordinary element costs no bytes. `duration` is null until the media metadata
+ * loads; the seekable ranges are the parts a caller can scrub to.
+ */
+export const INSPECT_MEDIA_FIELD = 'media';
+
+/** The fields inside `INSPECT_MEDIA_FIELD`, named so no producer writes them as free strings. */
+export const MediaStateField = {
+  CURRENT_TIME: 'currentTime',
+  DURATION: 'duration',
+  PAUSED: 'paused',
+  SEEKABLE: 'seekable',
+  START: 'start',
+  END: 'end',
+} as const;
+
+/**
+ * Internal upload argument sent by the daemon on a leased tab: tells the page to stamp
+ * `UPLOAD_LEASE_TARGET_ATTR` onto the resolved `<input type="file">` instead of building an
+ * in-page `File` from base64 bytes (#1556).
+ */
+export const UPLOAD_LEASE_TARGET_ARG = '__leaseTarget';
+
+/**
+ * Temporary DOM attribute stamped onto the resolved `<input type="file">` so Playwright can hand
+ * the file straight to the browser without sending its bytes over the bridge (#1556).
+ */
+export const UPLOAD_LEASE_TARGET_ATTR = 'data-reticle-upload-target';
 
 /** Schema version stamped onto compiled replay programs. */
 export const REPLAY_PROGRAM_VERSION = 1;
@@ -344,6 +373,9 @@ export const ReticleDir = {
   INTENT_SUBDIR: 'intent',
   /** opt-in pixel baselines —.reticle/visual/<name>.png + <name>.diff.png. */
   VISUAL_SUBDIR: 'visual',
+  /** A recording's frames and manifest (`reticle_lease` record: true). Local evidence, never committed. */
+  RECORDINGS_SUBDIR: 'recordings',
+  DOWNLOADS_SUBDIR: 'downloads', // files a leased page downloaded: local, never committed
   /** verification-run artifacts —.reticle/runs/<runId>.json (the OEM/CI-consumable verdict). */
   RUNS_SUBDIR: 'runs',
   /** Dev-server logs, only when the state home cannot be written. Machine-local, like `runs/`. */
@@ -468,6 +500,7 @@ export const VisualReason = {
   // about the window rather than a failure of the capture path. Electron's `capturePage()` returns
   // an empty image rather than an error in that state, so without a name of its own it arrived as
   // an unexplained no-image and read identically to a dead window and to a thrown error.
+  FRAME_CAPTURE_UNCERTAIN: 'frame-capture-uncertain',
   NOT_COMPOSITED: 'window-not-composited',
 } as const;
 export type VisualReason = (typeof VisualReason)[keyof typeof VisualReason];
@@ -738,7 +771,6 @@ export type DriveErrorCode = (typeof DriveErrorCode)[keyof typeof DriveErrorCode
 export const DRIVE_PLAYWRIGHT_MISSING_MSG =
   "reticle drive needs the optional 'playwright' package — install it: pnpm add -D playwright && npx playwright install chromium";
 
-/** Actions the executor can perform against a ref. */
 /**
  * The console levels an agent can filter by, DERIVED from the console EventTypes rather than
  * retyped. `reticle_console { level }` matches by building `console.${level}`, so any list written
@@ -753,78 +785,7 @@ export const CONSOLE_LEVELS = [
   EventType.CONSOLE_INFO,
 ].map((type) => type.slice(CONSOLE_LEVEL_PREFIX.length));
 
-export const ActionType = {
-  CLICK: 'click',
-  DBLCLICK: 'dblclick',
-  HOVER: 'hover',
-  FOCUS: 'focus',
-  BLUR: 'blur',
-  FILL: 'fill',
-  TYPE: 'type',
-  CLEAR: 'clear',
-  SELECT: 'select',
-  CHECK: 'check',
-  UNCHECK: 'uncheck',
-  SUBMIT: 'submit',
-  PRESS: 'press',
-  UPLOAD: 'upload',
-  SCROLL_INTO_VIEW: 'scrollIntoView',
-  /**
-   * Scroll a container (or the document) by a delta, in either axis and EITHER DIRECTION.
-   *
-   * `scrollIntoView` puts a known element on screen; this is the gesture for looking around when you
-   * do not know what you are looking for yet — back up to what scrolled past, or move sideways on a
-   * wide table. Until now the only scroll available stepped DOWN, so a page could be walked in one
-   * direction and never back, and `inspect` reported `scrollLeft`/`scrollWidth` that nothing could act on.
-   */
-  SCROLL: 'scroll',
-  DRAG: 'drag',
-  /**
-   * Insert plain text into a contenteditable rich-text surface (Tiptap, ProseMirror, Quill, Slate,
-   * Lexical). `fill` and `type` refuse rich-text surfaces because writing `textContent` or `value`
-   * would desynchronise the editor's own model and report a false green. This action announces
-   * `beforeinput` first — an editor that owns its input cancels it and applies the text to its
-   * model — then runs `execCommand("insertText")`, the in-page equivalent of CDP
-   * `Input.insertText`. If that command exists and fails, the action refuses instead of writing
-   * the DOM. Where the engine has no native command (jsdom), it writes at the caret and dispatches
-   * `input` with `inputType: "insertText"`. `valueChanged` reports the surface's text delta; on an
-   * editor that took the text, `defaultPrevented: true` with `valueChanged: true` is the success
-   * path. Args are { text }.
-   *
-   * An EditContext surface (Monaco, CodeMirror 6) is REFUSED: a scripted `updateText()` fires no
-   * `textupdate`, which is the event those editors update their model from, so the call would
-   * report an edit the model never saw. Use `press` for a key until a real-browser proof exists.
-   */
-  INSERT_TEXT: 'insertText',
-  /**
-   * A TOUCH tap: pointerdown(touch) → touchstart → touchend → pointerup → click.
-   *
-   * Not a click with another name. A handler bound to `touchstart`, or one that branches on
-   * `event.pointerType`, never runs for a mouse click — so mobile-web behaviour, swipe/press
-   * affordances and touch-only controls were undriveable. `args.holdMs` makes it a LONG PRESS, the
-   * gesture behind context menus and reorder handles on touch.
-   */
-  TAP: 'tap',
-  /**
-   * Page zoom, as a fraction (1 = 100%).
-   *
-   * Real browser zoom is not scriptable from inside the page, so this needs a driven browser and
-   * REFUSES without one rather than faking it with CSS — see the note on `hover`, which refuses for
-   * the same reason. A layout that breaks at 200% is a real and common defect; a CSS transform that
-   * merely looks like zoom would report it caught while the layout viewport never changed.
-   */
-  ZOOM: 'zoom',
-  /**
-   * Arrange the window that holds the element: `args.arrange` is one of `WindowArrangement`, or
-   * `args.frame` is `{ x, y, width, height }` in screen points from the top left of the main
-   * display. The answer gives the frame of the window after the change.
-   *
-   * Only a desktop realm can do it. A page cannot move or resize its own window, so the browser
-   * SDK refuses it and does not pretend.
-   */
-  WINDOW: 'window',
-} as const;
-export type ActionType = (typeof ActionType)[keyof typeof ActionType];
+export { ActionType } from './action-type.js';
 
 /** Why an action's settle wait ended without a real animation frame. */
 export const SettleReason = {
@@ -925,19 +886,13 @@ export const ReticleCommand = {
   SESSION_CONFIG: 'session_config',
   /** Bridge → browser: the session state, so an agent's pause/end syncs the panel. `{ state, text? }`. */
   PRESENTER: 'presenter',
-  /**
-   * Bridge -> browser: the user's own impact record, so the HUD can show what Reticle has done for
-   * them without the page asking for it. `args: { snapshot: ImpactSnapshot }`. Local data on a
-   * local socket - it is the same file the report is stored in, not a network fetch.
-   */
+  /** Bridge → HUD: the user's own impact record, `{ snapshot: ImpactSnapshot }`, from the local file. */
   IMPACT: 'impact',
   /**
    * Ask the DESKTOP shell to photograph its own window and return `{ png: <base64> }`.
-   *
-   * A desktop webview has no CDP endpoint, so pixels must come from the runtime itself. Electron's
-   * `webContents.capturePage()` reads the window's backing store, which is why this beats capturing
-   * a screen region: it is correct even when the window is behind the editor, and needs no
-   * screen-recording permission. Answered only when the app installed the capture helper.
+   * A desktop webview has no CDP endpoint, so pixels come from the runtime: Electron's
+   * `webContents.capturePage()` reads the window's backing store, correct even behind the editor and
+   * with no screen-recording permission. Answered only when the app installed the capture helper.
    */
   CAPTURE: 'capture',
   /** The page drawn in-page to a JPEG, `{ ok, width, height, chunks }` (base64 under the string cap). */
@@ -956,6 +911,12 @@ export const ReticleCommand = {
   PLAN: 'plan',
   /** The coverage markers (`CoverageMarker`) the app's own page carries; silent, no HUD paint. */
   MARKERS: 'markers',
+  /** Bridge → HUD: an agent's ask card, `AskSpec` + `askId`. An older SDK says unknown command. */
+  ASK: 'ask',
+  /** Blur private elements while a run records, `{ on, rules? }` → `RedactionCounts`. */
+  SCREEN_REDACT: 'screen_redact',
+  /** Bridge → HUD: the agent's planned steps, `AgentPlan` (`plan` on reticle_intent). */
+  AGENT_PLAN: 'agent.plan',
 } as const;
 export type ReticleCommand = (typeof ReticleCommand)[keyof typeof ReticleCommand];
 
@@ -988,13 +949,15 @@ export type MessageKind = (typeof MessageKind)[keyof typeof MessageKind];
 export const LeaseNotReadyReason = {
   /** No SDK dialled in within the wait. */
   SDK_NEVER_DIALLED: 'sdk_never_dialled',
+  SDK_DIAL_REFUSED: 'sdk_dial_refused', // A page dialled and the bridge refused it.
   /** SDK dialled in and stopped answering; tab is wedged. */
   SDK_STOPPED_ANSWERING: 'sdk_stopped_answering',
   /** SDK answers but tab is hidden; timers and rAF are throttled. */
   TAB_HIDDEN: 'tab_hidden',
   /** Non-HTML document; zero-install reader did not run. */
   NOT_HTML_DOCUMENT: 'not_html_document',
-  /** Zero-install reader failed. */
-  READER_FAILED: 'reader_failed',
+  READER_FAILED: 'reader_failed', // Zero-install reader failed.
+  /** The app's Reticle connect module failed to load or threw during import. */
+  CONNECT_MODULE_FAILED: 'connect_module_failed',
 } as const;
 export type LeaseNotReadyReason = (typeof LeaseNotReadyReason)[keyof typeof LeaseNotReadyReason];
