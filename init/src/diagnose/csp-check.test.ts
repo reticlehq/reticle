@@ -117,6 +117,34 @@ describe('cspConnectSrcProblem', () => {
     expect(cspConnectSrcProblem(`connect-src *`, PORT)).toBeUndefined();
   });
 
+  it.each([
+    ['any port', 'ws://localhost:* ws://127.0.0.1:*'],
+    ['any host on the bridge port', 'ws://*:4400'],
+    ['any host and any port', 'ws://*:*'],
+  ])('accepts a source that admits %s, as the browser does', (_admits, sources) => {
+    expect(cspConnectSrcProblem(`connect-src 'self' ${sources}`, PORT)).toBeUndefined();
+  });
+
+  it.each([
+    ['another port', 'ws://localhost:3000 ws://127.0.0.1:3000'],
+    ['any host on another port', 'ws://*:3000'],
+    ['any port of another host', 'ws://example.com:*'],
+    ['any port over http', 'http://localhost:* http://127.0.0.1:*'],
+    ['no port, which means port 80', 'ws://localhost ws://127.0.0.1'],
+  ])('flags a source that admits only %s', (_admits, sources) => {
+    expect(cspConnectSrcProblem(`connect-src 'self' ${sources}`, PORT)).toBeDefined();
+  });
+
+  it('names only the host that a port wildcard leaves out', () => {
+    const problem = cspConnectSrcProblem(`connect-src 'self' ws://localhost:*`, PORT) ?? '';
+    expect(problem).toContain('bridge: ws://127.0.0.1:4400 is missing');
+  });
+
+  it('accepts a bridge on port 80, the default port of `ws:`', () => {
+    const policy = 'connect-src ws://localhost:80 ws://127.0.0.1:80';
+    expect(cspConnectSrcProblem(policy, 80)).toBeUndefined();
+  });
+
   it('reads a CSP meta tag as well as a config value', () => {
     const html = `<meta http-equiv="Content-Security-Policy" content="connect-src 'self'">`;
     expect(cspConnectSrcProblem(html, PORT)).toBeDefined();

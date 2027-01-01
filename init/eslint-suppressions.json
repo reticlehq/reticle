@@ -39,11 +39,6 @@
       "count": 1
     }
   },
-  "src/diagnose/csp-check.ts": {
-    "curly": {
-      "count": 7
-    }
-  },
   "src/diagnose/csp-step.ts": {
     "curly": {
       "count": 1

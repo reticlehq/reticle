@@ -211,7 +211,8 @@ export function diagnoseObservedWebCsp(
   options: WebCspOptions = {},
 ): CspDiagnosis[] {
   const findings: CspDiagnosis[] = [];
-  for (const policy of document.headers) {
+  // A comma joins several policies in one header value, and the browser enforces all of them.
+  for (const policy of document.headers.flatMap((header) => header.split(','))) {
     const found = observedFinding(policy, `response header at ${document.url}`, port, options);
     if (found !== undefined) {
       findings.push(found);
