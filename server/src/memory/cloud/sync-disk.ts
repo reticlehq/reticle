@@ -26,7 +26,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { stepShotDir } from '@/memory/project/dir/reticle-dir.js';
+import { FLOW_NAME_SEGMENT_MAX, stepShotDir } from '@/memory/project/dir/reticle-dir.js';
 import { IntentDir, ReticleDir, ScreenshotSource, STEP_SCREENSHOT } from '@reticlehq/core';
 import {
   DERIVED_RECORDS,
@@ -38,6 +38,7 @@ import {
 import { subjectFor } from '@/memory/intent/intent-subject.js';
 
 const JSON_SUFFIX = '.json';
+const FLOW_CONFLICT_SUFFIX = '-conflict-';
 
 /** Read + parse, or undefined for absent/unreadable/malformed. Never throws. */
 function readJson(path: string): unknown {
@@ -121,18 +122,28 @@ function keepConflictCopy(root: string, name: string, theirs: unknown): string |
   if (held === undefined || 'object' !== typeof theirs || null === theirs) {
     return undefined;
   }
-  const stem = held.path.slice(0, -JSON_SUFFIX.length);
+  const dir = dirname(held.path);
+  const cut = name.lastIndexOf('/') + 1;
+  const prefix = name.slice(0, cut);
+  const conflictCopyFor = (n: number): { copy: string; copyPath: string } => {
+    const suffix = `${FLOW_CONFLICT_SUFFIX}${String(n)}`;
+    const room = FLOW_NAME_SEGMENT_MAX - suffix.length;
+    const last = name.slice(cut, cut + room).replace(/[-_]+$/, '');
+    const segment = `${last}${suffix}`;
+    return { copy: `${prefix}${segment}`, copyPath: join(dir, `${segment}${JSON_SUFFIX}`) };
+  };
   let n = 1;
-  while (existsSync(`${stem}-conflict-${String(n)}${JSON_SUFFIX}`)) {
+  let next = conflictCopyFor(n);
+  while (existsSync(next.copyPath)) {
     n += 1;
+    next = conflictCopyFor(n);
   }
-  const copy = `${name}-conflict-${String(n)}`;
-  writeJson(`${stem}-conflict-${String(n)}${JSON_SUFFIX}`, {
+  writeJson(next.copyPath, {
     ...(held.flow as object),
-    name: copy,
+    name: next.copy,
   });
   writeJson(held.path, theirs);
-  return copy;
+  return next.copy;
 }
 
 const DERIVED_FILE = Object.fromEntries(
