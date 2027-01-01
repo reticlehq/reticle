@@ -1,6 +1,6 @@
 {
   "name": "@reticlehq/server",
-  "version": "4.4.7",
+  "version": "4.4.8",
   "mcpName": "io.github.reticlehq/reticle",
   "description": "Reticle CLI, bridge and MCP server: a coding agent drives your running web app from the inside and gets a verdict with evidence, for change verification, access control, accessibility, performance and SEO checks.",
   "type": "module",
@@ -76,7 +76,7 @@
     "cli"
   ],
   "reticle": {
-    "changelog": "4.4.7 makes batch steps and replay more reliable. reticle_act with steps now runs the same consequence checks on each step as a single act does, so a batch cannot pass a step that a single act would catch. A replayed step no longer waits on a slow screenshot: past 2 s it goes on, and the shot says it may show a later step. A browser lease now uses the browser at RETICLE_CDP_URL when you set it, as the docs say.",
+    "changelog": "4.4.8 fixes a broken install and a false verdict. reticle init no longer hides a vite.config.cjs or vite.config.cts behind a second config that dropped the app's aliases and plugins. A write answered with { status: \"success\", message } is no longer graded as an ignored field. The page audit now reports a lone last word in a heading, a date or id split over two lines, and a row under a sticky bar. A local zero-install lease now points to reticle init.",
     "breakingChanges": []
   },
   "publishConfig": {
