@@ -6,7 +6,7 @@
  * developer's real `~/.reticle` session can never leak into a run.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
@@ -786,6 +786,253 @@ describe('cloud-cli verb contracts (#555)', () => {
     expect(cfg['sync']).toEqual({ runs: true, memory: false, flows: true });
     expect(cfg['verify']).toBe('server');
     expect(requests).toHaveLength(0);
+  });
+
+  it('config --allowed-origins writes validated origins into .reticle.json without cloud.json (#2653)', async () => {
+    await writeFile(
+      join(cwd, '.reticle.json'),
+      JSON.stringify({ projectId: 'proj-local', port: 4410 }, null, 2),
+    );
+
+    const code = await runCloudCommand([
+      'config',
+      '--allowed-origins',
+      'http://myapp.test:5173/, https://staging.myapp.test, http://myapp.test:5173',
+    ]);
+
+    expect(code).toBe(0);
+    const cfg = JSON.parse(await readFile(join(cwd, '.reticle.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(cfg['projectId']).toBe('proj-local');
+    expect(cfg['port']).toBe(4410);
+    expect(cfg['allowedOrigins']).toEqual(['http://myapp.test:5173', 'https://staging.myapp.test']);
+    expect(requests).toHaveLength(0);
+
+    // Clearing with an empty value removes the field while keeping the rest of .reticle.json intact.
+    const clearCode = await runCloudCommand(['config', '--allowed-origins', '']);
+    expect(clearCode).toBe(0);
+    const cleared = JSON.parse(await readFile(join(cwd, '.reticle.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect('allowedOrigins' in cleared).toBe(false);
+    expect(cleared['projectId']).toBe('proj-local');
+  });
+
+  it('config --allowed-origins rejects invalid entries with a fixed valid example without echoing the bad value in a URL', async () => {
+    const before = JSON.stringify({ projectId: 'proj-safe' }, null, 2);
+    await writeFile(join(cwd, '.reticle.json'), before);
+
+    const badScheme = await runCloudCommand(['config', '--allowed-origins', 'myapp.test']);
+    expect(badScheme).toBe(2);
+    expect(stderrBuf).toContain('http://myapp.local:3000');
+    expect(stderrBuf).not.toContain('http://myapp.test');
+
+    stderrBuf = '';
+    const wildcard = await runCloudCommand(['config', '--allowed-origins', '*']);
+    expect(wildcard).toBe(2);
+    expect(stderrBuf).toContain('http://myapp.local:3000');
+    expect(stderrBuf).not.toContain('http://*');
+
+    stderrBuf = '';
+    const badFtp = await runCloudCommand(['config', '--allowed-origins', 'ftp://']);
+    expect(badFtp).toBe(2);
+    expect(stderrBuf).toContain('http://myapp.local:3000');
+    expect(stderrBuf).not.toContain('http://ftp://');
+
+    expect(await readFile(join(cwd, '.reticle.json'), 'utf8')).toBe(before);
+  });
+
+  it('config --allowed-origins merges into main checkout from a git worktree without shadowing', async () => {
+    const mainDir = join(cwd, 'main');
+    const wtDir = join(cwd, 'wt');
+    await mkdir(join(mainDir, '.git', 'worktrees', 'wt'), { recursive: true });
+    await writeFile(join(mainDir, '.git', 'HEAD'), 'ref: refs/heads/main');
+    await writeFile(
+      join(mainDir, '.reticle.json'),
+      JSON.stringify({ projectId: 'wt-proj', port: 4466 }, null, 2),
+    );
+    await mkdir(wtDir, { recursive: true });
+    await writeFile(join(wtDir, '.git'), `gitdir: ${join(mainDir, '.git', 'worktrees', 'wt')}`);
+
+    process.chdir(wtDir);
+    const code = await runCloudCommand(['config', '--allowed-origins', 'https://wt.example.com']);
+    expect(code).toBe(0);
+
+    const mainCfg = JSON.parse(await readFile(join(mainDir, '.reticle.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(mainCfg).toEqual({
+      projectId: 'wt-proj',
+      port: 4466,
+      allowedOrigins: ['https://wt.example.com'],
+    });
+    await expect(readFile(join(wtDir, '.reticle.json'), 'utf8')).rejects.toThrow();
+  });
+
+  it('config --allowed-origins updates the single wired workspace app instead of writing a root file', async () => {
+    await writeFile(
+      join(cwd, 'package.json'),
+      JSON.stringify({ name: 'repo', workspaces: ['apps/*'] }),
+    );
+    const webDir = join(cwd, 'apps', 'web');
+    await mkdir(webDir, { recursive: true });
+    await writeFile(
+      join(webDir, 'package.json'),
+      JSON.stringify({ name: 'web', scripts: { dev: 'vite' } }),
+    );
+    await writeFile(
+      join(webDir, '.reticle.json'),
+      JSON.stringify({ projectId: 'web-1', port: 4412 }, null, 2),
+    );
+
+    const code = await runCloudCommand(['config', '--allowed-origins', 'https://web.example.com']);
+    expect(code).toBe(0);
+
+    const webCfg = JSON.parse(await readFile(join(webDir, '.reticle.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(webCfg).toEqual({
+      projectId: 'web-1',
+      port: 4412,
+      allowedOrigins: ['https://web.example.com'],
+    });
+    await expect(readFile(join(cwd, '.reticle.json'), 'utf8')).rejects.toThrow();
+  });
+
+  it('config --allowed-origins refuses a multi-app workspace root without creating a root file', async () => {
+    await writeFile(
+      join(cwd, 'package.json'),
+      JSON.stringify({ name: 'repo', workspaces: ['apps/*'] }),
+    );
+    const seedApp = async (name: string, port: number): Promise<void> => {
+      const appDir = join(cwd, 'apps', name);
+      await mkdir(appDir, { recursive: true });
+      await writeFile(
+        join(appDir, 'package.json'),
+        JSON.stringify({ name, scripts: { dev: 'vite' } }),
+      );
+      await writeFile(
+        join(appDir, '.reticle.json'),
+        JSON.stringify({ projectId: `${name}-1`, port }, null, 2),
+      );
+    };
+    await seedApp('web', 4412);
+    await seedApp('admin', 4413);
+
+    const code = await runCloudCommand(['config', '--allowed-origins', 'https://app.example.com']);
+    expect(code).toBe(2);
+    expect(stderrBuf).toContain('apps/web');
+    expect(stderrBuf).toContain('apps/admin');
+    await expect(readFile(join(cwd, '.reticle.json'), 'utf8')).rejects.toThrow();
+  });
+
+  it('config applies --allowed-origins together with cloud sync flags and emits one JSON object', async () => {
+    await writeFile(
+      join(cwd, '.reticle.json'),
+      JSON.stringify({ projectId: 'proj-mixed', port: 4410 }, null, 2),
+    );
+    await writeRepoFile(
+      [CLOUD_LINK_FILE],
+      JSON.stringify({ projectId: 'proj_1', projectName: 'Proj', url: 'http://cloud.test' }),
+    );
+
+    const code = await runCloudCommand([
+      'config',
+      '--allowed-origins',
+      'https://app.example',
+      '--runs',
+      'off',
+    ]);
+    expect(code).toBe(0);
+
+    const projectCfg = JSON.parse(await readFile(join(cwd, '.reticle.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(projectCfg['allowedOrigins']).toEqual(['https://app.example']);
+    const cloudCfg = JSON.parse(
+      await readFile(join(cwd, RETICLE_DIR, CLOUD_LINK_FILE), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(cloudCfg['sync']).toEqual({ runs: false, memory: true, flows: true });
+
+    const emitted = JSON.parse(stdoutBuf.trim()) as Record<string, unknown>;
+    expect(emitted['allowedOrigins']).toEqual(['https://app.example']);
+    expect(emitted['sync']).toEqual({ runs: false, memory: true, flows: true });
+    expect(await realpath(String(emitted['configUpdated']))).toBe(
+      await realpath(join(cwd, '.reticle.json')),
+    );
+    expect(await realpath(String(emitted['updated']))).toBe(
+      await realpath(join(cwd, RETICLE_DIR, CLOUD_LINK_FILE)),
+    );
+  });
+
+  it('config does not write .reticle.json when a mixed cloud flag fails validation or lacks cloud.json', async () => {
+    const before = JSON.stringify({ projectId: 'proj-atomic', port: 4410 }, null, 2);
+    await writeFile(join(cwd, '.reticle.json'), before);
+
+    const missingCloud = await runCloudCommand([
+      'config',
+      '--allowed-origins',
+      'https://app.example',
+      '--runs',
+      'off',
+    ]);
+    expect(missingCloud).toBe(2);
+    expect(stderrBuf).toContain('no .reticle/cloud.json');
+    expect(await readFile(join(cwd, '.reticle.json'), 'utf8')).toBe(before);
+  });
+
+  it('config --allowed-origins creates .reticle.json when none exists yet', async () => {
+    const code = await runCloudCommand(['config', '--allowed-origins', 'https://app.example.com/']);
+
+    expect(code).toBe(0);
+    const cfg = JSON.parse(await readFile(join(cwd, '.reticle.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(cfg).toEqual({ allowedOrigins: ['https://app.example.com'] });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('config --allowed-origins refuses invalid JSON, non-object JSON, and unreadable .reticle.json without overwriting', async () => {
+    const configPath = join(cwd, '.reticle.json');
+
+    await writeFile(configPath, '{not valid json');
+    const invalidJsonCode = await runCloudCommand([
+      'config',
+      '--allowed-origins',
+      'https://app.example.com',
+    ]);
+    expect(invalidJsonCode).toBe(2);
+    expect(stderrBuf).toContain('is not valid JSON');
+    expect(await readFile(configPath, 'utf8')).toBe('{not valid json');
+
+    stderrBuf = '';
+    await writeFile(configPath, '["not-an-object"]');
+    const nonObjectCode = await runCloudCommand([
+      'config',
+      '--allowed-origins',
+      'https://app.example.com',
+    ]);
+    expect(nonObjectCode).toBe(2);
+    expect(stderrBuf).toContain('is not a JSON object');
+    expect(await readFile(configPath, 'utf8')).toBe('["not-an-object"]');
+
+    stderrBuf = '';
+    await rm(configPath);
+    await mkdir(configPath);
+    const unreadableCode = await runCloudCommand([
+      'config',
+      '--allowed-origins',
+      'https://app.example.com',
+    ]);
+    expect(unreadableCode).toBe(2);
+    expect(stderrBuf).toContain('Could not read');
   });
 
   it('push runs a full sync cycle: asks first, sends nothing, still collects decisions', async () => {

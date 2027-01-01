@@ -5,7 +5,7 @@ import { agentWiring } from './portal/session/zero-install-first-call.js';
 import { pushIfMoved, watchAccountFiles } from './memory/impact/account-watch.js';
 import { SESSION_FILE } from './command/cli/cloud-kit.js';
 import { signedInTo } from './command/cli/auth/cloud-session.js';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { linkedCloudPort, sessionCloudPort } from './memory/cloud/cloud-config.js';
 import { sessionRoot } from './memory/project/session-root.js';
@@ -32,7 +32,10 @@ import { routePanelControl } from './portal/session/human/panel-control.js';
 import { openLoopbackAlias } from './command/daemon/binding/loopback-alias.js';
 import { reportAppInstrumented } from './telemetry/app-instrumented.js';
 import { reportDesktopEvent } from './telemetry/desktop-events.js';
-import { resolveBridgeSecurityWithAutoToken } from './portal/bridge/bridge-security.js';
+import {
+  resolveBridgeSecurityWithAutoToken,
+  validateAllowedOrigins,
+} from './portal/bridge/bridge-security.js';
 import type { StartOptions } from './start-options.js';
 export type { StartOptions } from './start-options.js';
 import { Bridge } from './portal/bridge/bridge.js';
@@ -81,6 +84,7 @@ import { LeaseReaper } from './portal/pool/lease-reaper.js';
 import {
   findProjectConfig,
   readJournalEnabled,
+  readProjectAllowedOrigins,
   readProjectId,
 } from './command/cli/ports/resolve/cli-port.js';
 import { probeLaunchableChromium } from './launch-chromium.js';
@@ -243,7 +247,12 @@ export async function start(options: StartOptions = {}): Promise<RunningServer> 
     otherRoots: false === options.syncOtherRoots ? () => [] : knownProjectRoots,
     clientVersion: SERVER_VERSION,
   });
-  const security = await resolveBridgeSecurityWithAutoToken(options);
+  const configDir =
+    options.reticleRoot === undefined ? process.cwd() : dirname(options.reticleRoot);
+  const security = await resolveBridgeSecurityWithAutoToken(
+    options,
+    readProjectAllowedOrigins(configDir),
+  );
   // drive precedence: driveUrl (launch+own a browser) → CDP (attach) → none.
   let pool: BrowserPool | undefined;
   const bridge = new Bridge({
@@ -455,7 +464,13 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
     coverageForRoot: (root: string) => () => coveragePercents(root),
   });
 
-  const security = await resolveBridgeSecurityWithAutoToken(options);
+  const configDir =
+    options.reticleRoot === undefined ? process.cwd() : dirname(options.reticleRoot);
+  const security = await resolveBridgeSecurityWithAutoToken(
+    options,
+    readProjectAllowedOrigins(configDir),
+  );
+  const activeAllowedOrigins = validateAllowedOrigins(security.allowedOrigins ?? []).valid;
   const shared = createSharedServer(security.token === undefined ? {} : { token: security.token });
   // Set once the pool exists, below. The bridge asks it only when a leased tab changes origin.
   const leases: { pool?: BrowserPool } = {};
@@ -506,6 +521,7 @@ export async function startDaemon(options: StartOptions = {}): Promise<RunningSe
       tabs.map((session) => session.sdkVersion ?? null),
       bridge.sessions.noSessionReason(),
       currentRefusedUrl(bridge.sessions),
+      activeAllowedOrigins,
     );
   });
   // Called when an agent connects. The pages already up are the ones a restart would skew (#1709).

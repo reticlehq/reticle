@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — restarting or updating a daemon lost `RETICLE_ALLOWED_ORIGINS`, locking out non-localhost apps.** A daemon started with `RETICLE_ALLOWED_ORIGINS` in one shell dropped that allow-list whenever another shell, `reticle serve --restart`, or `reticle update` replaced it. The daemon now reads `"allowedOrigins"` from `.reticle.json` when `RETICLE_ALLOWED_ORIGINS` is unset (with env and explicit options still taking precedence), `reticle config --allowed-origins <origins>` writes validated origins into `.reticle.json`, and `restart` and `update` warn before stopping a daemon whose active origins are not saved. Closes [#2653](https://github.com/reticlehq/reticle/issues/2653).

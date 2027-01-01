@@ -47,7 +47,7 @@ import { affectedSavedFlows } from '@/language/flows/change/flow-sources.js';
 import { handleUpdate, handleRollback } from './cli/cli-update-commands.js';
 import { headlessByDefault } from './cli/daemon-start-options.js';
 
-import { startDaemon } from '@/index.js';
+import { resolveBridgeSecurity, startDaemon } from '@/index.js';
 import { cmdLink, connectInstalls, isCloudCommand, runCloudCommand } from './cli/cloud-cli.js';
 import { SERVER_VERSION } from './version/identity/server-version.js';
 import { log } from '@/log.js';
@@ -90,6 +90,7 @@ import { describeLicense } from '@/features/license/license.js';
 import {
   isLikelyDevServerPort,
   devServerPortWarning,
+  readProjectAllowedOrigins,
   readProjectPort,
   readProjectId,
   workspacePortConflict,
@@ -768,9 +769,14 @@ export function main(): void {
         }
       });
       break;
-    case 'restart':
-      void handleRestart(parsed.port, parsed.force);
+    case 'restart': {
+      const nextOrigins = resolveBridgeSecurity(
+        {},
+        readProjectAllowedOrigins(process.cwd()),
+      ).allowedOrigins;
+      void handleRestart(parsed.port, parsed.force, nextOrigins);
       break;
+    }
     case 'status':
       // Offline: the license key is read from the environment.
       void handleStatus(parsed.port, parsed.json, { ...describeLicense(Date.now()) });

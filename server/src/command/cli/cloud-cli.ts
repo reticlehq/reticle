@@ -10,7 +10,7 @@ import { ReticleEnv, apiKeyFrom } from '@reticlehq/core';
 import { writeHarnessSwitch } from '@/memory/cloud/harness-switch.js';
 import { PlatformLinkVia } from '@reticlehq/core/telemetry';
 import { existsSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -24,7 +24,12 @@ import {
   scopeOfMemoryResponse,
 } from '@/memory/cloud/memory-scope.js';
 import { linkDirectoryFrom } from '@/memory/project/link-directory.js';
-import { RETICLE_CONFIG_BASENAME } from './ports/resolve/cli-port.js';
+import {
+  ALLOWED_ORIGINS_KEY,
+  RETICLE_CONFIG_BASENAME,
+  resolveProjectConfigWriteTarget,
+} from './ports/resolve/cli-port.js';
+import { parseAllowedOriginsCsv, validateAllowedOrigins } from '@/portal/bridge/bridge-security.js';
 import { cmdLink, validateKey } from './cloud-link.js';
 // `link` moved to its own module; the CLI entry still imports it from here.
 export { cmdLink } from './cloud-link.js';
@@ -85,6 +90,7 @@ export const isCloudCommand = (cmd: string | undefined): boolean =>
 /** `reticle sync --watch` — keep cycling instead of exiting. */
 const WATCH_FLAG = '--watch';
 const MOVE_HISTORY_FLAG = '--move-history';
+const ALLOWED_ORIGINS_FLAG = 'allowed-origins';
 
 /**
  * How often `--watch` cycles.
@@ -223,60 +229,157 @@ const cmdConnect = async (given: readonly string[]): Promise<number> => {
   return 0;
 };
 
-/** `reticle config [--runs on|off] [--memory on|off] [--flows on|off] [--verify local|server]`. */
+/**
+ * `reticle config [--allowed-origins <origins>] [--runs on|off] [--memory on|off] [--flows on|off] [--verify local|server] [--harness on|off]`.
+ */
 const cmdConfig = async (argv: readonly string[]): Promise<number> => {
   const f = flags(argv);
-  // The Harness switch lives on the platform, not in cloud.json: every drive spends the workspace's
-  // credits, so it is the user's to turn on, with the project's own key.
-  if (f['harness'] !== undefined) {
-    const enabled = 'on' === f['harness'] ? true : 'off' === f['harness'] ? false : undefined;
-    if (enabled === undefined) {
+  const rawOrigins = f[ALLOWED_ORIGINS_FLAG];
+  const harnessFlag = f['harness'];
+  const hasCloudFlags =
+    f['runs'] !== undefined ||
+    f['memory'] !== undefined ||
+    f['flows'] !== undefined ||
+    f['verify'] !== undefined;
+  const applyCloudFlags = hasCloudFlags || (rawOrigins === undefined && harnessFlag === undefined);
+
+  // Validate and read every target before writing anything or calling the platform, so mixed flags
+  // cannot partially update one file and fail on another.
+  let originsUpdate:
+    { configPath: string; cfg: Record<string, unknown>; valid: string[] } | undefined;
+  if (rawOrigins !== undefined) {
+    const entries = parseAllowedOriginsCsv(rawOrigins);
+    const { valid, invalid } = validateAllowedOrigins(entries);
+    if (0 < invalid.length) {
+      const bad = invalid[0] ?? '';
+      err(
+        `--${ALLOWED_ORIGINS_FLAG} entry "${bad}" is not a valid origin. ` +
+          'Use scheme://host[:port], e.g. "http://myapp.local:3000".',
+      );
+      return 2;
+    }
+    const target = resolveProjectConfigWriteTarget(process.cwd());
+    if ('error' in target) {
+      err(target.error);
+      return 2;
+    }
+    const configPath = join(target.dir, RETICLE_CONFIG_BASENAME);
+    let cfg: Record<string, unknown> = {};
+    let rawConfig: string | undefined;
+    try {
+      rawConfig = await readFile(configPath, 'utf8');
+    } catch (error) {
+      const code =
+        'object' === typeof error && null !== error && 'code' in error
+          ? (error as NodeJS.ErrnoException).code
+          : undefined;
+      if ('ENOENT' !== code) {
+        const message = error instanceof Error ? error.message : String(error);
+        err(`Could not read ${configPath}: ${message}`);
+        return 2;
+      }
+    }
+    if (rawConfig !== undefined) {
+      let existing: unknown;
+      try {
+        existing = JSON.parse(rawConfig);
+      } catch {
+        err(`${configPath} is not valid JSON. Fix it before updating ${ALLOWED_ORIGINS_KEY}.`);
+        return 2;
+      }
+      if (null === existing || 'object' !== typeof existing || Array.isArray(existing)) {
+        err(`${configPath} is not a JSON object. Fix it before updating ${ALLOWED_ORIGINS_KEY}.`);
+        return 2;
+      }
+      cfg = existing as Record<string, unknown>;
+    }
+    if (0 < valid.length) {
+      cfg[ALLOWED_ORIGINS_KEY] = valid;
+    } else {
+      delete cfg[ALLOWED_ORIGINS_KEY];
+    }
+    originsUpdate = { configPath, cfg, valid };
+  }
+
+  let harnessEnabled: boolean | undefined;
+  if (harnessFlag !== undefined) {
+    harnessEnabled = 'on' === harnessFlag ? true : 'off' === harnessFlag ? false : undefined;
+    if (harnessEnabled === undefined) {
       err('--harness must be on|off');
       return 2;
     }
+  }
+
+  let cloudUpdate: { linkPath: string; cfg: Record<string, unknown> } | undefined;
+  if (applyCloudFlags) {
+    const linkPath = join(linkedRoot(), CLOUD_LINK_FILE);
+    const raw = await readJson(linkPath);
+    if (null === raw || typeof raw !== 'object') {
+      err('no .reticle/cloud.json here — run `reticle connect` first');
+      return 2;
+    }
+    const cfg = raw as Record<string, unknown>;
+    const sync =
+      'object' === typeof cfg['sync'] && cfg['sync'] !== null
+        ? (cfg['sync'] as Record<string, boolean>)
+        : { runs: true, memory: true, flows: true };
+    const onoff = (v: string | undefined): boolean | undefined =>
+      'on' === v ? true : 'off' === v ? false : undefined;
+    for (const k of ['runs', 'memory', 'flows'] as const) {
+      if (f[k] === undefined) continue;
+      const b = onoff(f[k]);
+      if (b === undefined) {
+        err(`--${k} must be on|off`);
+        return 2;
+      }
+      sync[k] = b;
+    }
+    cfg['sync'] = sync;
+    if (f['verify'] !== undefined) {
+      if (f['verify'] !== 'local' && f['verify'] !== 'server') {
+        err('--verify must be local|server');
+        return 2;
+      }
+      cfg['verify'] = f['verify'];
+    }
+    cloudUpdate = { linkPath, cfg };
+  }
+
+  // The Harness switch lives on the platform, not in cloud.json: every drive spends the workspace's
+  // credits, so it is the user's to turn on, with the project's own key.
+  if (harnessEnabled !== undefined && harnessFlag !== undefined) {
     const { url, apiKey } = await repoCloud();
     const env = { [ReticleEnv.API_KEY]: apiKey, [ReticleEnv.CLOUD_URL]: url };
-    if (!(await writeHarnessSwitch(env, enabled))) {
-      err(
-        `the platform did not switch the Harness ${f['harness']} (locked, no access, or offline)`,
-      );
+    if (!(await writeHarnessSwitch(env, harnessEnabled))) {
+      err(`the platform did not switch the Harness ${harnessFlag} (locked, no access, or offline)`);
       return 1;
     }
-    emit({ harness: f['harness'] });
-    return 0;
   }
-  const linkPath = join(linkedRoot(), CLOUD_LINK_FILE);
-  const raw = await readJson(linkPath);
-  if (null === raw || typeof raw !== 'object') {
-    err('no .reticle/cloud.json here — run `reticle connect` first');
-    return 2;
+  if (originsUpdate !== undefined) {
+    await writeFile(originsUpdate.configPath, `${JSON.stringify(originsUpdate.cfg, null, 2)}\n`);
   }
-  const cfg = raw as Record<string, unknown>;
-  const sync =
-    'object' === typeof cfg['sync'] && cfg['sync'] !== null
-      ? (cfg['sync'] as Record<string, boolean>)
-      : { runs: true, memory: true, flows: true };
-  const onoff = (v: string | undefined): boolean | undefined =>
-    'on' === v ? true : 'off' === v ? false : undefined;
-  for (const k of ['runs', 'memory', 'flows'] as const) {
-    if (f[k] === undefined) continue;
-    const b = onoff(f[k]);
-    if (b === undefined) {
-      err(`--${k} must be on|off`);
-      return 2;
-    }
-    sync[k] = b;
+  if (cloudUpdate !== undefined) {
+    await writeFile(cloudUpdate.linkPath, `${JSON.stringify(cloudUpdate.cfg, null, 2)}\n`);
   }
-  cfg['sync'] = sync;
-  if (f['verify'] !== undefined) {
-    if (f['verify'] !== 'local' && f['verify'] !== 'server') {
-      err('--verify must be local|server');
-      return 2;
-    }
-    cfg['verify'] = f['verify'];
-  }
-  await writeFile(linkPath, `${JSON.stringify(cfg, null, 2)}\n`);
-  emit({ updated: linkPath, sync: cfg['sync'], verify: cfg['verify'] });
+
+  emit({
+    ...(cloudUpdate !== undefined
+      ? {
+          updated: cloudUpdate.linkPath,
+          sync: cloudUpdate.cfg['sync'],
+          verify: cloudUpdate.cfg['verify'],
+        }
+      : {}),
+    ...(originsUpdate !== undefined
+      ? {
+          ...(cloudUpdate === undefined
+            ? { updated: originsUpdate.configPath }
+            : { configUpdated: originsUpdate.configPath }),
+          [ALLOWED_ORIGINS_KEY]: originsUpdate.valid,
+        }
+      : {}),
+    ...(harnessFlag !== undefined ? { harness: harnessFlag } : {}),
+  });
   return 0;
 };
 

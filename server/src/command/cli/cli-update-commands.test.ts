@@ -240,6 +240,10 @@ describe('handleUpdate', () => {
 // the same daemon PID on the old version with a different wire contract. Nothing touched the old
 // daemon: the update only exited, for Claude Code to restart, and a terminal restarts nothing.
 describe('settleOldDaemon', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const old =
     (mcpPeers: string[] = []) =>
     () =>
@@ -270,6 +274,55 @@ describe('settleOldDaemon', () => {
 
   it('says when the stop failed', async () => {
     expect(await settleOldDaemon('2.0.0', { status: old(), stop: () => false })).toBe('failed');
+  });
+
+  it('warns before stopping an older daemon that allows unsaved origins (#2653)', async () => {
+    const events: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      events.push(String(chunk));
+      return true;
+    });
+    const stop = vi.fn(() => {
+      events.push('STOP');
+      return true;
+    });
+
+    const outcome = await settleOldDaemon('2.0.0', {
+      status: () =>
+        Promise.resolve({
+          version: '1.0.0',
+          mcpPeers: [],
+          allowedOrigins: ['http://myapp.test:5173'],
+        }),
+      stop,
+      savedAllowedOrigins: () => undefined,
+    });
+
+    expect(outcome).toBe('stopped');
+    const warnIdx = events.findIndex((e) => e.includes('http://myapp.test:5173'));
+    const stopIdx = events.indexOf('STOP');
+    expect(warnIdx).toBeGreaterThanOrEqual(0);
+    expect(warnIdx).toBeLessThan(stopIdx);
+    expect(events[warnIdx]).toContain('reticle config --allowed-origins http://myapp.test:5173');
+  });
+
+  it('does not warn when the older daemon origins are already saved in .reticle.json (#2653)', async () => {
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const stop = vi.fn(() => true);
+
+    const outcome = await settleOldDaemon('2.0.0', {
+      status: () =>
+        Promise.resolve({
+          version: '1.0.0',
+          mcpPeers: [],
+          allowedOrigins: ['http://myapp.test:5173'],
+        }),
+      stop,
+      savedAllowedOrigins: () => ['http://myapp.test:5173'],
+    });
+
+    expect(outcome).toBe('stopped');
+    expect(out.mock.calls.flat().join('')).not.toContain('allowed-origins');
   });
 });
 
