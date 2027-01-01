@@ -292,7 +292,7 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
     ],
   },
   description:
-    "Drive a WHOLE journey in ONE round-trip, with NO snapshot first. Name each step's element by {testid} | {label} | {role,name} | {text} in `target` and Reticle resolves it AT THE MOMENT THAT STEP RUNS — so a control that does not exist yet (a modal an earlier step opens, a row it creates) is still addressable, and waits up to timeout_ms to appear. This is the fast path: snapshot -> act -> snapshot -> act costs a model turn per step and is the slowest thing an agent can do. Give each step an `expect` and the sequence stops at the first one that does not hold, returning the un-run `tail` verbatim so you re-plan only the failure. Returns per-step effects[] (see reticle_act).",
+    "Drive a WHOLE journey in ONE round-trip, with NO snapshot first. Name each step's element by {testid} | {label} | {role,name} | {text} in `target` and Reticle resolves it AT THE MOMENT THAT STEP RUNS — so a control that does not exist yet (a modal an earlier step opens, a row it creates) is still addressable, and waits up to timeout_ms to appear. This is the fast path: snapshot -> act -> snapshot -> act costs a model turn per step and is the slowest thing an agent can do. Give each step an `expect` and the sequence stops at the first one that does not hold, returning the un-run `tail` verbatim so you re-plan only the failure. Each dispatched step with an `expect` carries `held` (true | false) in `steps[]`, and `observed` when `held` is false. `stopped_at` is the 0-based index of the first step that did not hold, including an undecided step. Returns per-step effects[] (see reticle_act).",
   inputSchema: {
     steps: z
       .array(z.record(z.string(), z.unknown()))
@@ -328,8 +328,12 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
     /** Number of steps included in the saved recording, when a recording was created. */
     recorded: z.number(),
     stalled_at: z.number().optional(),
-    /** Index of the step whose declared consequence did not hold, when one did not. */
-    stopped_at: z.number().optional(),
+    stopped_at: z
+      .number()
+      .optional()
+      .describe(
+        'Index (counted from 0) of the first step with an `expect` that did not hold, including an undecided step.',
+      ),
     /** THE field to gate on: "yes" | "no" | "unknown" — see `because`. */
     verified: z.string().optional(),
     /** The deciding clause of `verified`, from the same list as every other verdict. */
@@ -345,13 +349,12 @@ export const ACT_SEQUENCE_TOOL: ToolDef = {
     coverage: z.object({ declared: z.number(), total: z.number() }).optional(),
     /** Steps never run, verbatim, so a caller re-plans the failure rather than the whole journey. */
     tail: z.array(z.record(z.string(), z.unknown())).optional(),
-    /**
-     * Each step carries the same effect record a REPLAYED step carries: `window` (the
-     * `reticle_observe { since, until }` drill address), `digest` (what the app did, as counts) and
-     * `contradictions` (channels that disagree, present even when the step passed). Declared here
-     * because an undeclared field is stripped from structuredContent and would be silently lost.
-     */
-    steps: z.array(z.record(z.string(), z.unknown())).optional(),
+    steps: z
+      .array(z.record(z.string(), z.unknown()))
+      .optional()
+      .describe(
+        'Per-step results. Each dispatched step with an `expect` carries `held` (true | false), and `observed` when `held` is false. Each step also carries `window` (the `reticle_observe { since, until }` drill address), `digest` (what the app did, as counts) and `contradictions` (channels that disagree, present even when the step passed). Declared here because an undeclared field is stripped from structuredContent and would be silently lost.',
+      ),
     result: z.unknown().optional(),
     session: z
       .object({ lastSeenMs: z.number(), throttled: z.boolean(), focused: z.boolean() })
