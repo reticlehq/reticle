@@ -305,4 +305,64 @@ describe('ProjectStore — temp-dir filesystem, never touches the repo', () => {
     expect(r.file.learned).toEqual({ routes: ['/settings'], bestObservability });
     expect(r.file.runs).toHaveLength(1);
   });
+
+  it('19: raiseObservability tracks best observability independently per route', async () => {
+    await store.raiseObservability(100, '/settings');
+    await store.raiseObservability(75, '/checkout');
+    await store.raiseObservability(50, '/settings');
+
+    expect(await store.bestObservability('/settings')).toEqual({ percent: 100, at: FROZEN });
+    expect(await store.bestObservability('/checkout')).toEqual({ percent: 75, at: FROZEN });
+    expect(await store.bestObservability('/unseen')).toBeUndefined();
+  });
+
+  it('20: recordRun and recordRoutes keep bestObservabilityByRoute sorted by route', async () => {
+    await store.raiseObservability(100, '/settings');
+    await store.raiseObservability(75, '/checkout');
+
+    await store.recordRun(RUN);
+    await store.recordRoutes(['/orders']);
+
+    const r = await store.read();
+    if (!r.ok) {
+      throw new Error('expected ok');
+    }
+    expect(r.file.learned).toEqual({
+      routes: ['/orders'],
+      bestObservabilityByRoute: {
+        '/checkout': { percent: 75, at: FROZEN },
+        '/settings': { percent: 100, at: FROZEN },
+      },
+    });
+    expect(Object.keys(r.file.learned?.bestObservabilityByRoute ?? {})).toEqual([
+      '/checkout',
+      '/settings',
+    ]);
+  });
+
+  it('21: caps bestObservabilityByRoute at PROJECT_ROUTE_CAP while still raising existing routes', async () => {
+    for (let i = 0; i < PROJECT_ROUTE_CAP; i += 1) {
+      await store.raiseObservability(50, `/route-${String(i).padStart(3, '0')}`);
+    }
+
+    await store.raiseObservability(90, '/route-overflow');
+    expect(await store.bestObservability('/route-overflow')).toBeUndefined();
+
+    await store.raiseObservability(85, '/route-000');
+    expect(await store.bestObservability('/route-000')).toEqual({ percent: 85, at: FROZEN });
+
+    const r = await store.read();
+    expect(r.ok).toBe(true);
+    if (!r.ok) {
+      throw new Error('expected ok');
+    }
+    expect(Object.keys(r.file.learned?.bestObservabilityByRoute ?? {})).toHaveLength(
+      PROJECT_ROUTE_CAP,
+    );
+    expect(r.file.learned?.bestObservabilityByRoute?.['/route-overflow']).toBeUndefined();
+    expect(r.file.learned?.bestObservabilityByRoute?.['/route-000']).toEqual({
+      percent: 85,
+      at: FROZEN,
+    });
+  });
 });

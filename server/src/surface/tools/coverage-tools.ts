@@ -6,10 +6,8 @@ import {
   largeEnoughToCompare,
   observabilityOf,
 } from '@reticlehq/engine/evidence/observability.js';
-import { ReticleCommand, SnapshotMode } from '@reticlehq/core';
-import { ReticleTool } from '@reticlehq/core';
+import { ReticleCommand, SnapshotMode, ReticleTool, asString, pathOf } from '@reticlehq/core';
 import type { ToolDef, ToolDeps } from './tool-kit.js';
-import { asString } from '@reticlehq/core';
 import { exercisedCount } from './gaps/coverage-identity.js';
 import { commandOrThrow, sessionIdShape } from './tool-kit.js';
 import { foldAppCoverage } from '@/features/exhaust/app-coverage.js';
@@ -117,7 +115,7 @@ export function buildCoverageTools(): ToolDef[] {
           .object({ was: z.number(), now: z.number() })
           .optional()
           .describe(
-            'This project has previously reached a HIGHER observability than this run did. Usually means an assertion or an instrumented path was removed — the cheapest way to stop a gap firing is to stop asserting the thing that revealed it. Present only when a drop is real and the run was large enough to compare.',
+            'This route has previously reached a HIGHER observability than this run did. Usually means an assertion or an instrumented path was removed — the cheapest way to stop a gap firing is to stop asserting the thing that revealed it. Present only when a drop is real and the run was large enough to compare.',
           ),
       },
       handler: async (deps: ToolDeps, args) => {
@@ -146,12 +144,13 @@ export function buildCoverageTools(): ToolDef[] {
         const gaps = session.gaps?.open() ?? [];
         // The number, and the floor under it, together. A coverage figure that can only ever be
         // reported and never contradicted is one an agent learns to satisfy rather than to earn.
+        const route = pathOf(session.url);
         const observability = observabilityOf(session.actedRefs(), gaps);
         const project = projectForRoot(deps, sessionRoot(deps, sessionId));
-        const best = await project.bestObservability();
+        const best = await project.bestObservability(route);
         const regressed = coverageRegressed(best, observability);
         if (observability.percent !== undefined && largeEnoughToCompare(observability)) {
-          await project.raiseObservability(observability.percent);
+          await project.raiseObservability(observability.percent, route);
         }
         return {
           total: parseControls(tree).length,

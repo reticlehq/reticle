@@ -89,14 +89,21 @@ describe('reticle_coverage reports a drop in observability across runs', () => {
   });
 
   /** One run: a new session and a new store that drove `driven`, with a gap on each of `gapped`. */
-  async function coverageOf(driven: string[], gapped: string[] = []): Promise<unknown> {
+  async function coverageOf(
+    driven: string[],
+    gapped: string[] = [],
+    url = 'http://localhost/',
+  ): Promise<unknown> {
     const fs = createNodeFileSystem();
     const reticleRoot = join(dir, '.reticle');
-    const session = createFakeSession({
-      command: () =>
-        Promise.resolve({ kind: 'command_result', id: 'c', ok: true, result: { tree: TREE } }),
-      actedRefs: () => new Set(driven),
-    });
+    const session = createFakeSession(
+      {
+        command: () =>
+          Promise.resolve({ kind: 'command_result', id: 'c', ok: true, result: { tree: TREE } }),
+        actedRefs: () => new Set(driven),
+      },
+      { url },
+    );
     session.gaps.note(
       gapped.map((ref): InstrumentationGap =>
         instrumentationGap(InstrumentationGapKind.NO_SOURCE_MAPPING, 'no source', 'cost', {
@@ -131,5 +138,19 @@ describe('reticle_coverage reports a drop in observability across runs', () => {
     expect(await coverageOf(['e7', 'e8', 'e9', 'e11'], ['e8'])).not.toHaveProperty(
       'observabilityRegressed',
     );
+  });
+
+  it('does not warn on a route because another route reached a higher observability', async () => {
+    await coverageOf(['e7', 'e8', 'e9', 'e11'], [], 'http://localhost/settings');
+
+    expect(
+      await coverageOf(['e7', 'e8', 'e9', 'e11'], ['e8'], 'http://localhost/checkout'),
+    ).not.toHaveProperty('observabilityRegressed');
+
+    expect(
+      await coverageOf(['e7', 'e8', 'e9', 'e11'], ['e8'], 'http://localhost/settings'),
+    ).toMatchObject({
+      observabilityRegressed: { was: 100, now: 75 },
+    });
   });
 });

@@ -1958,7 +1958,7 @@
   },
   "src/memory/project/project-store.ts": {
     "curly": {
-      "count": 12
+      "count": 11
     }
   },
   "src/memory/project/project-tools.test.ts": {
