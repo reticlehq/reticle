@@ -256,7 +256,7 @@ export const OBSERVE_TOOLS: ToolDef[] = [
       'Block until a predicate is satisfied (or already true in the recent buffer), else time out. Returns matching evidence or a near-miss diagnosis. By default it only counts events since your last act, so a signal buffered BEFORE the action can never fake a pass; pass `since` (an observe/act cursor) to widen or narrow that window explicitly.',
     inputSchema: {
       predicate: PredicateSchema.optional().describe(
-        'Predicate to wait for: { signal }, { net }, { element }, { kind: "net", ok: false } (assert on the OUTCOME — the honest field for IPC, which has no status code), { kind: "state", store, path, equals } (assert a registered store\'s value directly — the source of truth no DOM read can reach; equals takes a literal or { $gte | $contains | $length } pattern), { kind: "settled", quietMs } (deterministic network + DOM idle — prefer this over a fixed sleep), or a combination via allOf/anyOf.',
+        'Predicate to wait for: { signal }, { net }, { element, query: { testid|role|name|text|value } (without `by`, `query.value` checks the exact trimmed field value; "" asserts empty) }, { kind: "net", ok: false } (assert on the OUTCOME — the honest field for IPC, which has no status code), { kind: "state", store, path, equals } (assert a registered store\'s value directly — the source of truth no DOM read can reach; equals takes a literal or { $gte | $contains | $length } pattern), { kind: "settled", quietMs } (deterministic network + DOM idle — prefer this over a fixed sleep), or a combination via allOf/anyOf.',
       ),
       // Same concept, the neighbouring tool's name. See alias-args.ts.
       until: PredicateSchema.optional().describe("Alias for `predicate` (act_and_wait's name)."),
@@ -454,7 +454,7 @@ export const OBSERVE_TOOLS: ToolDef[] = [
         'Predicate to evaluate. Kinds: { signal, name|dataMatches|count } ' +
           '{ net, urlContains|method|status|count|bodyMatches|bodyContains|requestBodyContains|requestBodyMatches } ' +
           '{ state, path|equals } { route, pathname (exact) | contains (path+query+hash) } ' +
-          '{ element, testid|role|text|source:"file[:line]"|{file,line?} } { text } { console, level|contains|absent } { animation, name } ' +
+          '{ element, query: { testid|role|name|text|value|source:"file[:line]"|{file,line?} } (without `by`, `query.value` checks the exact trimmed field value; "" asserts empty) } { text } { console, level|contains|absent } { animation, name } ' +
           '{ settled } { compare, left, right } — combine with { allOf | anyOf | not }. Prefer a signal/net/state consequence ' +
           'over element/text presence. For net and signal, count is exact; omit it for at least one; 0 means never.',
       ),
