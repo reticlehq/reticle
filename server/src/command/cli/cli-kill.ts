@@ -19,7 +19,7 @@
  */
 
 import { PortPresence, probePresence } from '@/command/daemon/binding/port-presence.js';
-import { isAlive, isReticleDaemonPid, readPid, removePid } from '@/command/daemon/daemon.js';
+import { isAlive, checkReticleDaemonPid, readPid, removePid } from '@/command/daemon/daemon.js';
 import { probeDaemon } from '@/surface/mcp/mcp-proxy.js';
 import { log } from '@/log.js';
 import { fetchStatus } from '@/command/daemon/binding/daemon-status-probe.js';
@@ -253,16 +253,29 @@ export async function stopWedgedDaemon(
 }
 
 /** `reticle kill` — free the port. Resolves to whether the port is now free. */
-export async function runKill(port: number, force: boolean): Promise<boolean> {
+export async function runKill(
+  port: number,
+  force: boolean,
+  exec: (command: string, args: readonly string[]) => string | null = captureLookup,
+): Promise<boolean> {
   const presence = await probePresence(port, { tcpOpen: probeDaemon, status: fetchStatus });
   const recorded = readPid(port);
+  const identity = null !== recorded ? checkReticleDaemonPid(recorded, exec) : 'not-daemon';
   const plan = planKill({
-    listener: identifyPortHolder(port, captureLookup),
-    recordedPid: null !== recorded && isReticleDaemonPid(recorded) ? recorded : null,
+    listener: identifyPortHolder(port, exec),
+    recordedPid: 'daemon' === identity ? recorded : null,
     answersStatus: presence === PortPresence.DAEMON,
     force,
   });
   if (KillAction.NOTHING === plan.action) {
+    if ('unknown' === identity) {
+      log('reticle_kill_refused', {
+        port,
+        reason:
+          'Could not identify the recorded process; leaving the pid file untouched and not signalling it.',
+      });
+      return false;
+    }
     removePid(port);
     log('reticle_kill_nothing_to_do', { port, presence });
     return true;

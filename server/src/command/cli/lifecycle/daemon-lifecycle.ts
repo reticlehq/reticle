@@ -28,7 +28,7 @@ import { stateDirProblem } from '@/command/daemon/state-dir.js';
 import {
   readPid,
   isAlive,
-  isReticleDaemonPid,
+  checkReticleDaemonPid,
   removePid,
   spawnDaemon,
   logPath,
@@ -201,9 +201,22 @@ const GRACEFUL_STOP_MS = 5000;
 /** How long after SIGKILL before we accept the process is not ours to kill and say so. */
 const FORCED_STOP_MS = 2000;
 
-export function handleStop(port: number, quiet: boolean): void {
+export function handleStop(
+  port: number,
+  quiet: boolean,
+  exec?: (command: string, args: readonly string[]) => string | null,
+): void {
   const pid = readPid(port);
-  if (null === pid || !isReticleDaemonPid(pid)) {
+  const identity = null === pid ? 'not-daemon' : checkReticleDaemonPid(pid, exec);
+  if ('unknown' === identity) {
+    log('reticle_daemon_pid_unverified', {
+      port,
+      pid,
+      note: 'Could not identify the recorded process; leaving the pid file untouched and not signalling it.',
+    });
+    return;
+  }
+  if (null === pid || 'not-daemon' === identity) {
     removePid(port);
     // No pid on record is not "not running": a daemon whose pid file vanished still answers its
     // port, and `kill` finds the listener and confirms it is Reticle's before signalling it.
