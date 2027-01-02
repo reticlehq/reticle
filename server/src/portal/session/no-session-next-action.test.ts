@@ -755,3 +755,124 @@ describe('a pinned dev-script port outranks a lone unrelated listener', () => {
     expect(next.port).toBe(3100);
   });
 });
+
+/**
+ * Issue #2409: when a project has a docker-compose.yml or compose.yaml that publishes a web port,
+ * the hint must name that URL and `docker compose up` first instead of a host dev script on a
+ * different port.
+ */
+describe('a docker-compose file that publishes a web port', () => {
+  const COMPOSE = {
+    file: 'docker-compose.yml',
+    command: 'docker compose up',
+    port: 5173,
+    service: 'frontend',
+  } as const;
+  const FRONTEND_DEV = {
+    command: 'npm run dev',
+    script: 'dev',
+    directory: 'frontend',
+    port: 5175,
+  } as const;
+
+  it('nothing listening: prefers docker compose up and the published URL over the host dev script', () => {
+    const next = nextActionFor({
+      everConnected: false,
+      initialized: true,
+      listening: [],
+      dev: FRONTEND_DEV,
+      compose: COMPOSE,
+    });
+    expect(next.action).toBe(NoSessionAction.START_DEV_SERVER);
+    expect(next.command).toBe('docker compose up');
+    expect(next.port).toBe(5173);
+    expect(next.reason).toContain('docker-compose.yml');
+    expect(next.reason).toContain('http://localhost:5173');
+    expect(next.reason).toContain('docker compose up');
+    expect(next.reason).not.toContain('npm run dev');
+    expect(next.reason).not.toContain('5175');
+  });
+
+  it('nothing listening and no package.json dev script: still offers docker compose up', () => {
+    const next = nextActionFor({
+      everConnected: false,
+      initialized: false,
+      listening: [],
+      dev: undefined,
+      compose: { file: 'compose.yaml', command: 'docker compose up', port: 3000 },
+    });
+    expect(next.action).toBe(NoSessionAction.START_DEV_SERVER);
+    expect(next.command).toBe('docker compose up');
+    expect(next.port).toBe(3000);
+    expect(next.reason).toContain('compose.yaml');
+    expect(next.reason).toContain('http://localhost:3000');
+    expect(next.reason).toContain('http://localhost:3000"');
+  });
+
+  it('container port is serving outside this folder: names the URL and docker compose up first', () => {
+    const next = nextActionFor({
+      everConnected: false,
+      initialized: false,
+      listening: [],
+      otherListeners: [5173],
+      dev: FRONTEND_DEV,
+      compose: COMPOSE,
+    });
+    expect(next.action).toBe(NoSessionAction.START_DEV_SERVER);
+    expect(next.command).toBe('docker compose up');
+    expect(next.port).toBe(5173);
+    expect(next.reason).toContain('http://localhost:5173');
+    expect(next.reason).toContain('docker compose up');
+    expect(next.reason).not.toContain('probably not running');
+    expect(next.reason).not.toContain('5175');
+  });
+
+  it('unwired and listening on multiple ports: picks the compose port over the dev script port', () => {
+    const next = nextActionFor({
+      everConnected: false,
+      initialized: false,
+      listening: [5175, 5173],
+      dev: FRONTEND_DEV,
+      compose: COMPOSE,
+    });
+    expect(next.action).toBe(NoSessionAction.RUN_INIT);
+    expect(next.port).toBe(5173);
+    expect(next.reason).toContain('docker-compose.yml');
+    expect(next.reason).toContain('http://localhost:5173');
+    expect(next.reason).toContain('docker compose up');
+  });
+
+  it('wired and only an unrelated port listens: names the compose file, URL and command', () => {
+    const next = nextActionFor({
+      everConnected: false,
+      initialized: true,
+      listening: [8080],
+      dev: FRONTEND_DEV,
+      compose: COMPOSE,
+    });
+    expect(next.action).toBe(NoSessionAction.OPEN_APP);
+    expect(next.command).toBeUndefined();
+    expect(next.port).toBeUndefined();
+    expect(next.reason).toContain('docker-compose.yml');
+    expect(next.reason).toContain('http://localhost:5173');
+    expect(next.reason).toContain('docker compose up');
+    expect(next.reason).not.toContain('dev script pins');
+  });
+
+  it('reopen branch and only an unrelated port listens: names the compose file, URL and command', () => {
+    const next = nextActionFor({
+      everConnected: true,
+      initialized: true,
+      listening: [8080],
+      dev: FRONTEND_DEV,
+      compose: COMPOSE,
+    });
+    expect(next.action).toBe(NoSessionAction.REOPEN_APP);
+    expect(next.command).toBeUndefined();
+    expect(next.port).toBeUndefined();
+    expect(next.reason).toContain('docker-compose.yml');
+    expect(next.reason).toContain('http://localhost:5173');
+    expect(next.reason).toContain('docker compose up');
+    expect(next.reason).not.toContain('dev script pins');
+  });
+});

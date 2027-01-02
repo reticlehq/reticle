@@ -25,6 +25,7 @@ import {
   detectDevCommandInProject,
   initCommandIn,
 } from './dev-server/dev-command.js';
+import { composeWebPorts, detectComposeDevServer } from './dev-server/compose-ports.js';
 import { envFilePorts } from './dev-server/project-ports.js';
 import { nextActionFor, portOfUrl, renderNextAction } from './no-session-next-action.js';
 import type { NoSessionNextAction } from './no-session-next-action.js';
@@ -376,6 +377,10 @@ export function startNoSessionWatch(options: NoSessionWatchOptions): () => void 
     for (const port of envFilePorts(directory)) {
       ports.add(port);
     }
+    // A compose file can publish a custom host port for the web container (reticle#2409).
+    for (const port of composeWebPorts(directory)) {
+      ports.add(port);
+    }
     const known = options.sessions.lastKnown?.();
     const knownPort = known === undefined ? undefined : portOfUrl(known.url);
     if (knownPort !== undefined) {
@@ -693,6 +698,7 @@ export function startNoSessionWatch(options: NoSessionWatchOptions): () => void 
       ...(0 === siblingListeners.length ? {} : { siblingListeners }),
     };
     const split = splitBrain(dir);
+    const compose = detectComposeDevServer(dir);
     const next = nextActionFor({
       everConnected,
       initialized,
@@ -713,6 +719,7 @@ export function startNoSessionWatch(options: NoSessionWatchOptions): () => void 
             ...(known.departedTo === undefined ? {} : { departedTo: known.departedTo }),
           }),
       dev: detectDevCommandInProject(dir),
+      ...(compose === undefined ? {} : { compose }),
       childApps: projectDevApps(dir),
       init: initCommandIn(dir),
     });
@@ -746,6 +753,7 @@ export function startNoSessionWatch(options: NoSessionWatchOptions): () => void 
 
   const nextAction = (scope: ProjectScopeFacts): NoSessionNextAction => {
     const split = splitBrain();
+    const compose = detectComposeDevServer(directory);
     return nextActionFor({
       everConnected: options.sessions.everConnected(),
       initialized: scope.initialized,
@@ -778,6 +786,7 @@ export function startNoSessionWatch(options: NoSessionWatchOptions): () => void 
       // Read when asked, like everything else here: a `package.json` can gain a dev script, and a
       // daemon that cached "there is none" at boot would keep saying so for the rest of the day.
       dev: detectDevCommandInProject(directory),
+      ...(compose === undefined ? {} : { compose }),
       childApps: projectDevApps(directory),
       // This project's own runner and app folder, so the agent can wire it itself.
       init: initCommandIn(directory),
