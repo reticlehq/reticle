@@ -284,6 +284,7 @@ export async function runTool<Ext>(
       if (!ends || null === answer || 'object' !== typeof answer) {
         return answer;
       }
+      const reticleResult = (answer as Record<string, unknown>)[RESULT_FIELD];
       return {
         ...answer,
         ...runReportField(
@@ -293,6 +294,7 @@ export async function runTool<Ext>(
           deps.now(),
           deps.attachId,
           endedSession,
+          'string' === typeof reticleResult ? reticleResult : undefined,
         ),
       };
     }),

@@ -524,6 +524,15 @@ export async function verdictsSettled(landsHere: (tab: string) => boolean): Prom
   await Promise.all(pending.map(([settled]) => settled));
 }
 
+/** Whether a `reticleResult` block reports at least one graded check (not "nothing was checked"). */
+export function resultHasChecks(block: string | undefined): boolean {
+  if (block === undefined) {
+    return false;
+  }
+  const first = block.split('\n')[0] ?? '';
+  return first.startsWith(HEAD) && !first.includes(Said.NOTHING_CHECKED);
+}
+
 /** The block as a field, or no field: the block is advice, never the reason a result throws. */
 export function resultField(build: () => string): Partial<Record<typeof RESULT_FIELD, string>> {
   try {

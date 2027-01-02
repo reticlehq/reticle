@@ -21,6 +21,7 @@ import {
   type RunReport,
 } from '@reticlehq/core';
 import { RunLedger } from '@/judgement/runs/run-ledger.js';
+import { RESULT_FIELD } from './reticle-result.js';
 import { endsRun, noteToolResult, renderRunReport, runReportField } from './run-report.js';
 import { runTool } from './invoke-tool.js';
 import type { ToolDef, ToolDeps } from './tool-kit.js';
@@ -107,6 +108,50 @@ describe('the end-of-run report', () => {
   it('is offered once: an empty ledger adds no field', () => {
     const ledger = new RunLedger();
     expect(runReportField(ledger, project(false), {}, 0)).toEqual({});
+  });
+
+  it('omits an unchecked run report when reticleResult already reports graded checks', () => {
+    const root = project(true);
+    for (const headline of [
+      '**Reticle result: proved** · 4 of 4 checks held',
+      '**Reticle result: failed** · 1 of 2 checks did not hold',
+      '**Reticle result: not proved** · 1 of 2 checks undecided',
+    ]) {
+      const ledger = new RunLedger();
+      ledger.begin(0, 'attach-1');
+      expect(runReportField(ledger, root, {}, 1_000, 'attach-1', undefined, headline)).toEqual({});
+      // The run is still ended so it cannot leak into the next task.
+      expect(ledger.isEmpty('attach-1')).toBe(true);
+    }
+
+    // When reticleResult also says nothing was checked, the two agree and the report stays.
+    const agreed = new RunLedger();
+    agreed.begin(0, 'attach-1');
+    const kept = runReportField(
+      agreed,
+      root,
+      {},
+      1_000,
+      'attach-1',
+      undefined,
+      '**Reticle result: not proved** · nothing was checked',
+    )[RUN_REPORT_FIELD];
+    expect(kept?.markdown).toContain('nothing was checked');
+
+    // When this run holds its own replayed flow, the report stays.
+    const withFlow = new RunLedger();
+    withFlow.begin(0, 'attach-1');
+    withFlow.replayed('login', Verified.YES);
+    const flowReport = runReportField(
+      withFlow,
+      root,
+      {},
+      1_000,
+      'attach-1',
+      undefined,
+      '**Reticle result: proved** · 4 of 4 checks held',
+    )[RUN_REPORT_FIELD];
+    expect(flowReport?.report.flows.replayed).toEqual([{ name: 'login', verified: Verified.YES }]);
   });
 
   it("ends only the caller's run, so another agent's run on the daemon gets its own report", () => {
@@ -220,6 +265,20 @@ describe('the call that ends an agent run carries the report', () => {
     const ended = (await runTool(fake(ReticleTool.END_SESSION, { ended: true }), deps(root), {
       claim: 'pass',
     })) as Record<string, unknown>;
+    expect(ended[RUN_REPORT_FIELD]).toBeUndefined();
+  });
+
+  it('keeps a proved reticleResult without a contradictory "nothing was checked" run report', async () => {
+    const root = project(true);
+    const proved = '**Reticle result: proved** · 4 of 4 checks held';
+    // Non-verdict call opens a run on this connection with no claims in the ledger.
+    await runTool(fake(ReticleTool.FLOW_SAVE, { error: 'none' }), deps(root, 'agent-2481'), {});
+    const ended = (await runTool(
+      fake(ReticleTool.SESSION, { ended: true, [RESULT_FIELD]: proved }),
+      deps(root, 'agent-2481'),
+      { action: 'end' },
+    )) as Record<string, unknown>;
+    expect(ended[RESULT_FIELD]).toBe(proved);
     expect(ended[RUN_REPORT_FIELD]).toBeUndefined();
   });
 });
