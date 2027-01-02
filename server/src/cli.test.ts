@@ -601,6 +601,58 @@ describe('parseCliArgs', () => {
     });
   });
 
+  it('open <url> --port= overrides the port', () => {
+    expect(parseCliArgs(['open', URL, '--port=5000'], PORT)).toEqual({
+      kind: 'open',
+      port: 5000,
+      url: URL,
+      navigate: false,
+    });
+  });
+
+  it('open rejects --storage-state and names verify and reticle_lease (#1684)', () => {
+    for (const argv of [
+      ['open', URL, '--storage-state', 'auth.json'],
+      ['open', URL, '--storage-state=auth.json'],
+      ['open', '--storage-state', 'auth.json'],
+    ]) {
+      const result = parseCliArgs(argv, PORT);
+      expect(result.kind).toBe('error');
+      const message = 'message' in result ? result.message : '';
+      expect(message).toContain('--storage-state');
+      expect(message).toContain('verify --storage-state');
+      expect(message).toContain('reticle_lease');
+      expect(message).toContain('seedStorage');
+    }
+  });
+
+  it('open rejects --headed and --timeout and names verify without seedStorage (#1684)', () => {
+    for (const [flag, argv] of [
+      ['--headed', ['open', URL, '--headed']],
+      ['--timeout', ['open', URL, '--timeout', '5000']],
+      ['--timeout', ['open', URL, '--timeout=5000']],
+    ] as const) {
+      const result = parseCliArgs([...argv], PORT);
+      expect(result.kind).toBe('error');
+      const message = 'message' in result ? result.message : '';
+      expect(message).toContain(flag);
+      expect(message).toContain(`verify ${flag}`);
+      expect(message).not.toContain('reticle_lease');
+      expect(message).not.toContain('seedStorage');
+    }
+  });
+
+  it('open rejects unknown flags with the flag name (#1684)', () => {
+    expect(parseCliArgs(['open', URL, '--unknown-flag'], PORT)).toEqual({
+      kind: 'error',
+      message: "unknown argument '--unknown-flag'",
+    });
+    expect(parseCliArgs(['open', URL, '--navigate=true'], PORT)).toEqual({
+      kind: 'error',
+      message: "unknown argument '--navigate=true'",
+    });
+  });
+
   it('drive <url> returns legacy drive result (visible by default)', () => {
     expect(parseCliArgs(['drive', URL], PORT)).toEqual({
       kind: 'drive',
