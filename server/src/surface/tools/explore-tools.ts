@@ -16,7 +16,8 @@ import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { unprovedGoals } from '@/features/harness/goals.js';
-import { ReticleEnv, ReticleTool, asRecord } from '@reticlehq/core';
+import { answerLine } from '@/features/harness/goals-answer.js';
+import { GoalKind, HarnessAnswerSchema, ReticleEnv, ReticleTool, asRecord } from '@reticlehq/core';
 import { stepCountSchema } from './args/numeric-bounds.js';
 import type { ToolCall, ToolDef, ToolDeps } from './tool-kit.js';
 import {
@@ -154,8 +155,17 @@ export const EXPLORE_TOOLS: ToolDef[] = [
       creditsSpent: z.number().optional(),
       /** One verdict per requested goal, checked by the harness itself. Only `yes` is proved. */
       goals: z
-        .array(z.object({ text: z.string(), verified: z.string(), reason: z.string().optional() }))
+        .array(
+          z.object({
+            kind: z.nativeEnum(GoalKind).optional(),
+            text: z.string(),
+            verified: z.string(),
+            reason: z.string().optional(),
+          }),
+        )
         .optional(),
+      /** Verified answer for a question task, carried only when a held check agrees with finish. */
+      answer: HarnessAnswerSchema.optional(),
       /**
        * What the drive set out to do, read from `.reticle` BEFORE it started — every recorded
        * journey with the consequence that must still hold, and the declared intent nobody has
@@ -498,6 +508,7 @@ const exploreDrive: ExploreDrive = async (deps, env, args, harness, control) => 
         exploreResult(sessionRoot(deps, 'string' === typeof sessionId ? sessionId : undefined), {
           checks: checkTally(explored.drive.toolCalls),
           goals: explored.goals,
+          ...(explored.answer === undefined ? {} : { answer: explored.answer }),
           ...(explored.drive.goalMet === undefined ? {} : { goalMet: explored.drive.goalMet }),
           ...(explored.journeys === undefined ? {} : { journeys: explored.journeys }),
           ...(explored.runIds === undefined ? {} : { runIds: explored.runIds }),
@@ -517,6 +528,7 @@ export function exploreReport(explored: ExploreResult): Record<string, unknown> 
     driverName,
     plan,
     goals,
+    answer,
     planLines,
     runIds,
     runUrl,
@@ -556,6 +568,7 @@ export function exploreReport(explored: ExploreResult): Record<string, unknown> 
           })),
         }),
     goals: [...goals],
+    ...(answer === undefined ? {} : { answer }),
     // Each goal the agent also judged, compared: agent proved and Harness could not find is a
     // discoverability finding, filed on the platform as its own kind.
     ...(disparity === undefined ? {} : { disparity: [...disparity] }),
@@ -574,6 +587,7 @@ export function exploreReport(explored: ExploreResult): Record<string, unknown> 
         drive.goalMet,
         journeys,
       ),
+      ...(answer === undefined ? [] : [answerLine(answer)]),
       ...[unprovedGoals(goals)].filter((line): line is string => line !== undefined),
       ...findings.map((finding) => `${FINDING_LEAD} ${finding}`),
     ].join('\n'),

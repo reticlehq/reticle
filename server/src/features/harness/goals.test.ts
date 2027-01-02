@@ -112,6 +112,34 @@ describe('the goals a drive was asked to prove (#1316)', () => {
     expect(goalsIn('click the button that says Next')).toEqual([]);
   });
 
+  it('reads a question task as an answer goal without polluting literal text goals (#2862)', () => {
+    expect(
+      parseGoals('Go to https://news.ycombinator.com and tell me the title of the top story'),
+    ).toEqual([{ text: 'the title of the top story', kind: 'answer' }]);
+    expect(parseGoals('What is the current plan name?')).toEqual([
+      { text: 'the current plan name', kind: 'answer' },
+    ]);
+    expect(parseGoals("What's the cart total?")).toEqual([
+      { text: 'the cart total', kind: 'answer' },
+    ]);
+    expect(parseGoals('Find out who reopened the issue')).toEqual([
+      { text: 'who reopened the issue', kind: 'answer' },
+    ]);
+    expect(parseGoals('How many items are in stock?')).toEqual([
+      { text: 'How many items are in stock', kind: 'answer' },
+    ]);
+    expect(
+      goalsIn('Go to https://news.ycombinator.com and tell me the title of the top story'),
+    ).toEqual([]);
+    expect(
+      endOf('Go to https://news.ycombinator.com and tell me the title of the top story'),
+    ).toBeUndefined();
+    expect(parseGoals('Check that the page says "What is new"')).toEqual([{ text: 'What is new' }]);
+    expect(parseGoals('Click "Submit", then tell me the error message')).toEqual([
+      { text: 'the error message', kind: 'answer' },
+    ]);
+  });
+
   /** A page whose snapshot reads `tree`; `below` holds text only a scroll brings into the tree. */
   const page = (tree: string, assertSays: string, below: readonly string[] = []) => {
     const asked: [string, Record<string, unknown>][] = [];

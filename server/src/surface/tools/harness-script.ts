@@ -386,6 +386,8 @@ async function runPlan(
             reached: pagesReached(result.toolCalls),
             typed: typedValues(result.toolCalls),
             proved: provedTexts(result.toolCalls),
+            toolCalls: result.toolCalls,
+            ...(result.answer === undefined ? {} : { answer: result.answer }),
           }),
         );
       if (persona !== undefined) {
@@ -504,6 +506,9 @@ async function runPlan(
   // when the page showed them before the drive began.
   // Lanes in their own browsers were graded where they drove, and a goal any lane proved is proved;
   // lanes taking turns here end on this tab, so it is graded here.
+  const claimedAnswer = run.drives
+    .map((d) => d.answer)
+    .find((a) => a !== undefined && 0 < a.trim().length);
   const graded =
     0 < laneGrades.length
       ? bestOfLanes(laneGrades)
@@ -518,6 +523,8 @@ async function runPlan(
           reached: pagesReached(run.toolCalls),
           typed: typedValues(run.toolCalls),
           proved: provedTexts(run.toolCalls),
+          toolCalls: run.toolCalls,
+          ...(claimedAnswer === undefined ? {} : { answer: claimedAnswer }),
         });
   const goals = graded.goals;
   for (const id of lanes.all()) noteHarnessDisparity(id, graded.disparity);
@@ -546,6 +553,7 @@ async function runPlan(
     ...reconciled,
     unverifiedFlows,
     goals,
+    ...(graded.answer === undefined ? {} : { answer: graded.answer }),
     ...(0 === graded.disparity.length ? {} : { disparity: graded.disparity }),
     ...(0 === runIds.length ? {} : { runIds }),
     ...(planId === undefined ? {} : { planId }),

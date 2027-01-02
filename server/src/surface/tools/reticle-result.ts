@@ -20,11 +20,13 @@ import {
   VerdictStatus,
   apiKeyFrom,
   type FlowReplayResult,
+  type HarnessAnswer,
   type JournalAction,
   type SuiteVerdict,
 } from '@reticlehq/core';
 import { JourneyBy } from '@reticlehq/core/artifacts';
 import { runVerdict } from '@/features/harness/drive-report.js';
+import { describeAnswerProof, unprovedAnswerIn } from '@/features/harness/goals-answer.js';
 import { mapReplayToFlowResult } from '@/judgement/runs/artifact/replay-mapping.js';
 import { gapSummary } from '@/judgement/runs/artifact/gap-summary.js';
 import { driveRunFrom, driveRunId, endAgentSession } from '@/judgement/runs/drive-run.js';
@@ -61,6 +63,7 @@ const HEAD = '**Reticle result: ';
 const Said = {
   NOTHING_CHECKED: 'nothing was checked',
   CHECKS: 'Checks',
+  ANSWER: 'Answer',
   COVERED: 'Covered',
   DID_NOT_HOLD: 'Did not hold',
   NOT_DECIDED: 'Not decided',
@@ -79,6 +82,8 @@ export interface ResultFacts {
   undecided: number;
   /** The journeys or flows the checks covered. */
   covered?: readonly string[];
+  /** Verified answer for a question task, with the held check that proved it. */
+  answer?: HarnessAnswer;
   /** The journeys, flows or claims that did not hold. */
   failed?: readonly string[];
   /** Flow checks that ended without a verdict, named so a suite is never only a count. */
@@ -156,6 +161,9 @@ export function buildReticleResult(f: ResultFacts): string {
         ]
       : []),
     ...(0 < (f.covered?.length ?? 0) ? [`- ${Said.COVERED}: ${(f.covered ?? []).join(', ')}`] : []),
+    ...(f.answer === undefined
+      ? []
+      : [`- ${Said.ANSWER}: ${f.answer.text} (${describeAnswerProof(f.answer.proof)})`]),
     ...(0 < (f.failed?.length ?? 0)
       ? [`- ${Said.DID_NOT_HOLD}: ${(f.failed ?? []).join(', ')}`]
       : []),
@@ -348,7 +356,8 @@ export function replayResult(
 export interface DriveFacts {
   checks: { held: number; failed: number; undecided: number };
   /** The end-state goals the Harness graded itself. */
-  goals: readonly { verified: string }[];
+  goals: readonly { kind?: string; verified: string; reason?: string }[];
+  answer?: HarnessAnswer;
   goalMet?: boolean;
   journeys?: readonly { title: string; status: string; by?: string }[];
   runIds?: readonly string[];
@@ -375,6 +384,7 @@ export function exploreResult(root: string, drive: DriveFacts): string {
     yes,
     no,
     undecided,
+    ...(drive.answer === undefined ? {} : { answer: drive.answer }),
     ...(0 === journeys.length
       ? {}
       : {
@@ -396,6 +406,10 @@ export function exploreResult(root: string, drive: DriveFacts): string {
     return WORD_FOR[word] === headWord(block)
       ? block
       : retitleResult(block, word, (line.split(' — ')[1] ?? line).replace(/\.$/, ''));
+  }
+  const missedAnswer = unprovedAnswerIn(drive.goals);
+  if (missedAnswer !== undefined && 0 === no) {
+    return retitleResult(block, Verified.UNKNOWN, missedAnswer);
   }
   return 0 === no && 0 === undecided && 0 < yes && false === drive.goalMet
     ? retitleResult(block, Verified.UNKNOWN, MSG_GOAL_NOT_REACHED)

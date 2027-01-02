@@ -118,6 +118,26 @@ describe('the platform drives, this machine executes', () => {
     expect(result.creditsSpent).toBe(3);
   });
 
+  it('carries the claimed answer when the platform finishes a question drive (#2862)', async () => {
+    const { fetch } = platform({
+      '/v1/harness/runs': () => ({ runId: 'hr_ans' }),
+      '/v1/harness/runs/hr_ans/turn': () => ({
+        turn: 0,
+        calls: [],
+        text: '',
+        done: true,
+        status: 'finished',
+        summary: 'read top story',
+        answer: 'Show HN: Proof',
+      }),
+    });
+    const result = await runHarness(
+      serverDriver({ url: 'https://p.test', apiKey: 'rk_live_x', fetch }),
+      toolset([]),
+    );
+    expect(result.answer).toBe('Show HN: Proof');
+  });
+
   // Night 7: a drive the daemon ended itself (its goal was on the page) reported creditsSpent: 0
   // while the workspace spent 3.5. The platform said the spend only on a turn it ended; the run's
   // own record has it either way.

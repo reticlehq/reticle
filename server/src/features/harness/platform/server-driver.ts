@@ -78,6 +78,8 @@ interface TurnReply {
   usage?: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** On the last turn: the credits the whole run spent. Absent from an older platform. */
   creditsSpent?: number;
+  /** On the last turn: the model's claimed answer to a question task. */
+  answer?: string;
 }
 
 /** Where to reach the platform, as which key, and for which free drive when there is one. */
@@ -236,6 +238,7 @@ export function serverDriver(options: ServerDriverOptions): ModelDriver {
                 ...('number' === typeof reply.creditsSpent
                   ? { creditsSpent: reply.creditsSpent }
                   : {}),
+                ...('string' === typeof reply.answer ? { answer: reply.answer } : {}),
               },
             },
           ],
