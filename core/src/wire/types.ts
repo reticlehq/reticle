@@ -45,17 +45,9 @@ export const ElementSourceSchema = z.union([
   z
     .object({ file: z.string(), line: z.number().optional(), column: z.number().optional() })
     .strict(),
-  z.string().transform((raw, ctx) => {
-    const parsed = parseElementSourceString(raw);
-    if (parsed === undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        message:
-          '`source` must be `{ file, line?, column? }` or a non-empty `"file"` / `"file:line"` string',
-      });
-      return z.NEVER;
-    }
-    return parsed;
+  z.string().refine((raw) => parseElementSourceString(raw) !== undefined, {
+    message:
+      '`source` must be `{ file, line?, column? }` or a non-empty `"file"` / `"file:line"` string',
   }),
 ]);
 export type ElementSource = z.infer<typeof ElementSourceSchema>;

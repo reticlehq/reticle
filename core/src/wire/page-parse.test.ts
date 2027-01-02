@@ -13,6 +13,7 @@ import {
   MAX_OUTWARD_ALLOWED,
   parseCommandMessage,
   parseElementQuery,
+  parseElementSourceString,
 } from './page-parse.js';
 import { MessageKind, QueryBy, TRANSPORT_LIMITS } from './constants/constants.js';
 import { OutwardAction } from '@/verdict/security.js';
@@ -168,21 +169,33 @@ describe('the page reads an element query as ElementQuerySchema does', () => {
     expect(page.ok ? '' : page.error).toContain('NAMES only');
   });
 
-  it('accepts a file-only source object and parses source strings into objects', () => {
-    const cases: Array<[unknown, unknown]> = [
-      [{ source: { file: 'src/App.tsx' } }, { source: { file: 'src/App.tsx' } }],
-      [{ source: 'src/App.tsx' }, { source: { file: 'src/App.tsx' } }],
-      [{ source: 'src/App.tsx:12' }, { source: { file: 'src/App.tsx', line: 12 } }],
-      [{ source: 'src/App.tsx:12:4' }, { source: { file: 'src/App.tsx', line: 12, column: 4 } }],
-      [{ source: 'C:/app/src/App.tsx:12' }, { source: { file: 'C:/app/src/App.tsx', line: 12 } }],
+  it('accepts a file-only source object and valid source strings without transforms', () => {
+    const valid = [
+      { source: { file: 'src/App.tsx' } },
+      { source: 'src/App.tsx' },
+      { source: 'src/App.tsx:12' },
+      { source: 'src/App.tsx:12:4' },
+      { source: 'C:/app/src/App.tsx:12' },
     ];
-    for (const [input, expected] of cases) {
-      expect(ElementQuerySchema.parse(input)).toEqual(expected);
-      expect(parseElementQuery(input)).toEqual({ ok: true, value: expected });
+    for (const input of valid) {
+      expect(ElementQuerySchema.parse(input)).toEqual(input);
+      expect(parseElementQuery(input)).toEqual({ ok: true, value: input });
     }
+    expect(parseElementSourceString('src/App.tsx')).toEqual({ file: 'src/App.tsx' });
+    expect(parseElementSourceString('src/App.tsx:12')).toEqual({ file: 'src/App.tsx', line: 12 });
+    expect(parseElementSourceString('src/App.tsx:12:4')).toEqual({
+      file: 'src/App.tsx',
+      line: 12,
+      column: 4,
+    });
+    expect(parseElementSourceString('C:/app/src/App.tsx:12')).toEqual({
+      file: 'C:/app/src/App.tsx',
+      line: 12,
+    });
     for (const invalid of ['', ':12', ':12:4']) {
       expect(ElementQuerySchema.safeParse({ source: invalid }).success).toBe(false);
       expect(parseElementQuery({ source: invalid }).ok).toBe(false);
+      expect(parseElementSourceString(invalid)).toBeUndefined();
     }
   });
 });

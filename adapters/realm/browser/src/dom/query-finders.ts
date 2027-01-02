@@ -1,5 +1,5 @@
-import { type ElementQuery } from '@reticlehq/core';
-import { DATA_RETICLE_SOURCE_ATTR, QueryBy } from '@reticlehq/core/page';
+import { type ElementQuery, type ElementSource } from '@reticlehq/core';
+import { DATA_RETICLE_SOURCE_ATTR, QueryBy, parseElementSourceString } from '@reticlehq/core/page';
 import { isInput, isSelect, isTextArea } from './realm.js';
 import { getAccessibleName, getRole } from './a11y.js';
 import { isNonRendered, isVisible } from './visibility.js';
@@ -84,13 +84,12 @@ function semanticNameTarget(el: Element): boolean {
  * pins the exact JSX element with a single fast attribute selector (no fiber walk). Column is
  * ignored so a small column drift doesn't unbind the anchor.
  */
-function findBySource(
-  container: HTMLElement,
-  source: { file: string; line?: number | undefined },
-): HTMLElement[] {
-  const prefix = (
-    source.line === undefined ? `${source.file}:` : `${source.file}:${String(source.line)}:`
-  )
+function findBySource(container: HTMLElement, source: ElementSource): HTMLElement[] {
+  const loc = 'string' === typeof source ? parseElementSourceString(source) : source;
+  if (loc === undefined) {
+    return [];
+  }
+  const prefix = (loc.line === undefined ? `${loc.file}:` : `${loc.file}:${String(loc.line)}:`)
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"');
   try {

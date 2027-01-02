@@ -271,9 +271,7 @@ export function parseElementQuery(input: unknown): PageParse<ElementQuery> {
   if (Array.isArray(attrs)) {
     value['attrs'] = [...attrs];
   }
-  if ('string' === typeof source) {
-    value['source'] = parseElementSourceString(source);
-  } else if (isFields(source)) {
+  if (isFields(source)) {
     value['source'] = { ...source };
   }
   return { ok: true, value };

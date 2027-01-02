@@ -78,6 +78,14 @@ describe('matchQuery by component / source (auto-anchors)', () => {
     expect(filtered.matched).toBe(true);
     expect(filtered.count).toBe(1);
     expect(filtered.elements[0]?.name).toBe('Cancel');
+
+    const byLineStr = matchQuery({ source: 'src/App.tsx:12' });
+    expect(byLineStr.matched).toBe(true);
+    expect(byLineStr.elements.map((e) => e.name)).toEqual(['Save']);
+
+    const byFileStr = matchQuery({ source: 'src/App.tsx' });
+    expect(byFileStr.matched).toBe(true);
+    expect(byFileStr.elements.map((e) => e.name)).toEqual(['Save', 'Cancel']);
   });
 
   it('source takes precedence over component name when both are present', () => {
