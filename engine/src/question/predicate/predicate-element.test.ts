@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { ElementState, PredicateKind, type ElementDescriptor, type Ref } from '@reticlehq/core';
+import {
+  ElementState,
+  PredicateKind,
+  TRANSPORT_LIMITS,
+  type ElementDescriptor,
+  type Ref,
+} from '@reticlehq/core';
 
 import {
   ARIA_HIDDEN_NOTE,
@@ -791,6 +797,445 @@ it('sends matchCase once to a modern SDK and does not retry', async () => {
   );
   expect(waited.pass).toBe(true);
   expect(sent).toEqual([{ text: 'Saved Priya', matchCase: true }]);
+});
+
+it('retries with fullText when an older SDK refuses matchCase and truncates the match description', async () => {
+  const full = `${'x'.repeat(90)} Saved Priya`;
+  const sent: Record<string, unknown>[] = [];
+  const page: PredicateSession = {
+    ...session,
+    command(_name, args) {
+      const a = args as { query: Record<string, unknown>; fullText?: boolean };
+      sent.push(a);
+      if ('matchCase' in a.query) {
+        return Promise.resolve({
+          kind: 'command_result',
+          ok: false,
+          id: 'stub',
+          error: MATCH_CASE_REFUSAL,
+        });
+      }
+      const shown = true === a.fullText ? full : full.slice(0, 80);
+      return Promise.resolve({
+        kind: 'command_result',
+        ok: true,
+        id: 'stub',
+        result: {
+          matched: true,
+          count: 1,
+          elements: [
+            { ref: 'e0', role: 'paragraph', name: '', text: shown, states: [], visible: true },
+          ],
+          ...(true === a.fullText ? { fullText: true } : {}),
+        },
+      });
+    },
+  };
+  const yes = await waitForPredicate(
+    page,
+    { kind: PredicateKind.TEXT, contains: 'Saved Priya', visible: true },
+    0,
+  );
+  expect(yes.inconclusive).toBeUndefined();
+  expect(yes.pass).toBe(true);
+  expect(sent).toHaveLength(3);
+  expect(sent[2]?.fullText).toBe(true);
+
+  const no = await waitForPredicate(
+    page,
+    { kind: PredicateKind.TEXT, contains: 'saved priya', visible: true },
+    0,
+  );
+  expect(no.inconclusive).toBeUndefined();
+  expect(no.pass).toBe(false);
+});
+
+it('names ignoreCase: true when an older SDK still cannot show the text after fullText retry', async () => {
+  const cut = 'x'.repeat(80);
+  const page: PredicateSession = {
+    ...session,
+    command(_name, args) {
+      const query = (args as { query: Record<string, unknown> }).query;
+      if ('matchCase' in query) {
+        return Promise.resolve({
+          kind: 'command_result',
+          ok: false,
+          id: 'stub',
+          error: MATCH_CASE_REFUSAL,
+        });
+      }
+      return Promise.resolve({
+        kind: 'command_result',
+        ok: true,
+        id: 'stub',
+        result: {
+          matched: true,
+          count: 1,
+          elements: [
+            { ref: 'e0', role: 'paragraph', name: '', text: cut, states: [], visible: true },
+          ],
+        },
+      });
+    },
+  };
+  const waited = await waitForPredicate(
+    page,
+    { kind: PredicateKind.TEXT, contains: 'Saved Priya', visible: true },
+    0,
+  );
+  expect(waited.pass).toBe(false);
+  expect(waited.inconclusive).toContain('ignoreCase: true');
+});
+
+it('names ignoreCase: true without retrying fullText when more matches exist than described', async () => {
+  const sent: Record<string, unknown>[] = [];
+  const page: PredicateSession = {
+    ...session,
+    command(_name, args) {
+      const a = args as { query: Record<string, unknown>; fullText?: boolean };
+      sent.push(a);
+      if ('matchCase' in a.query) {
+        return Promise.resolve({
+          kind: 'command_result',
+          ok: false,
+          id: 'stub',
+          error: MATCH_CASE_REFUSAL,
+        });
+      }
+      return Promise.resolve({
+        kind: 'command_result',
+        ok: true,
+        id: 'stub',
+        result: {
+          matched: true,
+          count: 5,
+          elements: [
+            {
+              ref: 'e0',
+              role: 'paragraph',
+              name: '',
+              text: 'Saved Priya',
+              states: [],
+              visible: true,
+            },
+          ],
+        },
+      });
+    },
+  };
+  const waited = await waitForPredicate(
+    page,
+    { kind: PredicateKind.TEXT, contains: 'Saved Priya', visible: true },
+    0,
+  );
+  expect(waited.pass).toBe(false);
+  expect(waited.inconclusive).toContain('ignoreCase: true');
+  expect(sent).toHaveLength(2);
+});
+
+it('normalises whitespace, non-breaking spaces, Unicode and typography in the matchCase fallback', async () => {
+  const pageFor = (described: string): PredicateSession => ({
+    ...session,
+    command(_name, args) {
+      const query = (args as { query: Record<string, unknown> }).query;
+      if ('matchCase' in query) {
+        return Promise.resolve({
+          kind: 'command_result',
+          ok: false,
+          id: 'stub',
+          error: MATCH_CASE_REFUSAL,
+        });
+      }
+      return Promise.resolve({
+        kind: 'command_result',
+        ok: true,
+        id: 'stub',
+        result: {
+          matched: true,
+          count: 1,
+          elements: [
+            {
+              ref: 'e0',
+              role: 'paragraph',
+              name: '',
+              text: described,
+              states: [],
+              visible: true,
+            },
+          ],
+        },
+      });
+    },
+  });
+
+  // Non-ASCII letters, middle dot, and non-breaking spaces.
+  const nbsp = await waitForPredicate(
+    pageFor('Caf\u00e9\u00a0\u00b7\u00a0Pro'),
+    { kind: PredicateKind.TEXT, contains: 'Caf\u00e9 \u00b7 Pro', visible: true },
+    0,
+  );
+  expect(nbsp.inconclusive).toBeUndefined();
+  expect(nbsp.pass).toBe(true);
+
+  // NFD decomposed Unicode and collapsed whitespace.
+  const nfd = await waitForPredicate(
+    pageFor('Cafe\u0301  \n  \u00b7  Pro'),
+    { kind: PredicateKind.TEXT, contains: 'Caf\u00e9 \u00b7 Pro', visible: true },
+    0,
+  );
+  expect(nfd.inconclusive).toBeUndefined();
+  expect(nfd.pass).toBe(true);
+
+  // Typographic apostrophe folded to plain form.
+  const typo = await waitForPredicate(
+    pageFor('It\u2019s Caf\u00e9 \u00b7 Pro'),
+    { kind: PredicateKind.TEXT, contains: "It's Caf\u00e9 \u00b7 Pro", visible: true },
+    0,
+  );
+  expect(typo.inconclusive).toBeUndefined();
+  expect(typo.pass).toBe(true);
+
+  // Wrong case still grades no, not unknown.
+  const wrongCase = await waitForPredicate(
+    pageFor('caf\u00e9\u00a0\u00b7\u00a0pro'),
+    { kind: PredicateKind.TEXT, contains: 'Caf\u00e9 \u00b7 Pro', visible: true },
+    0,
+  );
+  expect(wrongCase.inconclusive).toBeUndefined();
+  expect(wrongCase.pass).toBe(false);
+
+  // Residual text check uses the same normalisation.
+  expect(
+    satisfiesResiduals(
+      {
+        ref: 'e0' as Ref,
+        role: 'paragraph',
+        name: '',
+        text: 'Cafe\u0301\u00a0\u00b7\u00a0Pro',
+        states: [],
+        visible: true,
+      },
+      [['text', 'Caf\u00e9 \u00b7 Pro']],
+    ),
+  ).toBe(true);
+
+  // Explicit no-break space in the expected text stays strict, matching the page matcher.
+  const nbspMatch = await waitForPredicate(
+    pageFor('10\u202fAM'),
+    { kind: PredicateKind.TEXT, contains: '10\u202fAM', visible: true },
+    0,
+  );
+  expect(nbspMatch.inconclusive).toBeUndefined();
+  expect(nbspMatch.pass).toBe(true);
+
+  const nbspMiss = await waitForPredicate(
+    pageFor('10 AM'),
+    { kind: PredicateKind.TEXT, contains: '10\u202fAM', visible: true },
+    0,
+  );
+  expect(nbspMiss.inconclusive).toBeUndefined();
+  expect(nbspMiss.pass).toBe(false);
+});
+
+it('falls back to the ignoreCase: true error when the page refuses fullText on retry', async () => {
+  const cut = 'x'.repeat(80);
+  const page: PredicateSession = {
+    ...session,
+    command(_name, args) {
+      const a = args as { query: Record<string, unknown>; fullText?: boolean };
+      if ('matchCase' in a.query) {
+        return Promise.resolve({
+          kind: 'command_result',
+          ok: false,
+          id: 'stub',
+          error: MATCH_CASE_REFUSAL,
+        });
+      }
+      if (true === a.fullText) {
+        return Promise.resolve({
+          kind: 'command_result',
+          ok: false,
+          id: 'stub',
+          error: "Unrecognized key(s) in object: 'fullText'",
+        });
+      }
+      return Promise.resolve({
+        kind: 'command_result',
+        ok: true,
+        id: 'stub',
+        result: {
+          matched: true,
+          count: 1,
+          elements: [
+            { ref: 'e0', role: 'paragraph', name: '', text: cut, states: [], visible: true },
+          ],
+        },
+      });
+    },
+  };
+  const waited = await waitForPredicate(
+    page,
+    { kind: PredicateKind.TEXT, contains: 'Saved Priya', visible: true },
+    0,
+  );
+  expect(waited.pass).toBe(false);
+  expect(waited.inconclusive).toContain('ignoreCase: true');
+});
+
+it('retries fullText when a cut prefix shows wrong case or plain space before the exact match', async () => {
+  const fullCase = `saved priya ${'x'.repeat(TRANSPORT_LIMITS.MAX_DESCRIBED_TEXT)} Saved Priya`;
+  const cutCase = `${fullCase.slice(0, TRANSPORT_LIMITS.MAX_DESCRIBED_TEXT)}…`;
+  const sent: Record<string, unknown>[] = [];
+  const pageFor = (full: string, cut: string): PredicateSession => ({
+    ...session,
+    command(_name, args) {
+      const a = args as { query: Record<string, unknown>; fullText?: boolean };
+      sent.push(a);
+      if ('matchCase' in a.query) {
+        return Promise.resolve({
+          kind: 'command_result',
+          ok: false,
+          id: 'stub',
+          error: MATCH_CASE_REFUSAL,
+        });
+      }
+      const shown = true === a.fullText ? full : cut;
+      return Promise.resolve({
+        kind: 'command_result',
+        ok: true,
+        id: 'stub',
+        result: {
+          matched: true,
+          count: 1,
+          elements: [
+            { ref: 'e0', role: 'paragraph', name: '', text: shown, states: [], visible: true },
+          ],
+          ...(true === a.fullText ? { fullText: true } : {}),
+        },
+      });
+    },
+  });
+
+  const exactAfterCut = await waitForPredicate(
+    pageFor(fullCase, cutCase),
+    { kind: PredicateKind.TEXT, contains: 'Saved Priya', visible: true },
+    0,
+  );
+  expect(exactAfterCut.inconclusive).toBeUndefined();
+  expect(exactAfterCut.pass).toBe(true);
+  expect(sent).toHaveLength(3);
+  expect(sent[2]?.fullText).toBe(true);
+
+  const fullSpace = `10 AM ${'x'.repeat(TRANSPORT_LIMITS.MAX_DESCRIBED_TEXT)} 10\u202fAM`;
+  const cutSpace = `${fullSpace.slice(0, TRANSPORT_LIMITS.MAX_DESCRIBED_TEXT)}…`;
+  const nbspAfterCut = await waitForPredicate(
+    pageFor(fullSpace, cutSpace),
+    { kind: PredicateKind.TEXT, contains: '10\u202fAM', visible: true },
+    0,
+  );
+  expect(nbspAfterCut.inconclusive).toBeUndefined();
+  expect(nbspAfterCut.pass).toBe(true);
+
+  // When the full text still has only wrong case and is within MAX_FULL_TEXT, it grades no (not unknown).
+  const onlyWrongCase = `saved priya ${'x'.repeat(TRANSPORT_LIMITS.MAX_DESCRIBED_TEXT)}`;
+  const cutWrong = `${onlyWrongCase.slice(0, TRANSPORT_LIMITS.MAX_DESCRIBED_TEXT)}…`;
+  const wrongFull = await waitForPredicate(
+    pageFor(onlyWrongCase, cutWrong),
+    { kind: PredicateKind.TEXT, contains: 'Saved Priya', visible: true },
+    0,
+  );
+  expect(wrongFull.inconclusive).toBeUndefined();
+  expect(wrongFull.pass).toBe(false);
+});
+
+it('ends unknown naming ignoreCase: true when a cut wrong-case prefix cannot be read in full', async () => {
+  const cutPrefix = `saved priya ${'x'.repeat(TRANSPORT_LIMITS.MAX_DESCRIBED_TEXT - 12)}…`;
+  const makePage = (mode: 'ignore' | 'refuse' | 'full-cut'): PredicateSession => ({
+    ...session,
+    command(_name, args) {
+      const a = args as { query: Record<string, unknown>; fullText?: boolean };
+      if ('matchCase' in a.query) {
+        return Promise.resolve({
+          kind: 'command_result',
+          ok: false,
+          id: 'stub',
+          error: MATCH_CASE_REFUSAL,
+        });
+      }
+      if (true === a.fullText && 'refuse' === mode) {
+        return Promise.resolve({
+          kind: 'command_result',
+          ok: false,
+          id: 'stub',
+          error: "Unrecognized key(s) in object: 'fullText'",
+        });
+      }
+      if (true === a.fullText && 'full-cut' === mode) {
+        const fullCut = `saved priya ${'x'.repeat(TRANSPORT_LIMITS.MAX_FULL_TEXT - 12)}…`;
+        return Promise.resolve({
+          kind: 'command_result',
+          ok: true,
+          id: 'stub',
+          result: {
+            matched: true,
+            count: 1,
+            elements: [
+              { ref: 'e0', role: 'paragraph', name: '', text: fullCut, states: [], visible: true },
+            ],
+            fullText: true,
+          },
+        });
+      }
+      return Promise.resolve({
+        kind: 'command_result',
+        ok: true,
+        id: 'stub',
+        result: {
+          matched: true,
+          count: 1,
+          elements: [
+            { ref: 'e0', role: 'paragraph', name: '', text: cutPrefix, states: [], visible: true },
+          ],
+        },
+      });
+    },
+  });
+
+  // SDK ignores fullText -> must not return a false no.
+  const ignored = await waitForPredicate(
+    makePage('ignore'),
+    { kind: PredicateKind.TEXT, contains: 'Saved Priya', visible: true },
+    0,
+  );
+  expect(ignored.pass).toBe(false);
+  expect(ignored.inconclusive).toContain('ignoreCase: true');
+
+  // SDK ignores fullText on an absent check -> must not return a false yes.
+  const ignoredAbsent = await waitForPredicate(
+    makePage('ignore'),
+    { kind: PredicateKind.TEXT, contains: 'Saved Priya', absent: true },
+    0,
+  );
+  expect(ignoredAbsent.pass).toBe(false);
+  expect(ignoredAbsent.inconclusive).toContain('ignoreCase: true');
+
+  // SDK refuses fullText -> unknown naming ignoreCase: true.
+  const refused = await waitForPredicate(
+    makePage('refuse'),
+    { kind: PredicateKind.TEXT, contains: 'Saved Priya', visible: true },
+    0,
+  );
+  expect(refused.pass).toBe(false);
+  expect(refused.inconclusive).toContain('ignoreCase: true');
+
+  // SDK honours fullText, but the element text still exceeds MAX_FULL_TEXT -> unknown.
+  const fullStillCut = await waitForPredicate(
+    makePage('full-cut'),
+    { kind: PredicateKind.TEXT, contains: 'Saved Priya', visible: true },
+    0,
+  );
+  expect(fullStillCut.pass).toBe(false);
+  expect(fullStillCut.inconclusive).toContain('ignoreCase: true');
 });
 
 it('a state miss names the query and the ref of the element it found', async () => {
