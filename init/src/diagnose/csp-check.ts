@@ -27,6 +27,12 @@ function bridgeOrigins(port: number): string[] {
   return [`ws://localhost:${String(port)}`, `ws://127.0.0.1:${String(port)}`];
 }
 
+/** The sources that admit this bridge origin. In CSP, `*` can stand for any host and for any port. */
+function sourcesAdmitting(origin: string): string[] {
+  const port = origin.slice(origin.lastIndexOf(':'));
+  return [origin, origin.replace(port, ':*'), `ws://*${port}`, 'ws://*:*'];
+}
+
 /**
  * The `connect-src` directive's source list, or undefined when the text declares none.
  *
@@ -61,7 +67,9 @@ function directiveSources(source: string, directive: string): DirectiveSourceLis
   // Stops at the directive separator or the closing double quote of the enclosing string. Single
   // quotes are NOT terminators: `'self'` is a source, not the end of the list.
   const matches = [...text.matchAll(new RegExp(`${directive}([^;"]*)`, 'gi'))];
-  if (0 === matches.length) return undefined;
+  if (0 === matches.length) {
+    return undefined;
+  }
   return matches.map((match, index) => {
     const previous = matches[index - 1];
     const previousEnd =
@@ -106,7 +114,9 @@ function connectSrcSources(text: string): DirectiveSourceList[] | undefined {
  */
 export function cspConnectSrcProblem(text: string, port: number): string | undefined {
   const sources = connectSrcSources(text);
-  if (sources === undefined || 0 === sources.length) return undefined;
+  if (sources === undefined || 0 === sources.length) {
+    return undefined;
+  }
   const wanted = bridgeOrigins(port);
   // Separate CSP policies are all enforced, so every group must admit the bridge. Two occurrences
   // that are alternate branches of one source-level ternary are not enforced together: either
@@ -115,7 +125,9 @@ export function cspConnectSrcProblem(text: string, port: number): string | undef
   for (const { sources: sourceList, alternativeWithPrevious } of sources) {
     const missingFromSourceList = sourceList.some((source) => WILDCARDS.includes(source))
       ? []
-      : wanted.filter((origin) => !sourceList.includes(origin));
+      : wanted.filter(
+          (origin) => !sourcesAdmitting(origin).some((source) => sourceList.includes(source)),
+        );
     if (alternativeWithPrevious) {
       const previousIndex = missingByPolicyGroup.length - 1;
       const previousMissing = missingByPolicyGroup[previousIndex];
@@ -140,7 +152,9 @@ export function cspConnectSrcProblem(text: string, port: number): string | undef
   // one is a coin flip. A coin flip that fails is indistinguishable from every other silent
   // non-connect, which is the whole cost being avoided here.
   const blockingGroups = missingByPolicyGroup.filter((missing) => 0 < missing.length);
-  if (0 === blockingGroups.length) return undefined;
+  if (0 === blockingGroups.length) {
+    return undefined;
+  }
   const missing = wanted.filter((origin) => blockingGroups.some((group) => group.includes(origin)));
   return (
     `this app declares a Content-Security-Policy whose \`connect-src\` does not admit the Reticle ` +
@@ -184,7 +198,9 @@ function blocksInlineScript(sources: readonly string[]): boolean {
     (source) =>
       source.startsWith("'nonce-") || source.startsWith("'sha") || "'strict-dynamic'" === source,
   );
-  if (overridesUnsafeInline) return true;
+  if (overridesUnsafeInline) {
+    return true;
+  }
   return !sources.includes("'unsafe-inline'");
 }
 
@@ -196,7 +212,9 @@ function blocksInlineScript(sources: readonly string[]): boolean {
  */
 export function cspInlineScriptProblem(text: string, port: number): string | undefined {
   const sources = scriptSrcSources(text);
-  if (sources === undefined || 0 === sources.length) return undefined;
+  if (sources === undefined || 0 === sources.length) {
+    return undefined;
+  }
   // The same CSP composition rule applies here: any independent blocking policy wins, while a
   // source-level conditional is safe when either of its mutually exclusive branches permits inline.
   const policiesThatBlockInlineScript: boolean[] = [];
@@ -208,7 +226,9 @@ export function cspInlineScriptProblem(text: string, port: number): string | und
       policiesThatBlockInlineScript.push(blocksInline);
     }
   }
-  if (!policiesThatBlockInlineScript.some(Boolean)) return undefined;
+  if (!policiesThatBlockInlineScript.some(Boolean)) {
+    return undefined;
+  }
   return (
     `this app declares a Content-Security-Policy whose \`script-src\` does not admit an inline ` +
     `script, so the connect snippet never executes. Nothing on the Reticle side can see this: with ` +
@@ -302,7 +322,9 @@ export function patchCspMetaConnectSrc(html: string, port: number): string | und
   let changed = false;
   const out = html.replace(CSP_META, (tag) =>
     tag.replace(CONTENT_ATTR, (whole, head: string, quote: string, policy: string) => {
-      if (cspConnectSrcProblem(policy, port) === undefined) return whole;
+      if (cspConnectSrcProblem(policy, port) === undefined) {
+        return whole;
+      }
       changed = true;
       return `${head}${quote}${withBridgeOrigins(policy, port)}${quote}`;
     }),

@@ -91,6 +91,8 @@ describe('diagnoseWebCsp', () => {
 });
 
 describe('diagnoseObservedWebCsp', () => {
+  const admitsBridge = 'connect-src ws://localhost:4400 ws://127.0.0.1:4400';
+
   it('reads the policy actually delivered in the document response', () => {
     const findings = diagnoseObservedWebCsp(
       {
@@ -103,6 +105,14 @@ describe('diagnoseObservedWebCsp', () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]?.file).toContain('response header');
     expect(findings[0]?.problem).toContain('connect-src');
+  });
+
+  it.each([
+    ['both admit the bridge', `${admitsBridge}, img-src 'self'`, 0],
+    ['one blocks the bridge', `default-src 'self', ${admitsBridge}`, 1],
+  ])('reads two CSP headers, joined by a comma, as two policies: %s', (_case, header, count) => {
+    const document = { url: 'http://localhost:3000/', headers: [header], html: '' };
+    expect(diagnoseObservedWebCsp(document, PORT, { inlineSnippet: false })).toHaveLength(count);
   });
 
   it('finds a blocking meta policy in served HTML regardless of attribute order and quotes', () => {
