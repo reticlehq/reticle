@@ -27,6 +27,9 @@ import {
 import { PredicateKind, SettledChannel } from '@/verdict/consequence.js';
 import { propertyAssertionSchema, type PropertyAssertion } from './property-assertion.js';
 
+/** An exact number of elements, or a range. A range names at least one end. */
+export type ElementCount = number | { min?: number; max?: number };
+
 export type Predicate =
   | {
       kind: typeof PredicateKind.ELEMENT;
@@ -34,7 +37,7 @@ export type Predicate =
       state?: ElementState;
       absent?: boolean;
       /** How many elements a person can see match (or in `state`). Zero means none. */
-      count?: number;
+      count?: ElementCount;
     }
   | {
       kind: typeof PredicateKind.TEXT;
@@ -231,7 +234,9 @@ function renameKindSpelling(obj: Record<string, unknown>): Record<string, unknow
   if (aliased !== undefined) {
     return { ...obj, kind: aliased };
   }
-  if (obj['kind'] !== undefined || 'string' !== typeof obj[KIND_SPELLING]) return obj;
+  if (obj['kind'] !== undefined || 'string' !== typeof obj[KIND_SPELLING]) {
+    return obj;
+  }
   const out: Record<string, unknown> = { ...obj, kind: obj[KIND_SPELLING] };
   delete out[KIND_SPELLING];
   return out;
@@ -519,11 +524,15 @@ export function predicateAliasesUsed(input: unknown, depth = 0): string[] {
   const obj = withKind(given);
   const kind = 'string' === typeof obj['kind'] ? obj['kind'] : '';
   for (const [from, to] of Object.entries(PREDICATE_ALIASES[kind] ?? {})) {
-    if (obj[from] !== undefined && obj[to] === undefined) used.push(`${kind}.${from} → ${to}`);
+    if (obj[from] !== undefined && obj[to] === undefined) {
+      used.push(`${kind}.${from} → ${to}`);
+    }
   }
   if (PredicateKind.ELEMENT === kind && obj['query'] === undefined) {
     for (const field of ELEMENT_QUERY_FIELDS) {
-      if (obj[field] !== undefined) used.push(`element.${field} → query.${field}`);
+      if (obj[field] !== undefined) {
+        used.push(`element.${field} → query.${field}`);
+      }
     }
   }
   for (const field of ['predicates', 'of', 'predicate', 'allOf', 'anyOf', 'not']) {
@@ -556,8 +565,12 @@ function applyPredicateAliases(input: unknown, ctx: z.RefinementCtx): unknown {
   if (aliases !== undefined) {
     out = { ...obj };
     for (const [from, to] of Object.entries(aliases)) {
-      if (out[from] === undefined) continue;
-      if (out[to] === undefined) out[to] = out[from];
+      if (out[from] === undefined) {
+        continue;
+      }
+      if (out[to] === undefined) {
+        out[to] = out[from];
+      }
       delete out[from];
     }
   }
@@ -570,9 +583,13 @@ function applyPredicateAliases(input: unknown, ctx: z.RefinementCtx): unknown {
  * only that the element exists. The strict schema refuses the flat field instead, by name.
  */
 function liftElementQuery(obj: Record<string, unknown>): Record<string, unknown> {
-  if (obj['query'] !== undefined) return obj;
+  if (obj['query'] !== undefined) {
+    return obj;
+  }
   const loose = ELEMENT_QUERY_FIELDS.filter((field) => obj[field] !== undefined);
-  if (0 === loose.length) return obj;
+  if (0 === loose.length) {
+    return obj;
+  }
   const out = { ...obj };
   const query: Record<string, unknown> = {};
   for (const field of loose) {
@@ -582,6 +599,23 @@ function liftElementQuery(obj: Record<string, unknown>): Record<string, unknown>
   out['query'] = query;
   return out;
 }
+
+/** A range that no page can fail, or that no page can meet, is refused: it checks nothing. */
+const elementCountSchema = z.union([
+  z.number().int().nonnegative(),
+  z
+    .object({
+      min: z.number().int().nonnegative().optional(),
+      max: z.number().int().nonnegative().optional(),
+    })
+    .strict()
+    .refine(({ min, max }) => max !== undefined || 0 < (min ?? 0), {
+      message: 'a count range needs `max`, or a `min` of 1 or more',
+    })
+    .refine(({ min, max }) => max === undefined || (min ?? 0) <= max, {
+      message: 'the `min` of a count range is larger than its `max`',
+    }),
+]);
 
 /**
  * Strict on every branch. A key that is nobody's spelling is now a schema error naming it, instead of
@@ -602,8 +636,9 @@ function predicateUnion() {
         /**
          * How many elements match: "exactly two Delete buttons". It counts the elements a person
          * can see, unless `state` names another. Zero means none. Not with `absent`.
+         * `{ min, max }` accepts a range, and either end can be left out.
          */
-        count: z.number().int().nonnegative().optional(),
+        count: elementCountSchema.optional(),
       })
       .strict(),
     z
@@ -830,7 +865,9 @@ function checkPredicateShape(predicate: unknown, ctx: z.RefinementCtx): void {
   // Structural and narrowed HERE, not in the signature: the refinement runs on the union zod
   // inferred, whose optional fields are spelled `| undefined`, and naming any concrete type in the
   // parameter makes the overload unresolvable. Only the fields this reads are looked at.
-  if ('object' !== typeof predicate || null === predicate) return;
+  if ('object' !== typeof predicate || null === predicate) {
+    return;
+  }
   const p = predicate as {
     kind?: unknown;
     contains?: unknown;
@@ -847,7 +884,9 @@ function checkPredicateShape(predicate: unknown, ctx: z.RefinementCtx): void {
     checkCompareShape(predicate as Extract<Predicate, { kind: typeof PredicateKind.COMPARE }>, ctx);
     return;
   }
-  if (PredicateKind.TEXT !== p.kind) return;
+  if (PredicateKind.TEXT !== p.kind) {
+    return;
+  }
   if (undefined === p.contains && undefined === p.satisfies) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -878,8 +917,12 @@ function checkRepeatableShape(
   urlContains: unknown,
   ctx: z.RefinementCtx,
 ): void {
-  if (true !== repeatable) return;
-  if ('string' === typeof urlContains && urlContains.trim().length > 0) return;
+  if (true !== repeatable) {
+    return;
+  }
+  if ('string' === typeof urlContains && urlContains.trim().length > 0) {
+    return;
+  }
   ctx.addIssue({
     code: z.ZodIssueCode.custom,
     message:

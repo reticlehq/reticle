@@ -524,7 +524,14 @@ reticle_assert({ timeout_ms: 3000, predicate: { kind: "element",
   query: { role: "button", name: "Delete" }, count: 2 } })
 ```
 
-A count on a virtualized list counts only the rows in the DOM.
+Give a range to accept more than one number. Either end can be left out.
+
+```jsonc
+reticle_assert({ timeout_ms: 3000, predicate: { kind: "element",
+  query: { role: "row", name: "Order" }, count: { min: 2, max: 5 } } })
+```
+
+A count reads only the rows in the DOM. If the page has a virtualized list with rows that are not rendered, more elements can match, so the verdict is `unknown`. Two answers do not change: too many matches is `no`, and a `min` that is met with no `max` is `yes`. To get an answer for another part of the page, give a `scope` ref that is outside the list.
 
 ### "Login form: does it actually authorize?"
 

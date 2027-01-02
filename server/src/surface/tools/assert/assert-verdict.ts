@@ -29,7 +29,7 @@ import {
   provedConsequences,
 } from '@reticlehq/engine/question/declared.js';
 import {
-  absenceBlindSpotNote,
+  unseenMatches,
   blindSpotsFromState,
   buildCoverageStatement,
   failingClauseReadsLostChannel,
@@ -168,7 +168,7 @@ export async function assertVerdict(
       : {};
   const windowEvents = await session.queryEvents({ since });
   // The window lets a target the page was seen to remove escape the virtualized blind spot.
-  const absenceBlindSpot = absenceBlindSpotNote(predicate, spots, windowEvents, evidence);
+  const unseen = unseenMatches(predicate, spots, windowEvents, evidence);
   // Everything before the window, passed as LEARNING material only. A scale error disagrees with a
   // value the API stated earlier in the session, which an action-scoped window can never contain —
   // measured live, `observe` over a wide window reported `unit-mismatch` while `assert` on the same
@@ -294,7 +294,7 @@ export async function assertVerdict(
     ...(declaresBodyIndependentChannel(predicate) ? { independentOfBody: true } : {}),
     ...(effectiveInconclusive === undefined ? {} : { inconclusive: effectiveInconclusive }),
     ...(true === observationLost ? { observationLost: true, lastUrl: session.url } : {}),
-    ...(absenceBlindSpot === undefined ? {} : { absenceBlindSpot }),
+    ...unseen,
     ...(hiddenMatch === undefined ? {} : { hiddenMatch }),
     ...(namedNetIsInFlight(predicate, stillInFlight) ? { namedRequestInFlight: true } : {}),
     ...(bufferLost && false === pass ? { bufferLostEvidence: true } : {}),

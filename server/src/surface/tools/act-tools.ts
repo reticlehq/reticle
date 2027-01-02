@@ -66,7 +66,7 @@ import { saveFailedAssertCapsule } from './act-capsule.js';
 import { blastRadius, buildDivergenceCapsule, wireCapsule } from '@/judgement/capsule/capsule.js';
 import { predicateToExpectedLinks } from '@reticlehq/engine/question/predicate/predicate-to-links.js';
 import {
-  absenceBlindSpotNote,
+  unseenMatches,
   buildCoverageStatement,
   canvasPaintSpots,
   blindSpotsFromState,
@@ -655,7 +655,7 @@ export const ACT_TOOLS: ToolDef[] = [
         const windowSpots = blindSpotsFromState(session.blindSpots(since), session.runtime);
         const deployedOrigin = true === sdkView(session).facts.deployedOrigin;
         const coverage = buildCoverageStatement(spots, windowSpots, { deployedOrigin });
-        const absenceBlindSpot = absenceBlindSpotNote(until, spots, windowEvents, verdict.evidence);
+        const unseen = unseenMatches(until, spots, windowEvents, verdict.evidence);
         // A green resting on hidden matches says the node exists, not that it shows (#1408).
         const hiddenMatch = hiddenMatchNote(until, verdict.evidence);
         // Nothing subscribed ⇒ the state channel is dark, and the summary must say so rather than
@@ -794,7 +794,7 @@ export const ACT_TOOLS: ToolDef[] = [
             ...(true === verdict.observationLost
               ? { observationLost: true, lastUrl: session.url }
               : {}),
-            ...(absenceBlindSpot === undefined ? {} : { absenceBlindSpot }),
+            ...unseen,
             ...(hiddenMatch === undefined ? {} : { hiddenMatch }),
             honesty,
             contradictions,

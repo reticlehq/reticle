@@ -220,8 +220,13 @@ const MAX_FILES_IMPORTING_CORE = 47;
  * 76 -> 77 for `FRAME_URL_FIELD` (#1717). The browser writes the field and `projectNetCall` reads it
  * into the network listing. It crosses the wire, so its name lives in core. It joins an import that
  * `event-filters.ts` already has, so the file count is unmoved.
+ *
+ * 77 -> 78 for the range of an element `count` (#1780). `ElementCount` is part of the claim language,
+ * like `Predicate`. The engine had a second type of the same shape, and the review of #2811 asked for
+ * one type. The words for a count stay in both packages, and a test in `predicate-count.test.ts`
+ * holds them equal, so that costs no symbol.
  */
-const MAX_DISTINCT_SYMBOLS = 77;
+const MAX_DISTINCT_SYMBOLS = 78;
 
 /*
  * `node:path`'s dirname, not a hand-rolled one.
