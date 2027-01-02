@@ -99,7 +99,9 @@ export function pressModifiers(args: Record<string, unknown>): ModifierFlags {
   const flags: ModifierFlags = { metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
   for (const name of names) {
     const flag = MODIFIER_FLAG_ALIASES[name];
-    if (flag !== undefined) flags[flag] = true;
+    if (flag !== undefined) {
+      flags[flag] = true;
+    }
   }
   // The modifiers a chord names in `key` (`Meta+/`) hold as well as the ones in `modifiers`.
   for (const flag of splitChord(pressKeyFromArgs(args)).flags) {
@@ -130,11 +132,19 @@ function modifierFlagFor(key: string): keyof ModifierFlags | undefined {
  */
 export function pressCode(args: Record<string, unknown>, key: string): string {
   const explicit = args['code'];
-  if ('string' === typeof explicit && 0 < explicit.length) return explicit;
-  if (' ' === key) return 'Space';
+  if ('string' === typeof explicit && 0 < explicit.length) {
+    return explicit;
+  }
+  if (' ' === key) {
+    return 'Space';
+  }
   if (1 === key.length) {
-    if (/[a-z]/i.test(key)) return `Key${key.toUpperCase()}`;
-    if (/[0-9]/.test(key)) return `Digit${key}`;
+    if (/[a-z]/i.test(key)) {
+      return `Key${key.toUpperCase()}`;
+    }
+    if (/[0-9]/.test(key)) {
+      return `Digit${key}`;
+    }
     // Punctuation: the key a US-layout keyboard presses for it, as Playwright assumes (#2139). A
     // handler that reads `code` matched nothing when it was empty. Another layout passes `code`.
     return PUNCTUATION_CODES[key] ?? '';
@@ -161,7 +171,9 @@ export function dispatchKeypress(
   mods: ModifierFlags,
   repeat = false,
 ): void {
-  if (ENTER_KEY !== key && 1 !== key.length) return;
+  if (ENTER_KEY !== key && 1 !== key.length) {
+    return;
+  }
   const event = new KeyboardEvent('keypress', {
     key,
     code,
@@ -278,10 +290,16 @@ const NO_DOCUMENT_TO_PRESS = 'no document to press into';
  */
 export function focusedOrDocument(): HTMLElement {
   const active = document.activeElement;
-  if (isHtmlElement(active) && document.body !== active) return active;
-  if (isHtmlElement(document.body)) return document.body;
+  if (isHtmlElement(active) && document.body !== active) {
+    return active;
+  }
+  if (isHtmlElement(document.body)) {
+    return document.body;
+  }
   const root = document.documentElement;
-  if (isHtmlElement(root)) return root;
+  if (isHtmlElement(root)) {
+    return root;
+  }
   throw new Error(NO_DOCUMENT_TO_PRESS);
 }
 
@@ -307,7 +325,13 @@ export function isReflessDocumentPress(
  * case changes.
  */
 export function pressKeys(args: Record<string, unknown>): string[] {
-  return pressKeysFromArgs(args);
+  return pressKeysFromArgs(args).map((key) => CODE_KEYS[key] ?? key);
+}
+
+/** Every key this press strikes: the ones in `keys`, else the single one. */
+export function struckKeys(args: Record<string, unknown>): string[] {
+  const together = pressKeys(args);
+  return 0 < together.length ? together : [pressKey(args)];
 }
 
 /** How often a held key repeats. Browsers land near 30-35ms after the initial delay; this is that. */
@@ -353,8 +377,9 @@ export function keyboardEvent(
 ): KeyboardEvent {
   const event = new KeyboardEvent(type, init);
   const code = legacyKeyCode(init.key);
-  for (const legacy of ['keyCode', 'which'] as const)
+  for (const legacy of ['keyCode', 'which'] as const) {
     Object.defineProperty(event, legacy, { get: () => code });
+  }
   return event;
 }
 
@@ -373,7 +398,9 @@ export async function holdKey(
   ms: number,
 ): Promise<void> {
   const started = Date.now();
-  if (ms > KEY_REPEAT_DELAY_MS) await sleep(KEY_REPEAT_DELAY_MS);
+  if (ms > KEY_REPEAT_DELAY_MS) {
+    await sleep(KEY_REPEAT_DELAY_MS);
+  }
   while (Date.now() - started < ms) {
     const down = asSyntheticInput(() =>
       el.dispatchEvent(
@@ -387,7 +414,9 @@ export async function holdKey(
         }),
       ),
     );
-    if (down) dispatchKeypress(el, key, code, mods, true);
+    if (down) {
+      dispatchKeypress(el, key, code, mods, true);
+    }
     await sleep(Math.min(KEY_REPEAT_MS, Math.max(0, ms - (Date.now() - started))));
   }
 }
@@ -444,7 +473,9 @@ export async function pressCombo(
    */
   const presses = new Map<keyof ModifierFlags, number>();
   for (const flag of MODIFIER_FLAG_KEYS) {
-    if (held[flag]) presses.set(flag, 1);
+    if (held[flag]) {
+      presses.set(flag, 1);
+    }
   }
   const pressFlag = (flag: keyof ModifierFlags): void => {
     presses.set(flag, (presses.get(flag) ?? 0) + 1);
@@ -453,24 +484,43 @@ export async function pressCombo(
   const releaseFlag = (flag: keyof ModifierFlags): void => {
     const left = (presses.get(flag) ?? 1) - 1;
     presses.set(flag, left);
-    if (left <= 0) held[flag] = false;
+    if (left <= 0) {
+      held[flag] = false;
+    }
   };
 
   let prevented = false;
+  // The keys whose keydown the app cancelled. Their keyup has no default either.
+  const cancelled = new Set<string>();
   for (const key of keys) {
     const flag = modifierFlagFor(key);
-    if (flag !== undefined) pressFlag(flag);
+    if (flag !== undefined) {
+      pressFlag(flag);
+    }
     const ok = dispatch('keydown', key);
-    if (!ok) prevented = true;
-    if (ok) dispatchKeypress(el, key, pressCode({}, key), held);
+    if (ok) {
+      dispatchKeypress(el, key, pressCode({}, key), held);
+      // The defaults that a single press runs: one key in `keys` is the same key (#2812).
+      runKeydownDefault(el, key, held);
+    } else {
+      prevented = true;
+      cancelled.add(key);
+    }
     // The same default a single Escape gets: `keys: ["Escape"]` is the same key.
     closeModalOnEscape(el, key, ok);
   }
-  if (holdMs > 0) await sleep(holdMs);
+  if (holdMs > 0) {
+    await sleep(holdMs);
+  }
   for (const key of [...keys].reverse()) {
     const flag = modifierFlagFor(key);
-    if (flag !== undefined) releaseFlag(flag);
+    if (flag !== undefined) {
+      releaseFlag(flag);
+    }
     dispatch('keyup', key);
+    if (!cancelled.has(key)) {
+      runKeyupDefault(el, key, held);
+    }
   }
   return prevented;
 }
@@ -479,7 +529,9 @@ export async function pressCombo(
  * Synthetic key events have no browser default action, so they do not close a dialog themselves.
  */
 export function closeModalOnEscape(el: ActionTarget, key: string, keydownProceeded: boolean): void {
-  if ('Escape' !== key || !keydownProceeded) return;
+  if ('Escape' !== key || !keydownProceeded) {
+    return;
+  }
   for (
     let dialog = el.closest('dialog');
     null !== dialog;
@@ -487,13 +539,18 @@ export function closeModalOnEscape(el: ActionTarget, key: string, keydownProceed
   ) {
     // A nested non-modal dialog does not hide its modal ancestor. Without `:modal`, do not guess.
     try {
-      if (!dialog.open || !dialog.matches(':modal')) continue;
+      if (!dialog.open || !dialog.matches(':modal')) {
+        continue;
+      }
     } catch {
       return;
     }
     // requestClose dispatches cancel and respects preventDefault; older engines need the fallback.
-    if ('function' === typeof dialog.requestClose) dialog.requestClose();
-    else if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+    if ('function' === typeof dialog.requestClose) {
+      dialog.requestClose();
+    } else if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) {
+      dialog.close();
+    }
     return;
   }
 }
