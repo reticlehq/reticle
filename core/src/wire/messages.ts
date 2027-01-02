@@ -440,6 +440,21 @@ export const HistoryReplySchema = z.discriminatedUnion('ok', [
 export type HistoryReply = z.infer<typeof HistoryReplySchema>;
 
 /**
+ * The `result` of the page's reply to the `render` command: its own drawing of the page as a JPEG,
+ * in base64 chunks, or the reason that it drew none.
+ */
+export const RenderReplySchema = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    chunks: z.array(z.string()),
+    /** The visible frames that the page could not read, each shown as a labelled box. */
+    undrawnFrames: z.array(z.string()).optional(),
+  }),
+  z.object({ ok: z.literal(false), reason: z.string().optional() }),
+]);
+export type RenderReply = z.infer<typeof RenderReplySchema>;
+
+/**
  * The `args` of a `paste` act (#2285). The server parses them before it sends the act, so a
  * malformed paste is refused with a `PasteRefusal` and never reaches the page. Each issue carries
  * that refusal as its message. Other keys pass through: a paste also takes the generic action args,

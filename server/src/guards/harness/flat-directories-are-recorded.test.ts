@@ -79,7 +79,9 @@ const OVER_THE_LINE: Readonly<Record<string, number>> = {
   // +1: screen-redaction.ts, the blur a recorded run puts on private elements; it reads the DOM
   // with the same isSensitiveField rule as a11y.ts beside it.
   // +1: project-attrs.ts, the attribute projection split out of query.ts at the max-lines cap (#2295).
-  'adapters/realm/browser/src/dom': 24,
+  // +1: render-page-tokens.ts, the colours of the box a screenshot shows for a frame it cannot read.
+  // Beside the HUD tokens in `presenter` they would make `dom` and `presenter` need each other.
+  'adapters/realm/browser/src/dom': 25,
   // +1: error-repeats.ts, the limiter every uncaught-error path in console.ts goes through (#986).
   // +1: frame-network.ts, the network patches in each same-origin frame; it sits beside network.ts,
   // whose patches it installs, and frames.ts, whose depth limit it shares (#1717).

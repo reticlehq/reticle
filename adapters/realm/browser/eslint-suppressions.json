@@ -194,11 +194,6 @@
       "count": 1
     }
   },
-  "src/dom/realm.ts": {
-    "curly": {
-      "count": 3
-    }
-  },
   "src/dom/refs.navigation.test.ts": {
     "curly": {
       "count": 4
