@@ -4,6 +4,17 @@ All notable changes to the **`@reticlehq/*`** packages are documented here (each
 
 ## [Unreleased]
 
+## [4.4.9] — 2027-01-02
+
+### Added
+
+- **`@reticlehq/core`, `@reticlehq/browser`, `@reticlehq/server` — element query `source` now accepts a file without a line number or a `"file[:line]"` string.** `source: { file }` and `source: "src/App.tsx"` match every element stamped from that file, `source: "src/App.tsx:12"` (and `"file:line:column"`) validate without transforms in both `ElementQuerySchema` and the page parser (so `z.toJSONSchema()` stays representable) and normalize via `parseElementSourceString` when matching, and the `reticle_assert` predicate grammar names the shape. Closes [#2487](https://github.com/reticlehq/reticle/issues/2487).
+
+### Fixed
+
+- **`@reticlehq/server` — a lease that could not load its page asked the agent to report a Reticle defect.** A refused connection, a navigation timeout or a refused certificate in `reticle_lease { action: "acquire" }` now gets a recovery step: follow the retry or TLS advice in the error (for a local address, start the project's dev script), then acquire again. Telemetry records it as its own detail, `nav_failed`, not as a command timeout. Closes [#2875](https://github.com/reticlehq/reticle/pull/2875).
+- **`@reticlehq/server` — ending a session could return `runReport.markdown` saying `not proved · nothing was checked` beside a proved `reticleResult`.** When the calling connection's run ledger held no claims or replayed flows (for example, verdicts were recorded under another attach id), `runReportField` still emitted the unchecked report and its instruction to paste `runReport.markdown` unchanged. It now ends the run and omits `runReport` whenever `reticleResult` already reports graded checks, so one answer carries one verdict. Closes [#2481](https://github.com/reticlehq/reticle/issues/2481).
+
 ## [4.4.8] — 2027-01-01
 
 ### Fixed
