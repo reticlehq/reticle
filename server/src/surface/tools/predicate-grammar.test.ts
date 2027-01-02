@@ -69,6 +69,20 @@ describe('reticle_tools carries the predicate grammar for a tool that takes one'
     expect(grammar['element']).toContain('role');
   });
 
+  it('explains that element query.value checks a field value without `by` (#2325)', async () => {
+    const reply = (await discover().handler(NO_DEPS, {
+      names: ['reticle_asserty'],
+    })) as GrammarReply;
+    const elementGrammar = reply.predicateGrammar?.['element'] ?? '';
+    expect(elementGrammar).toContain('query.value');
+    expect(elementGrammar).toContain('without `by`');
+    expect(elementGrammar).toContain('trimmed');
+    const exampleMatch = /\{"kind":"element",[^\n)]+\}/.exec(elementGrammar);
+    expect(exampleMatch).not.toBeNull();
+    const parsed = PredicateSchema.safeParse(JSON.parse(exampleMatch?.[0] ?? ''));
+    expect(parsed.success).toBe(true);
+  });
+
   it('says nothing about predicates for a tool that does not take one', async () => {
     const reply = (await discover().handler(NO_DEPS, { names: ['reticle_plain'] })) as GrammarReply;
     expect(reply.predicateGrammar).toBeUndefined();

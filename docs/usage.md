@@ -361,7 +361,9 @@ A **predicate** declares what should be true. `reticle_assert` / `reticle_assert
 ```jsonc
 // An element exists / is in a state
 { "kind": "element", "query": { "role": "dialog", "name": "Confirm" }, "state": "visible" }
-// query supports: role, name, text, label, placeholder, testid, alt, scope
+// A field holds an exact trimmed value (omit `by`; "" asserts empty)
+{ "kind": "element", "query": { "role": "textbox", "name": "Message", "value": "Hi" } }
+// query supports: role, name, text, label, placeholder, testid, alt, value, scope
 // state: visible | hidden | enabled | disabled | checked | expanded | pressed | focused | present | inViewport | receivesPointer | painted
 // painted asserts the element is CSS-rendered on screen, regardless of aria-hidden="true" (use for decorative layers like a background canvas)
 // receivesPointer asserts that a tap at the element's centre reaches it: visible, in the viewport, and no app element on top

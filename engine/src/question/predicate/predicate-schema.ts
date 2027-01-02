@@ -372,16 +372,22 @@ export function isPredicateParam(schema: z.ZodTypeAny): boolean {
  * Derived from the schema, like `predicateFieldsFor` and for the same reason: a hand-written grammar
  * that drifts is worse than none, because the agent trusts it and retries into the same wall.
  */
+const ELEMENT_QUERY_VALUE_NOTE =
+  ' (without `by`, `query.value` checks the exact trimmed field value; `""` asserts empty, e.g. {"kind":"element","query":{"role":"textbox","name":"Message","value":"Hi"}})';
+
 export function predicateGrammar(): Readonly<Record<string, string>> {
   const grammar: Record<string, string> = {};
   for (const kind of Object.values(PredicateKind)) {
     const nested = predicateNestedFieldsFor(kind);
-    grammar[kind] = predicateFieldsFor(kind)
+    const fields = predicateFieldsFor(kind)
       .map((field) => {
         const keys = nested[field];
         return undefined === keys ? field : `${field} { ${keys.join(', ')} }`;
       })
       .join(', ');
+    const hasQueryValue =
+      PredicateKind.ELEMENT === kind && true === nested['query']?.includes('value');
+    grammar[kind] = hasQueryValue ? `${fields}${ELEMENT_QUERY_VALUE_NOTE}` : fields;
   }
   return grammar;
 }

@@ -155,14 +155,14 @@ const PREDICATE_KINDS =
  * paying for six.
  */
 const PREDICATE_FIELD_GRAMMAR_HINT =
-  ' Bug-catching options: net.count (exact request count — catches double-submit), ' +
-  'net.bodyMatches (a JSON field match on what the SERVER answered, keyed by the field: { status: "completed" }, never { field, value }; a dotted key reaches a nested field and items[0].id an element; ' +
-  'because a substring of the body matches key names too), net.requestBodyMatches (the same on what ' +
-  'the UI SENT — the verdict for "applying this filter actually puts it in the payload"), ' +
-  'compare (page text vs server answer, no expected value: { left:{from:"text",scope}, ' +
+  ' Bug-catching options: net.count (exact count; catches double-submit), ' +
+  'net.bodyMatches (response JSON match, e.g. { status: "completed" }, never { field, value }; dotted keys nest, items[0].id indexes), ' +
+  'net.requestBodyMatches (request JSON match), ' +
+  'compare (page text vs server answer: { left:{from:"text",scope}, ' +
   'right:{from:"net",urlContains,path}, as:"number" }), ' +
-  'console.absent:true (action completed with a CLEAN ' +
-  'console), absent:true on element/text (gone from the DOM; add visible:true for "not shown"). Call reticle_tools for the full field ' +
+  'console.absent:true (clean console), absent:true on element/text (not in DOM; visible:true = not shown), ' +
+  'query.value (no `by`, exact trimmed; ""=empty: ' +
+  '{"kind":"element","query":{"role":"textbox","name":"Msg","value":"Hi"}}). Call reticle_tools for the full field ' +
   'grammar of a kind.';
 
 const COMPACT_PREDICATE_DESCRIPTION = `${PREDICATE_KINDS}${PREDICATE_FIELD_GRAMMAR_HINT}`;

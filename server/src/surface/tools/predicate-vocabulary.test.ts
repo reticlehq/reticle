@@ -20,9 +20,11 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { PredicateKind } from '@reticlehq/core';
+import { PredicateKind, ReticleTool } from '@reticlehq/core';
+import { PredicateSchema } from '@reticlehq/engine/question/predicate/predicate-eval.js';
+import { advertisedConfig, advertisedTools } from '@/surface/mcp/mcp.js';
+import { TOOL_SURFACE } from './tool-surface.js';
 import { TOOLS } from './tools.js';
-import { ReticleTool } from '@reticlehq/core';
 
 /**
  * Combinators are grammar, not vocabulary — an agent reaches for `allOf` only once it already has
@@ -54,4 +56,33 @@ describe('the predicate vocabulary is discoverable from the tool that takes it',
       ).toContain(kind);
     });
   }
+
+  it('reticle_assert names query.value for checking a field value (#2325)', () => {
+    const guidance = predicateGuidance(ReticleTool.ASSERT);
+    expect(guidance).toContain('query.value');
+    expect(guidance).toContain('exact trimmed field value');
+  });
+
+  it('reticle_wait_for names query.value for checking a field value (#2325)', () => {
+    const guidance = predicateGuidance(ReticleTool.WAIT_FOR);
+    expect(guidance).toContain('query.value');
+    expect(guidance).toContain('exact trimmed field value');
+  });
+
+  it('compact MCP predicate guidance names query.value with a valid textbox example (#2325)', () => {
+    const advertised = advertisedTools(TOOL_SURFACE.DEFAULT);
+    const prose = advertised
+      .map((tool) => {
+        const config = advertisedConfig(tool, advertised, TOOL_SURFACE.DEFAULT);
+        return Object.values(config.inputSchema)
+          .map((field) => field.description ?? '')
+          .join(' ');
+      })
+      .join(' ');
+    expect(prose).toContain('query.value');
+    const exampleMatch = /\{"kind":"element",[^\n;)]+\}/.exec(prose);
+    expect(exampleMatch).not.toBeNull();
+    const parsed = PredicateSchema.safeParse(JSON.parse(exampleMatch?.[0] ?? ''));
+    expect(parsed.success).toBe(true);
+  });
 });
