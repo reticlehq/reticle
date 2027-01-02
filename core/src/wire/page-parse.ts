@@ -167,6 +167,32 @@ const QUERY_KEYS: ReadonlySet<string> = new Set<string>([
   ...QUERY_FLAG_KEYS,
 ]);
 const SOURCE_KEYS: ReadonlySet<string> = new Set(['file', 'line', 'column']);
+const SOURCE_FILE_LINE_COL = /^(.*):(\d+):(\d+)$/;
+const SOURCE_FILE_LINE = /^(.*):(\d+)$/;
+
+/** Parse a `"file"`, `"file:line"`, or `"file:line:column"` string into an element source object. */
+export function parseElementSourceString(
+  value: string,
+): { file: string; line?: number; column?: number } | undefined {
+  const withCol = SOURCE_FILE_LINE_COL.exec(value);
+  if (null !== withCol) {
+    const file = withCol[1];
+    const line = Number(withCol[2]);
+    const column = Number(withCol[3]);
+    return file !== undefined && 0 < file.length && Number.isFinite(line) && Number.isFinite(column)
+      ? { file, line, column }
+      : undefined;
+  }
+  const withLine = SOURCE_FILE_LINE.exec(value);
+  if (null !== withLine) {
+    const file = withLine[1];
+    const line = Number(withLine[2]);
+    return file !== undefined && 0 < file.length && Number.isFinite(line)
+      ? { file, line }
+      : undefined;
+  }
+  return 0 < value.length ? { file: value } : undefined;
+}
 
 /** A finite number, as zod 4's `z.number()` accepts it. */
 function isNumber(value: unknown): value is number {
@@ -174,6 +200,11 @@ function isNumber(value: unknown): value is number {
 }
 
 function sourceError(source: unknown): string | undefined {
+  if ('string' === typeof source) {
+    return parseElementSourceString(source) === undefined
+      ? '`source` must be `{ file, line?, column? }` or a non-empty `"file"` / `"file:line"` string'
+      : undefined;
+  }
   if (!isFields(source)) {
     return '`source` is not an object';
   }
@@ -181,8 +212,11 @@ function sourceError(source: unknown): string | undefined {
   if (unknown !== undefined) {
     return `\`source\` has an unknown key: "${unknown}"`;
   }
-  if ('string' !== typeof source['file'] || !isNumber(source['line'])) {
-    return '`source` needs a string `file` and a number `line`';
+  if ('string' !== typeof source['file']) {
+    return '`source` needs a string `file`';
+  }
+  if (source['line'] !== undefined && !isNumber(source['line'])) {
+    return '`source.line` is not a number';
   }
   if (source['column'] !== undefined && !isNumber(source['column'])) {
     return '`source.column` is not a number';
@@ -237,7 +271,9 @@ export function parseElementQuery(input: unknown): PageParse<ElementQuery> {
   if (Array.isArray(attrs)) {
     value['attrs'] = [...attrs];
   }
-  if (isFields(source)) {
+  if ('string' === typeof source) {
+    value['source'] = parseElementSourceString(source);
+  } else if (isFields(source)) {
     value['source'] = { ...source };
   }
   return { ok: true, value };

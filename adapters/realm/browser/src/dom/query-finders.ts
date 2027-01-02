@@ -86,9 +86,13 @@ function semanticNameTarget(el: Element): boolean {
  */
 function findBySource(
   container: HTMLElement,
-  source: { file: string; line: number },
+  source: { file: string; line?: number | undefined },
 ): HTMLElement[] {
-  const prefix = `${source.file}:${source.line}:`.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const prefix = (
+    source.line === undefined ? `${source.file}:` : `${source.file}:${String(source.line)}:`
+  )
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"');
   try {
     return Array.from(container.querySelectorAll<HTMLElement>(`[${SOURCE_ATTR}^="${prefix}"]`));
   } catch {

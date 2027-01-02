@@ -82,14 +82,25 @@ const queryArb = fc.record(
     scope: sometimes(fc.string({ maxLength: 4 })),
     attrs: sometimes(fc.array(fc.constantFrom('href', 'src', 'href=x', ''), { maxLength: 3 })),
     source: sometimes(
-      fc.record(
-        {
-          file: sometimes(fc.string({ maxLength: 4 })),
-          line: sometimes(fc.integer()),
-          column: sometimes(fc.integer()),
-          extra: anyValue,
-        },
-        { requiredKeys: [] },
+      fc.oneof(
+        fc.record(
+          {
+            file: sometimes(fc.string({ maxLength: 4 })),
+            line: sometimes(fc.integer()),
+            column: sometimes(fc.integer()),
+            extra: anyValue,
+          },
+          { requiredKeys: [] },
+        ),
+        fc.constantFrom(
+          'src/App.tsx',
+          'src/App.tsx:12',
+          'src/App.tsx:12:4',
+          'C:/app/src/App.tsx:12',
+          '',
+          ':12',
+          ':12:4',
+        ),
       ),
     ),
     self: sometimes(fc.boolean()),
@@ -155,5 +166,23 @@ describe('the page reads an element query as ElementQuerySchema does', () => {
     const page = parseElementQuery({ attrs: ['href=/home'] });
     expect(page.ok).toBe(false);
     expect(page.ok ? '' : page.error).toContain('NAMES only');
+  });
+
+  it('accepts a file-only source object and parses source strings into objects', () => {
+    const cases: Array<[unknown, unknown]> = [
+      [{ source: { file: 'src/App.tsx' } }, { source: { file: 'src/App.tsx' } }],
+      [{ source: 'src/App.tsx' }, { source: { file: 'src/App.tsx' } }],
+      [{ source: 'src/App.tsx:12' }, { source: { file: 'src/App.tsx', line: 12 } }],
+      [{ source: 'src/App.tsx:12:4' }, { source: { file: 'src/App.tsx', line: 12, column: 4 } }],
+      [{ source: 'C:/app/src/App.tsx:12' }, { source: { file: 'C:/app/src/App.tsx', line: 12 } }],
+    ];
+    for (const [input, expected] of cases) {
+      expect(ElementQuerySchema.parse(input)).toEqual(expected);
+      expect(parseElementQuery(input)).toEqual({ ok: true, value: expected });
+    }
+    for (const invalid of ['', ':12', ':12:4']) {
+      expect(ElementQuerySchema.safeParse({ source: invalid }).success).toBe(false);
+      expect(parseElementQuery({ source: invalid }).ok).toBe(false);
+    }
   });
 });
