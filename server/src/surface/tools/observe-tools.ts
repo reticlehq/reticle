@@ -454,7 +454,7 @@ export const OBSERVE_TOOLS: ToolDef[] = [
         'Predicate to evaluate. Kinds: { signal, name|dataMatches|count } ' +
           '{ net, urlContains|method|status|count|bodyMatches|bodyContains|requestBodyContains|requestBodyMatches } ' +
           '{ state, path|equals } { route, pathname (exact) | contains (path+query+hash) } ' +
-          '{ element, testid|role|text } { text } { console, level|contains|absent } { animation, name } ' +
+          '{ element, testid|role|text|source:"file[:line]"|{file,line?} } { text } { console, level|contains|absent } { animation, name } ' +
           '{ settled } { compare, left, right } — combine with { allOf | anyOf | not }. Prefer a signal/net/state consequence ' +
           'over element/text presence. For net and signal, count is exact; omit it for at least one; 0 means never.',
       ),

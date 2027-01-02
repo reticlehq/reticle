@@ -58,6 +58,36 @@ describe('matchQuery by component / source (auto-anchors)', () => {
     expect(r.elements.some((e) => 'Home' === e.name)).toBe(false);
   });
 
+  it('matches every element stamped from a source file when line is omitted', () => {
+    render(
+      '<button data-reticle-source="src/App.tsx:12:4">Save</button>' +
+        '<button data-reticle-source="src/App.tsx:48:2">Cancel</button>' +
+        '<button data-reticle-source="src/App.tsx.bak:12:4">Stale</button>' +
+        '<button data-reticle-source="src/Other.tsx:12:4">Other</button>',
+    );
+    const r = matchQuery({ source: { file: 'src/App.tsx' } });
+    expect(r.matched).toBe(true);
+    expect(r.count).toBe(2);
+    expect(r.elements.map((e) => e.name)).toEqual(['Save', 'Cancel']);
+
+    const filtered = matchQuery({
+      by: QueryBy.COMPONENT,
+      source: { file: 'src/App.tsx' },
+      text: 'Cancel',
+    });
+    expect(filtered.matched).toBe(true);
+    expect(filtered.count).toBe(1);
+    expect(filtered.elements[0]?.name).toBe('Cancel');
+
+    const byLineStr = matchQuery({ source: 'src/App.tsx:12' });
+    expect(byLineStr.matched).toBe(true);
+    expect(byLineStr.elements.map((e) => e.name)).toEqual(['Save']);
+
+    const byFileStr = matchQuery({ source: 'src/App.tsx' });
+    expect(byFileStr.matched).toBe(true);
+    expect(byFileStr.elements.map((e) => e.name)).toEqual(['Save', 'Cancel']);
+  });
+
   it('source takes precedence over component name when both are present', () => {
     registerAdapter({ name: 'test-fake', identify: (): ComponentInfo | null => null });
     render('<button data-reticle-source="src/A.tsx:5:0">Precise</button>');

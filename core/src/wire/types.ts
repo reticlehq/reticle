@@ -12,6 +12,7 @@ import {
   RunStatus,
 } from '@/artifacts/flow-constants.js';
 import { RiskSurface } from '@/verdict/verification-run.js';
+import { parseElementSourceString } from './page-parse.js';
 
 /**
  * Attribute NAMES to project. `name=value` is refused, never quietly half-honoured.
@@ -38,6 +39,18 @@ export const AttrNamesSchema = z.array(
       '`query.value` (e.g. `{"kind":"element","query":{"role":"textbox","name":"...","value":"..."}}`).',
   }),
 );
+
+/** Source location of a target element: an object with optional `line`/`column`, or a `"file[:line[:column]]"` string. */
+export const ElementSourceSchema = z.union([
+  z
+    .object({ file: z.string(), line: z.number().optional(), column: z.number().optional() })
+    .strict(),
+  z.string().refine((raw) => parseElementSourceString(raw) !== undefined, {
+    message:
+      '`source` must be `{ file, line?, column? }` or a non-empty `"file"` / `"file:line"` string',
+  }),
+]);
+export type ElementSource = z.infer<typeof ElementSourceSchema>;
 
 /**
  * A query describing which element(s) to find, Testing-Library style.
@@ -67,11 +80,8 @@ export const ElementQuerySchema = z
      * images). Without this the descriptor carries only semantics, so URLs are unreachable.
      */
     attrs: AttrNamesSchema.optional(),
-    /** Source location of the target element (auto-anchor resolution) — the precise, granular match. */
-    source: z
-      .object({ file: z.string(), line: z.number(), column: z.number().optional() })
-      .strict()
-      .optional(),
+    /** Source location of the target element (auto-anchor resolution) — `{ file, line?, column? }` or `"file[:line]"`. */
+    source: ElementSourceSchema.optional(),
     /** CSS selector or ref to scope the search. */
     scope: z.string().optional(),
     /**

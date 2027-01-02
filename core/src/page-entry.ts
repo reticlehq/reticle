@@ -180,7 +180,12 @@ export {
   REQUEST_SHAPE_FIELD,
   REQUEST_SHAPE_NONE,
 } from './wire/net.js';
-export { CommandActor, parseCommandMessage, parseElementQuery } from './wire/page-parse.js';
+export {
+  CommandActor,
+  parseCommandMessage,
+  parseElementQuery,
+  parseElementSourceString,
+} from './wire/page-parse.js';
 export { PlatformProfile } from './wire/platform.js';
 export { HelloInstrumentation } from './wire/production/hello-mode.js';
 export {
