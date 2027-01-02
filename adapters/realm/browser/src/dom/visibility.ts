@@ -44,11 +44,61 @@ function hiddenInsideClosedDetails(el: Element): boolean {
  * on the element; at rest, opacity 0 is hidden. `unreadableText` asks the same of opacity.
  */
 export function stalledFade(el: Element): boolean {
-  return (
-    el.ownerDocument.hidden &&
-    'getAnimations' in el &&
-    el.getAnimations().some((a) => 'running' === a.playState || a.pending)
-  );
+  return el.ownerDocument.hidden && 0 < liveAnimations(el).length;
+}
+
+/**
+ * The animations on `el` that run now or are about to start. None where the DOM has no
+ * `getAnimations` (jsdom, happy-dom).
+ */
+function liveAnimations(el: Element): readonly Animation[] {
+  return 'getAnimations' in el
+    ? el.getAnimations().filter((a) => 'running' === a.playState || a.pending)
+    : [];
+}
+
+/**
+ * Whether a fade that is sure to leave `animation` at an opacity below `FAINT_OPACITY` and keep it
+ * there: one run (or a few), played forwards, that holds its last frame (a `forwards` fill, or a CSS
+ * transition, whose end is the new style). Anything else may come back on the screen (a blink that
+ * repeats, `alternate`, a fill that snaps back to the static style), so it is not a fade-out.
+ */
+function fadesOut(animation: Animation, effect: KeyframeEffect): boolean {
+  const timing = effect.getTiming?.();
+  const holdsEnd =
+    'transitionProperty' in animation || 'forwards' === timing?.fill || 'both' === timing?.fill;
+  const direction = timing?.direction ?? 'normal';
+  if (
+    !holdsEnd ||
+    !Number.isFinite(timing?.iterations ?? 1) ||
+    !('normal' === direction || 'reverse' === direction) ||
+    !(0 < (animation.playbackRate ?? 1))
+  ) {
+    return false;
+  }
+  const frames = effect.getKeyframes().filter((frame) => 'opacity' in frame);
+  const last = 'reverse' === direction ? frames[0] : frames.at(-1);
+  const end = Number.parseFloat(String(last?.opacity));
+  return end < FAINT_OPACITY;
+}
+
+/**
+ * Whether a live animation on `el` changes its opacity and may leave it on the screen: a CSS
+ * transition, a CSS animation or `el.animate()`. A transition of `all` is one animation per
+ * property, so it is found too. A sure fade-out (a menu fading away as it closes) does not count.
+ * An animation on a pseudo-element (`::before`, `::after`) does not count: it fades that box, not
+ * `el` or its text.
+ */
+function fadesIn(el: Element): boolean {
+  return liveAnimations(el).some((a) => {
+    const effect = a.effect as KeyframeEffect | null;
+    return (
+      'function' === typeof effect?.getKeyframes &&
+      null === (effect.pseudoElement ?? null) &&
+      effect.getKeyframes().some((frame) => 'opacity' in frame) &&
+      !fadesOut(a, effect)
+    );
+  });
 }
 
 /** Below this composed opacity an element is practically not painted, so it is not visible. */
@@ -68,6 +118,61 @@ function composedOpacity(el: Element, memo: Map<Element, VisibilityInfo>): numbe
     opacity *= Number.isNaN(alpha) ? 1 : alpha;
   }
   return opacity;
+}
+
+// Computed styles for one `hiddenOnlyByFade` pass, keyed by the caller's boolean memo like
+// `visibilityInfoMemos`. The visibility memo cannot serve here: below an element that opacity 0 hides
+// it keeps no style, and that element is the fading one.
+const fadeStyleMemos = new WeakMap<
+  Map<Element, boolean>,
+  Map<Element, CSSStyleDeclaration | null>
+>();
+
+function fadeStyle(el: Element, memo?: Map<Element, boolean>): CSSStyleDeclaration | null {
+  let styles = memo === undefined ? undefined : fadeStyleMemos.get(memo);
+  if (memo !== undefined && styles === undefined) {
+    styles = new Map();
+    fadeStyleMemos.set(memo, styles);
+  }
+  let style = styles?.get(el);
+  if (style === undefined) {
+    style = el.ownerDocument.defaultView?.getComputedStyle(el) ?? null;
+    styles?.set(el, style);
+  }
+  return style;
+}
+
+/**
+ * Whether `el` is not painted ONLY because a fade-in is running: on `el`, or on an ancestor below
+ * `root`. A fading element counts as opaque; any other hiding (`display: none`, `hidden`, a static
+ * opacity of 0, `visibility` on `el` itself) still hides. Only `el`'s own visibility is read, as in
+ * `isHiddenByAriaOrCss`: visibility is inherited, and a child that sets `visible` inside a hidden
+ * parent is painted. Without a fade, false. Pass the caller's memo to share styles across a pass.
+ */
+export function hiddenOnlyByFade(
+  el: Element,
+  root: Element,
+  memo?: Map<Element, boolean>,
+): boolean {
+  let fading = false;
+  let opacity = 1;
+  for (
+    let node: Element | null = el;
+    null !== node && root !== node;
+    node = parentAcrossShadowBoundary(node)
+  ) {
+    const style = fadeStyle(node, memo);
+    if (selfCssHidden(node, style, node === el, false)) {
+      return false;
+    }
+    if (fadesIn(node)) {
+      fading = true;
+    } else {
+      const alpha = Number.parseFloat(style?.opacity ?? '');
+      opacity *= Number.isNaN(alpha) ? 1 : alpha;
+    }
+  }
+  return fading && opacity >= FAINT_OPACITY;
 }
 
 /**
@@ -152,6 +257,7 @@ function selfCssHidden(
   el: Element,
   style: CSSStyleDeclaration | null,
   includeVisibility = true,
+  includeOpacity = true,
 ): boolean {
   if (isHtmlElement(el) && el.hidden) {
     return true;
@@ -165,7 +271,7 @@ function selfCssHidden(
   return (
     'none' === style.display ||
     (includeVisibility && visibilityHidden(style)) ||
-    (0 === Number.parseFloat(style.opacity || '1') && !stalledFade(el)) ||
+    (includeOpacity && 0 === Number.parseFloat(style.opacity || '1') && !stalledFade(el)) ||
     clippedAway(style)
   );
 }

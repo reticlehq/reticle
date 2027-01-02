@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/browser` — the destructive-action guard missed a word that was fading in.** Since the guard reads only the text a person can see, a "Delete" label at opacity 0 at the moment of the click did not count. On a button whose `aria-label` keeps it out of the accessible name, such as "Ask the agent", the click then ran without `confirmDangerous`. Text that a running opacity animation or transition holds at opacity 0, on the element or on a wrapper inside the control, now counts. Text at opacity 0 with no fade running is still not read. Follow-up to [#2508](https://github.com/reticlehq/reticle/pull/2508).
