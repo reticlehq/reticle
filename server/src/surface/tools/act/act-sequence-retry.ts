@@ -82,6 +82,8 @@ export function describeStepResult(
   // `secret`: the SDK says the target holds a secret. Without it a sequence saved a password in clear.
   // `nth`/`of`/`testidOf`: the control's position among namesakes, which the recorder anchors on.
   // `componentNth`/`componentOf`: its position among the elements of its component anchor.
+  // `drop`: the drag target's anchor, captured while it was mounted. Without it a sequence saved
+  // the recording page's `toRef`, which no longer exists after a reload.
   for (const key of [
     'testid',
     'testidOf',
@@ -96,6 +98,7 @@ export function describeStepResult(
     'name',
     'within',
     'source',
+    'drop',
     'warning',
     'reticleUi',
     'secret',
