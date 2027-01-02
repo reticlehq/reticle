@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — `reticle_act_sequence` now names `steps[].held`, `observed`, and `stopped_at` in its description and output schema.** Before, none of those fields were documented on the tool, so agents inferred step success from `tail: null`. The description, `outputSchema.steps`, and `outputSchema.stopped_at` now state that each dispatched step with an `expect` carries `held` (`true | false`), `observed` when `held` is `false`, and that `stopped_at` is the 0-based index of the first step that did not hold (including an undecided step). Closes [#1776](https://github.com/reticlehq/reticle/issues/1776).

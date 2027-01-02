@@ -123,11 +123,12 @@ Two calls instead of four, and the last one returns a verdict. A proved plan als
 
 ## What each step reports
 
-Each step comes back with its `testid`, `component` and `source`, its `digest` (what the app did, as counts) and any `contradictions`. A step with an `expect` also carries `held`, and `observed` when it missed. When a sequence goes wrong, this tells you which step, and which line of which file.
+Each step comes back with its `testid`, `component` and `source`, its `digest` (what the app did, as counts) and any `contradictions`. Each dispatched step with an `expect` also carries `held` (`true` or `false`), and `observed` when `held` is `false`. When a sequence goes wrong, this tells you which step, and which line of which file.
 
 <Note>
   A step that cannot be performed stops the sequence: `stalled_at` names it, and the step's `error`
-  says why. A step whose `expect` does not hold stops it too (`stopped_at`), unless you pass
-  `onDeviation: "continue"`. The steps that did not run come back unchanged in `tail`. Read
-  `verified` and `because`, not `dispatched`.
+  says why. A step whose `expect` does not hold stops it too (`stopped_at`, the 0-based index of the
+  first step that did not hold, including an undecided step), unless you pass `onDeviation:
+  "continue"`. The steps that did not run come back unchanged in `tail`. Read `verified` and
+  `because`, not `dispatched`.
 </Note>

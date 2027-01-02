@@ -12,11 +12,19 @@
 
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { TOOLS } from './tools.js';
+import { TOOLS, MERGED_TOOLS } from './tools.js';
 import { ReticleTool } from '@reticlehq/core';
 
 const schemaOf = (name: string): Record<string, unknown> | undefined =>
   TOOLS.find((t) => t.name === name)?.outputSchema;
+
+const descriptionOf = (schema: unknown): string => {
+  if ('object' !== typeof schema || null === schema || !('description' in schema)) {
+    return '';
+  }
+  const value = (schema as { description?: unknown }).description;
+  return 'string' === typeof value ? value : '';
+};
 
 describe('reticle_clock output', () => {
   it('declares the field it actually returns', () => {
@@ -72,4 +80,51 @@ describe('the zero-match hint declares everything the browser puts in it', () =>
       expect(hintShape()).toContain(field);
     },
   );
+});
+
+/**
+ * A step with an `expect` records its own boolean verdict in `steps[].held`, why it missed or
+ * could not be judged in `observed`, and the first index that did not hold (including an undecided
+ * step) in `stopped_at`. None of these were named in the tool description or output schema (#1776),
+ * so agents inferred success from `tail: null`.
+ */
+describe('reticle_act_sequence documents per-step verdict fields (#1776)', () => {
+  const sequence = TOOLS.find((t) => t.name === ReticleTool.ACT_SEQUENCE);
+  const mergedAct = MERGED_TOOLS.find((t) => t.name === ReticleTool.ACT);
+
+  it('names steps[].held (boolean), observed and stopped_at in the tool description', () => {
+    const desc = sequence?.description ?? '';
+    expect(desc).toContain('steps[]');
+    expect(desc).toContain('held');
+    expect(desc).toContain('true | false');
+    expect(desc).toContain('expect');
+    expect(desc).toContain('observed');
+    expect(desc).toContain('stopped_at');
+    expect(desc).toContain('undecided');
+  });
+
+  it('documents held and observed on outputSchema.steps and undecided steps on stopped_at', () => {
+    const schema = schemaOf(ReticleTool.ACT_SEQUENCE);
+    const stepsDesc = descriptionOf(schema?.['steps']);
+    const stoppedAtDesc = descriptionOf(schema?.['stopped_at']);
+
+    expect(stepsDesc).toContain('expect');
+    expect(stepsDesc).toContain('held');
+    expect(stepsDesc).toContain('true | false');
+    expect(stepsDesc).toContain('observed');
+    expect(stepsDesc).toContain('window');
+    expect(stepsDesc).toContain('digest');
+    expect(stepsDesc).toContain('contradictions');
+
+    expect(stoppedAtDesc).toContain('did not hold');
+    expect(stoppedAtDesc).toContain('undecided');
+    expect(stoppedAtDesc).toContain('0');
+  });
+
+  it('carries those field names into the merged reticle_act description', () => {
+    const desc = mergedAct?.description ?? '';
+    expect(desc).toContain('held');
+    expect(desc).toContain('observed');
+    expect(desc).toContain('stopped_at');
+  });
 });
