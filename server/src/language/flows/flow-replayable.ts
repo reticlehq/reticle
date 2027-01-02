@@ -11,10 +11,13 @@
  */
 import { z } from 'zod';
 import {
+  ActionType,
   AnchorKind,
   DEGRADED_ANCHOR_ROLE,
   MUTATING_METHODS,
   PredicateKind,
+  SELECT_VALUES_ARG,
+  UploadArg,
   type FlowFile,
   type FlowStep,
   type Predicate,
@@ -64,13 +67,17 @@ const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g
  * Undefined when it cannot be: no words beside the number, a money check, or a `satisfies` already.
  */
 function wordLevel(contains: string, money: boolean): Predicate | undefined {
-  if (money || MONEY.test(contains)) return undefined;
+  if (money || MONEY.test(contains)) {
+    return undefined;
+  }
   const words = contains
     .split(NUMBER)
     .map((part) => part.trim())
     .filter((part) => WORDS.test(part))
     .sort((a, b) => b.length - a.length)[0];
-  if (words === undefined) return undefined;
+  if (words === undefined) {
+    return undefined;
+  }
   const pattern = contains.split(NUMBER).map(escapeRegex).join(NUMBER_PATTERN);
   return {
     kind: PredicateKind.TEXT,
@@ -103,11 +110,15 @@ function relax(predicate: Predicate, money: boolean): Predicate {
 
 /** Every leaf predicate under a composite, `not` included: a count is data-bound either way. */
 function leaves(predicate: Predicate | undefined): Predicate[] {
-  if (predicate === undefined) return [];
+  if (predicate === undefined) {
+    return [];
+  }
   if (PredicateKind.ALL_OF === predicate.kind || PredicateKind.ANY_OF === predicate.kind) {
     return predicate.predicates.flatMap(leaves);
   }
-  if (PredicateKind.NOT === predicate.kind) return leaves(predicate.predicate);
+  if (PredicateKind.NOT === predicate.kind) {
+    return leaves(predicate.predicate);
+  }
   return [predicate];
 }
 
@@ -258,6 +269,31 @@ function addressed(steps: readonly FlowStep[], prefix = ''): Addressed[] {
   });
 }
 
+/**
+ * The upload args that hold a file. The daemon reads `path`. With a name or a type alone, a replay
+ * uploads a placeholder body, not the file.
+ */
+const UPLOAD_FILE_ARGS = [UploadArg.PATH, UploadArg.CONTENT];
+
+/**
+ * What a recorded step lacks that its replay needs. The recorder keeps such a step, so the loss is
+ * said here: a page does not give the path of a chosen file, and a replay selects one option.
+ */
+function missingInput(step: FlowStep): string | undefined {
+  const args = step.args ?? {};
+  if (
+    ActionType.UPLOAD === step.action &&
+    !UPLOAD_FILE_ARGS.some((key) => 'string' === typeof args[key])
+  ) {
+    return 'uploads a file that the recording does not hold; add args.path to the step';
+  }
+  const values = args[SELECT_VALUES_ARG];
+  if (ActionType.SELECT === step.action && Array.isArray(values) && !('value' in args)) {
+    return `selects ${String(values.length)} options, and a replay can select only one`;
+  }
+  return undefined;
+}
+
 /** Whether the flow can replay, and why not, by step. */
 export function replayability(flow: FlowFile): Replayability {
   const blocked: string[] = [];
@@ -288,6 +324,10 @@ export function replayability(flow: FlowFile): Replayability {
         `step ${at} anchors on test id '${anchor.value}', which ${String(anchor.of)} elements share`,
       );
     }
+    const missing = own ? missingInput(step) : undefined;
+    if (missing !== undefined) {
+      blocked.push(`step ${at} ${missing}`);
+    }
     if (
       own &&
       AnchorKind.ROLE === anchor?.kind &&
@@ -296,21 +336,28 @@ export function replayability(flow: FlowFile): Replayability {
     ) {
       bound.push(`step ${at} acts on a control named '${anchor.name}', a live count`);
     }
-    for (const data of liveData(step.expect)) bound.push(`step ${at} expects '${data}', live data`);
+    for (const data of liveData(step.expect)) {
+      bound.push(`step ${at} expects '${data}', live data`);
+    }
     for (const words of anyNumber(step.expect)) {
       relaxed.push(
         `step ${at} checks '${words}' with any number N, so a replay passes after the count changes; to check the number, save the expect with satisfies { property: "matchesPattern", pattern } that names it`,
       );
     }
-    for (const write of own ? writesNamed(step.expect) : [])
+    for (const write of own ? writesNamed(step.expect) : []) {
       writes.push(`step ${at} sends ${write}`);
+    }
     if (own && true === step.writes && 0 === writesNamed(step.expect).length) {
       writes.push(markedWriteReason(at, step.expect));
     }
   }
   const why = [...blocked, ...bound, ...writes];
-  const status =
-    0 < blocked.length ? Replayable.NO : 0 < bound.length ? Replayable.DATA_BOUND : Replayable.YES;
+  let status: Replayable = Replayable.YES;
+  if (0 < blocked.length) {
+    status = Replayable.NO;
+  } else if (0 < bound.length) {
+    status = Replayable.DATA_BOUND;
+  }
   return {
     status,
     ...(0 === why.length ? {} : { why }),
@@ -330,5 +377,5 @@ export const REPLAYABILITY_OUTPUT = z
   .array(z.unknown())
   .optional()
   .describe(
-    'Each flow that cannot replay as saved: not_replayable (no starting page, an anchor no replay can find or several elements share) or data_bound (live data in an expect), writes when a step sends a write request, and relaxed when a text check accepts any number. A drift on such a flow is the flow, not the app; a pass on a relaxed step did not check its number.',
+    'Each flow that cannot replay as saved: not_replayable (no starting page, an anchor no replay can find or several elements share, a step without its input) or data_bound (live data in an expect), writes when a step sends a write request, and relaxed when a text check accepts any number. A drift on such a flow is the flow, not the app; a pass on a relaxed step did not check its number.',
   );

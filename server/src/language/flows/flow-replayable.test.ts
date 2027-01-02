@@ -316,3 +316,51 @@ describe('a step recorded on a test id several elements share', () => {
     });
   });
 });
+
+describe('a recorded step that cannot hold what the person did', () => {
+  const step = (action: FlowStep['action'], args?: Record<string, unknown>): FlowStep => ({
+    tool: 'reticle_act',
+    anchor: { kind: 'testid', value: 'field' },
+    ...(action === undefined ? {} : { action }),
+    ...(args === undefined ? {} : { args }),
+  });
+
+  it('cannot replay an upload that holds no file, and says how to add one', () => {
+    const report = replayability(flowOf([step('upload')]));
+    expect(report.status).toBe(Replayable.NO);
+    expect(report.why?.join(' ')).toMatch(/step 1 uploads a file .*args\.path/);
+  });
+
+  it.each([
+    { path: 'a.txt' },
+    { path: 'a.txt', name: 'b.txt', type: 'text/plain' },
+    { content: 'x' },
+    { name: 'a.txt', content: 'x' },
+    { name: 'empty.txt', content: '' },
+  ])('can replay an upload that holds its file: %o', (args) => {
+    expect(replayability(flowOf([step('upload', args)])).status).toBe(Replayable.YES);
+  });
+
+  it.each([
+    { name: 'a.txt' },
+    { type: 'text/plain' },
+    { name: 'a.txt', type: 'text/plain' },
+    { __base64: true },
+    { path: null },
+    { name: 'a.txt', content: null },
+  ])('cannot replay an upload that describes a file and does not hold it: %o', (args) => {
+    const report = replayability(flowOf([step('upload', args)]));
+    expect(report.status).toBe(Replayable.NO);
+    expect(report.why?.join(' ')).toMatch(/step 1 uploads a file .*args\.path/);
+  });
+
+  it('cannot replay a choice of several options', () => {
+    const report = replayability(flowOf([step('select', { values: ['a', 'b'] })]));
+    expect(report.status).toBe(Replayable.NO);
+    expect(report.why?.join(' ')).toMatch(/step 1 selects 2 options/);
+  });
+
+  it('can replay a choice of one option', () => {
+    expect(replayability(flowOf([step('select', { value: 'a' })])).status).toBe(Replayable.YES);
+  });
+});

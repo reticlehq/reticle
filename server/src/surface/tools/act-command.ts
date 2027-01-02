@@ -17,6 +17,7 @@ import {
   asRecord,
   DOWNLOAD_NOT_FINISHED,
   ReticleDir,
+  UploadArg,
   asString,
   downloadNext,
   fileChooserNext,
@@ -84,7 +85,7 @@ export async function actCommand(
   // `setInputFiles` instead of base64-encoding into a bridge WebSocket frame (#1556).
   if (
     ActionType.UPLOAD === actArgs['action'] &&
-    asString(rawInner['path']) !== undefined &&
+    asString(rawInner[UploadArg.PATH]) !== undefined &&
     true === deps.pool?.hasFileUpload?.(session.id)
   ) {
     const marks = handoffMarks(session.id);

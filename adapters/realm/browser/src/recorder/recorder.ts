@@ -10,14 +10,18 @@ import {
   ACT_STEP_TOOL,
   RecorderPhase,
   PredicateKind,
+  SELECT_VALUES_ARG,
+  isCredentialFieldName,
 } from '@reticlehq/core/page';
 import { REDACTED_VALUE } from '@reticlehq/core/page';
 import { sourceFromDom } from '@/dom/addressing/source.js';
 import { getAccessibleName, getRole, isSensitiveField } from '@/dom/a11y.js';
 import { positionAmongNamesakes } from '@/actions/action-report.js';
 import { isReticleOverlay } from '@/dom/dom-ignore.js';
+import { INTERACTIVE } from '@/dom/snapshot.js';
 import { getCapabilities } from '@/registry/capabilities.js';
 import { pageLang } from '@/registry/declared-platform.js';
+import { parentAcrossShadowBoundary } from '@/dom/shadow-registry.js';
 import { TOOLBAR_CSS, BTN_CSS, NAME_CSS, STATUS_CSS, MENU_CSS } from './recorder-styles.js';
 
 /**
@@ -118,6 +122,136 @@ export function anchorFor(el: Element): { anchor: FlowAnchor; degraded: boolean 
   return { anchor: { kind: AnchorKind.ROLE, role: DEGRADED_ANCHOR_ROLE }, degraded: true };
 }
 
+/** A click anywhere inside one of these is a click on it. */
+const NATIVE_CONTROLS = 'button, a[href], summary';
+/** Fields. A click on one is not a click on what is around it. */
+const FIELDS = 'input, select, textarea';
+/** ARIA controls that hold only their own label. A container role (tab, combobox) is not here. */
+const ARIA_CONTROL_ROLES: ReadonlySet<string> = new Set([
+  'button',
+  'link',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'switch',
+  'checkbox',
+  'radio',
+  'option',
+]);
+const PHRASING_TAGS: ReadonlySet<string> = new Set([
+  'span',
+  'i',
+  'b',
+  'em',
+  'strong',
+  'small',
+  'img',
+]);
+const DECORATIVE_ROLES: ReadonlySet<string> = new Set(['', 'img', 'none', 'presentation']);
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+/** A label does not forward a click on these, or in these, to its control. */
+const NOT_FORWARDED = [
+  NATIVE_CONTROLS,
+  FIELDS,
+  ...Array.from(ARIA_CONTROL_ROLES, (role) => `[role="${role}"]`),
+].join(', ');
+
+/** Text or an icon: part of a control's label, not a thing of its own. */
+function isLabelContent(el: Element): boolean {
+  return (
+    DECORATIVE_ROLES.has(el.getAttribute('role') ?? '') &&
+    (el.namespaceURI === SVG_NAMESPACE || PHRASING_TAGS.has(el.localName))
+  );
+}
+
+/**
+ * The control a click on `target` was aimed at. A click lands on the `<span>` or `<svg>` inside a
+ * button, and an anchor on that node is one no replay can find.
+ *
+ * A wrong, larger control replays something else and can pass. So the climb to an ARIA control goes
+ * only through text and icons, and no climb goes past an ARIA control to a link or button around it.
+ * An element with its own test id is already findable, so it stays. With no control above, the
+ * target stays.
+ */
+function clickedControl(target: Element): Element {
+  if ((readTestId(target) ?? '') !== '') {
+    return target;
+  }
+  let onlyLabelContent = true;
+  for (let node: Element | null = target; node !== null; node = parentAcrossShadowBoundary(node)) {
+    if (node.matches(FIELDS)) {
+      break;
+    }
+    const role = node.getAttribute('role') ?? '';
+    if (node.matches(NATIVE_CONTROLS) || (onlyLabelContent && ARIA_CONTROL_ROLES.has(role))) {
+      return node;
+    }
+    if (ARIA_CONTROL_ROLES.has(role) || INTERACTIVE.has(role)) {
+      break;
+    }
+    onlyLabelContent = onlyLabelContent && isLabelContent(node);
+  }
+  return target;
+}
+
+/** The control the browser clicks next, when `target` is the text of its label. */
+function labelTarget(target: Element): Element | undefined {
+  const label = target.closest('label');
+  if (null === label || label.contains(target.closest(NOT_FORWARDED))) {
+    return undefined;
+  }
+  return label.control ?? undefined;
+}
+
+/**
+ * The input types a person types or picks a value in, and that a replay FILL can set. `file` is not
+ * here: a script cannot set it to a path. It is recorded as an UPLOAD with no file.
+ */
+const PICKED_VALUE_TYPES: ReadonlySet<string> = new Set([
+  'number',
+  'date',
+  'time',
+  'datetime-local',
+  'month',
+  'week',
+  'range',
+  'color',
+]);
+
+/** Code names that the shared field-name rule does not know. */
+const SECRET_CODE_NAME =
+  /\b(?:pin|otp|one time|2 ?fa|mfa|authentication|security|verification|recovery|backup) ?code\b/i;
+
+/** `userPin_code` reads as `user Pin code`, so a rule on words finds each word. */
+function inWords(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ');
+}
+
+/**
+ * A field that a person types a secret in. `isSensitiveField` reads the English key rule, which does
+ * not know a PIN or a label. So this also uses the field-name rule the server applies to a saved fill.
+ */
+function holdsSecret(el: HTMLInputElement | HTMLTextAreaElement): boolean {
+  if (isSensitiveField(el)) {
+    return true;
+  }
+  return [readTestId(el), el.name, el.id, getAccessibleName(el)].some((name) => {
+    const words = inWords(name ?? '');
+    return isCredentialFieldName(words) || SECRET_CODE_NAME.test(words);
+  });
+}
+
+/** A replay selects one option. Several (or none) keep their values and no `value`. */
+function selectArgs(el: HTMLSelectElement): Record<string, unknown> {
+  if (!el.multiple || 1 === el.selectedOptions.length) {
+    return { value: el.value };
+  }
+  const values = Array.from(el.selectedOptions, (option) => option.value);
+  return {
+    [SELECT_VALUES_ARG]: isSensitiveField(el) ? values.map(() => REDACTED_VALUE) : values,
+  };
+}
+
 function isTextbox(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
   if (el instanceof HTMLTextAreaElement) {
     return true;
@@ -133,7 +267,10 @@ function inputRole(el: HTMLInputElement): 'textbox' | 'checkbox' | 'radio' | 'ot
   if ('radio' === type) {
     return 'radio';
   }
-  if (['text', 'email', 'tel', 'url', 'search', 'password', ''].includes(type)) {
+  if (
+    ['text', 'email', 'tel', 'url', 'search', 'password', ''].includes(type) ||
+    PICKED_VALUE_TYPES.has(type)
+  ) {
     return 'textbox';
   }
   return 'other';
@@ -261,7 +398,7 @@ function anchorToElement(anchor: FlowAnchor): { testid?: string; role?: string; 
 }
 
 interface PendingFill {
-  el: Element;
+  el: HTMLInputElement | HTMLTextAreaElement;
   value: string;
 }
 
@@ -276,6 +413,12 @@ class Recorder implements RecorderHandle {
   #startLang: string | undefined;
   #annotations: Annotation[] = [];
   #pendingFill: PendingFill | undefined;
+  /** Events seen while recording that may still be in dispatch. See #replaysSubmit. */
+  #dispatching: Event[] = [];
+  /** The last recorded click, to tie the submit the browser makes for it. */
+  #click: { el: Element; step: FlowStep } | undefined;
+  /** A recorded click on a label, until the browser forwards it to the label's control. */
+  #labelClick: { ev: Event; control: Element; step: FlowStep } | undefined;
   #captureAbort: AbortController | undefined;
   #root: HTMLElement | undefined;
   #statusEl: HTMLElement | undefined;
@@ -318,6 +461,9 @@ class Recorder implements RecorderHandle {
     this.#annotations = [];
     this.#draft = undefined;
     this.#pendingFill = undefined;
+    this.#dispatching = [];
+    this.#click = undefined;
+    this.#labelClick = undefined;
   }
 
   // ---- capture ----
@@ -330,6 +476,14 @@ class Recorder implements RecorderHandle {
     document.addEventListener('input', (ev) => this.#onInput(ev), opts);
     document.addEventListener('change', (ev) => this.#onChange(ev), opts);
     document.addEventListener('submit', (ev) => this.#onSubmit(ev), opts);
+    // Validation stopped the submit of the last click, so a later submit is its own action.
+    document.addEventListener(
+      'invalid',
+      () => {
+        this.#click = undefined;
+      },
+      opts,
+    );
   }
 
   /** True if the event should be ignored (toolbar self-click or non-element target). */
@@ -356,18 +510,71 @@ class Recorder implements RecorderHandle {
     if (this.#phase !== RecorderPhase.RECORDING) {
       return;
     }
-    // Controls that emit `change` (checkbox, radio, select) are recorded by #onChange as their
-    // semantic step (CHECK/UNCHECK/SELECT). Recording a CLICK here too would replay any onChange
-    // side effect twice (analytics, dependent-field resets), so skip the duplicate.
+    const control = clickedControl(target);
+    const forwardsTo = labelTarget(target);
+    if (forwardsTo === undefined) {
+      this.#track(ev);
+    }
+    this.#dropForwardedLabelClick(control);
+    // Controls that emit `change` (checkbox, radio, select, file) are recorded by #onChange as their
+    // semantic step. Recording a CLICK here too would replay any onChange side effect twice
+    // (analytics, dependent-field resets), so skip the duplicate. A click in a listbox `<select>`
+    // lands on an option.
     if (
-      (target instanceof HTMLInputElement &&
-        ('checkbox' === inputRole(target) || 'radio' === inputRole(target))) ||
-      target instanceof HTMLSelectElement
+      (control instanceof HTMLInputElement &&
+        ['checkbox', 'radio', 'file'].includes(control.type)) ||
+      control.closest('select') !== null
     ) {
       return;
     }
     this.#flushPendingFill();
-    this.#steps.push(buildStep(target, ActionType.CLICK));
+    const step = buildStep(control, ActionType.CLICK);
+    this.#steps.push(step);
+    this.#click = { el: control, step };
+    if (forwardsTo !== undefined) {
+      this.#labelClick = { ev, control: forwardsTo, step };
+    }
+  }
+
+  /**
+   * The browser answers a click on a label with a click on its control, which is recorded in its
+   * place. A label click the app stops never gets there, so it stays.
+   */
+  #dropForwardedLabelClick(control: Element): void {
+    const label = this.#labelClick;
+    if (label === undefined) {
+      return;
+    }
+    this.#labelClick = undefined;
+    if (
+      control === label.control &&
+      !label.ev.defaultPrevented &&
+      this.#steps.at(-1) === label.step
+    ) {
+      this.#steps.pop();
+    }
+  }
+
+  #track(ev: Event): void {
+    this.#dispatching = [...this.#dispatching.filter((e) => e.eventPhase !== Event.NONE), ev];
+  }
+
+  /**
+   * Does a replay of what is already recorded make this submit by itself? Recording it again would
+   * submit the form twice. Two cases: a handler submitted while a click, input or change was still
+   * in dispatch, or the browser submitted for the button of the last recorded click. Enter in a
+   * field with no button is neither: its `change` has ended, so the submit is recorded.
+   */
+  #replaysSubmit(ev: Event): boolean {
+    if (this.#dispatching.some((e) => e.eventPhase !== Event.NONE)) {
+      return true;
+    }
+    const click = this.#click;
+    return (
+      click !== undefined &&
+      true === (ev as SubmitEvent).submitter?.contains(click.el) &&
+      this.#steps.at(-1) === click.step
+    );
   }
 
   #onInput(ev: Event): void {
@@ -375,7 +582,11 @@ class Recorder implements RecorderHandle {
       return;
     }
     const target = this.#ignore(ev);
-    if (target === undefined || !isTextbox(target)) {
+    if (target === undefined) {
+      return;
+    }
+    this.#track(ev);
+    if (!isTextbox(target)) {
       return;
     }
     // Debounce per-keystroke input: keep the latest value, flush on change/blur/next-act.
@@ -390,6 +601,14 @@ class Recorder implements RecorderHandle {
     if (target === undefined) {
       return;
     }
+    this.#track(ev);
+    if (target instanceof HTMLInputElement && 'file' === target.type) {
+      this.#flushPendingFill();
+      // The page does not get the path of the file. A replay refuses an upload with no file, and
+      // says to add `args.path`.
+      this.#steps.push(buildStep(target, ActionType.UPLOAD));
+      return;
+    }
     if (target instanceof HTMLInputElement && 'checkbox' === inputRole(target)) {
       this.#flushPendingFill();
       this.#steps.push(buildStep(target, target.checked ? ActionType.CHECK : ActionType.UNCHECK));
@@ -402,7 +621,7 @@ class Recorder implements RecorderHandle {
     }
     if (target instanceof HTMLSelectElement) {
       this.#flushPendingFill();
-      this.#steps.push(buildStep(target, ActionType.SELECT, { value: target.value }));
+      this.#steps.push(buildStep(target, ActionType.SELECT, selectArgs(target)));
       return;
     }
     if (isTextbox(target)) {
@@ -416,7 +635,7 @@ class Recorder implements RecorderHandle {
       return;
     }
     const target = this.#ignore(ev);
-    if (target === undefined) {
+    if (target === undefined || this.#replaysSubmit(ev)) {
       return;
     }
     this.#flushPendingFill();
@@ -431,7 +650,7 @@ class Recorder implements RecorderHandle {
     this.#pendingFill = undefined;
     // Never persist a typed secret into a git-checked flow file: password/OTP/cc/sensitive-keyed
     // fields record REDACTED_VALUE, the same redaction live snapshots apply (dom/a11y.ts getValue).
-    const value = isSensitiveField(pending.el) ? REDACTED_VALUE : pending.value;
+    const value = holdsSecret(pending.el) ? REDACTED_VALUE : pending.value;
     this.#steps.push(buildStep(pending.el, ActionType.FILL, { value }));
   }
 

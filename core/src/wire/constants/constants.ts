@@ -785,7 +785,7 @@ export const CONSOLE_LEVELS = [
   EventType.CONSOLE_INFO,
 ].map((type) => type.slice(CONSOLE_LEVEL_PREFIX.length));
 
-export { ActionType } from './action-type.js';
+export { ActionType, SELECT_VALUES_ARG, UploadArg } from './action-type.js';
 
 /** Why an action's settle wait ended without a real animation frame. */
 export const SettleReason = {

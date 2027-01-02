@@ -14,6 +14,7 @@ import {
   NATIVE_INPUT_ARG,
   SettleReason,
   UPLOAD_LEASE_TARGET_ARG,
+  UploadArg,
 } from '@reticlehq/core/page';
 import { isHiddenNativeOption } from '@/dom/query-finders.js';
 import { isReticleUi, isUnobserved } from '@/dom/dom-ignore.js';
@@ -136,10 +137,10 @@ const CLICK_LIKE = new Set<string>([
  * path for that crossing.
  */
 const UPLOAD_ARG_KEYS: ReadonlySet<string> = new Set([
-  'content',
-  'name',
-  'type',
-  '__base64',
+  UploadArg.CONTENT,
+  UploadArg.NAME,
+  UploadArg.TYPE,
+  UploadArg.BASE64,
   UPLOAD_LEASE_TARGET_ARG,
 ]);
 const GENERIC_ACTION_ARG_KEYS: ReadonlySet<string> = new Set([

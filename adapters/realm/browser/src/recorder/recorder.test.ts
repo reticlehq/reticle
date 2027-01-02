@@ -446,3 +446,559 @@ describe('compileRecording determinism', () => {
     expect(compileRecording('f', [], [], 1, '/dashboard')).not.toHaveProperty('startLang');
   });
 });
+
+/** Every recorded step as `ACTION anchor`, in order. */
+function recorded(): string[] {
+  return (handle?.steps() ?? []).map((step) => `${String(step.action)} ${placeOf(step.anchor)}`);
+}
+
+function placeOf(anchor: FlowStep['anchor']): string {
+  if (AnchorKind.TESTID === anchor.kind) {
+    return anchor.value;
+  }
+  return AnchorKind.ROLE === anchor.kind ? anchor.role : anchor.kind;
+}
+
+function query<T extends Element = HTMLElement>(selector: string): T {
+  const el = document.querySelector<T>(selector);
+  if (null === el) {
+    throw new Error(`no element ${selector}`);
+  }
+  return el;
+}
+
+/** Mount over `html` and start recording. */
+function record(html: string): void {
+  document.body.innerHTML = html;
+  mount(makeEmits().emit);
+  clickRecord();
+}
+
+/** jsdom does not submit a form to a server; the handler stops its "not implemented" report. */
+function stayOnPage(): void {
+  query('form').addEventListener('submit', (ev) => ev.preventDefault());
+}
+
+function type(selector: string, value: string): void {
+  const input = query<HTMLInputElement>(selector);
+  input.value = value;
+  fire(input, 'input');
+  fire(input, 'change');
+}
+
+describe('a click anchors the control the person clicked', () => {
+  it.each([
+    ['a span in a button', `<button data-testid="save"><span id="t">Save</span></button>`],
+    ['an svg path in a button', `<button data-testid="save"><svg><path id="t"/></svg></button>`],
+    ['an image in a button', `<button data-testid="save"><img id="t" alt="disk"></button>`],
+  ])('%s', (_name, html) => {
+    record(html);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual(['click save']);
+    expect(handle?.steps()[0]?.degraded).toBeUndefined();
+  });
+
+  it('keeps the test id of the clicked element itself', () => {
+    record(`<button data-testid="save"><span data-testid="label">Save</span></button>`);
+    fire(query('[data-testid="label"]'), 'click');
+    expect(recorded()).toEqual(['click label']);
+  });
+
+  it('does not climb to a listbox, which is a container of controls', () => {
+    record(`<div role="listbox" data-testid="list"><div id="t">One</div></div>`);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual([`click ${DEGRADED_ANCHOR_ROLE}`]);
+  });
+
+  it('leaves a click on a non-interactive element as it was', () => {
+    record(`<div data-testid="card"><span id="t">text</span></div>`);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual([`click ${DEGRADED_ANCHOR_ROLE}`]);
+  });
+
+  it('records one step for a click on the text of a checkbox label', () => {
+    record(`<label><input type="checkbox" data-testid="agree"><span id="t">Agree</span></label>`);
+    query('#t').click();
+    expect(recorded()).toEqual(['check agree']);
+  });
+
+  it('records the field for a click on the text of its label', () => {
+    record(`<label><span id="t">Name</span><input data-testid="name"></label>`);
+    query('#t').click();
+    expect(recorded()).toEqual(['click name']);
+  });
+
+  it('keeps a label click that the app stops', () => {
+    record(`<label data-testid="row"><input type="checkbox" data-testid="agree">Agree</label>`);
+    query('label').addEventListener('click', (ev) => ev.preventDefault());
+    query('label').click();
+    query('input').click();
+    expect(recorded()[0]).toBe('click row');
+  });
+});
+
+describe('a replay submits once for each submit the person made', () => {
+  const FORM = `<form data-testid="f"><input data-testid="q"><button data-testid="go">Go</button></form>`;
+
+  it('a mouse click on the submit button records only the click', () => {
+    record(FORM);
+    stayOnPage();
+    query('button').click();
+    expect(recorded()).toEqual(['click go']);
+  });
+
+  it('Enter with a submit button records the fill and the click the browser makes', () => {
+    record(FORM);
+    stayOnPage();
+    type('input', 'x');
+    // The browser answers Enter with a click on the default button.
+    query('button').click();
+    expect(recorded()).toEqual(['fill q', 'click go']);
+  });
+
+  it('Enter with no submit button records the fill and the submit', () => {
+    record(`<form data-testid="f"><input data-testid="q"></form>`);
+    stayOnPage();
+    type('input', 'x');
+    fire(query('form'), 'submit');
+    expect(recorded()).toEqual(['fill q', 'submit f']);
+  });
+
+  it('requestSubmit from the app with no recorded cause records the submit', () => {
+    record(FORM);
+    stayOnPage();
+    query<HTMLFormElement>('form').requestSubmit();
+    expect(recorded()).toEqual(['submit f']);
+  });
+
+  it('requestSubmit after an earlier click records the submit', () => {
+    record(`${FORM}<button data-testid="other" type="button">o</button>`);
+    stayOnPage();
+    query('[data-testid="other"]').click();
+    query<HTMLFormElement>('form').requestSubmit();
+    expect(recorded()).toEqual(['click other', 'submit f']);
+  });
+
+  it('a click stopped by validation records the click, and a later submit is kept', () => {
+    record(
+      `<form data-testid="f"><input data-testid="q" required><button data-testid="go">Go</button></form>`,
+    );
+    stayOnPage();
+    const button = query<HTMLButtonElement>('button');
+    button.click();
+    expect(recorded()).toEqual(['click go']);
+    query<HTMLInputElement>('input').value = 'x';
+    query<HTMLFormElement>('form').requestSubmit(button);
+    expect(recorded()).toEqual(['click go', 'submit f']);
+  });
+
+  it.each(['click', 'change', 'input'])(
+    'a %s handler that submits the form does not add a submit step',
+    (event) => {
+      record(
+        `<form data-testid="f"><input data-testid="q"></form><button type="button" data-testid="go">Go</button>`,
+      );
+      stayOnPage();
+      const source = query('click' === event ? 'button' : 'input');
+      source.addEventListener(event, () => query<HTMLFormElement>('form').requestSubmit());
+      fire(source, event);
+      clickStop();
+      expect(recorded().filter((s) => s.startsWith('submit'))).toEqual([]);
+      expect(recorded()).toHaveLength(1);
+    },
+  );
+
+  it('a checkbox that submits the form records only the check', () => {
+    record(`<form data-testid="f"><input type="checkbox" data-testid="c"></form>`);
+    stayOnPage();
+    query('input').addEventListener('click', () => query<HTMLFormElement>('form').requestSubmit());
+    query('input').click();
+    expect(recorded()).toEqual(['check c']);
+  });
+});
+
+describe('every typed input type is recorded', () => {
+  it.each([
+    ['number', '42'],
+    ['date', '2026-12-28'],
+    ['time', '13:45'],
+    ['datetime-local', '2026-12-28T13:45'],
+    ['month', '2026-12'],
+    ['week', '2026-W52'],
+    ['range', '70'],
+    ['color', '#ff0000'],
+  ])('%s', (kind, value) => {
+    record(`<input type="${kind}" data-testid="v">`);
+    type('input', value);
+    expect(recorded()).toEqual(['fill v']);
+    expect(handle?.steps()[0]?.args).toEqual({ value });
+  });
+
+  it.each([
+    `<input type="number" name="pin" data-testid="v">`,
+    `<label>PIN<input type="number" data-testid="v"></label>`,
+    `<input type="number" autocomplete="cc-csc" data-testid="v">`,
+  ])('does not save a secret number: %s', (html) => {
+    record(html);
+    type('input', '1234');
+    expect(handle?.steps()[0]?.args).toEqual({ value: '[REDACTED]' });
+  });
+});
+
+describe('a step that cannot hold what was done says so', () => {
+  it('records a file choice as an upload with no file', () => {
+    record(`<input type="file" data-testid="doc">`);
+    const input = query<HTMLInputElement>('input');
+    fire(input, 'click');
+    fire(input, 'change');
+    expect(recorded()).toEqual(['upload doc']);
+    expect(handle?.steps()[0]?.args).toBeUndefined();
+  });
+
+  const MANY = `<select multiple data-testid="m"><option value="a">a</option><option value="b">b</option></select>`;
+
+  it('records several selected options as values, with no single value', () => {
+    record(MANY);
+    for (const option of document.querySelectorAll('option')) {
+      option.selected = true;
+    }
+    fire(query('select'), 'change');
+    expect(handle?.steps()[0]?.args).toEqual({ values: ['a', 'b'] });
+  });
+
+  it('records one selected option of a multiple select as its value', () => {
+    record(MANY);
+    query<HTMLSelectElement>('select').value = 'b';
+    fire(query('option[value="b"]'), 'click');
+    fire(query('select'), 'change');
+    expect(recorded()).toEqual(['select m']);
+    expect(handle?.steps()[0]?.args).toEqual({ value: 'b' });
+  });
+});
+
+describe('a click that the label does not forward stays recorded', () => {
+  it.each([
+    [
+      'a button, then the field',
+      `<label>Password <input type="password" data-testid="pw"><button type="button" data-testid="show">Show</button></label>`,
+      '[data-testid="show"]',
+      '[data-testid="pw"]',
+      ['click show', 'click pw'],
+    ],
+    [
+      'a link, then the checkbox',
+      `<label><input type="checkbox" data-testid="agree"><a href="#t" data-testid="terms">terms</a></label>`,
+      'a',
+      'input',
+      ['click terms', 'check agree'],
+    ],
+    [
+      'text inside a link',
+      `<label><input type="checkbox" data-testid="agree"><a href="#t" data-testid="terms"><span>terms</span></a></label>`,
+      'span',
+      'input',
+      ['click terms', 'check agree'],
+    ],
+    [
+      'an ARIA button, then the field',
+      `<label><span role="button" data-testid="help">?</span><input data-testid="name"></label>`,
+      '[role="button"]',
+      'input',
+      // The browser forwards this one, so the field gets a click and then the person's own.
+      ['click help', 'click name', 'click name'],
+    ],
+  ])('%s', (_name, html, first, second, steps) => {
+    record(html);
+    query(first).click();
+    query(second).click();
+    expect(recorded()).toEqual(steps);
+  });
+});
+
+describe('the control a click climbs to', () => {
+  it.each([
+    ['a div in a button', `<button data-testid="c"><div><p id="t">x</p></div></button>`],
+    ['a div in a link', `<a href="#a" data-testid="c"><div id="t">x</div></a>`],
+    [
+      'a span in a summary',
+      `<details><summary data-testid="c"><span id="t">x</span></summary></details>`,
+    ],
+    [
+      'a span in a native tab button',
+      `<button role="tab" data-testid="c"><span id="t">x</span></button>`,
+    ],
+    ...[
+      'button',
+      'link',
+      'menuitem',
+      'menuitemcheckbox',
+      'menuitemradio',
+      'switch',
+      'checkbox',
+      'radio',
+      'option',
+    ].map((role) => [
+      `an icon in an ARIA ${role}`,
+      `<div role="${role}" data-testid="c"><span><svg role="img"><path id="t"/></svg></span></div>`,
+    ]),
+  ])('%s', (_name, html) => {
+    record(html);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual(['click c']);
+  });
+
+  it.each([
+    ['a span in a tab', `<div role="tab" data-testid="c"><span id="t">x</span></div>`],
+    [
+      'a div in an ARIA button',
+      `<div role="button" data-testid="c"><div id="t">Delete</div></div>`,
+    ],
+    [
+      'a span in a div in an ARIA button',
+      `<div role="button" data-testid="c"><div><span id="t">x</span></div></div>`,
+    ],
+    [
+      'an option with no role in a combobox',
+      `<div role="combobox" data-testid="c"><div id="t">One</div></div>`,
+    ],
+    ['a span in a treeitem', `<div role="treeitem" data-testid="c"><span id="t">x</span></div>`],
+  ])('keeps the degraded step for %s', (_name, html) => {
+    record(html);
+    fire(query('#t'), 'click');
+    expect(handle?.steps()[0]?.degraded).toBe(true);
+  });
+
+  it.each([
+    [
+      'an ARIA button in a link',
+      `<a href="#a" data-testid="item"><div role="button" data-testid="like"><div id="t">x</div></div></a>`,
+    ],
+    [
+      'an ARIA switch in a native button',
+      `<button data-testid="item"><div role="switch" data-testid="like"><div id="t">x</div></div></button>`,
+    ],
+    [
+      'an ARIA checkbox in a summary',
+      `<details><summary data-testid="item"><div role="checkbox"><div id="t">x</div></div></summary></details>`,
+    ],
+    [
+      'an ARIA radio item of a menu in a link',
+      `<a href="#a" data-testid="item"><div role="menuitemradio"><div id="t">x</div></div></a>`,
+    ],
+    [
+      'a combobox in a link',
+      `<a href="#a" data-testid="item"><div role="combobox"><span id="t">x</span></div></a>`,
+    ],
+    [
+      'a tab in a link',
+      `<a href="#a" data-testid="item"><div role="tab"><span id="t">x</span></div></a>`,
+    ],
+  ])('does not climb past %s', (_name, html) => {
+    record(html);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual([`click ${DEGRADED_ANCHOR_ROLE}`]);
+    expect(handle?.steps()[0]?.degraded).toBe(true);
+  });
+
+  it('keeps a click on a tab in a link as the tab', () => {
+    record(`<a href="#a" data-testid="item"><div role="tab" id="t">One</div></a>`);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual(['click tab']);
+  });
+
+  it.each([
+    [
+      'text of an ARIA button in a link',
+      `<a href="#a" data-testid="item"><div role="button" data-testid="c"><span id="t">x</span></div></a>`,
+    ],
+    [
+      'an icon of an ARIA button in a link',
+      `<a href="#a" data-testid="item"><div role="button" data-testid="c"><svg><path id="t"/></svg></div></a>`,
+    ],
+    [
+      'a div in a native button in a link',
+      `<a href="#a" data-testid="item"><button data-testid="c"><div id="t">x</div></button></a>`,
+    ],
+    [
+      'a div beside an ARIA button in a link',
+      `<a href="#a" data-testid="c"><div id="t">x</div><div role="button">y</div></a>`,
+    ],
+    ...['cell', 'gridcell', 'listitem', 'heading', 'group', 'status'].map((role) => [
+      `a ${role} in a link, which is not a control`,
+      `<a href="#a" data-testid="c"><div role="${role}"><div id="t">x</div></div></a>`,
+    ]),
+  ])('still climbs from %s', (_name, html) => {
+    record(html);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual(['click c']);
+    expect(handle?.steps()[0]?.degraded).toBeUndefined();
+  });
+
+  it('records the checkbox for a click on its label in an ARIA option in a link', () => {
+    record(
+      `<a href="#a"><div role="option"><label><div id="t">Agree</div><input type="checkbox" data-testid="agree"></label></div></a>`,
+    );
+    query('#t').click();
+    expect(recorded()).toEqual(['check agree']);
+  });
+
+  it('records no second submit for a click in an ARIA control in the submit button', () => {
+    record(
+      `<form data-testid="f"><button data-testid="go"><div role="switch"><div id="t">x</div></div></button></form>`,
+    );
+    stayOnPage();
+    query('#t').click();
+    expect(recorded()).toEqual([`click ${DEGRADED_ANCHOR_ROLE}`]);
+  });
+
+  it('keeps a tab inside an ARIA button as the tab', () => {
+    record(`<div role="button" data-testid="c"><span role="tab" id="t">x</span></div>`);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual(['click tab']);
+  });
+
+  it('does not climb from a field to the link around it', () => {
+    record(`<a href="#a" data-testid="c"><input type="text" id="t"></a>`);
+    fire(query('#t'), 'click');
+    expect(recorded()).toEqual(['click textbox']);
+  });
+
+  it('records one submit for a button clicked on a child with its own test id', () => {
+    record(
+      `<form data-testid="f"><button data-testid="go"><span data-testid="label">Save</span></button></form>`,
+    );
+    stayOnPage();
+    query('[data-testid="label"]').click();
+    expect(recorded()).toEqual(['click label']);
+  });
+});
+
+describe('a step recorded in between is not taken for the click', () => {
+  it('records a later requestSubmit by the button of an earlier click', () => {
+    record(
+      `<form data-testid="f"><input data-testid="q"><button data-testid="go">Go</button></form>`,
+    );
+    stayOnPage();
+    const button = query<HTMLButtonElement>('button');
+    button.addEventListener('click', (ev) => ev.preventDefault());
+    button.click();
+    type('input', 'x');
+    query<HTMLFormElement>('form').requestSubmit(button);
+    expect(recorded()).toEqual(['click go', 'fill q', 'submit f']);
+  });
+
+  it('keeps a step that a label handler made before the forwarded click', () => {
+    record(
+      `<label data-testid="row">Row<input type="checkbox" data-testid="c"></label><select data-testid="s"><option>a</option></select>`,
+    );
+    query('label').addEventListener('click', (ev) => {
+      if (ev.target === query('label')) {
+        fire(query('select'), 'change');
+      }
+    });
+    query('label').click();
+    expect(recorded()).toEqual(['click row', 'select s', 'check c']);
+  });
+
+  it('keeps a submit that a label handler made', () => {
+    record(
+      `<form data-testid="f"><label data-testid="row">Row<input type="checkbox" data-testid="c"></label></form>`,
+    );
+    stayOnPage();
+    query('label').addEventListener('click', (ev) => {
+      if (ev.target === query('label')) {
+        query<HTMLFormElement>('form').requestSubmit();
+      }
+    });
+    query('label').click();
+    expect(recorded()).toContain('submit f');
+  });
+});
+
+describe('secrets in number fields', () => {
+  const names = ['pinCode', 'userPin', 'securityCode', 'verificationCode', 'otpCode'];
+  const spellings = names.flatMap((camel) => {
+    const words = camel.replace(/([A-Z])/g, ' $1').toLowerCase();
+    return [camel, words.replace(' ', '_'), words.replace(' ', '-'), words];
+  });
+
+  it.each(
+    spellings.flatMap((name) => [
+      `<input type="number" name="${name}">`,
+      `<input type="number" id="${name}">`,
+      `<input type="number" data-testid="${name}">`,
+      `<input type="number" aria-label="${name}">`,
+    ]),
+  )('redacts %s', (html) => {
+    record(html);
+    type('input', '1234');
+    expect(handle?.steps()[0]?.args).toEqual({ value: '[REDACTED]' });
+  });
+
+  it.each(['one-time-code', 'cc-csc', 'cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year'])(
+    'redacts autocomplete=%s',
+    (token) => {
+      record(`<input type="number" autocomplete="${token}">`);
+      type('input', '12');
+      expect(handle?.steps()[0]?.args).toEqual({ value: '[REDACTED]' });
+    },
+  );
+
+  it.each(['code', 'postalCode', 'postal_code', 'spinCount'])('keeps the value of %s', (name) => {
+    record(`<input type="number" name="${name}">`);
+    type('input', '1234');
+    expect(handle?.steps()[0]?.args).toEqual({ value: '1234' });
+  });
+
+  it('redacts the values of a sensitive multiple select', () => {
+    record(`<select multiple name="password"><option>a</option><option>b</option></select>`);
+    for (const option of document.querySelectorAll('option')) {
+      option.selected = true;
+    }
+    fire(query('select'), 'change');
+    expect(handle?.steps()[0]?.args).toEqual({ values: ['[REDACTED]', '[REDACTED]'] });
+  });
+});
+
+describe('secrets in text fields', () => {
+  it.each([
+    `<input name="otp">`,
+    `<input id="pin">`,
+    `<input type="tel" data-testid="user-pin">`,
+    `<input inputmode="numeric" aria-label="PIN">`,
+    `<label>Verification code<input></label>`,
+    `<label>Security code<input type="text"></label>`,
+    `<input name="otpCode">`,
+    `<textarea name="pin_code"></textarea>`,
+    `<label>One-time code<input></label>`,
+    `<input name="oneTimeCode">`,
+    `<label>2FA code<input></label>`,
+    `<label>MFA code<input></label>`,
+    `<label>Authentication code<input></label>`,
+    `<label>Recovery code<input></label>`,
+    `<label>Backup code<input></label>`,
+  ])('redacts %s', (html) => {
+    record(html);
+    type('input, textarea', '1234');
+    expect(handle?.steps()[0]?.args).toEqual({ value: '[REDACTED]' });
+  });
+
+  it.each([
+    'shipping',
+    'shippingAddress',
+    'pinned',
+    'pinnedNote',
+    'spinner',
+    'opinion',
+    'Pinterest',
+    'postalCode',
+    'promo_code',
+    'country-code',
+    'email',
+    'search',
+  ])('keeps the value of %s', (name) => {
+    record(`<input name="${name}" data-testid="${name}">`);
+    type('input', 'abc');
+    expect(handle?.steps()[0]?.args).toEqual({ value: 'abc' });
+  });
+});

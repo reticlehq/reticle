@@ -100,12 +100,14 @@ export {
   RETICLE_URL_PARAM,
   RETICLE_WS_PATH,
   ReticleCommand,
+  SELECT_VALUES_ARG,
   SettleReason,
   SnapshotMode,
   TRANSPORT_LIMITS,
   TruncationChannel,
   UPLOAD_LEASE_TARGET_ARG,
   UPLOAD_LEASE_TARGET_ATTR,
+  UploadArg,
   VisualReason,
   bridgeWsUrl,
 } from './wire/constants/constants.js';
@@ -197,6 +199,7 @@ export {
   setActiveRedactionPolicy,
   wireRedactionKeys,
   withoutReticleMarks,
+  isCredentialFieldName,
 } from './wire/redaction.js';
 export { capDepth, selectPath } from './wire/state-select.js';
 export { PresenterTone, isPresenterTone } from './words/notices.js';

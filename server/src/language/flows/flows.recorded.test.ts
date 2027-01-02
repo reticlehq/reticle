@@ -12,13 +12,15 @@ import {
   COMPARE_FLOW_FILE_VERSION,
   FLOW_FILE_VERSION,
   FlowErrorCode,
+  REDACTED_VALUE,
   RecordedSaveError,
   type CommandResult,
   type FlowFile,
   type ReticleEvent,
 } from '@reticlehq/core';
 import { createNodeFileSystem, type FileSystemPort } from '@/memory/project/fs/fs-port.js';
-import { FlowStore } from './flows.js';
+import { FlowStore, REDACTED_FILL } from './flows.js';
+import { SECRET_NAME_ARG } from './fields/flow-secret-field.js';
 import { ProjectStore } from '@/memory/project/project-store.js';
 import { AnnotationStore } from './stores/annotation-store.js';
 import { FLOW_TOOLS } from './flow-tools.js';
@@ -76,7 +78,9 @@ describe('FlowStore.saveFlow — temp-dir fs', () => {
     });
     const loaded = await store.load('checkout');
     expect(loaded.ok).toBe(true);
-    if (!loaded.ok) throw new Error('expected ok');
+    if (!loaded.ok) {
+      throw new Error('expected ok');
+    }
     expect(loaded.value.steps).toHaveLength(2);
     expect(loaded.value.steps[0]?.anchor).toEqual({ kind: AnchorKind.TESTID, value: 'pay' });
   });
@@ -101,6 +105,31 @@ describe('FlowStore.saveFlow — temp-dir fs', () => {
     expect(loaded.ok).toBe(true);
   });
 
+  it.each([
+    ['in clear', 'user-pin', '1234', 'RETICLE_SECRET_USER_PIN'],
+    ['redacted', 'user-pin', REDACTED_VALUE, 'RETICLE_SECRET_USER_PIN'],
+    [
+      'redacted, on a field whose test id does not say so',
+      'field-3',
+      REDACTED_VALUE,
+      'RETICLE_SECRET_FIELD_3',
+    ],
+  ])(
+    'saveFlow names the variable of a secret the page sent %s',
+    async (_how, testid, value, variable) => {
+      const fill = { ...clickStep(testid), action: ActionType.FILL, args: { value } };
+      await store.saveFlow(flowFile('unlock', [fill]));
+      const loaded = await store.load('unlock');
+      if (!loaded.ok) {
+        throw new Error('expected ok');
+      }
+      expect(loaded.value.steps[0]?.args).toEqual({
+        value: REDACTED_FILL,
+        [SECRET_NAME_ARG]: variable,
+      });
+    },
+  );
+
   it('saveFlow rejects an unsafe name (no file written)', async () => {
     const flow = flowFile('../escape', [clickStep('pay')]);
     const saved = await store.saveFlow(flow);
@@ -123,7 +152,9 @@ describe('FlowStore.saveFlow — temp-dir fs', () => {
     // codemod once 'fixed' this literal into a valid one and left the refusal proving nothing.
     const saved = await store.saveFlow(malformed as unknown as FlowFile);
     expect(saved.ok).toBe(false);
-    if (saved.ok) return;
+    if (saved.ok) {
+      return;
+    }
     expect(saved.code).toBe(FlowErrorCode.PARSE_FAILED);
     expect(saved.detail ?? '').toContain('signl');
     expect(await store.list()).toEqual([]);
@@ -164,7 +195,9 @@ function fakeDeps(store: FlowStore, events: ReticleEvent[], projectId?: ProjectI
 
 function recordedTool() {
   const t = FLOW_TOOLS.find((x) => x.name === ReticleTool.FLOW_SAVE_RECORDED);
-  if (t === undefined) throw new Error('no reticle_flow_save_recorded tool');
+  if (t === undefined) {
+    throw new Error('no reticle_flow_save_recorded tool');
+  }
   return t;
 }
 
