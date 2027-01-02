@@ -1,0 +1,3 @@
+### Fixed
+
+- **`@reticlehq/server` — ending a session could return `runReport.markdown` saying `not proved · nothing was checked` beside a proved `reticleResult`.** When the calling connection's run ledger held no claims or replayed flows (for example, verdicts were recorded under another attach id), `runReportField` still emitted the unchecked report and its instruction to paste `runReport.markdown` unchanged. It now ends the run and omits `runReport` whenever `reticleResult` already reports graded checks, so one answer carries one verdict. Closes [#2481](https://github.com/reticlehq/reticle/issues/2481).

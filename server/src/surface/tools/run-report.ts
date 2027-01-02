@@ -17,7 +17,7 @@ import {
   type RunReport,
 } from '@reticlehq/core';
 import type { RunLedger } from '@/judgement/runs/run-ledger.js';
-import { ResultWord, linkedToPlatform, seconds } from './reticle-result.js';
+import { ResultWord, linkedToPlatform, resultHasChecks, seconds } from './reticle-result.js';
 
 const HEAD = '**Reticle run report: ';
 const SEP = ' · ';
@@ -172,6 +172,8 @@ export function runReportField(
   owner?: string,
   /** The session the call ends, when it names one: the report holds its checks only. */
   sessionId?: string,
+  /** The answer's own `reticleResult`, when the handler already built one. */
+  reticleResult?: string,
 ): Partial<
   Record<typeof RUN_REPORT_FIELD, { report: RunReport; markdown: string; instruction: string }>
 > {
@@ -179,6 +181,13 @@ export function runReportField(
     return {};
   }
   const taken = ledger.take(now, owner, sessionId);
+  if (
+    0 === taken.claims.length &&
+    0 === taken.flows.replayed.length &&
+    resultHasChecks(reticleResult)
+  ) {
+    return {};
+  }
   const silenced = env[UPGRADE_HINT_SILENCE_ENV] !== undefined;
   const linked = root === undefined || linkedToPlatform(root, env);
   const report: RunReport = silenced || linked ? taken : { ...taken, cloud: CLOUD_VALUE_LINE };
