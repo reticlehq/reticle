@@ -4,7 +4,11 @@
  * requests, and DEAD controls (dispatched but the app did nothing). Pure orchestration over a
  * `CrawlSession`, so no browser or Node imports. Single-pass by design, so it always terminates.
  */
-import { isActivity, legitimatelyInert } from '@/features/exhaust/session-fold.js';
+import {
+  isActivity,
+  legitimatelyInert,
+  SELECT_OPTIONS_NOT_TRIED,
+} from '@/features/exhaust/session-fold.js';
 import { span } from '@/trace.js';
 import {
   ActionType,
@@ -18,7 +22,7 @@ import {
 import { crawlEmptyNote } from './crawl-empty.js';
 import { failedRequests, isConsoleError } from '@/features/exhaust/session-fold.js';
 import { asNumber, asRecord, asString } from '@reticlehq/core';
-import { parseInteractive } from '@reticlehq/core';
+import { parseControls, type ControlItem } from '@reticlehq/core';
 import { sourceOf } from '@/surface/tools/tools-helpers.js';
 import { isSessionReplacedError } from '@/portal/session/facts/session-replaced.js';
 import { ReticleTool } from '@reticlehq/core';
@@ -304,7 +308,7 @@ async function revealedItems(
   session: CrawlSession,
   opts: CrawlOptions,
   before: ReadonlyArray<{ ref: string; desc: string }>,
-): Promise<{ ref: string; desc: string }[]> {
+): Promise<ControlItem[]> {
   const snap = await session.command(ReticleCommand.SNAPSHOT, {
     mode: 'interactive',
     ...(opts.scope !== undefined ? { scope: opts.scope } : {}),
@@ -314,7 +318,7 @@ async function revealedItems(
   }
   const tree = ((snap.result ?? {}) as { tree?: string }).tree ?? '';
   const known = new Set(before.map((i) => (i.ref !== '' ? i.ref : i.desc)));
-  return parseInteractive(tree).filter((i) => !known.has(i.ref !== '' ? i.ref : i.desc));
+  return parseControls(tree).filter((i) => !known.has(i.ref !== '' ? i.ref : i.desc));
 }
 
 /**
@@ -378,7 +382,7 @@ export async function crawl(
   });
   const snapshot = snap.ok ? ((snap.result ?? {}) as { tree?: string; truncated?: boolean }) : {};
   const tree = snapshot.tree ?? '';
-  const items = parseInteractive(tree);
+  const items = parseControls(tree);
   // The snapshot walk stops at its node cap and returns a DOCUMENT-ORDER PREFIX, so on a large page
   // the controls it never reached are not merely unclicked — they were never seen. Reporting
   // `interactiveFound` without this would state a control count that is really a cap, and
@@ -393,7 +397,7 @@ export async function crawl(
 
   let stepsRun = 0;
   const found = [...items];
-  let frontier: readonly { ref: string; desc: string }[] = items;
+  let frontier: readonly ControlItem[] = items;
   for (let round = 0; ; round += 1) {
     // `confirmDangerous` covers the controls on the page the caller pointed the crawl at. What a
     // click REVEALED is new: the "Yes, delete" behind a "Delete" was confirmed with the same flag,
@@ -410,6 +414,9 @@ export async function crawl(
         continue;
       } // don't re-click the same control
       seen.add(dedupeKey);
+      if (0 < item.skippedOptions) {
+        notJudged.push({ ref: item.ref, desc: item.desc, reason: SELECT_OPTIONS_NOT_TRIED });
+      }
       if (ENDS_SESSION.test(item.desc)) {
         notJudged.push({ ref: item.ref, desc: item.desc, reason: ENDS_SESSION_NOT_PRESSED });
         continue;

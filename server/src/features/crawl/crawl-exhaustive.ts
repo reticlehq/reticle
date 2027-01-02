@@ -19,6 +19,7 @@ import { explore, type ExploreReport } from '@/features/exhaust/explorer.js';
 import { driveFailureBranches } from '@/features/exhaust/failure-branches.js';
 import { failureFindings } from '@/features/exhaust/invariants.js';
 import { LedgerStore, levelsOf, regressions } from '@/features/exhaust/ledger.js';
+import { SELECT_OPTIONS_NOT_TRIED } from '@/features/exhaust/session-fold.js';
 import { sessionPort, type PortSession } from '@/features/exhaust/session-port.js';
 
 /** The share of a GIVEN budget kept back for failure paths, so exploring cannot starve them. */
@@ -146,6 +147,15 @@ export async function runExhaustive(input: {
     anomalies,
     counts,
     visited: report.touched,
+    ...(0 === report.untriedSelects.length
+      ? {}
+      : {
+          notJudged: report.untriedSelects.map((desc) => ({
+            ref: '',
+            desc,
+            reason: SELECT_OPTIONS_NOT_TRIED,
+          })),
+        }),
     truncated: report.frontier > 0 || report.budgetExhausted,
     exhaustive: {
       states: report.states,

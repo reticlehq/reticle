@@ -22,6 +22,21 @@ export interface InteractiveItem {
 const REF = /\(ref=(e\d+)\)/;
 
 /**
+ * Written right after the ref of a native `<select>`. The role cannot say it: a custom list has the
+ * role `combobox` too, and its options are real things to click.
+ */
+export const NATIVE_SELECT_MARK = '[native-select]';
+
+/** The start of an option's line, after its indent. */
+const OPTION_LINE = '- option ';
+
+/** One control: an interactive element, and how many options of a native select it stands for. */
+export interface ControlItem extends InteractiveItem {
+  /** The options left out of the list. A caller that reports coverage must say so (0 for the rest). */
+  skippedOptions: number;
+}
+
+/**
  * Parse interactive elements (those with refs) out of a snapshot tree.
  *
  * The description used to be built with a SECOND regex, `/\s*\(ref=e\d+\)/`, whose leading `\s*`
@@ -48,4 +63,37 @@ export function parseInteractive(tree: string): InteractiveItem[] {
     }
   }
   return items;
+}
+
+/**
+ * The controls of a snapshot tree, with a native `<select>` as ONE control.
+ *
+ * A script click on an option of a native select does not choose it, so its options are not
+ * controls to press. They are counted on the select in `skippedOptions`, never dropped in silence.
+ * A tree from an SDK that does not write the mark keeps every option as a control of its own.
+ */
+export function parseControls(tree: string): ControlItem[] {
+  const controls: ControlItem[] = [];
+  let select: { indent: number; item: ControlItem } | undefined;
+  for (const line of tree.split('\n')) {
+    const row = line.trimStart();
+    const indent = line.length - row.length;
+    if (select !== undefined && indent <= select.indent) {
+      select = undefined;
+    }
+    if (select !== undefined && row.startsWith(OPTION_LINE)) {
+      select.item.skippedOptions += 1;
+      continue;
+    }
+    const [parsed] = parseInteractive(line);
+    if (parsed === undefined) {
+      continue;
+    }
+    const item: ControlItem = { ...parsed, skippedOptions: 0 };
+    controls.push(item);
+    if (line.includes(`(ref=${item.ref}) ${NATIVE_SELECT_MARK}`)) {
+      select = { indent, item };
+    }
+  }
+  return controls;
 }

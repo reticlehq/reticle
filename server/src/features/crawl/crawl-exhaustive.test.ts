@@ -12,6 +12,7 @@ import {
 } from '@reticlehq/core';
 import { createNodeFileSystem } from '@/memory/project/fs/fs-port.js';
 import { LedgerStore, holesOf } from '@/features/exhaust/ledger.js';
+import { SELECT_OPTIONS_NOT_TRIED } from '@/features/exhaust/session-fold.js';
 import type { PortSession } from '@/features/exhaust/session-port.js';
 import { ExhaustBudget, runExhaustive, scaledBudget } from './crawl-exhaustive.js';
 
@@ -20,7 +21,7 @@ import { ExhaustBudget, runExhaustive, scaledBudget } from './crawl-exhaustive.j
  * when it is pressed twice. The plain explorer presses it once and sees nothing wrong. The edge
  * drive must press it twice, and the finding must reach the ledger and the crawl's anomalies.
  */
-function formApp() {
+function formApp(extraRows: readonly string[] = []) {
   let clock = 0;
   const events: ReticleEvent[] = [];
   let page: 'form' | 'done' = 'form';
@@ -37,6 +38,9 @@ function formApp() {
       refs.set(`e${String(i + 1)}`, c);
       return `- ${c} (ref=e${String(i + 1)})`;
     });
+    if ('form' === page) {
+      lines.push(...extraRows);
+    }
     if (SnapshotMode.FULL === mode && 'done' === page) {
       lines.push('- status "Note saved"');
     }
@@ -133,6 +137,29 @@ describe('runExhaustive drives edge cases', () => {
     );
     expect(ledger.findings.map((f) => f.kind)).toContain(BehaviourFindingKind.REPEAT_CHANGED_STATE);
     expect(holesOf(ledger).edges.items).not.toContain('button "Save"');
+  });
+
+  it('says that it did not try the options of a native select', async () => {
+    root = await mkdtemp(join(tmpdir(), 'reticle-exhaustive-'));
+    const app = formApp([
+      '- combobox "Country" (ref=e50) [native-select]',
+      '  - option "Norway" (ref=e51)',
+    ]);
+    const result = await runExhaustive({
+      sessions: app.sessions,
+      session: app.session,
+      startUrl: 'http://h/form',
+      maxActions: 50,
+      settleMs: 0,
+      fillValue: () => 'hello',
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      fs: createNodeFileSystem(),
+      reticleRoot: root,
+    });
+    expect(result['notJudged']).toEqual([
+      { ref: '', desc: 'combobox "Country"', reason: SELECT_OPTIONS_NOT_TRIED },
+    ]);
   });
 });
 

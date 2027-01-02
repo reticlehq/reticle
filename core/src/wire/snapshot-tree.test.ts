@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseInteractive } from './snapshot-tree.js';
+import { NATIVE_SELECT_MARK, parseControls, parseInteractive } from './snapshot-tree.js';
 
 /**
  * The format's own example, and the shapes that surround it.
@@ -49,5 +49,39 @@ describe('reading the snapshot tree', () => {
     expect(item?.ref).toBe('e7');
     expect(item?.desc.startsWith('- button "')).toBe(true);
     expect(item?.desc.endsWith('"')).toBe(true);
+  });
+});
+
+describe('reading the controls of a snapshot tree', () => {
+  it('folds the options of a marked select into it, and counts them', () => {
+    const tree = [
+      `- combobox "Country" (ref=e1) ${NATIVE_SELECT_MARK} [value="no"]`,
+      '  - option "Norway" (ref=e2)',
+      '  - group "Asia"',
+      '    - option "Japan" (ref=e3)',
+      '- button "Save" (ref=e4)',
+      '- option "Loose" (ref=e5)',
+    ].join('\n');
+    expect(parseControls(tree).map((c) => [c.ref, c.skippedOptions])).toEqual([
+      ['e1', 2],
+      ['e4', 0],
+      ['e5', 0],
+    ]);
+  });
+
+  it('keeps every option of a combobox without the mark, and counts none', () => {
+    const tree = ['- combobox "Fruit" (ref=e1)', '  - option "Apple" (ref=e2)'].join('\n');
+    expect(parseControls(tree).map((c) => [c.ref, c.skippedOptions])).toEqual([
+      ['e1', 0],
+      ['e2', 0],
+    ]);
+  });
+
+  it('does not take the mark from a name the page wrote', () => {
+    const tree = [
+      `- combobox "Fruit ${NATIVE_SELECT_MARK}" (ref=e1)`,
+      '  - option "Apple" (ref=e2)',
+    ].join('\n');
+    expect(parseControls(tree).map((c) => c.ref)).toEqual(['e1', 'e2']);
   });
 });

@@ -648,3 +648,21 @@ describe('noteDuplicateWrites — requests still in flight', () => {
     expect(anomalies).toEqual([]);
   });
 });
+
+describe('a native select', () => {
+  it('is one control, and the report names it as untried', async () => {
+    const tree = [
+      '- combobox "Country" (ref=e1) [native-select]',
+      '  - option "Norway" (ref=e2)',
+      '- button "Save" (ref=e3)',
+    ].join('\n');
+    const port: ExplorePort = {
+      reset: () => Promise.resolve(true),
+      look: () => Promise.resolve({ tree, route: '/signup' }),
+      act: () => Promise.resolve({ ok: true, events: [] }),
+    };
+    const report = await explore(port, { maxActions: 10, fillValue: () => 'x' });
+    expect(report.seen).toEqual(['combobox "Country"', 'button "Save"']);
+    expect(report.untriedSelects).toEqual(['combobox "Country"']);
+  });
+});

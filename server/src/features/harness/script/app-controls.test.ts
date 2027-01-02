@@ -38,6 +38,17 @@ describe('the app map a drive leaves', () => {
     ]);
   });
 
+  it('holds a native select once, with the number of its options', () => {
+    const tree = [
+      '- combobox "Country" (ref=e1) [native-select]',
+      '  - option "Norway" (ref=e2)',
+      '  - option "Japan" (ref=e3)',
+    ].join('\n');
+    expect(appControlsOf([snapshot('/signup', tree)], undefined).appControls).toEqual([
+      '/signup: combobox "Country" (2 options)',
+    ]);
+  });
+
   it('is absent when nothing was seen', () => {
     expect(appControlsOf([], undefined)).toEqual({});
   });

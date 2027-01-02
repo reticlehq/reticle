@@ -29,7 +29,7 @@ import {
   asString,
   isAbsenceDerived,
   isAdvisory,
-  parseInteractive,
+  parseControls,
   type ReticleEvent,
 } from '@reticlehq/core';
 import { findContradictions } from '@reticlehq/engine/disagreement/contradictions.js';
@@ -150,6 +150,8 @@ export interface ExploreReport {
   routes: string[];
   seen: string[];
   touched: string[];
+  /** The native selects whose options were left out of `seen`. What each choice leads to is unknown. */
+  untriedSelects: string[];
   writes: ExploredWrite[];
   anomalies: { kind: string; control: string; detail: string }[];
   /**
@@ -191,19 +193,22 @@ interface Control {
   holdsValue: boolean;
   /** The snapshot line, with the states (`[disabled]`) the key leaves out. */
   desc: string;
+  /** The options of a native select that this control stands for. */
+  skippedOptions: number;
 }
 
 /** A route without its query: `?__reticle_opened=1` and friends are not a different page. */
 const pathOf = (route: string | undefined): string | undefined => route?.split('?')[0];
 
 export function controlsOf(tree: string): Control[] {
-  return parseInteractive(tree)
+  return parseControls(tree)
     .filter((item) => item.ref.length > 0)
     .map((item) => ({
       ref: item.ref,
       key: controlKey(item.desc),
       holdsValue: /\[value="[^"]+"/.test(item.desc),
       desc: item.desc,
+      skippedOptions: item.skippedOptions,
     }));
 }
 
@@ -217,6 +222,7 @@ export async function explore(port: ExplorePort, opts: ExploreOptions): Promise<
   const routes = new Set<string>();
   const seen = new Set<string>();
   const touched = new Set<string>();
+  const untriedSelects = new Set<string>();
   const writes = new Map<string, ExploredWrite>();
   const anomalies: ExploreReport['anomalies'] = [];
   const explored = new Set<string>();
@@ -255,9 +261,15 @@ export async function explore(port: ExplorePort, opts: ExploreOptions): Promise<
     if (where !== undefined) {
       routes.add(where);
     }
-    for (const c of controls) {
-      seen.add(c.key);
-    }
+    const note = (list: readonly Control[]): void => {
+      for (const c of list) {
+        seen.add(c.key);
+        if (0 < c.skippedOptions) {
+          untriedSelects.add(c.key);
+        }
+      }
+    };
+    note(controls);
 
     // Only EMPTY fields. The first drive of the fixture typed placeholders over the login form's
     // correct pre-filled credentials, got a 401, and never left the first page.
@@ -291,9 +303,7 @@ export async function explore(port: ExplorePort, opts: ExploreOptions): Promise<
       return 0 < fills.length ? controlsOf((await port.look()).tree) : before;
     };
     const ready = await fillHere();
-    for (const c of ready) {
-      seen.add(c.key);
-    }
+    note(ready);
     // Every control of THIS state, once. Not filtered by what other states touched: a "Save" on
     // another screen is another control, and skipping it left reachable writes undriven.
     const untried = [
@@ -370,6 +380,7 @@ export async function explore(port: ExplorePort, opts: ExploreOptions): Promise<
     routes: [...routes],
     seen: [...seen],
     touched: [...touched],
+    untriedSelects: [...untriedSelects],
     writes: [...writes.values()],
     anomalies,
     frontier: queue.filter((n) => n.key === undefined || !explored.has(n.key)).length,
